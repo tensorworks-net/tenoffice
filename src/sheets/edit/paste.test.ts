@@ -1,8 +1,9 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { Calculation } from '../formula/calculation.ts';
 import type { Sheet, Workbook } from '../model.ts';
 import { copy } from './clip.ts';
 import { fill } from './fill.ts';
+import { filterColumn } from './filter.ts';
 import { moveCells, moveLines } from './move.ts';
 import { paste, type PasteOptions } from './paste.ts';
 import type { SheetSelection } from './selection.ts';
@@ -44,6 +45,24 @@ describe('pasting', () => {
     expect(cellsOf(copied(merged, at('A1:B1'), at('D1'), { link: true }))).toEqual({ A1: 1, D1: '=A1' });
     expect(cellsOf(copied(merged, at('A1:B1'), at('D1'), { operation: '+' }))).toEqual({ A1: 1, D1: 6 });
   });
+  test('pasting formats from a merged cell leaves the contents of the target alone', () => {
+    const merged = workbook([sheet('S', { A1: 'head', D1: 'keep', E1: '=D1' }, { merges: ['A1:B2'] })]);
+    const partial = copied(merged, at('A2:B2'), at('D1'), { what: 'formats', operation: '+' });
+    expect(cellsOf(partial)).toMatchObject({ D1: 'keep', E1: '=D1' });
+    const whole = copied(merged, at('A1:B2'), at('D1'), { what: 'formats' });
+    expect(whole.merges).toEqual(['A1:B2']);
+    expect(cellsOf(whole)).toMatchObject({ D1: 'keep', E1: '=D1' });
+  });
+  test.each([false, true])('pasted formats cannot merge unsaved array results (dynamic = %s)', (dynamic) => {
+    const array = { formula: '{1,2,3}', array: 'D1:F1', ...(dynamic && { dynamic }) };
+    const book = workbook([sheet('S', { A1: { value: 'head', format: bold }, D1: array }, { merges: ['A1:B1'] })]);
+    for (const range of ['D1:E1', 'E1:F1', 'F1:G1']) {
+      const pasted = copied(book, at('A1:B1'), at(range), { what: 'formats' });
+      expect(pasted.merges).toEqual(['A1:B1']);
+      expect(pasted.grid.cell(0, 3)).toMatchObject(array);
+    }
+    expect(copied(book, at('A1:B1'), at('G1:H1'), { what: 'formats' }).merges).toEqual(['A1:B1', 'G1:H1']);
+  });
   test('computing with what is there', () => {
     expect(cellsOf(copied(book, at('A2'), at('D1:D2'), { what: 'values', operation: '*' }))).toMatchObject({ D1: 10, D2: '=(A2)*2' });
     expect(D1).toBe(5);
@@ -82,6 +101,12 @@ describe('pasting', () => {
     expect(result.grid.column(3)).toEqual({ width: 20, custom: true });
     expect(cellsOf(result)).toMatchObject({ D1: { value: 1, format: bold }, D2: 2 });
   });
+  test('pasting a width many times tells all the columns in one edit', () => {
+    const grid = book.sheets[0]!.grid.edited({ columns: { width: 20, custom: true }, at: 0, count: 1 });
+    const wide = workbook([{ ...book.sheets[0]!, grid }]);
+    const { ops } = paste(wide, at('D1:Z10'), copy(wide, at('A1'))!, { what: 'widths' });
+    expect(ops).toEqual([{ path: ['sheets', 0, 'grid'], edit: { columns: { width: 20, custom: true }, at: 3, count: 23 } }]);
+  });
   test('merged cells it covers are merged no longer, and into one it goes at its first cell', () => {
     const merged = workbook([sheet('S', { A1: 1, B1: 2, A2: 3, D1: 'x' }, { merges: ['D1:E2'] })]);
     const over = copied(merged, at('A1:B2'), at('D1')), into = copied(merged, at('A1'), at('D1:E2'), { what: 'values' });
@@ -97,6 +122,27 @@ describe('pasting', () => {
     expect(paste(book, at('F1 G1'), copy(book, at('A1:B1'))!).ops).toEqual([]);
     expect(cellsOf(copied(array, at('C1:C2'), at('E1')))).toMatchObject({ E1: { formula: 'C1:C2', array: 'E1:E2' } });
     expect(cellsOf(copied(array, at('C2'), at('E1')))).toMatchObject({ E1: 2 });
+  });
+  test('the results of an array count as values even where no cell has yet been saved', () => {
+    const array = workbook([sheet('S', { A1: 1, A2: 2, C1: { formula: 'A1:A2*2', array: 'C1:C2' }, E2: 7 })]);
+    expect(cellsOf(copied(array, at('C1:C2'), at('E1'), { what: 'values', skipBlanks: true }))).toMatchObject({ E1: 2, E2: 4 });
+    expect(cellsOf(copied(array, at('C:C'), at('F1'), { what: 'values' }))).toMatchObject({ F1: 2, F2: 4 });
+  });
+  test('an uncalculated array needs only the cells with results stored in the file', () => {
+    const array = workbook([sheet('S', { A1: { formula: '1', array: 'A1:Z10', value: 1 }, Z10: 9 })]);
+    const reads = vi.spyOn(array.sheets[0]!.grid, 'cell');
+    expect([...copy(array, at('A1:Z10'))!.results.values()]).toEqual([1, 9]);
+    expect(reads.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+  test('calculated results still go along near the end of the sheet', () => {
+    const array = workbook([sheet('S', { A2: { formula: '{2;4}', array: 'A2:A3' } })]);
+    expect(cellsOf(copied(array, at('A2:A1048576'), at('C2'), { what: 'values' }))).toMatchObject({ C2: 2, C3: 4 });
+  });
+  test('when a filter splits an array only its visible results are pasted', () => {
+    const grid = sheet('S', { A1: 'h', A2: { formula: '{1;2;3}', array: 'A2:A4' } })
+      .grid.edited({ rows: { hidden: true }, at: 2, count: 1 });
+    const filtered = workbook([{ ...sheet('S'), grid, filter: { range: 'A1:A4', columns: { 0: { type: 'top', count: 1 } } } }]);
+    expect(cellsOf(copied(filtered, at('A2:A4'), at('C1')))).toMatchObject({ C1: 1, C2: 3 });
   });
   test('leaves out what a filter hides', () => {
     const grid = sheet('S', { A1: 'h', A2: 1, A3: 2, A4: 3 }).grid.edited({ rows: { hidden: true }, at: 2, count: 1 });
@@ -136,6 +182,27 @@ describe('what is attached to cells', () => {
       ranges: 'A1:A2 D1:D9', priority: 1, rule: { type: 'formula', formulas: ['B1>$C$1'] },
     }]);
     expect(copied(workbook([source]), at('C1'), at('A1')).conditions).toMatchObject([{ ranges: 'A2', rule: { formulas: ['B2>$C$1'] } }]);
+  });
+  test('a filtered fill keeps the hidden formulas and their own rules between repeated copies', () => {
+    const rows = Array.from({ length: 257 }, (_, i) => i + 2);
+    const cells = Object.fromEntries(rows.flatMap((n) => [[`A${n}`, `=C${n}+${n}`], [`B${n}`, String(n % 2)]]));
+    const validations = rows.map((n) => ({ ranges: `A${n}`, type: 'whole' as const, formulas: [String(n)] }));
+    const list = workbook([sheet('S', cells, {
+      filter: { range: 'A1:B258' }, validations, conditions: [
+        { ranges: 'A2', priority: 1, rule: { type: 'formula', formulas: ['D2>1'] } },
+        { ranges: 'A4:A257', priority: 2, rule: { type: 'formula', formulas: ['E4>1'] } },
+      ],
+    })]);
+    const book = after(list, filterColumn(list, at('A1'), 1, { type: 'values', values: ['0'] }));
+    const result = after(book, fill(book, at('A2:A258'))).sheets[0]!;
+    const inRows = (some: number[]) => some.map((n) => `A${n}`).join(' ');
+    const visible = inRows(rows.filter((n) => n % 2 === 0)), hidden = rows.filter((n) => n % 2 === 1);
+    expect(result.validations).toEqual([{ ...validations[0], ranges: visible }, ...hidden.map((n) => validations[n - 2])]);
+    expect(result.conditions).toMatchObject([
+      { ranges: visible, rule: { formulas: ['D2>1'] } },
+      { ranges: inRows(hidden.slice(1)), rule: { formulas: ['E5>1'] } },
+    ]);
+    for (const n of rows) expect(result.grid.cell(n - 1, 0)?.formula).toBe(`C${n}+${n % 2 ? n : 2}`);
   });
   test('a copy of a whole table is a table with another name', () => {
     const table = { id: '1', name: 'T', range: 'A1:B2', columns: [{ name: 'a' }, { name: 'b', formula: 'T[@a]' }] };

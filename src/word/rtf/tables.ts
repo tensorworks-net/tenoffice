@@ -22,7 +22,14 @@ interface Placed {
   readonly cell: RawCell;
   content: readonly Block[];
 }
-const CELL_WIDTH = 1440, NARROWEST = 1;
+const LAST_EDGE = 31680, FIRST_EDGE = 360, REPAIRED_WIDTH = 495, UNDEFINED_WIDTH = 1440;
+
+// Word leaves one point for a cell with an impossible requested width.
+function preferredWidth(preferred: RawCell['preferred']): CellProps['width'] {
+  const width = widthOf(preferred);
+  if (typeof width !== 'number') return width;
+  return width > LAST_EDGE / 20 ? 1 : Math.max(1, width);
+}
 
 export function buildTable(rows: readonly ReadRow[], context: ReadContext): Table {
   const placed = rows.map(placeCells);
@@ -62,12 +69,19 @@ function different<P extends object>(now: P, before: P, { changedBy, changedAt }
   return equal(now, before) ? {} : { formatChange: { ...revisionOf(changedBy, changedAt, context), before } };
 }
 
-function placeCells({ definition, cells }: ReadRow): Placed[] {
-  const result: Placed[] = [], start = definition.left ?? 0, isSized = definition.cells.some(({ right = start }) => right > start); // some rows only have cells that end where they begin
-  let left = start;
+function placeCells({ definition, cells: given }: ReadRow): Placed[] {
+  const result: Placed[] = [], count = definition.cells.length;
+  // A missing row end can leave more cells than there are edges. Word continues the last cell with their paragraphs.
+  const cells = count && given.length > count ? [...given.slice(0, count - 1), given.slice(count - 1).flat()] : given;
+  let left = definition.left ?? 0;
   cells.forEach((content, i) => {
     const cell: RawCell = definition.cells[i] ?? {};
-    const right = Math.max(left + NARROWEST, (isSized ? cell.right : undefined) ?? left + CELL_WIDTH);
+    // Word 2021 takes a missing or out-of-range first edge as 360 twips. A cell that would have no width
+    // gets 495 twips on the grid, even when it asks for another width for layout.
+    const edge = !definition.cells[i] ? left + UNDEFINED_WIDTH
+      : cell.right !== undefined && Math.abs(cell.right) <= LAST_EDGE + 1 ? Math.min(cell.right, LAST_EDGE)
+      : i === 0 ? FIRST_EDGE : left;
+    const right = edge > left ? edge : left + REPAIRED_WIDTH;
     const before = result.at(-1);
     if (cell.across === 'continue' && before) {
       before.right = right;
@@ -119,7 +133,7 @@ export function cellProps(cell: RawCell, width: number, span: number, context: R
   const margins = Object.fromEntries(Object.entries(padding ?? {}).flatMap(([edge, measure]) => { const points = pointsOf(measure); return points === undefined ? [] : [[edge, points]]; }));
   return {
     ...rest,
-    width: widthOf(preferred) || width,
+    width: preferredWidth(preferred) ?? width,
     ...(span > 1 && { span }),
     ...(borders && Object.keys(borders).length && { borders: tidyBorders(borders) }),
     ...(tidy && { shading: tidy }),

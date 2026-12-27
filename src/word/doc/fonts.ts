@@ -141,7 +141,7 @@ export function writeFontFiles(names: readonly string[], fonts: Readonly<Record<
 
 // Text of Word 6 and 95 as Unicode. Each character is a byte, in the character set of its font. With `isWide` it is a
 // number of two bytes: the code of an East Asian character, or, if the higher byte cannot begin one, a Western one in the lower.
-export function fontDecoder(fonts: readonly Font[], isWide: boolean): (text: string, font: number | undefined, ofStyle: string | undefined) => string {
+export function fontDecoder(fonts: readonly Font[], isWide: boolean, warn?: (message: string) => void): (text: string, font: number | undefined, ofStyle: string | undefined) => string {
   const byName = new Map(fonts.toReversed().map(({ name, charset }) => [name, charset])), eastAsian = fonts.find(({ charset }) => EAST_ASIAN.has(charset))?.charset;
   const decode = (codes: readonly number[], charset: number): string => decodeBytes(Uint8Array.from(codes), charset).text;
   return (text, font, ofStyle) => {
@@ -149,6 +149,12 @@ export function fontDecoder(fonts: readonly Font[], isWide: boolean): (text: str
     const codes = Array.from({ length: text.length }, (_, i) => text.charCodeAt(i));
     if (!isWide) return decode(codes, own);
     const [wide, narrow] = EAST_ASIAN.has(own) ? [own, 0] : [eastAsian ?? own, own];
-    return codes.map((code) => (code > FIRST_LEAD ? decode([code >> 8, code & 255], wide) : decode([code & 255], narrow))).join('');
+    return codes.map((code) => {
+      const low = code & 255, value = code > FIRST_LEAD ? decode([code >> 8, low], wide) : decode([low], narrow);
+      // A control stands on its own. It cannot be the trailing byte of a printable character.
+      if (code <= 255 || low >= 32) return value;
+      warn?.('A two-byte character has an invalid trailing byte');
+      return value.replace(/[\x00-\x1f]/g, '\ufffd');
+    }).join('');
   };
 }

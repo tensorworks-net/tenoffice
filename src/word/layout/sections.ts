@@ -45,9 +45,14 @@ export function sectionsOf(document: WordDocument): Sections {
 const sameVariants = (a: PageVariants, b: PageVariants): boolean => a.default === b.default && a.first === b.first && a.even === b.even;
 
 // Whether a section can begin in the middle of a page. One on other paper cannot, whatever it says.
+const samePaper = (a: SectionProps, b: SectionProps): boolean =>
+  a.width === b.width && a.height === b.height && turnOf(a.direction) === turnOf(b.direction);
 export const continues = (section: Section, before: Section): boolean =>
-  section.props.start === 'continuous' && section.props.width === before.props.width && section.props.height === before.props.height
-  && turnOf(section.props.direction) === turnOf(before.props.direction);
+  section.props.start === 'continuous' && samePaper(section.props, before.props);
+
+// Word uses a column left over on this page only if the new section has as many (tdf135343).
+export const continuesInColumn = (section: Section, before: Section): boolean =>
+  section.props.start === 'nextColumn' && section.props.columns?.count === before.props.columns?.count && samePaper(section.props, before.props);
 
 // Which of a section's headers a page shows.
 export function variantOf(section: Section, first: boolean, number: number, settings: Settings): 'first' | 'even' | 'default' {

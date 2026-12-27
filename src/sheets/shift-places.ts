@@ -51,7 +51,7 @@ function sizeBefore(lines: readonly (readonly [first: number, last: number])[]):
 }
 
 // Where the rows or columns from `first` to `last` are afterwards, or undefined if they are all gone.
-function shiftSpan(first: number, last: number, edit: SheetEdit, limit: number): readonly [number, number] | undefined {
+function shiftSpan(first: number, last: number, edit: SheetEdit, limit: number, isRange: boolean): readonly [number, number] | undefined {
   if (first === 0 && last === limit - 1) return [first, last];
   if ('insert' in edit) {
     const from = landing(edit, first);
@@ -59,17 +59,20 @@ function shiftSpan(first: number, last: number, edit: SheetEdit, limit: number):
   }
   if (!('delete' in edit)) return [first, last];
   const from = landing(edit, first), to = landing(edit, last + 1) - 1;
-  return from <= to ? [from, to] : undefined;
+  // In a formula Excel keeps the far end of B2:B1048576 at the bottom as long as any of the range survives.
+  // Even B1048576:B1048576 grows when rows above go, while B1048576 alone follows the cell.
+  return from <= to ? [from, isRange && last === limit - 1 ? last : to] : undefined;
 }
 
 // Where a range of the edited sheet is afterwards, or undefined if it is gone. If it moved to another sheet, `sheet` says so.
-export function shiftRange(range: CellRange, edit: SheetEdit): (CellRange & { readonly sheet?: string }) | undefined {
-  if ('move' in edit) return moveRange(range, edit.move, edit.to);
+export function shiftRange(range: CellRange, edit: SheetEdit, isRangeReference = false): (CellRange & { readonly sheet?: string }) | undefined {
+  if ('move' in edit) return moveRange(range, edit.move, edit.to, isRangeReference);
   if (!('insert' in edit || 'delete' in edit)) return range;
   const rows = ('insert' in edit ? edit.insert : edit.delete) === 'rows';
   const [low, high] = rows ? [range.left, range.right] : [range.top, range.bottom];
   if ('within' in edit && edit.within && (low < edit.within[0] || high > edit.within[1])) return range;
-  const span = rows ? shiftSpan(range.top, range.bottom, edit, MAX_ROWS) : shiftSpan(range.left, range.right, edit, MAX_COLUMNS);
+  const span = rows ? shiftSpan(range.top, range.bottom, edit, MAX_ROWS, isRangeReference)
+    : shiftSpan(range.left, range.right, edit, MAX_COLUMNS, isRangeReference);
   if (!span) return undefined;
   const [first, last] = rows ? [range.top, range.bottom] : [range.left, range.right];
   if (span[0] === first && span[1] === last) return range;
@@ -81,23 +84,78 @@ type Target = Extract<SheetEdit, { move: unknown }>['to'];
 const moved = (range: CellRange, rows: number, columns: number): CellRange =>
   ({ top: range.top + rows, left: range.left + columns, bottom: range.bottom + rows, right: range.right + columns });
 
-function moveRange(range: CellRange, from: CellRange, to: Target): (CellRange & { readonly sheet?: string }) | undefined {
+// Pasting across just one edge truncates that side of the reference.
+function pastedSpan(first: number, last: number, low: number, high: number): readonly [number, number] | undefined {
+  if (low <= first && last <= high) return undefined;
+  if (low < first && first <= high) return [high + 1, last];
+  if (high > last && last >= low) return [first, low - 1];
+  return [first, last];
+}
+
+// A cut spanning the full width or height of a range can take an edge with it.
+function moveSpan(first: number, last: number, start: number, end: number, delta: number, isRange: boolean): readonly [number, number] | undefined {
+  const movesFirst = start <= first && first <= end, movesLast = start <= last && last <= end;
+  const low = start + delta, high = end + delta;
+  if (isRange) {
+    if (!movesFirst && !movesLast) return pastedSpan(first, last, low, high);
+    // In a formula, an edge cut back into the range leaves the intervening cells in the reference.
+    // If the paste covers the opposite edge, that edge now follows the outside of the paste.
+    const hitsFirst = low <= first && first <= high, hitsLast = low <= last && last <= high;
+    if (movesFirst && (hitsLast || (first === start && high < last))) return [Math.min(first + delta, end + 1), hitsLast ? high : last];
+    if (movesLast && (hitsFirst || (last === end && first < low))) return [hitsFirst ? low : first, Math.max(last + delta, start - 1)];
+  }
+  if (low <= first && last <= high) return undefined;
+  const a = movesFirst ? first + delta : first, b = movesLast ? last + delta : last;
+  return a >= 0 && a <= b ? [a, b] : [first, last];
+}
+
+function moveRange(range: CellRange, from: CellRange, to: Target, isRange: boolean): (CellRange & { readonly sheet?: string }) | undefined {
   const rows = to.row - from.top, columns = to.column - from.left;
   if (contains(from, range)) return { ...moved(range, rows, columns), ...(to.sheet !== undefined && { sheet: to.sheet }) };
   if (to.sheet !== undefined) return range;
-  if (contains(moved(from, rows, columns), range)) return undefined; // pasted over
-  // A whole edge of the range moved along or against its direction takes the range with it.
   if (columns === 0 && from.left <= range.left && from.right >= range.right) {
-    const top = from.top <= range.top && from.bottom >= range.top ? range.top + rows : range.top;
-    const bottom = from.top <= range.bottom && from.bottom >= range.bottom ? range.bottom + rows : range.bottom;
-    if (top >= 0 && top <= bottom) return { ...range, top, bottom };
+    if (isRange && range.top === 0 && range.bottom === MAX_ROWS - 1) return range;
+    const span = moveSpan(range.top, range.bottom, from.top, from.bottom, rows, isRange);
+    return span && { ...range, top: span[0], bottom: span[1] };
   }
   if (rows === 0 && from.top <= range.top && from.bottom >= range.bottom) {
-    const left = from.left <= range.left && from.right >= range.left ? range.left + columns : range.left;
-    const right = from.left <= range.right && from.right >= range.right ? range.right + columns : range.right;
-    if (left >= 0 && left <= right) return { ...range, left, right };
+    if (isRange && range.left === 0 && range.right === MAX_COLUMNS - 1) return range;
+    const span = moveSpan(range.left, range.right, from.left, from.right, columns, isRange);
+    return span && { ...range, left: span[0], right: span[1] };
   }
-  return range;
+  const target = moved(from, rows, columns);
+  if (!isRange) return contains(target, range) ? undefined : range;
+  return pastedArea(range, from, target, rows, columns);
+}
+
+// A cut out of the original row or column can still affect a formula if the paste covers an entire edge.
+function pastedArea(range: CellRange, from: CellRange, target: CellRange, rows: number, columns: number): CellRange | undefined {
+  const over = intersection(target, range);
+  if (!over) return range;
+  const width = over.left === range.left && over.right === range.right, height = over.top === range.top && over.bottom === range.bottom;
+  if (!width && !height) return range;
+  // Work down the rows when the paste spans the width, across the columns otherwise.
+  const first = width ? 'top' : 'left', last = width ? 'bottom' : 'right';
+  const start = width ? 'left' : 'top', end = width ? 'right' : 'bottom';
+  const cut = intersection(from, range);
+  const cutFirst = cut?.[first] === range[first], cutLast = cut?.[last] === range[last];
+  const cutStart = cut?.[start] === range[start], cutEnd = cut?.[end] === range[end];
+  const span = pastedSpan(range[first], range[last], target[first], target[last]);
+  if (!span) {
+    const edge = (cutFirst && cutLast && (cutStart || cutEnd)) || (cutStart && cutEnd && (cutFirst || cutLast));
+    return cut && edge ? moved(cut, rows, columns) : undefined;
+  }
+  const hitsFirst = over[first] === range[first], hitsLast = over[last] === range[last];
+  if ((!hitsFirst && !hitsLast) || (hitsFirst && cutFirst) || (hitsLast && cutLast)) return range;
+  // Corners cut from the opposite edge follow the move across the range. If the corner
+  // is an endpoint of the reference, its other coordinate moves too and the paste sets the far edge.
+  const opposite = hitsFirst ? cutLast : cutFirst, along = width ? rows : columns, across = width ? columns : rows;
+  const a = range[start] + (opposite && cutStart ? across : 0), b = range[end] + (opposite && cutEnd ? across : 0);
+  const low = Math.min(a, b), high = Math.max(a, b);
+  let [near, far] = span;
+  if (hitsFirst && opposite && cutEnd) [near, far] = [target[first], range[last] + along];
+  if (hitsLast && opposite && cutStart) [near, far] = [range[first] + along, target[last]];
+  return width ? { top: near, bottom: far, left: low, right: high } : { top: low, bottom: high, left: near, right: far };
 }
 
 // As shiftRange, for something that every cell of a range has for itself (a condition, a validation): the range may
@@ -196,7 +254,7 @@ export class Shift {
     if (anchor) return anchoredArea(area, anchor, isTarget ? this.edit : undefined);
     // A formula that moves to another sheet names the one it came from.
     if (!isTarget) return area;
-    const range = rangeOf(area), result = shiftRange(range, this.edit);
+    const range = rangeOf(area), result = shiftRange(range, this.edit, !!area.to);
     if (result === range || !result) return result && area;
     const to = result.sheet === undefined ? undefined : this.#workbook.sheets.find(({ id }) => id === result.sheet)?.name;
     return withRange(to === undefined ? area : { ...area, sheet: { sheet: to } }, result);
@@ -249,7 +307,7 @@ function anchoredArea(area: Area, [rows, columns]: readonly [number, number], ed
     ({ fixedRow, fixedColumn }) => (fixedRow || whole === 'columns') && (fixedColumn || whole === 'rows'),
   );
   if (fixed) {
-    const range = rangeOf(area), result = edit ? shiftRange(range, edit) : range;
+    const range = rangeOf(area), result = edit ? shiftRange(range, edit, !!area.to) : range;
     return result === range ? area : result && withRange(area, result);
   }
   let gone = false;

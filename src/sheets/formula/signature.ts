@@ -71,13 +71,16 @@ const single = (result: Result): Value =>
   (result instanceof Matrix ? result.at(0, 0) : result instanceof Lambda || result instanceof Reference ? VALUE : result ?? null);
 
 export const number: Param<number> = { takes: 'value', convert: (result, at) => toNumber(single(result), at.book.date1904) };
-export const integer: Param<number> = {
+const roundedInteger = (round: (value: number) => number): Param<number> => ({
   takes: 'value',
   convert: (result, at) => {
     const value = toNumber(single(result), at.book.date1904);
-    return typeof value === 'number' ? Math.trunc(value) : value;
+    return typeof value === 'number' ? round(value) : value;
   },
-};
+});
+export const integer = roundedInteger(Math.trunc);
+// Dates and counts round down. A fraction just below zero still falls outside the allowed range.
+export const floored = roundedInteger(Math.floor);
 export const text: Param<string> = { takes: 'value', convert: (result) => toText(single(result)) };
 export const logical: Param<boolean> = { takes: 'value', convert: (result) => toLogical(single(result)) };
 export const scalar: Param<Exclude<Value, CellError>> = { takes: 'value', convert: (result) => single(result) as Exclude<Value, CellError> };
@@ -197,9 +200,26 @@ export const severalCells: Param<Matrix> = {
   },
 };
 
+// Coefficients in SERIESSUM and rates in FVSCHEDULE. Text in a single cell is read as a number.
+// In an array or a range of several cells only numbers and blanks are allowed.
+export const factors: Param<number[]> = {
+  ...arrayNumbers,
+  convert: (result, at) => {
+    const values = dereference(result, at);
+    if (!(values instanceof Matrix)) return typeof values === 'boolean' ? VALUE : numbers.convert(values, at);
+    const list: number[] = [];
+    let failure: CellError | undefined;
+    eachValue(values, at, (value) => {
+      if (typeof value === 'number') list.push(value);
+      else if (value !== null) failure ??= isError(value) ? value : VALUE;
+    });
+    return failure ?? list;
+  },
+};
+
 // Functions that came with the Analysis ToolPak want numbers: a logical value is none, and leaving something out is #N/A
-// unless it need not be there. A range of several cells is #VALUE! for them in Excel, even in a formula for arrays, while
-// LibreOffice calculates with all. So do these, but a formula that is typed does not become one for arrays by them.
+// unless it need not be there. They reject a reference to several cells even in an array formula. A computed array
+// such as +A1:A3 still gives a result for each value.
 export const strict = <T>(param: Param<T>): Param<T> => {
   if (param.convert === logical.convert || param.emptyIsAbsent) return param;
   const { convert } = noLogical(param);
@@ -281,11 +301,14 @@ function eachNumber(result: Result, at: At, visit: (value: number) => void): Cel
 
 // ---- declaring ----
 
-export const paramAt = ({ params, rest }: Definition, index: number): Param<unknown> => params[index] ?? rest![(index - params.length) % rest!.length]!;
+export const paramAt = <P>({ params, rest }: Signature<P>, index: number): P => params[index] ?? rest![(index - params.length) % rest!.length]!;
 
-export interface Definition {
-  readonly params: readonly Param<unknown>[];
-  readonly rest?: readonly Param<unknown>[]; // any number more of these, taking turns; once at least, unless they are optional
+export interface Signature<P> {
+  readonly params: readonly P[];
+  readonly rest?: readonly P[];           // any number more of these, taking turns; once at least, unless they are optional
+}
+
+export interface Definition extends Signature<Param<unknown>> {
   readonly run: (...args: never[]) => Result;
   readonly wantsAt?: boolean;              // `run` gets where it is as its first argument
   readonly volatile?: boolean;             // its result may change though nothing it was given did

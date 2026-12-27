@@ -299,9 +299,11 @@ function readColorValue(reader: Reader, difference: boolean): TimeValue | undefi
 
 function readKeyframes(list: readonly OleRecord[]): NonNullable<TimeNode['keyframes']> {
   const keyframes: Mutable<NonNullable<TimeNode['keyframes']>[number]>[] = [];
+  let automatic = false;
   for (const { type, instance, data } of list) {
     if (type === TM.Keyframe && data.length >= 4) {
       const at = new DataView(data.buffer, data.byteOffset).getInt32(0, true);
+      if (at === -1000) automatic = true;
       keyframes.push({ at: at < 0 ? 'indefinite' : at / 1000 });
     }
     const last = keyframes.at(-1), value = type === TM.Variant ? readVariant(data) : undefined;
@@ -309,6 +311,9 @@ function readKeyframes(list: readonly OleRecord[]): NonNullable<TimeNode['keyfra
     if (instance === 0) last.value = value;
     else if (typeof value === 'string' && value) last.formula = value;
   }
+  // MS-PPT §2.8.31. A single -1000 makes the spacing automatic for this entire list.
+  if (automatic && keyframes.length > 1)
+    for (const [i, frame] of keyframes.entries()) frame.at = i / (keyframes.length - 1);
   return keyframes;
 }
 

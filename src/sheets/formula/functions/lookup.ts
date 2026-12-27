@@ -4,7 +4,7 @@ import { areaName, columnName, prefixName, scanR1C1 } from '../../refs.ts';
 import type { CellError } from '../../model.ts';
 import { toLogical, toNumber } from '../coerce.ts';
 import {
-  any, type At, forCells, type Functions, fn, fnAt, integer, number, logical, matrix, omittable, optional, type Param, raw, rawArray, reference, text,
+  any, type At, forCells, type Functions, fn, fnAt, floored, integer, number, logical, matrix, omittable, optional, type Param, raw, rawArray, reference, text,
   toMatrix, variadicAt,
 } from '../signature.ts';
 import { type Area, beyond, heightOf, isError, Matrix, NA, Reference, REF, type Result, VALUE, type Value, widthOf } from '../values.ts';
@@ -12,8 +12,11 @@ import { findByHalving, findDescending, findExact, findNearest, findSorted, type
 import { regex } from './regex.ts';
 
 const look: Param<Table> = { takes: 'range', convert: tableOf };
-// Text is no table, though a number is.
-const wide: Param<Table | undefined> = { ...look, convert: (result, at) => (typeof result === 'string' ? VALUE : typeof result === 'number' ? undefined : tableOf(result, at)) };
+// A number given as the table, including one in text, is searched without ever finding anything.
+const wide: Param<Table | undefined> = { ...look, convert: (result, at) => {
+  if (typeof result === 'string') return isError(toNumber(result, at.book.date1904)) ? VALUE : undefined;
+  return typeof result === 'number' || typeof result === 'boolean' ? undefined : tableOf(result, at);
+} };
 
 function inTable(at: At, value: Value, table: Table | undefined, wanted: Value, isSorted: Value, down: boolean): Value {
   if (isError(value)) return value;
@@ -64,18 +67,19 @@ function placeOf(at: At, value: Value, line: Line, match = 0, search = 1): numbe
 }
 
 // Part of a range stays a reference, part of an array is an array.
-function part(at: At, source: Result, row: number, column: number, rows: number, columns: number): Result {
+function part(at: At, source: Result, row: number, column: number, rows: number, columns: number, asArray = false): Result {
   if (source instanceof Reference) {
     const { sheet, top, left } = source.areas[0]!;
     return new Reference([{ sheet, top: top + row, left: left + column, bottom: top + row + rows - 1, right: left + column + columns - 1 }]);
   }
   const values = toMatrix(source, at);
   if (isError(values)) return values;
-  return rows === 1 && columns === 1 ? values.at(row, column) : Matrix.build(rows, columns, (r, c) => values.at(row + r, column + c));
+  return !asArray && rows === 1 && columns === 1 ? values.at(row, column) : Matrix.build(rows, columns, (r, c) => values.at(row + r, column + c));
 }
 
 function index(at: At, source: Result, place?: number, column?: number, area = 1): Result {
   if (isError(source)) return source;
+  if (source === undefined) return VALUE;
   let row = place ?? 0;
   const areas = source instanceof Reference ? source.areas : [];
   if (area < 1 || area > Math.max(1, areas.length)) return REF;
@@ -84,11 +88,12 @@ function index(at: At, source: Result, place?: number, column?: number, area = 1
   if (isError(table)) return table;
   if (column === undefined && table.rows === 1 && table.columns > 1) [row, column] = [1, row]; // in a single row the number is that of the column
   const isUnclear = column === undefined && place !== undefined && source instanceof Reference && table.rows > 1 && table.columns > 1;
-  column ??= table.columns === 1 ? 1 : 0;
+  column ??= table.rows === 1 ? 1 : 0;
   if (row < 0 || column < 0) return VALUE;
   if (isUnclear) return REF;
   if (row > table.rows || column > table.columns) return REF;
-  return part(at, from, Math.max(0, row - 1), Math.max(0, column - 1), row ? 1 : table.rows, column ? 1 : table.columns);
+  // Asking for an entire row or column gives an array even when it contains just one value.
+  return part(at, from, Math.max(0, row - 1), Math.max(0, column - 1), row ? 1 : table.rows, column ? 1 : table.columns, !row || !column);
 }
 
 const place = <T>(param: Param<T>): Param<T> => ({ ...param, place: true });
@@ -158,7 +163,7 @@ export const functions: Functions = {
     if (place < 0) return otherwise === undefined ? NA : otherwise;
     return down ? part(at, results, place, 0, 1, found.columns) : part(at, results, 0, place, found.rows, 1);
   }),
-  INDEX: fnAt([rawArray, optional(integer), optional(integer), optional(integer)], index),
+  INDEX: fnAt([rawArray, optional(floored), optional(floored), optional(integer)], index),
 
   ROW: fnAt([optional(place(reference))], (at, where) => {
     if (where && where.areas.length > 1) return REF;
@@ -176,13 +181,17 @@ export const functions: Functions = {
   TRANSPOSE: fn([matrix], (values) => values.transposed()),
 
   ADDRESS: fn([integer, integer, omittable(integer), omittable(logical), optional(text)], (row, column, kind = 1, a1 = true, sheet) => {
-    if (row < 1 || column < 1 || row > MAX_ROWS || column > MAX_COLUMNS || kind < 1 || kind > 4) return VALUE;
+    if (kind < 1 || kind > 4) return VALUE;
     const fixedRow = kind <= 2, fixedColumn = kind % 2 === 1;
+    if (a1 || fixedRow ? row < 1 || row > MAX_ROWS : Math.abs(row) >= MAX_ROWS) return VALUE;
+    if (a1 || fixedColumn ? column < 1 || column > MAX_COLUMNS : Math.abs(column) >= MAX_COLUMNS) return VALUE;
+    const relative = (offset: number): string => offset === 0 ? '' : `[${offset}]`;
     const cell = a1
       ? `${fixedColumn ? '$' : ''}${columnName(column - 1)}${fixedRow ? '$' : ''}${row}`
-      : `R${fixedRow ? row : `[${row}]`}C${fixedColumn ? column : `[${column}]`}`;
+      : `R${fixedRow ? row : relative(row)}C${fixedColumn ? column : relative(column)}`;
     if (sheet === undefined) return cell;
-    const plain = a1 ? /^(\[[\p{L}\p{N}_.]+\])?[\p{L}\p{N}_.]*$/u : /^[\p{L}\p{N}_.]*$/u; // Excel writes [Book1]Sheet1!$C2, but '[Book1]Sheet1'!R2C3
+    // Excel treats surrogate pairs as ordinary letters and only quotes [Book1]Sheet1 in R1C1 addresses.
+    const plain = a1 ? /^(\[[\p{L}\p{N}_.]+\])?[\p{L}\p{N}_.\u{10000}-\u{10ffff}]*$/u : /^[\p{L}\p{N}_.\u{10000}-\u{10ffff}]*$/u;
     return (plain.test(sheet) && !/^[\d.]/.test(sheet) && !(a1 && /^(?:[A-Z]{1,3}\d{1,7}|R\d*C\d*|R|C|TRUE|FALSE)$/i.test(sheet)) ? `${sheet}!` : prefixName({ sheet })) + cell;
   }),
   OFFSET: fnAt([place(reference), integer, integer, omittable(number), omittable(number)], (_, where, down, across, height, width) => {

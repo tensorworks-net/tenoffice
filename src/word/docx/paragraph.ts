@@ -1,7 +1,7 @@
 // Paragraph properties, w:pPr (§17.3.1.26).
 import { entryOf } from '../../core/entries.ts';
 import type { Alignment, CharacterProps, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
-import { fromTwips } from '../../core/units.ts';
+import { fromTwips, twips } from '../../core/units.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { frameOf, type AnchorPosition, type FrameProps } from '../model.ts';
 import { readMark, writeMark } from './character.ts';
@@ -152,21 +152,34 @@ const NO_FRAME = {
   'w:w': 0, 'w:hSpace': 0, 'w:wrap': 'auto', 'w:vAnchor': 'margin', 'w:hAnchor': 'text', 'w:xAlign': 'left', 'w:yAlign': 'inline',
 };
 
-// Without an anchor Word goes by the text, not by the page as the standard has it ([MS-OI29500] 2.1.43).
+// Word 2021 writes one more twip for a frame position, even a negative one. Zero means left across or
+// inline down, even with a page anchor.
+function framePosition(position: AnchorPosition | undefined, axis: 'x' | 'y'): AnchorPosition | undefined {
+  if (!position || position.align) return position;
+  const { relativeTo, offset } = position;
+  if (offset) return { relativeTo, offset: twips(fromTwips(offset) - 1) };
+  if (axis === 'x') return relativeTo === 'page' ? { relativeTo, align: 'left' } : { relativeTo };
+  return relativeTo === 'paragraph' ? { relativeTo } : undefined;
+}
+// Minus one twip cannot be expressed exactly. Keep it negative so it does not turn into an alignment.
+const frameDistance = (offset: number | undefined): number | undefined =>
+  offset === undefined ? undefined : fromTwips(offset + twips(1)) || -1;
+
+// Without an anchor Word 2021 goes by the column across and the margin down (despite [MS-OI29500] 2.1.43).
 const frame = property<ParagraphProps, 'frame'>('frame', ({ attributes: a }): FrameProps => {
   const dropCap = a['w:dropCap'] === 'drop' || a['w:dropCap'] === 'margin' ? a['w:dropCap'] : undefined;
   const width = measure(a['w:w']), height = measure(a['w:h']), lines = integer(a['w:lines']);
   const marginX = measure(a['w:hSpace']), marginY = measure(a['w:vSpace']), wrap = WRAPS.read(a['w:wrap']);
-  const x = readFramePosition(a['w:hAnchor'], a['w:xAlign'], a['w:x'], FRAME_ANCHORS_X, FRAME_ALIGN_X, 'column');
-  const y = readFramePosition(a['w:vAnchor'], a['w:yAlign'], a['w:y'], FRAME_ANCHORS_Y, FRAME_ALIGN_Y, 'paragraph');
-  const inText = a['w:yAlign'] === 'inline' || (!y?.align && !y?.offset && (a['w:vAnchor'] ?? 'margin') === 'margin');
-  const atStart = !x || (x.relativeTo === 'column' && !x.offset && (x.align ?? 'left') === 'left');
-  if (inText && atStart && !dropCap && !width && !height && (wrap ?? 'auto') === 'auto') return { wrap: 'auto' };
+  const across = readFramePosition(a['w:hAnchor'], a['w:xAlign'], a['w:x'], FRAME_ANCHORS_X, FRAME_ALIGN_X, 'column');
+  const down = readFramePosition(a['w:vAnchor'], a['w:yAlign'], a['w:y'], FRAME_ANCHORS_Y, FRAME_ALIGN_Y, 'margin');
+  const x = framePosition(across, 'x'), y = framePosition(down, 'y');
+  const atStart = !x || (x.relativeTo === 'column' && x.offset === undefined && (x.align ?? 'left') === 'left');
+  if (!y && atStart && !dropCap && !width && !height && (wrap ?? 'auto') === 'auto') return { wrap: 'auto' };
   return {
     ...(dropCap && { dropCap }),
     ...(lines !== undefined && { lines }),
-    ...(width !== undefined && { width }),
-    ...(height !== undefined && a['w:hRule'] !== 'auto' && { height: { points: height, rule: HEIGHT_RULES.read(a['w:hRule']) ?? 'atLeast' } }),
+    ...(width && { width }),
+    ...(height && a['w:hRule'] !== 'auto' && { height: { points: height, rule: HEIGHT_RULES.read(a['w:hRule']) ?? 'atLeast' } }),
     ...(x && { x }),
     ...(y && { y }),
     ...(marginX !== undefined && { marginX }),
@@ -187,9 +200,9 @@ const frame = property<ParagraphProps, 'frame'>('frame', ({ attributes: a }): Fr
     'w:wrap': WRAPS.write(wrap),
     'w:hAnchor': x && (FRAME_ANCHORS_X.write(x.relativeTo) ?? 'page'),
     'w:vAnchor': y && (FRAME_ANCHORS_Y.write(y.relativeTo) ?? 'page'),
-    'w:x': toMeasure(x?.offset),
+    'w:x': frameDistance(x?.offset),
     'w:xAlign': FRAME_ALIGN_X.write(x?.align),
-    'w:y': toMeasure(y?.offset),
+    'w:y': frameDistance(y?.offset),
     'w:yAlign': FRAME_ALIGN_Y.write(y?.align),
     'w:hRule': height && HEIGHT_RULES.write(height.rule),
     'w:anchorLock': locked,
@@ -224,7 +237,7 @@ const PARAGRAPH: Codecs<ParagraphProps> = {
   'w:ind': indents,
   'w:contextualSpacing': flag('contextualSpacing'),
   'w:mirrorIndents': flag('mirrorIndents'),
-  'w:suppressOverlap': null,
+  'w:suppressOverlap': flag('suppressOverlap'),
   'w:jc': alignment,
   'w:textDirection': word('frameDirection', TEXT_DIRECTIONS),
   'w:textAlignment': word('verticalAlign', words({ auto: 'auto', top: 'top', center: 'center', baseline: 'baseline', bottom: 'bottom' })),

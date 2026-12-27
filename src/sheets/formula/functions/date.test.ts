@@ -3,14 +3,26 @@ import { type Cases, results } from '../testing.ts';
 
 const check = async (cases: Cases, cells?: Parameters<typeof results>[1]) => expect(await results(cases, cells)).toEqual(cases);
 
+test('DATE allows a small shortfall in the year, month and day', () => check({
+  'YEAR(DATE(1-2E-7,1,1))': 1901, 'YEAR(DATE(1-3E-7,1,1))': 1900,
+  'MONTH(DATE(2000,8-2E-7,1))': 8, 'DAY(DATE(2000,8,12-3E-7))': 11,
+  'DAY(DATE(2000,8,-1E-7))': 31, 'DAY(DATE(2000,8,-2E-7))': 30,
+}));
+
 test('days', () => check({
   'DATE(2024,2,30)': 45352, 'DATE(108,1,2)': 39449, 'DATE(2008,-3,2)': 39327, 'DATE(1900,2,29)': 60, 'DATE(10000,1,1)': '#NUM!', 'YEAR(60)': 1900, 'MONTH(60)': 2, 'DAY(60)': 29, 'YEAR(2958465.9)': 9999, 'YEAR(2958466)': '#NUM!', 'DAY(0)': 0, 'MONTH(0)': 1, 'YEAR(-1)': '#NUM!',
   'WEEKDAY(39492)': 5, 'WEEKDAY(39492,2)': 4, 'WEEKDAY(39492,3)': 3, 'WEEKDAY(39492,17)': 5, 'WEEKDAY(39492,9)': '#NUM!', 'WEEKNUM(40977)': 10, 'WEEKNUM(40977,2)': 11, 'ISOWEEKNUM(40977)': 10, 'WEEKNUM(DATE(2021,1,1),21)': 53,
   'DATEVALUE("22-AUG-2011")': 40777, 'DATEVALUE("2011/02/23")': 40597, 'DATEVALUE("x")': '#VALUE!', 'EASTERSUNDAY(2024)': 45382,
 }));
 
+test('working days check the weekend and impossible dates before other invalid arguments', () => check({
+  'NETWORKDAYS.INTL("x",10,0)': '#NUM!', 'NETWORKDAYS.INTL(,10,0)': '#NUM!', 'NETWORKDAYS.INTL(,10,1)': '#N/A',
+  'WORKDAY(0,-1,{"bad"})': '#NUM!', 'WORKDAY(1,-1,{"bad"})': '#VALUE!', 'WORKDAY(2958464,2,{"bad"})': '#NUM!',
+}));
+
 test('times', () => check({
   'TIME(12,0,0)': 0.5, 'TIME(27,0,0)': 0.125, 'TIME(0,750,0)': 0.520833333333333333, 'TIMEVALUE("2:24 AM")': 0.1, 'TIMEVALUE("22-Aug-2011 6:35 AM")': 0.274305555555555555, 'HOUR(0.75)': 18, 'MINUTE(0.1)': 24, 'SECOND("4:48:18 PM")': 18,
+  'TIMEVALUE("0:65")': 65 / 1440, 'TIMEVALUE("0:240")': 4 / 24, 'TIMEVALUE("25:65")': '#VALUE!',
   'HOUR(0.9999999)': 0,
 }));
 
@@ -18,6 +30,38 @@ test('from one day to another', () => check({
   'DAYS("3/15/21","2/1/21")': 42, 'DAYS360("1/30/2011","2/1/2011")': 1, 'DAYS360("1/1/2011","12/31/2011")': 360, 'DAYS360("1/1/2011","12/31/2011",TRUE)': 359, 'DATEDIF("1/1/2001","1/1/2003","Y")': 2, 'DATEDIF("6/1/2001","8/15/2002","D")': 440,
   'DATEDIF("6/1/2001","8/15/2002","YD")': 75, 'DATEDIF("6/1/2001","8/15/2002","MD")': 14, 'DATEDIF(2,1,"D")': '#NUM!', 'EDATE("1/31/2011",1)': 40602, 'EOMONTH("1/1/2011",-3)': 40482,
   'YEARFRAC("1/1/2012","7/30/2012")': 0.58055555555555555, 'YEARFRAC("1/1/2012","7/30/2012",1)': 0.57650273224043716, 'YEARFRAC("1/1/2012","7/30/2012",3)': 0.57808219178082192,
+}));
+
+test('DATEDIF YD counts whole months from the start and borrows days from the end', () => check({
+  'DATEDIF(DATE(2012,2,29),DATE(2013,3,1),"yd")': 0,
+  'DATEDIF(DATE(2011,2,28),DATE(2012,3,1),"YD")': 2,
+  'DATEDIF(DATE(2011,1,1),DATE(2012,3,1),"YD")': 59,
+  'DATEDIF(DATE(2011,3,1),DATE(2012,2,29),"YD")': 365,
+  'DATEDIF(DATE(1988,6,22),DATE(2012,5,11),"YD")': 323,
+  'DATEDIF(60,426,"YD")': 0,
+  'DATEDIF(DATE(2099,6,16),DATE(2100,3,16),"YD")': 274,
+  'DATEDIF(DATE(2100,1,1),DATE(2100,3,1),"YD")': 59,
+}));
+
+test('DAYS360 starts at the end of February 1900 on day 60, YEARFRAC on day 59', () => check({
+  'DAYS360(59,61)': 3, 'DAYS360(60,61)': 1, 'DAYS360(60,61,TRUE)': 2,
+  'YEARFRAC(59,61)': 1 / 360, 'YEARFRAC(60,61)': 2 / 360, 'YEARFRAC(59,60)': -1 / 360,
+}));
+
+test('a date outside the calendar is invalid even if the answer would fit', () => check({
+  'EDATE(31,-1)': '#NUM!', 'EOMONTH(1,-1)': '#NUM!', 'EDATE(-0.2,1)': '#NUM!',
+  'EDATE(2958466,-1)': '#NUM!', 'EOMONTH(2958466,-1)': '#NUM!', 'YEARFRAC(1,2958466,2)': '#NUM!',
+  'DATEDIF(1,2958466,"D")': '#NUM!', 'WORKDAY(2958466,-12)': '#NUM!', 'WORKDAY.INTL(2958466,0)': '#NUM!',
+}));
+
+test('zero working days leaves the date alone without looking at weekends or holidays', () => check({
+  'WORKDAY(44000,0,{"a"})': 44000, 'WORKDAY.INTL(44000,0,0)': 44000,
+}));
+
+test('NETWORKDAYS.INTL checks a holiday given by itself against Saturday and Sunday', () => check({
+  'NETWORKDAYS.INTL(44002,44002,11,44002)': 1, 'NETWORKDAYS.INTL(44002,44002,11,{44002})': 0,
+  'NETWORKDAYS.INTL(44004,44004,2,44004)': -1, 'NETWORKDAYS.INTL(44004,44004,2,{44004})': 0,
+  'NETWORKDAYS(1,45000,"8000000000")': '#NUM!', 'WORKDAY(15,1,"")': '#VALUE!',
 }));
 
 test('working days', () => check({
@@ -43,5 +87,14 @@ test('working days a long way off, with holidays in a row and at weekends', asyn
 
 test('days from 1904', async () => {
   const cases: Cases = { 'DATE(1904,1,1)': 0, 'DATE(2024,1,1)': 43830, 'YEAR(0)': 1904, 'WEEKDAY(0)': 6, 'DATEVALUE("1/1/1904")': 0, 'DATE(1903,1,1)': '#NUM!', 'YEAR("1/1/2024")': 2024 };
+  expect(await results(cases, {}, { calculation: { date1904: true } })).toEqual(cases);
+});
+
+test('Excel applies the 1904 offset to month ends, coupon dates and the limits of the calendar', async () => {
+  const cases: Cases = {
+    'EDATE(0,-48)': -1461, 'EOMONTH(0,-1)': -1, 'COUPPCD(0,450,1)': -281, 'COUPNUM(0,450,1)': 2,
+    'YEAR(2957003)': 9999, 'YEAR(2957004)': '#NUM!', 'YEARFRAC(0,59)': 59 / 360, 'YEARFRAC(0,2955542)': '#NUM!',
+    'YEARFRAC(0,2955542,2)': 2955542 / 360, 'WORKDAY(2955542,0)': '#NUM!', 'WORKDAY(2955542,-1)': 2955540,
+  };
   expect(await results(cases, {}, { calculation: { date1904: true } })).toEqual(cases);
 });

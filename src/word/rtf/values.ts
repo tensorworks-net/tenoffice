@@ -10,6 +10,12 @@ import type { Side, WriteContext } from './context.ts';
 export const AUTO: Color = { auto: true };
 export const isAuto = (color: Color | undefined): boolean => !color || 'auto' in color;
 
+// Control words for characters in both stories and document variables.
+export const CHARACTERS: Readonly<Record<string, string>> = {
+  tab: '\t', page: '\f', column: '\x0e', emdash: '—', endash: '–', emspace: '\u2003', enspace: '\u2002', qmspace: '\u2005', bullet: '•',
+  lquote: '‘', rquote: '’', ldblquote: '“', rdblquote: '”', zwbo: '\u200b', zwnbo: '\u2060', zwj: '\u200d', zwnj: '\u200c', ltrmark: '\u200e', rtlmark: '\u200f',
+};
+
 // ---- places ----
 
 // Of a frame or a table: left and so on, or how far from there. The last that is said counts.

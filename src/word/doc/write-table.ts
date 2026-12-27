@@ -5,6 +5,7 @@ import type { BorderLine, Shading } from '../../core/text/properties.ts';
 import type { CellMargins, CellProps, RowProps, Table, TableProps, TableRow, TableWidth } from '../model.ts';
 import { resolveTable, type Place as Around, type ResolvedTable } from '../resolve/index.ts';
 import { mergeTable } from '../resolve/merge.ts';
+import { withShortRows } from '../table-rows.ts';
 import { Bytes } from './bytes.ts';
 import type { WriteContext } from './context.ts';
 import type { Story as StoryName } from './fib.ts';
@@ -17,7 +18,7 @@ import type { TextWriter } from './write-text.ts';
 
 // In a cell zeros say nothing, so this is how there is no line.
 const NO_LINE = Array<number>(8).fill(255);
-const MOST_CELLS = 63, MOST_COLUMNS = 1000, TWIPS = 20, LEAST_WIDTH = 10;
+const MOST_COLUMNS = 1000, TWIPS = 20, LEAST_WIDTH = 10;
 const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
 const SIDES = [['top', 1], ['start', 2], ['bottom', 4], ['end', 8], ['diagonalDown', 16], ['diagonalUp', 32]] as const;
 const MERGES = { continue: 1, start: 3 } as const, ALIGNS = { top: 0, center: 1, bottom: 2, justify: 0 } as const;
@@ -26,7 +27,9 @@ const FIT_TEXT = 0x1000, NO_WRAP = 0x2000, HIDE_MARK = 0x4000;
 const SHADINGS = [0xd612, 0xd616, 0xd60c], OWN_SHADINGS = [0xd670, 0xd671, 0xd672], CELLS_OF_SHADING = 22;
 const NO_SHADING = [...Array<number>(8).fill(255), 0, 0]; // it is as the style has it
 
-export function writeTable(writer: TextWriter, name: StoryName, source: Table, depth: number, around?: Around): void {
+export function writeTable(writer: TextWriter, name: StoryName, given: Table, depth: number, around?: Around): void {
+  const source = withShortRows(given);
+  if (source !== given) writer.context.lost('More than 63 cells on one row');
   const { document } = writer, isInner = depth > 1, resolved = resolveTable(document, source, around);
   // Since Word 2013 a table is placed by its edge, and here by the text in its first cell.
   const inset = insetOf(resolved.props, resolved.rows[0]?.cells[0]?.props, isInner), isByEdge = !isInner && Number(document.settings.compatibility.compatibilityMode ?? 12) >= 15;
@@ -36,16 +39,15 @@ export function writeTable(writer: TextWriter, name: StoryName, source: Table, d
   const { room } = writer, columns = widthsOf(source, room);
   const table: Table = { ...source, columns, props: { ...(cellMargins && { cellMargins }), ...source.props, ...(indent && { indent }) } };
   table.rows.forEach((row, r) => {
-    const cells = row.cells.slice(0, MOST_CELLS), story = writer.stories[name];
+    const { cells } = row, story = writer.stories[name];
     if (!cells.length) return;
-    if (cells.length < row.cells.length) writer.context.lost(`Cells after the ${MOST_CELLS}rd of a row`);
     let column = row.props.columnsBefore ?? 0;
     cells.forEach(({ props: { span = 1 }, content }, c) => {
       writer.room = sum(columns.slice(column, column += span));
       writer.write(name, content, depth, () => (isInner ? { mark: '\r', more: { isInnerCell: true } } : { mark: '\x07', more: {} }), resolved.rows[r]!.cells[c]!.place);
     });
     writer.room = room;
-    const { inserted, deleted } = row.props, prls = rowPrls(writer, table, { ...row, cells }, resolved, r, indent - inset);
+    const { inserted, deleted } = row.props, prls = rowPrls(writer, table, row, resolved, r, indent - inset);
     story.put(isInner ? '\r' : '\x07', writer.look({ ...(inserted && { inserted }), ...(deleted && { deleted }) }));
     writer.endParagraph(story, {}, { inTable: true, depth, ...(isInner ? { isInnerCell: true, isInnerRowEnd: true } : { isRowEnd: true }) }, prls.plain, prls.styled);
   });

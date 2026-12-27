@@ -35,6 +35,20 @@ test('a new presentation comes back as it was, from a package and from one XML f
 
 const BOX = { x: 50, y: 50, width: 400, height: 300 };
 
+test('the generic Impress media type distinguishes an embedded sound from a movie on conversion to PowerPoint', async () => {
+  const type = 'application/vnd.sun.star.media', sound = 'Chime.WAV', movie = 'Clip.AVI';
+  const picture = (id: string, media: string, kind: 'audio' | 'video'): Drawing =>
+    ({ type: 'picture', id, frame: BOX, image: { type: 'image' }, media: { kind, media } });
+  const media = { [sound]: { type, data: Uint8Array.of(1) }, [movie]: { type, data: Uint8Array.of(2) } };
+  const document = await again({ ...withSlide({ shapes: [picture('2', sound, 'audio'), picture('3', movie, 'video')] }), media });
+  for (const doc of [document, await pptx.read!(await pptx.write!(document))]) {
+    const [audio, video] = doc.slides[0]!.shapes;
+    expect(audio).toMatchObject({ media: { kind: 'audio' } });
+    expect(video).toMatchObject({ media: { kind: 'video' } });
+    expect(Object.values(doc.media).map((file) => file.type).sort()).toEqual(['audio/wav', 'video/x-msvideo']);
+  }
+});
+
 test('what only the end of a paragraph has does not come to its text', async () => {
   const mark: CharacterProps = { baseline: 0.5, highlight: { rgb: 'FFFF00' }, bold: true }, raised = { baseline: 0.5 };
   const shape: Drawing = { type: 'shape', id: '1', textBox: true, frame: BOX, text: richText([{ ...paragraph([run('Test'), run('up', raised)]), mark }]) };

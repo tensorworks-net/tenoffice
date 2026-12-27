@@ -30,6 +30,11 @@ export function typeOf(data: Uint8Array, name = '', said = ''): string {
   const found = SIGNATURES.find(([, at, bytes]) => data.length > at + bytes.length && [...bytes].every((byte, i) => data[at + i] === byte.charCodeAt(0)));
   if (found) return found[0];
   if (/^\s*(<\?xml|<!DOCTYPE svg|<svg|<!--)/i.test(String.fromCharCode(...data.subarray(0, 64))) && /<svg\b/.test(new TextDecoder().decode(data.subarray(0, 4096)))) return 'image/svg+xml';
+  // Older Impress manifests give sounds and movies the same plug-in type.
+  if (said === 'application/vnd.sun.star.media') {
+    const type = entryOf(TYPES, extensionOf(name));
+    return type && /^(audio|video)\//.test(type) ? type : said;
+  }
   return said && !said.startsWith('application/x-openoffice') ? said : entryOf(TYPES, extensionOf(name)) ?? 'application/octet-stream';
 }
 

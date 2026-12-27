@@ -105,17 +105,23 @@ export function layoutText(
   let paragraphs = environment.paragraphs?.(text,
     { ...owner, box: room, ...(wraps && line !== undefined && { width: line }), ...(environment.colors && { colors: environment.colors }) });
   if (!paragraphs?.length) return undefined;
-  if (fit.scale !== 1 || fit.spacing !== 1) paragraphs = paragraphs.map((paragraph) => shrink(paragraph, fit));
+  if (fit.scale !== 1 || fit.spacing !== 1) {
+    const powerPoint = environment.powerPointFit === true && !fit.isTheirs;
+    paragraphs = paragraphs.map((paragraph) => shrink(paragraph, fit, powerPoint));
+  }
   if (!wraps) paragraphs = paragraphs.map(({ paragraph, ...space }) => ({ ...space, paragraph: { ...paragraph, wrap: false } }));
 
-  const lay = (align = ANCHORS[body.anchor ?? '']): BlockLayout => layoutBlock(paragraphs!, {
-    fonts: environment.fonts, width: Math.max(1, width), ...(height !== undefined && { height }), ...(align && { align }), ...(body.spaceFirstLast && { spaceAround: true }),
+  // In both text boxes and table cells PowerPoint 2021 treats the two vertical justification modes as bottom.
+  const anchor = ANCHORS[body.anchor ?? ''];
+  const align = anchor === 'justify' && paragraphs[0]!.paragraph.compatibility?.lineHeight === 'slides' ? 'bottom' : anchor;
+  const lay = (where = align): BlockLayout => layoutBlock(paragraphs!, {
+    fonts: environment.fonts, width: Math.max(1, width), ...(height !== undefined && { height }), ...(where && { align: where }), ...(body.spaceFirstLast && { spaceAround: true }),
     ...(direction && { direction }), ...(columns > 1 && { columns: { count: columns, gap: columnGap, ...(body.columnsRtl && { rtl: true }) } }),
   });
   let block = lay();
   // Where they shrink a text that ends with empty paragraphs, those hang out of the shape.
   if (body.fit?.type === 'text' && body.fit.isOpen && height !== undefined && !block.transform && block.height > height) {
-    const by = Math.min(block.height - lettersHeight(block), block.height - height) * (body.anchor === 'bottom' ? 1 : body.anchor === 'center' ? 0.5 : 0);
+    const by = Math.min(block.height - lettersHeight(block), block.height - height) * (align === 'bottom' ? 1 : align === 'center' ? 0.5 : 0);
     if (by > 0) block = { ...block, parts: block.parts.map((part) => ({ ...part, y: part.y + by })) };
   }
   // Of a text that is cut off one sees the beginning, wherever it is anchored, and only lines that are there as a whole.
@@ -209,8 +215,11 @@ const withoutLines = (items: Scene): Item[] => items.map((item) => {
 
 // ---- fitting text into a shape ----
 
-function shrink({ paragraph, before, after }: BlockParagraph, fit: Fit): BlockParagraph {
-  const { scale, spacing: share, isTheirs } = fit, sized = (size: number): number => (isTheirs ? Math.max(1, Math.round(size * scale)) : size * scale);
+function shrink({ paragraph, before, after }: BlockParagraph, fit: Fit, powerPoint: boolean): BlockParagraph {
+  // PowerPoint changes the font in whole points. Only relative spacing follows the smaller letters.
+  const { scale, spacing: share, isTheirs } = fit, points = powerPoint ? 1 : scale;
+  const round = isTheirs || (powerPoint && scale !== 1);
+  const sized = (size: number): number => (round ? Math.max(1, Math.round(size * scale)) : size * scale);
   const styles = new Map<TextStyle, TextStyle>();
   const style = (own: TextStyle): TextStyle => {
     let smaller = styles.get(own);
@@ -219,7 +228,7 @@ function shrink({ paragraph, before, after }: BlockParagraph, fit: Fit): BlockPa
       styles.set(own, smaller = {
         ...own, size: sized(own.size),
         ...(sizeComplex !== undefined && { sizeComplex: sized(sizeComplex) }), ...(shift && { shift: { ...shift, raise: shift.raise * scale } }),
-        ...(stroke && { stroke: { ...stroke, width: stroke.width * scale } }), ...(spacing && { spacing: spacing * scale }),
+        ...(stroke && { stroke: { ...stroke, width: stroke.width * scale } }), ...(spacing && { spacing: spacing * points }),
       });
     }
     return smaller;
@@ -241,14 +250,14 @@ function shrink({ paragraph, before, after }: BlockParagraph, fit: Fit): BlockPa
         ...label, style: style(label.style),
         ...(label.width !== undefined && { width: label.width * scale }), ...(label.height !== undefined && { height: label.height * scale }),
       } }),
-      lineSpacing: closer(lineSpacing, fit),
+      lineSpacing: closer(lineSpacing, points, share),
     },
-    ...(before !== undefined && { before: smallerSpace(before, isTheirs ? share : scale) }),
-    ...(after !== undefined && { after: smallerSpace(after, isTheirs ? share : scale) }),
+    ...(before !== undefined && { before: smallerSpace(before, isTheirs ? share : points) }),
+    ...(after !== undefined && { after: smallerSpace(after, isTheirs ? share : points) }),
   };
 }
 
-const closer = (spacing: LineSpacing | undefined, { scale, spacing: share }: Fit): LineSpacing => {
+const closer = (spacing: LineSpacing | undefined, scale: number, share: number): LineSpacing => {
   if (spacing && 'exactly' in spacing) return { exactly: spacing.exactly * scale };
   if (spacing && 'atLeast' in spacing) return { atLeast: spacing.atLeast * scale };
   return { multiple: Math.max(0.1, (spacing?.multiple ?? 1) - (1 - share)) };

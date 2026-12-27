@@ -6,8 +6,8 @@ the sheets of the corpus.
 
 ## What Excel itself says
 
-Workbooks embedded in documents have a picture beside them that Excel painted, and old files have one as their thumbnail. These, the
-heights and widths that Excel saved, and the scales it saved for sheets fitted to a page are the only measures here that come from Excel.
+Workbooks embedded in documents have a picture beside them that Excel painted, and old files have one as their thumbnail. We also
+compare against PDFs printed by Excel 2021, and measure row heights and column widths directly in generated workbooks.
 
 - 16 pictures of embedded sheets and 10 thumbnails were looked at beside ours: cells, borders, wrapping, tables, filter buttons, notes and
   icons are nearly the same
@@ -50,6 +50,8 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
   in xlsx cut to whole pixels if they were not set by hand (16 pt are 15.75). The comparison uses these too
 - **Where a sheet begins on paper.** Excel puts it 5.5 dots to the right of the margin and 4.5 below it, however large it is printed, and 3.2 dots before the middle
   if it is centered. It keeps 10 dots of each page free for the lines at the edges: that follows from the scales it saved in 1,733 sheets fitted to one page
+- **Fitting to page height** needs one more dot than fixed zoom. In Excel 2021, 490 rows of 12.75 pt on Letter with one-inch
+  margins fit at 11 % fixed, but fit-to-page picks 10 %. Reducing the bottom margin by one dot changes that to 11 %
 - **Letters on paper** take whole dots each, in a size of whole dots: a line of Arial 10 is 0.7 % shorter than its letters are. Lines may so end at another word than
   on the screen, in Excel as here (`print/in-dots.ts`). The outline of a printed grid and the lines of printed headings are 8 dots thick in every size
 - **A font of the theme** (`scheme`) is the one that the theme has for Latin letters, whatever name stands beside it: files from Japan and China name one of theirs. Asked with eight fonts, in cells and as the default font
@@ -57,8 +59,25 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - [x] What Excel prints of a sheet ends with the cell that a drawing touches, with its outline and its shadow too, also if it ends just where that cell begins (10 files). A print area of all
   256 columns of an .xls is the whole sheet, of which what is used is printed; a chosen area prints its empty pages (7 files)
 - [x] Rows are measured with the cells in hidden columns, as wide as these would be, and get a pixel for a border that the row itself says is thick (`thickTop`, `thickBot`), whatever its cells have (5 files).
-- [ ] The letters of a column count in Excel for the height of rows that have no cell in it (9 small files; `blaw272gradesSTUDENT.xls` gains 47 points), but done so everywhere seven real workbooks get worse
-  (`000040.xls`, `HREF%20website.xls`, `0388-xls.xls`, `Simulateur.XLS`), 89.5 → 88.9 over all. It is on the branch `open/sheets-column-letters`: find out what is different in those first
+- [x] Excel counts a column's font where neither the row nor a cell overrides it. A single column with a larger
+  font also raises missing rows in .xls. A sheet formatted all the way across can use a smaller font than Normal.
+  Checked with 42 generated .xls, .xlsb and .xlsx files. In `blaw272gradesSTUDENT.xls` all 1,025 words are on the right lines.
+- [x] Latin letters in Batang, Dotum, Gulim and MS PGothic at 8 to 12 pt, regular, measured with Excel AutoFit
+  (`tools/office/letters.ps1`). These widths affect which lines fit on screen. `kluwer.xls` now prints 39 pages as in Excel.
+- [x] When Calibri is missing, use Excel's measurements for regular ASCII text at 8 to 12 pt for wrapping.
+  The score for `0896-xlsx.xlsx` rose from 72.2 to 94.7. Using measured widths for Arial made three files worse,
+  so Arial still uses the font provider's widths.
+- [x] With a seven-pixel digit, Excel AutoFit needs at least seven extra pixels, and for long lines four plus
+  one per 28 pixels of text, rounded up. `tools/office/letters.ps1 -CheckWrap` checks both sides of 140 breaks
+  across five sizes of Calibri with letters, spaces and digits.
+  In `0492-xlsx.xlsx` the extra line in row 458 now gives 44 pages instead of 40, with all 9,538 words on the right line.
+- [x] A merged range extends the printed area to its last visible cell even when empty or outside the other cells.
+  Checked in Excel 2021 with 72 workbooks, with and without grid lines. Whole rows and columns still go by their contents.
+- [x] Whole-row fills and borders print through stored cells in each block of 16 rows, except where a cell
+  overrides the row format. Moving the last formatted cell from row 32 to 33 in an Excel 2021 test changed
+  seven pages to three. This accounts for the last four pages of `SuggestedList.xls` and six in `7_gradebook_xls.xls`.
+- [x] In right-to-left sheets Excel determines how far the text reaches before mirroring a page. Checked across
+  80 combinations of alignment and text length. `viewsettings_import_biff12_12.xlsb` now prints 39 pages.
 - **Columns wider than a page** are printed as wide as the page. Text in them is aligned and broken there, and goes on over the next pages if nothing is beside it. To fit a sheet, all columns get smaller until the widest has room
 - **Empty pages** are printed between others, but not after the last that has something on it: a fill, a border, a space or a formula is something
 - **Beside text on paper** there is a quarter of a digit of the font of the cell, not of the default font. Lines that are broken may be 3 dots longer than others have room
@@ -127,6 +146,12 @@ footer shrink with it.
 - [x] Sheets from right to left; columns twice as wide while formulas are shown
 - [x] Zoom: scenes are in points of the sheet, and `pixel` keeps lines sharp at any size of a pixel
 - [x] Rows that are hidden unless the sheet says otherwise (`zeroHeight`), from xlsx, xlsb and xls
+- [x] When hiding rows to the end, use `zeroHeight` only if it saves row records. Rows with cells stay hidden,
+  including a single value on the last row. The XLS writer counts only the rows and columns that fit.
+- [~] For blank rows that must be named above a hidden stretch, keep the saved default height where a column font
+  could change it. This can differ from a height measured on another screen. Without a saved default the column font
+  may still make these rows taller. Empty rows represented by `zeroHeight` lose individual heights and thick border
+  flags when shown again.
 
 ## Cells (`cells.ts`, `matrix.ts`, `cell-*.ts`, `place.ts`, `line.ts`, `block.ts`, `stacked.ts`)
 
@@ -181,6 +206,8 @@ footer shrink with it.
 - [x] Notes that always show, and any note on demand, with the line to its cell
 - [x] The picture behind a sheet
 - [x] Pictures, shapes, charts and groups by all three kinds of anchors, turned ones; painted once while nothing about them changes
+- [x] Printed offsets inside cells follow their rows and columns. Absolute positions and explicit widths and heights stay in points.
+  Measured in 24 generated Excel 2021 PDFs, for six default fonts and sizes in both xlsx and xlsb
 - [x] Charts with the values that are in the cells now, without hidden rows; names, several ranges, titles and labels out of cells
 - [~] Charts of other workbooks and of formulas that are not plain ranges keep the values of the file
 - [x] Shapes that show the text of a cell: what it is now, as it is formatted there

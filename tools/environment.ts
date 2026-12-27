@@ -8,7 +8,7 @@ import type { Fonts } from '../src/core/fonts/fonts.ts';
 import type { Context, PaintOptions } from '../src/core/paint/canvas.ts';
 import type { NewCanvas } from '../src/core/paint/canvas/layer.ts';
 import type { DecodeImage } from '../src/core/paint/images.ts';
-import { index, labFonts, root } from './lab-fonts.ts';
+import { index, labFonts, officeFonts, root } from './lab-fonts.ts';
 
 process.env.DISABLE_SYSTEM_FONTS_LOAD = '1';  // before the package is loaded
 const { createCanvas, GlobalFonts, loadImage } = await import('@napi-rs/canvas');
@@ -22,7 +22,8 @@ for (const [family, { faces }] of Object.entries(index.families)) {
 }
 
 // With the measures of Office's fonts where it is Word's own pages that ours are compared with.
-export const fonts: FileFonts = labFonts(process.env.AGAINST ? { likeOffice: true, lineMeasures: 'windows', fallbacks: [] } : {});
+export const fonts: FileFonts = process.env.AGAINST === 'office' ? officeFonts() :
+  labFonts(process.env.AGAINST ? { likeOffice: true, lineMeasures: 'windows', fallbacks: [] } : {});
 
 // The same with what a document says about its fonts. Those in its file are loaded, as a page has to do it, too.
 // DOCUMENT_FONTS=no goes without, to see what that brings.

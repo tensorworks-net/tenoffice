@@ -225,6 +225,14 @@ test('the text of a shape that is only moved is not laid out again', () => {
   expect(asked).toHaveLength(5);
 });
 
+test('PowerPoint places both justified and distributed text at the bottom of a shape or cell', () => {
+  const text = richText('one\ntwo');
+  const at = (anchor: TextBody['anchor']) => textLayout(shape({ text, body: { anchor } }), environment)!.block.parts.map(({ y }) => y);
+  expect(at('bottom')[0]).toBeGreaterThan(0);
+  expect(at('justify')).toEqual(at('bottom'));
+  expect(at('distribute')).toEqual(at('bottom'));
+});
+
 test('the text of a cell stands where it would in a shape of that height', () => {
   for (const anchor of ['top', 'center', 'bottom', 'justify'] as const) for (const height of [8, 60]) {
     const body: TextBody = { anchor, insetLeft: 5, insetTop: 4, insetBottom: 1 }, room = { width: 60, height, matrix: translation(7, 9) }, owner = { drawing: table(), defaults: {} }, text = richText('one two three four');

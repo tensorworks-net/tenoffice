@@ -10,7 +10,8 @@ export function toNumber(value: Value, date1904 = false): number | CellError {
     case 'number': return value;
     case 'boolean': return value ? 1 : 0;
     case 'string': {
-      if (value.length > LONGEST_NUMBER) return VALUE;
+      // Excel accepts ordinary spaces around numbers but rejects tabs, line breaks and nonbreaking spaces.
+      if (value.length > LONGEST_NUMBER || /[^\S ]/.test(value)) return VALUE;
       const found = readNumber(value, date1904);
       // ' 10 ' computes as 10, but ' 1/2/2024 ' does not as a date.
       return !found || (isDateFormat(found.format) && value !== value.trim()) ? VALUE : found.value;
@@ -56,7 +57,9 @@ const exponentOf = (value: number): number => {
 // As it is joined to text: up to 20 digits are written out, beyond that it takes an exponent.
 export function numberText(value: number): string {
   if (Number.isInteger(value) && Math.abs(value) < 1e15) return String(value === 0 ? 0 : value);
-  const [digits, power] = value.toExponential(14).split('e') as [string, string];
+  // Excel reserves one more place for the exponent starting at 99 in either direction.
+  const magnitude = Math.abs(value);
+  const [digits, power] = value.toExponential(magnitude >= 1e99 || magnitude < 1e-98 ? 13 : 14).split('e') as [string, string];
   const mantissa = digits.includes('.') ? digits.replace(/(?:\.|(?<![.0]))0+$/, '') : digits;
   const exponent = Number(power);
   const kept = mantissa.replace(/[-.]/g, ''), count = kept.length;
@@ -77,11 +80,21 @@ function compareNumbers(a: number, b: number): number {
 
 const collator = new Intl.Collator('en', { sensitivity: 'accent' });
 const SIMPLE = /^[a-z0-9 ]*$/i;
+const mark = (character: string | undefined): number => character === '-' ? 2 : character === "'" ? 1 : 0;
 
 export const sameText = (a: string, b: string): boolean => a === b || (a.length === b.length && a.toLowerCase() === b.toLowerCase());
 export function compareText(a: string, b: string): number {
   if (sameText(a, b)) return 0;
   if (SIMPLE.test(a) && SIMPLE.test(b)) return a.toLowerCase() < b.toLowerCase() ? -1 : 1;
+  // Excel compares words first. Apostrophes and hyphens break ties, starting with the earliest mark.
+  if (/['-]/.test(a) || /['-]/.test(b)) {
+    const order = collator.compare(a.replaceAll(/['-]/g, ''), b.replaceAll(/['-]/g, ''));
+    if (order) return order;
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const difference = mark(a[i]) - mark(b[i]);
+      if (difference) return Math.sign(difference);
+    }
+  }
   return collator.compare(a, b) || (a < b ? -1 : 1);
 }
 

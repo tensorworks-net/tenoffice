@@ -2,12 +2,14 @@
 import { fromTwips } from '../../core/units.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Controls, ControlStart, Table } from '../model.ts';
+import { withShortRows } from '../table-rows.ts';
 import type { WriteContext } from './context.ts';
 import { writeControl } from './controls.ts';
 import { writeCellProps, writeRowProps, writeTableProps } from './table-props.ts';
 import type { TextWriter } from './write-text.ts';
 
-export function writeTable({ props, columns, rows }: Table, writer: TextWriter): XmlElement | undefined {
+export function writeTable(table: Table, writer: TextWriter): XmlElement | undefined {
+  const { props, columns, rows } = withShortRows(table);
   const { context } = writer, filled = rows.filter(({ cells }) => cells.length);
   if (!filled.length) return undefined;
   return xml('w:tbl', null,

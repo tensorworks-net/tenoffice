@@ -7,7 +7,7 @@ import { C } from '../../core/ole/chart/records.ts';
 import { readCfb, writeCfb, type CfbStream } from '../../core/package/cfb.ts';
 import { calculate } from '../formula/index.ts';
 import { createWorkbook, type NewSheet, type NewWorkbook } from '../index.ts';
-import type { ConditionalRule, FilterColumn, Sheet, Workbook } from '../model.ts';
+import type { AutoFilter, ConditionalRule, FilterColumn, Sheet, Workbook } from '../model.ts';
 import { xls } from './index.ts';
 
 const ROWS = [['Name', 'Count', 'Price'], ['a', 1, 2.5], ['b', 3, 4]];
@@ -23,6 +23,18 @@ async function recordsOf(workbook: Workbook, type: number): Promise<string[]> {
 }
 const again = async (workbook: Workbook): Promise<Sheet> => (await xls.read!(await xls.write!(workbook))).sheets[0]!;
 const withRule = (rule: object): Workbook => book({ conditions: [{ ranges: 'B2:B3', rule: rule as ConditionalRule }] });
+
+test('chart sheets default to landscape and keep an explicit portrait setting', async () => {
+  const workbook = createWorkbook({ sheets: [
+    { name: 'Data', rows: ROWS },
+    { name: 'Default', type: 'chartsheet' },
+    { name: 'Portrait', type: 'chartsheet', page: { landscape: false } },
+    { name: 'Landscape', type: 'chartsheet', page: { landscape: true } },
+  ] });
+  const { sheets } = await xls.read!(await xls.write!(workbook));
+  expect(sheets.map(({ page }) => page?.landscape)).toEqual([undefined, true, false, true]);
+  expect((await recordsOf(workbook, RECORD.Setup)).map((setup) => setup.slice(20, 24))).toEqual(['0200', '0000', '0200', '0000']);
+});
 
 const BAR = { type: 'bar', color: { rgb: '4472C4' }, min: { type: 'min' }, max: { type: 'max' } };
 test('the bit of a bar for its value says that it is hidden', async () => {
@@ -94,12 +106,30 @@ test('a button of a filter that is hidden is there, and hidden', async () => {
   const workbook = filtered({ type: 'none', hiddenButton: true });
   expect(await recordsOf(workbook, RECORD.Obj)).toHaveLength(3);
   expect((await recordsOf(workbook, RECORD.MsoDrawing)).map((art) => /bf03(\w{8})/.exec(art)![1])).toEqual(['00000100', '02000300', '00000100']);
-  // So it is found in a file of Excel, which says it nowhere else: here the record of the filter becomes one that nobody knows.
-  const { entries, ...file } = readCfb(await xls.write!(workbook)), streams = [...entries].map(([name, entry]) => [name, (entry as CfbStream).read()] as const);
-  const data = streams.find(([name]) => name === 'Workbook')![1], at = Buffer.from(data).indexOf(Buffer.from([0x7e, 8, 60, 0]));
-  expect(at).toBeGreaterThan(0);
-  data[at] = 0xf0;
-  expect((await xls.read!(writeCfb({ ...file, entries: streams }))).sheets[0]!.filter!.columns).toEqual({ 1: { type: 'none', hiddenButton: true } });
+  expect(await recordsOf(workbook, RECORD.AutoFilter)).toEqual([]);
+  expect(await recordsOf(workbook, RECORD.AutoFilter12)).toEqual([]);
+  expect((await again(workbook)).filter!.columns).toEqual({ 1: { type: 'none', hiddenButton: true } });
+});
+
+test('a manually hidden row and filter buttons alone leave the sheet unfiltered', async () => {
+  const hidden = (column: FilterColumn): Workbook => {
+    const workbook = filtered(column), sheet = workbook.sheets[0]!;
+    return { ...workbook, sheets: [{ ...sheet, grid: sheet.grid.edited({ rows: { hidden: true }, at: 2, count: 1 }) }] };
+  };
+  for (const hiddenButton of [false, true]) {
+    const workbook = hidden({ type: 'none', hiddenButton });
+    expect(await recordsOf(workbook, RECORD.FilterMode)).toEqual([]);
+    expect((await again(workbook)).grid.row(2)?.hidden).toBe(true);
+  }
+  expect(await recordsOf(hidden({ type: 'values', values: ['1'], hiddenButton: true }), RECORD.FilterMode)).toEqual(['']);
+});
+
+test('a table can hide a filter button without putting a filter on its field', async () => {
+  const workbook = book({ rows: [{ table: 'Sales', columns: ['Name', 'Count'], rows: [['a', 1], ['b', 3]] }] });
+  const sheet = workbook.sheets[0]!, filter: AutoFilter = { range: 'A1:B3', columns: { 1: { type: 'none', hiddenButton: true } } };
+  const made = { ...workbook, sheets: [{ ...sheet, tables: [{ ...sheet.tables![0]!, filter }] }] };
+  expect(await recordsOf(made, RECORD.AutoFilter12)).toEqual([]);
+  expect((await again(made)).tables![0]!.filter).toEqual(filter);
 });
 
 test('what a filter or a table sorts has the headings with it', async () => {
@@ -116,11 +146,16 @@ test('what a filter or a table sorts has the headings with it', async () => {
 
 test('a row of totals has formulas with relative ranges, or Excel takes the table to end above it', async () => {
   const workbook = await calculate(createWorkbook({
-    sheets: [{ name: 'S', cells: { A1: { table: 'T', columns: [{ name: 'Name' }, { name: 'Count', total: 'sum' }], rows: [['a', 1], ['b', 3]] }, E1: { formula: 'SUM(T[Count])' } } }],
+    sheets: [{ name: 'S', cells: { A1: { table: 'T', columns: [{ name: 'Name' }, { name: 'Count', total: 'sum' }], rows: [['a', 1], ['b', 3]] }, E1: { formula: 'SUM(T[Count])' }, E2: { formula: 'SUBTOTAL(101,$B$2:$B$3)' } } }],
   }));
   const formulas = (await recordsOf(workbook, RECORD.Formula)).map((data) => data.slice(44));
   expect(formulas.some((tokens) => tokens.includes('250100020001c001c0'))).toBe(true);
   expect(formulas.some((tokens) => tokens.includes('25010002000100' + '0100'))).toBe(true);   // those elsewhere are fixed
+  const { grid, tables } = await again(workbook);
+  expect(tables?.[0]?.totals).toBe(true);
+  expect(grid.cell(3, 1)?.formula).toBe('SUBTOTAL(109,B2:B3)');
+  expect(grid.cell(0, 4)?.formula).toBe('SUM($B$2:$B$3)');
+  expect(grid.cell(1, 4)?.formula).toBe('SUBTOTAL(101,$B$2:$B$3)');
 });
 
 test('a column that says no width has that of the sheet, or the one that Excel gives', async () => {

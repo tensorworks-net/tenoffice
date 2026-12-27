@@ -18,7 +18,9 @@ export function readFace(element: XmlElement | undefined, { fonts }: Pick<ReadCo
   if (!element) return undefined;
   const { typeface: name = '', panose, pitchFamily: look, charset: characters } = element.attributes;
   const isSymbol = SYMBOL_FONT.test(name);
-  const pitchFamily = number(look), charset = number(characters);
+  // The family in the high nibble runs from 0 through 5. Only the charset may be negative.
+  const code = number(look), charset = number(characters);
+  const pitchFamily = code !== undefined && Number.isInteger(code) && code >= 0 && code < 0x60 ? code : undefined;
   if (isSymbol && !panose && pitchFamily === SYMBOLS.pitchFamily && charset === SYMBOLS.charset) return undefined;
   const isKnown = panose !== undefined && /^[\da-f]{20}$/i.test(panose) && !/^0+$/.test(panose);
   if (fonts) noteFont(fonts, name, { ...(isKnown && { panose: panose.toUpperCase() }), ...readLook(pitchFamily, charset) });

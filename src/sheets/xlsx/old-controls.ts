@@ -207,7 +207,7 @@ export function splitDrawings(
   if (!added.length && !gone.size && !changed.size) return { drawn, vml, gone, moved };
   const others = [...elements(vml)].filter((shape) => !gone.has(idOf(shape) ?? '')).map((shape) => changed.get(shape) ?? shape);
   const type = added.length > 0 && !others.some((shape) => attribute(shape, 'id') === SHAPE) && TYPE;
-  return { drawn, vml: withoutNotes(xml('xml', null, others, type, added)), gone: new Set([...gone].map(numberOf)), moved };
+  return { drawn, vml: withoutNotes(xml('xml', vml?.attributes, others, type, added)), gone: new Set([...gone].map(numberOf)), moved };
 }
 
 // The sheet's own lists of controls and embedded objects, which say again where they are.

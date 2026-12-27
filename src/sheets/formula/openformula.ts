@@ -17,6 +17,7 @@ import type { Token, TokenType } from './tokens.ts';
 const PARTS = /(?<space>\s+)|(?<text>"(?:[^"]|"")*")|\[(?<place>(?:'[^']*'|[^\]']){0,1000})\]|(?<number>(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)|(?<error>#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A)|Err:\d+)|(?<sheet>\$(?:'(?:[^']|''){0,255}'|[\p{L}_][\p{L}\p{N}_]{0,255})|'(?:[^']|''){0,255}')\.(?:\$\$)?(?<local>[\p{L}_][\p{L}\p{N}_.]*)|\$\$(?<quoted>'(?:[^']|'')*'|[\p{L}_][\p{L}\p{N}_.]*)|(?<function>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*)\s*(?=\()|(?<name>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\?]*)|(?<operator><=|>=|<>|[-+*/^&=<>%:])|(?<bracket>[(){}])|(?<separator>[;|~!])|(?<other>.)/gsu;
 
 const PARAMETER = /^_xlpm\./i;            // what LET and LAMBDA name, as Excel and LibreOffice mark it in files
+const OPTIONAL = /^_xlop\./i;             // a LAMBDA argument that can be omitted, shown as [x]
 
 // The functions that have another name in the standard, or come from an add-in of long ago.
 const NAMES: Readonly<Record<string, string>> = {
@@ -125,7 +126,8 @@ function closing(tokens: readonly Token[], from: number): number {
 function tokenizeOpenFormula(source: string): Token[] {
   const start = source.match(/^\s*(?:(?:of|oooc|calc)\s*:)?\s*=?=?/i)![0].length;
   const tokens: Token[] = [], joining = new Set<Token>();
-  let braces = 0;
+  const lambda: boolean[] | undefined = /_xlop\./i.test(source) ? [] : undefined;
+  let braces = 0, infix = false;
   const add = (type: TokenType, text: string, at: number): void => void tokens.push({ type, text, at });
   for (const match of source.slice(start).matchAll(PARTS)) {
     const at = match.index + start, part = match.groups!;
@@ -138,12 +140,19 @@ function tokenizeOpenFormula(source: string): Token[] {
     else if (part.error !== undefined) add('error', part.error.startsWith('#') ? part.error : errorOf(part.error), at);
     else if (part.local !== undefined) add('name', prefixName({ sheet: part.sheet!.replace(/^\$/, '').replace(/^'(.*)'$/s, '$1').replaceAll("''", "'") }) + part.local, at);
     else if (part.quoted !== undefined) add('name', part.quoted.startsWith("'") ? part.quoted.slice(1, -1) : part.quoted.replace(PARAMETER, ''), at);
-    else if (part.function !== undefined) add('function', functionName(part.function), at);
-    else if (part.name !== undefined) {
+    else if (part.function !== undefined) {
+      if (/^(?:AND|OR)$/i.test(part.function) && followsOperand(tokens, source)) {
+        add('operator', part.function.toUpperCase(), at);
+        infix = true;
+      } else add('function', functionName(part.function), at);
+    } else if (part.name !== undefined) {
       if (/^(?:true|false)$/i.test(part.name)) add('logical', part.name, at);
+      else if (lambda?.at(-1) && OPTIONAL.test(part.name) && /^\s*;/.test(source.slice(at + part.name.length))) add('table', `[${part.name.slice(6)}]`, at);
       else add('name', /^(?:COM\.MICROSOFT|ORG\.LIBREOFFICE)\./i.test(part.name) ? functionName(part.name) : part.name.replace(PARAMETER, ''), at);
     } else if (part.operator !== undefined) add('operator', part.operator, at);
     else if (part.bracket !== undefined) {
+      if (part.bracket === '(') lambda?.push(tokens.at(-1)?.type === 'function' && tokens.at(-1)?.text.toUpperCase() === 'LAMBDA');
+      else if (part.bracket === ')') lambda?.pop();
       braces += part.bracket === '{' ? 1 : part.bracket === '}' ? -1 : 0;
       add(part.bracket as TokenType, part.bracket, at);
     } else if (part.separator === ';') add(',', ',', at);
@@ -155,7 +164,50 @@ function tokenizeOpenFormula(source: string): Token[] {
     else if (part.separator === '!') add('space', ' ', at);
     else add('unknown', match[0], at);
   }
-  return withUnions(tokens, joining);
+  const places = withUnions(tokens, joining);
+  return infix ? withLogic(places) : places;
+}
+
+// Calc also writes (a)AND(b) and (a)OR(b). The right operand must open with a parenthesis.
+const OPERANDS = new Set<TokenType>([')', '}', 'area', 'text', 'logical', 'error', 'name']);
+function followsOperand(tokens: Tokens, source: string): boolean {
+  const last = tokens.at(-1), left = last?.type === 'space' && source[last.at] !== '!' ? tokens.at(-2) : last;
+  return !!left && (OPERANDS.has(left.type) || left.text === '%' || (left.type === 'number' && left !== last));
+}
+
+// Both bind below comparisons, from left to right.
+// Reserve the start of each argument for its calls. A chain of the same kind needs just one.
+function withLogic(tokens: Tokens): Token[] {
+  let calls: Token[] = [];
+  const parents: Token[][] = [], out: (Token | Token[])[] = [calls];
+  const close = (at: number): void => {
+    if (calls.length) out.push({ type: ')', text: ')', at });
+    calls.reverse();
+  };
+  for (const token of tokens) {
+    const { type, text, at } = token;
+    if (type === 'operator' && (text === 'AND' || text === 'OR')) {
+      if (calls.at(-1)?.text !== text) {
+        if (calls.length) out.push({ type: ')', text: ')', at });
+        calls.push({ type: '(', text: '(', at }, { type: 'function', text, at });
+      }
+      out.push({ type: ',', text: ',', at });
+      continue;
+    }
+    const separator = type === ',' || type === ';';
+    if (separator || type === ')' || type === '}') {
+      close(at);
+      if (!separator) calls = parents.pop() ?? [];
+    }
+    out.push(token);
+    if (separator || type === '(' || type === '{') {
+      if (!separator) parents.push(calls);
+      calls = [];
+      out.push(calls);
+    }
+  }
+  close(tokens.at(-1)!.at);
+  return out.flat();
 }
 
 // A comma that joins places has to be in parentheses in Excel's grammar, or it would begin another argument.
@@ -239,7 +291,7 @@ function open(node: Node, place: FormulaPlace | undefined, parameters: ReadonlyS
       case 'table': return openTable(node, place);
       case 'name':
         if (node.sheet?.sheet !== undefined && node.sheet.book === undefined && !node.quoted) return `$${quoteSheet(node.sheet.sheet)}.${node.name}`;
-        if (parameters.has(node.name.toUpperCase())) return `_xlpm.${node.name}`;
+        if (parameters.has(node.name.toUpperCase())) return (OPTIONAL.test(node.prefix ?? '') ? '_xlop.' : '_xlpm.') + node.name;
         // Without the signs Excel does not find a name that only a sheet has
         return !node.sheet && !node.prefix && isDefined(node.name, place) ? `$$${node.name}` : print({ ...node, before: '', after: '' });
       case 'error': return node.value === '#REF!' ? '[.#REF!]' : node.value;
@@ -249,9 +301,13 @@ function open(node: Node, place: FormulaPlace | undefined, parameters: ReadonlyS
       case 'binary': return printChain(node, inner, (operator) => (operator === ',' ? '~' : operator === ' ' ? '!' : operator));
       case 'parentheses': return `(${inner(node.inner)})`;
       case 'call': {
-        const name = node.name?.toUpperCase(), own = name === 'LET' || name === 'LAMBDA'
-          ? node.args.slice(0, -1).flatMap((arg, i) => (arg.type === 'name' && (name === 'LAMBDA' || i % 2 === 0) ? [arg.name.toUpperCase()] : [])) : [];
-        const known = own.length ? new Set([...parameters, ...own]) : parameters, args = node.args.map((arg) => open(arg, place, known));
+        const name = node.name?.toUpperCase();
+        // Only a parameter declaration can use [x] this way. A table reference in the body still names cells.
+        const inputs = name === 'LAMBDA' ? node.args.map((arg, i): Node => i < node.args.length - 1 && arg.type === 'table' && !arg.table && !arg.sheet && arg.from && !arg.to && !arg.parts.length
+          ? { type: 'name', name: arg.from, prefix: '_xlop.', before: arg.before, after: arg.after } : arg) : node.args;
+        const own = name === 'LET' || name === 'LAMBDA'
+          ? inputs.slice(0, -1).flatMap((arg, i) => (arg.type === 'name' && (name === 'LAMBDA' || i % 2 === 0) ? [arg.name.toUpperCase()] : [])) : [];
+        const known = own.length ? new Set([...parameters, ...own]) : parameters, args = inputs.map((arg) => open(arg, place, known));
         if (name === 'LOGNORMDIST' && args.length === 3) args.push('TRUE');
         else if (name === 'HYPGEOMDIST' && args.length === 4) args.push('FALSE');
         else if (name === 'BETA.DIST' && args.length >= 4) return `BETADIST(${[...args.slice(0, 3), args[4] || '0', args[5] || '1', args[3]].join(';')})`;

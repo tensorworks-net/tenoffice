@@ -20,3 +20,22 @@ const sources = Object.entries(index.families).flatMap(([family, { faces }]) =>
 // letters that a font lacks come from DejaVu Sans there, though others are nearer to those of Office.
 export const labFonts = ({ only = () => true, ...options }: FileFontsOptions & { only?(face: FaceSource): boolean } = {}): FileFonts =>
   fileFonts(sources.filter(only), { likeOffice: false, lineMeasures: 'hhea', substitutes: substitutesOf(index), fallbacks: (code) => (code >= 0x600 && code < 0x780 ? ['DejaVu Sans'] : []), ...options });
+
+// For the Office 2021 PDF references, use the families on that Windows machine, plus their lab
+// substitutes. Otherwise a Linux-only font named in a document can hide Word's own substitution.
+// Measured with System.Drawing.Text.InstalledFontCollection, matching family names and the
+// destinations of their aliases in reference/fonts.json. Keep Noto and IPA for script fallback.
+const windows = new Set([
+  'Agdasima', 'Alef', 'Amiri', 'Amiri Quran', 'Anton', 'Bacasime Antique', 'Belanosima', 'C059',
+  'Caladea', 'Caprasimo', 'Carlito', 'Comic Neue', 'Comic Relief', 'David CLM', 'David Libre',
+  'DejaVu Math TeX Gyre', 'DejaVu Sans', 'DejaVu Sans Mono', 'EB Garamond', 'Fira Sans', 'Frank Ruehl CLM',
+  'Frank Ruhl Hofshi', 'Gelasio', 'Inconsolata', 'Lato', 'Liberation Mono', 'Liberation Sans',
+  'Liberation Sans Narrow', 'Liberation Serif', 'Libre Franklin', 'Linux Biolinum G', 'Linux Libertine Display G',
+  'Linux Libertine G', 'Lugrasimo', 'Lumanosimo', 'Lunasima', 'Miriam CLM', 'Miriam Libre', 'Miriam Mono CLM',
+  'Nachlieli CLM', 'OpenSymbol', 'P052', 'Reem Kufi', 'Roboto', 'Rubik', 'STIX Two Math', 'Scheherazade',
+  'Selawik', 'Source Code Pro', 'Tahoma', 'URW Bookman', 'URW Gothic', 'Z003',
+]);
+export const officeFonts = (): FileFonts => labFonts({
+  only: ({ families: [family] }) => !!family && (windows.has(family) || /^(?:Noto |IPA)/.test(family)),
+  likeOffice: true, lineMeasures: 'windows', fallbacks: [],
+});

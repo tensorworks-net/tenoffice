@@ -66,8 +66,9 @@ export class OdfFile {
     return isZip(data) ? OdfFile.#of(readZip(data), options) : OdfFile.flat(parseXml(data), options.onWarning);
   }
 
-  static #of(entries: ReadonlyMap<string, ZipEntry>, { onWarning = () => {} }: ReadOptions, pieces?: OdfPieces): OdfFile {
-    const file = new OdfFile(entries, readManifest(entries.get('META-INF/manifest.xml'), onWarning), '', undefined, onWarning, pieces);
+  static #of(entries: ReadonlyMap<string, ZipEntry>, options: ReadOptions, pieces?: OdfPieces): OdfFile {
+    const warn = onlyOnce(options);
+    const file = new OdfFile(entries, readManifest(entries.get('META-INF/manifest.xml'), warn), '', undefined, warn, pieces);
     if (!entries.has('content.xml') && !entries.has('styles.xml')) throw new DocumentError('unsupported', 'There is no OpenDocument content in the archive');
     return file;
   }
@@ -114,7 +115,8 @@ export class OdfFile {
           },
         }) : undefined;
       } catch (error) {
-        if (!(error instanceof DocumentError) || name === 'content.xml') throw error;
+        // A broken object in a frame can still be kept with its preview. The main document needs its content.
+        if (!(error instanceof DocumentError) || (name === 'content.xml' && !this.#base)) throw error;
         this.#warn({ message: `The part could not be read: ${error.message}`, where: this.#base + name });
       }
       this.#parts.set(name, root);

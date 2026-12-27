@@ -2,6 +2,7 @@
 import { expect, test } from 'vitest';
 import type { Paragraph } from '../../core/text/text.ts';
 import { frameOf, type Table } from '../model.ts';
+import { resolveParagraph } from '../resolve/index.ts';
 import { bodyOf, documentOf } from './testing.ts';
 
 const OFF = '="0"/>';
@@ -24,15 +25,51 @@ test('of paragraphs', () => {
 test('a frame of which all is 0 is none, whatever the style says, and is written as Word writes it', () => {
   const none = '<w:framePr w:w="0" w:hSpace="0" w:wrap="auto" w:vAnchor="margin" w:hAnchor="text" w:xAlign="left" w:yAlign="inline"/>';
   const pages = '<w:framePr w:anchorLock="0" w:w="0" w:h="0" w:vSpace="0" w:hSpace="0" w:xAlign="left" w:y="0" w:hRule="exact" w:vAnchor="margin"/>';
-  for (const frame of [none, pages, '<w:framePr w:hSpace="0" w:wrap="auto" w:hAnchor="text" w:xAlign="left" w:yAlign="inline"/>', '<w:framePr w:hSpace="0"/>']) {
+  for (const frame of [none, pages, '<w:framePr w:hSpace="0" w:wrap="auto" w:hAnchor="text" w:xAlign="left" w:yAlign="inline"/>', '<w:framePr w:hSpace="0"/>', '<w:framePr w:vAnchor="page" w:y="0"/>']) {
     const document = documentOf(inParagraph(frame)), { props } = document.body.blocks[0] as Paragraph;
     expect(frameOf(props), frame).toBeUndefined();
     expect(props.frame, frame).toBeDefined();
     expect(bodyOf(document)).toBe(inParagraph(none));
   }
-  for (const frame of ['<w:framePr w:w="600"/>', '<w:framePr w:wrap="around"/>', '<w:framePr w:hAnchor="page" w:xAlign="left"/>', '<w:framePr w:vAnchor="page" w:y="0"/>', '<w:framePr w:x="20"/>', '<w:framePr w:yAlign="top"/>', '<w:framePr w:dropCap="drop" w:lines="3"/>']) {
+  for (const frame of ['<w:framePr w:w="600"/>', '<w:framePr w:wrap="around"/>', '<w:framePr w:hAnchor="page" w:xAlign="left"/>', '<w:framePr w:vAnchor="text" w:y="0"/>', '<w:framePr w:x="20"/>', '<w:framePr w:yAlign="top"/>', '<w:framePr w:dropCap="drop" w:lines="3"/>']) {
     expect(frameOf((documentOf(inParagraph(frame)).body.blocks[0] as Paragraph).props), frame).toBeDefined();
   }
+});
+
+test('a paragraph can allow overlap without replacing its inherited frame', () => {
+  const styles = '<w:styles><w:style w:type="paragraph" w:styleId="Boxed"><w:name w:val="Boxed"/><w:pPr><w:framePr w:w="2000"/><w:suppressOverlap/></w:pPr></w:style></w:styles>';
+  const body = inParagraph('<w:pStyle w:val="Boxed"/>') + inParagraph('<w:pStyle w:val="Boxed"/><w:suppressOverlap w:val="0"/>');
+  const document = documentOf(body, { styles });
+  expect(document.body.blocks.map((block) => resolveParagraph(document, (block as Paragraph).props).props))
+    .toMatchObject([{ frame: { width: 100 }, suppressOverlap: true }, { frame: { width: 100 }, suppressOverlap: false }]);
+  expect(bodyOf(document)).toBe(body);
+});
+
+test('a frame without a vertical anchor is placed from the margin, as in the Envelope Address style', () => {
+  const at = (where: string) => {
+    const document = documentOf(inParagraph(`<w:framePr w:w="2000" ${where}/>`));
+    return frameOf((document.body.blocks[0] as Paragraph).props);
+  };
+  expect(at('w:hAnchor="page" w:xAlign="center" w:yAlign="bottom"')?.y).toEqual({ relativeTo: 'margin', align: 'bottom' });
+  expect(at('w:y="361"')?.y).toEqual({ relativeTo: 'margin', offset: 18 });
+  expect(at('w:vAnchor="text" w:y="361"')?.y).toEqual({ relativeTo: 'paragraph', offset: 18 });
+  expect(at('w:vAnchor="page" w:y="361"')?.y).toEqual({ relativeTo: 'page', offset: 18 });
+  expect(at('w:vAnchor="page" w:y="0"')?.y).toBeUndefined();
+  expect(at('w:hAnchor="page" w:x="0"')?.x).toEqual({ relativeTo: 'page', align: 'left' });
+});
+
+test('Word writes a frame offset of zero as one twip, and adds one even to a negative offset', () => {
+  const frame = '<w:framePr w:hAnchor="page" w:vAnchor="margin" w:x="1" w:y="-359"/>';
+  const document = documentOf(inParagraph(frame));
+  expect(frameOf((document.body.blocks[0] as Paragraph).props)).toEqual({
+    x: { relativeTo: 'page', offset: 0 }, y: { relativeTo: 'margin', offset: -18 },
+  });
+  expect(bodyOf(document)).toBe(inParagraph(frame));
+});
+
+test('zero dimensions give a positioned frame the size of its contents', () => {
+  const document = documentOf(inParagraph('<w:framePr w:w="0" w:h="0" w:hRule="exact" w:yAlign="top"/>'));
+  expect(frameOf((document.body.blocks[0] as Paragraph).props)).toEqual({ y: { relativeTo: 'margin', align: 'top' } });
 });
 
 test('of runs', () => {

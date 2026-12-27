@@ -5,7 +5,7 @@ import { fromTwips } from '../../core/units.ts';
 import { escapeCharacters, unescapeCharacters } from '../../core/package/xstring.ts';
 import { elements, isElement, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { NoteProps, Settings, WordDocument } from '../model.ts';
-import { flag, ignored, isOn, property, readProps, value, words, writeChildren, writeFlag, type Codec, type Codecs } from './codec.ts';
+import { flag, ignored, isOn, property, readProps, single, value, words, writeChildren, writeFlag, type Codec, type Codecs } from './codec.ts';
 import { keepRaw, restoreRaw, type ReadContext, type WriteContext } from './context.ts';
 import { readNoteProps, writeNoteProps } from './section.ts';
 import { integer, measure } from './values.ts';
@@ -141,7 +141,6 @@ const SETTINGS: Codecs<Settings> = {
     const other = right && (isOn(right.attributes['m:val']) ? 'm:wrapIndent' : 'm:wrapRight');
     return { ...props, children: all.filter(({ name }) => name !== other || !all.some((one) => one.name === 'm:wrapIndent')) };
   }),
-  'w:uiCompat97To2003': null,              // was taken out of the standard, but Word goes on writing it
   ...later('attachedSchema'),
   'w:themeFontLang': property('themeLanguages', ({ attributes: { 'w:val': latin, 'w:eastAsia': eastAsian, 'w:bidi': complex } }) =>
     ({ ...(latin && { latin }), ...(eastAsian && { eastAsian }), ...(complex && { complex }) }),
@@ -164,7 +163,10 @@ function noteProps(element: XmlElement): NoteProps | undefined {
 
 export function readSettings(root: XmlElement | undefined, context: ReadContext): Settings {
   const settings = readProps<Partial<Settings>>(root, SETTINGS as Codecs<Partial<Settings>>, context);
-  return { ...settings, defaultTabSize: settings.defaultTabSize ?? 36, compatibility: settings.compatibility ?? {} };
+  // Word 2021 translates the old UI flag to a compatibility mode on save. Without either setting the default stays 12.
+  const old = single(root, 'w:uiCompat97To2003');
+  const compatibility = old ? { compatibilityMode: isOn(old.attributes['w:val']) ? '11' : '15', ...settings.compatibility } : settings.compatibility ?? {};
+  return { ...settings, defaultTabSize: settings.defaultTabSize ?? 36, compatibility };
 }
 
 const SILENT = new Set(['<w:defaultTabStop w:val="720"/>', '<w:compat/>']);

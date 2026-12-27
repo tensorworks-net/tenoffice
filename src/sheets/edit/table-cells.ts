@@ -70,7 +70,8 @@ function namesIn(sheet: Sheet, { table, range }: TableHere): string[] {
   const { columns, header } = table, cells = columns.map((_, i) => sheet.grid.cell(range.top, range.left + i));
   if (header === false) return distinct(columns.map(({ name }) => name));
   const isAsNamed = (i: number): boolean => cells[i]?.value === columns[i]!.name && cells[i].formula === undefined;
-  return distinct(columns.map((_, i) => textAt(sheet, range.top, range.left + i)), isAsNamed);
+  // A number format can pad even text. Applying it again to an existing name would keep adding spaces.
+  return distinct(columns.map(({ name }, i) => isAsNamed(i) ? name : textAt(sheet, range.top, range.left + i)), isAsNamed);
 }
 
 function textAt({ grid }: Pick<Sheet, 'grid'>, row: number, column: number): string {

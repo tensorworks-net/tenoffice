@@ -15,6 +15,7 @@ const LOOK = { font: { color: { theme: 'hlink' }, underline: 'single' } } as con
 export function setLink(workbook: Workbook, selection: SheetSelection, link: Hyperlink | null): SheetCommand {
   if (!link) return withoutLinks(workbook, selection);
   const { index, sheet, ranges } = seen(workbook, selection), name = 'Hyperlink';
+  if (!ranges.length) return { ops: [], selection };
   return chain(workbook, selection,
     () => ({
       ops: [

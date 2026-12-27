@@ -1,15 +1,30 @@
 // What is said about the presentation as a whole, in p:presentation and p:presentationPr: how it is shown, custom shows,
 // sections, guides. Its slides and masters are read.ts's and write.ts's.
 import type { CustomShow, Guide, Presentation, PrintSettings, Section, ShowSettings } from '../model.ts';
+import { distinctNames } from '../names.ts';
 import { readColor, writeColor } from '../../core/drawing/ooxml/color.ts';
 import type { ReadContext, WriteContext } from '../../core/drawing/ooxml/context.ts';
-import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
-import { attributeNames, flag, integer, readAttributes, seconds, writeAttributes, type AttributeTable } from './attributes.ts';
+import { child, elements, isElement, xml, type XmlElement } from '../../core/package/xml.ts';
+import { attributeNames, flag, integer, readAttributes, seconds, share, writeAttributes, type AttributeTable } from './attributes.ts';
 import { extension, keepLeftover, merge } from './extra.ts';
+import { distinctGuids, distinctNumbers } from './ids.ts';
 
 export const SECTIONS = '{521415D9-36F7-43E2-AB2F-B90AF26B5E84}';
 export const SLIDE_GUIDES = '{EFAFB233-063F-42B5-8137-9DF3F51BA10A}';
 export const NOTES_GUIDES = '{2D200454-40CA-4A62-9FC3-DE9A4176ACB9}';
+
+// Save fractional splitter positions in thousandths of a percent, as PowerPoint does.
+export function writeView(extra: string | undefined, context: WriteContext): XmlElement {
+  const view = merge(xml('p:viewPr'), extra, context), normal = child(view, 'p:normalViewPr');
+  if (!normal) return view;
+  const children = normal.children.map((pane) => {
+    if (!isElement(pane) || (pane.name !== 'p:restoredLeft' && pane.name !== 'p:restoredTop')) return pane;
+    const size = pane.attributes['sz'];
+    const value = size?.endsWith('%') ? share.read(size) : undefined;
+    return value === undefined ? pane : { ...pane, attributes: { ...pane.attributes, sz: share.write(Math.max(0, Math.min(1, value))) } };
+  });
+  return { ...view, children: view.children.map((node) => node === normal ? { ...normal, children } : node) };
+}
 
 // ---- sections and custom shows ----
 
@@ -20,9 +35,11 @@ export function readSections(presentation: XmlElement): Section[] {
   }));
 }
 
-export const writeSections = (sections: readonly Section[] | undefined, slideNumber: (id: string) => number | undefined): XmlElement | undefined =>
-  sections?.length ? xml('p14:sectionLst', null, sections.map(({ id, name, slides }) => xml('p14:section', { name, id },
+export function writeSections(sections: readonly Section[] | undefined, slideNumber: (id: string) => number | undefined): XmlElement | undefined {
+  const guid = distinctGuids();
+  return sections?.length ? xml('p14:sectionLst', null, sections.map(({ id, name, slides }) => xml('p14:section', { name, id: guid(id) },
     xml('p14:sldIdLst', null, slides.flatMap((slide) => slideNumber(slide) ?? []).map((number) => xml('p14:sldId', { id: number })))))) : undefined;
+}
 
 // In these, slides are relationships. `slideOf` gives the id of the slide in a part.
 export function readCustomShows(presentation: XmlElement, context: ReadContext): CustomShow[] {
@@ -34,6 +51,35 @@ export function readCustomShows(presentation: XmlElement, context: ReadContext):
       return (part && context.anchor?.(part)) ?? [];
     }),
   }));
+}
+
+// PowerPoint refuses duplicate names, duplicate numbers and references (including links) to missing shows.
+export function numberedShows({ customShows = [], show }: Presentation, warn: (message: string) => void): {
+  shows: CustomShow[]; settings: ShowSettings | undefined; action: (value: string) => string | undefined;
+} {
+  const numberOfShow = distinctNumbers(customShows.map(({ id }) => id)), ids = new Map<string, string>(), nameOf = distinctNames();
+  const shows = customShows.map(({ id, name, slides }, i) => {
+    const number = numberOfShow(id);
+    if (!ids.has(id)) ids.set(id, number);
+    return { id: number, name: nameOf(name || `Custom Show ${i + 1}`), slides };
+  });
+  if (shows.some(({ name }, i) => name !== customShows[i]!.name)) warn('Custom shows with empty or repeated names are renamed');
+  const numberOf = (id: string) => {
+    const number = ids.get(id);
+    if (number === undefined) warn('A reference to a missing custom show is left out');
+    return number;
+  };
+  const action = (value: string): string | undefined => {
+    const prefix = 'ppaction://customshow?';
+    if (!value.startsWith(prefix)) return value;
+    const query = new URLSearchParams(value.slice(prefix.length)), id = numberOf(query.get('id') ?? '');
+    if (id === undefined) return undefined;
+    query.set('id', id);
+    return prefix + query.toString();
+  };
+  if (!show?.slides || !('show' in show.slides)) return { shows, settings: show, action };
+  const { slides, ...rest } = show, id = numberOf(slides.show);
+  return { shows, settings: id === undefined ? rest : { ...rest, slides: { show: id } }, action };
 }
 
 export const writeCustomShows = (shows: readonly CustomShow[] | undefined, context: WriteContext): XmlElement | undefined =>
@@ -58,10 +104,15 @@ export function readGuides(list: XmlElement | undefined, ofSheet = false): { gui
   return guides.length ? { guides } : {};
 }
 
-export const writeGuides = (guides: readonly Guide[] | undefined, name = 'p15:sldGuideLst', ofSheet = false): XmlElement | undefined =>
-  guides?.length ? xml(name, null, guides.map(({ direction, at, color, userDrawn }, i) => xml('p15:guide', {
-    id: i + 1, orient: direction === 'horizontal' ? 'horz' : undefined, pos: Math.round(at * 8), userDrawn: ofSheet || userDrawn,
-  }, xml('p15:clr', null, writeColor(color ?? { rgb: 'A4A3A4' }))))) : undefined;
+export function writeGuides(guides: readonly Guide[] | undefined, warn?: (message: string) => void, name = 'p15:sldGuideLst', ofSheet = false): XmlElement | undefined {
+  if (!guides?.length) return undefined;
+  return xml(name, null, guides.map(({ direction, at, color, userDrawn }, i) => {
+    const position = Math.round(at * 8), pos = Math.max(-0x80000000, Math.min(0x7fffffff, position || 0));
+    if (position !== pos) warn?.('Guide positions are limited to signed 32-bit values in eighths of a point');
+    return xml('p15:guide', { id: i + 1, orient: direction === 'horizontal' ? 'horz' : undefined, pos, userDrawn: ofSheet || userDrawn },
+      xml('p15:clr', null, writeColor(color ?? { rgb: 'A4A3A4' })));
+  }));
+}
 
 // ---- the show ----
 
@@ -91,7 +142,8 @@ export function readShow(presentationProperties: XmlElement | undefined, context
 
 export function writeShow(show: ShowSettings, context: WriteContext): XmlElement {
   const { type, slides, penColor, extra } = show;
-  return merge(xml('p:showPr', writeAttributes(show, SHOW),
+  const settings = type === 'kiosk' && show.loop === undefined ? { ...show, loop: true } : show;
+  return merge(xml('p:showPr', writeAttributes(settings, SHOW),
     type && xml(SHOW_TYPES[type][0], writeAttributes(show, SHOW_TYPES[type][1])),
     !slides ? xml('p:sldAll') : 'show' in slides ? xml('p:custShow', { id: slides.show }) : xml('p:sldRg', { st: slides.from, end: slides.to }),
     penColor && xml('p:penClr', null, writeColor(penColor))), extra, context);

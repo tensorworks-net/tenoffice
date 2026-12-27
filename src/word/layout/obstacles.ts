@@ -16,6 +16,7 @@ export interface Obstacle {
   readonly wrap: 'square' | 'tight' | 'through' | 'topAndBottom';
   readonly side?: Anchor['wrapSide'];
   readonly overEmpty?: boolean;            // paragraphs with nothing in them may be under it
+  readonly keepsFramesOff?: boolean;
   // instead of the box what is inside of this is kept free, or with 'tight' from its left to its right
   readonly outline?: readonly (readonly [x: number, y: number])[];
   readonly margin?: Sides;                 // to be kept free around the outline
@@ -80,10 +81,12 @@ export class Obstacles {
   #found: Obstacle[] = [];                 // in this attempt
   #text: Rect[] = [];                      // earlier columns, where there is text already
   #attempts = 0;
+  #keepsFramesOff: boolean;
   #blamed: object | undefined;             // the owner because of which the last attempt was given up
 
   constructor(fixed: readonly Obstacle[] = [], isOver = false) {
     this.#fixed = fixed;
+    this.#keepsFramesOff = fixed.some((obstacle) => obstacle.keepsFramesOff);
     this.#isOver = isOver;
   }
 
@@ -100,6 +103,7 @@ export class Obstacles {
 
   // False if text has been placed as if this were not there. Then everything is to begin again.
   add(obstacle: Obstacle, text: Rect): boolean {
+    if (obstacle.keepsFramesOff) this.#keepsFramesOff = true;
     const known = this.#known.get(obstacle.owner), placed = [...this.#text, text];
     const settled = this.#isOver || this.#attempts > MOST_ATTEMPTS || (known ? sameBox(known.box, obstacle.box)
       : !placed.some((area) => overlaps(obstacle.box, area)));
@@ -169,8 +173,11 @@ export class Obstacles {
   // A place for a drawing that may not cover others: at the same height, to the right of what is there already or, if it is aligned
   // to the right, to the left of it. They touch, whatever margins text keeps (word-stops-drawings.docx DR2, word-floats2.docx G3).
   // That it goes below them where there is no room on the page is a guess.
-  besideOthers(box: Rect, owner: object, page: Rect, toLeft: boolean): Rect {
-    const others = [...this.#fixed, ...this.#found].map(({ itself, box: whole }) => itself ?? whole);
+  besideOthers(box: Rect, owner: object, page: Rect, toLeft: boolean, mayOverlap = false): Rect {
+    // In RTF either of two frames can forbid the overlap.
+    if (mayOverlap && !this.#keepsFramesOff) return box;
+    const before = [...this.#fixed, ...this.#found].filter((other) => !mayOverlap || other.keepsFramesOff);
+    const others = before.map(({ itself, box: whole }) => itself ?? whole);
     let beside = box;
     for (let steps = others.length; steps >= 0; steps--) {
       const other = others.find((one) => overlaps(beside, one));
@@ -178,7 +185,7 @@ export class Obstacles {
       beside = { ...beside, x: toLeft ? other.x - box.width : other.x + other.width };
       if (beside.x < page.x || beside.x + box.width > page.x + page.width) break;
     }
-    return this.clearOf(box, owner);
+    return mayOverlap ? clearOf(box, before) : this.clearOf(box, owner);
   }
   // The same as `clearOf`, but only of those that come before it in the text.
   clearOfEarlier(box: Rect): Rect { return clearOf(box, this.#found); }

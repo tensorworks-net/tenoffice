@@ -3,7 +3,7 @@ import type { Item, Paint, Scene } from '../../core/paint/scene.ts';
 import { layoutParagraph, paintLines, type LayoutInline, type LayoutParagraph, type Line } from '../../core/text/layout.ts';
 import type { Alignment } from '../../core/text/properties.ts';
 import { isParagraph, plainText, type RichText } from '../../core/text/text.ts';
-import { readsRightToLeft } from './line.ts';
+import { cellLetters, readsRightToLeft } from './line.ts';
 import type { Look, Looks } from './look.ts';
 import { soundsOf } from './phonetics.ts';
 
@@ -60,9 +60,9 @@ export function textBlock(text: string | RichText, look: Look, looks: Looks, opt
 }
 
 function paragraphsOf(text: string | RichText, base: Look['text'], looks: Looks): (readonly LayoutInline[])[] {
-  if (typeof text === 'string') return text.split(/\r\n|\r|\n/).map((line) => (line ? [{ text: line, style: base }] : []));
+  if (typeof text === 'string') return cellLetters(text).split(/\r\n|\r|\n/).map((line) => (line ? [{ text: line, style: base }] : []));
   return text.blocks.filter(isParagraph)
-    .map(({ content }) => content.flatMap(({ text, props }) => (text ? [{ text, style: looks.style(props, base) }] : [])));
+    .map(({ content }) => content.flatMap(({ text, props }) => (text ? [{ text: cellLetters(text), style: looks.style(props, base) }] : [])));
 }
 
 // A line with the height Excel gives it, by the largest font in it, and moved to the right.

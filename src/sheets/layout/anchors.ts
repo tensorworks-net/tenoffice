@@ -6,17 +6,25 @@ import { parseCell } from '../refs.ts';
 import type { SheetGeometry } from './geometry.ts';
 import { SCREEN } from './sizes.ts';
 
-// Where an anchor is on the sheet. A place in a cell is never beyond the cell's end. On paper Excel stretches drawings with
-// the cells, whatever holds them.
+// A point in a cell follows that cell on paper, including the offset inside it. On Excel's printer
+// a position or extent given in points of the sheet stays as it was, whatever the columns and rows do.
 export function anchorRect(anchor: SheetAnchor, geometry: SheetGeometry): Rect {
-  const { rows, columns, rtl, paper: { rows: down, columns: across } = SCREEN } = geometry;
+  const { rows, columns, rtl, paper = SCREEN } = geometry, { rows: down, columns: across } = paper;
+  const size = paper.printer === undefined ? paper : SCREEN;
   const pointOf = ({ cell, dx, dy }: { readonly cell: string; readonly dx: number; readonly dy: number }): readonly [number, number] => {
     const { row, column } = parseCell(cell) ?? { row: 0, column: 0 };
     return [columns.start(column) + Math.min(dx * across, columns.size(column)), rows.start(row) + Math.min(dy * down, rows.size(row))];
   };
-  const [x, y] = 'from' in anchor ? pointOf(anchor.from) : [anchor.x * across, anchor.y * down];
-  const [right, bottom] = 'to' in anchor ? pointOf(anchor.to) : [x + anchor.width * across, y + anchor.height * down];
-  const width = Math.max(0, right - x), height = Math.max(0, bottom - y);
+  const [x, y] = 'from' in anchor ? pointOf(anchor.from) : [anchor.x * size.columns, anchor.y * size.rows];
+  let width: number, height: number;
+  if ('to' in anchor) {
+    const [right, bottom] = pointOf(anchor.to);
+    width = Math.max(0, right - x);
+    height = Math.max(0, bottom - y);
+  } else {
+    width = Math.max(0, anchor.width * size.columns);
+    height = Math.max(0, anchor.height * size.rows);
+  }
   return { x: rtl ? -x - width : x, y, width, height };
 }
 

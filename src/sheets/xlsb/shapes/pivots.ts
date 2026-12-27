@@ -201,7 +201,7 @@ export const PIVOT_TABLE_SHAPES: readonly Shape[] = [
     word('u32', 'allocationMethod', ['equalAllocation', 'equalIncrement', 'weightedAllocation', 'weightedIncrement'],
       'equalAllocation'), ...['altText', 'altTextSummary', 'weightExpression'].map(nullable),
   ], { uri: VIEW_14 }),
-  one(2079, 'x15:pivotFilter', [flags(4, 'useWholeDay', 31)], { uri: FILTER_15, version: SINCE_2013 }),
+  one(2079, 'x15:pivotFilter', [flags(1, 'useWholeDay', 7)], { uri: FILTER_15, version: SINCE_2013 }),
   one(1061, 'x14:pivotField', [skip(4), yes('u32', 'fillDownLabels'), yes('u32', 'ignore')], { uri: FIELD_14 }),
   one(1044, 'x14:dataField', [
     skip(4), word('u32', 'pivotShowAs', DATA_AS, 'normal'), i32('sourceField', { none: -1 }), flags(1, '?uniqueName', 7),

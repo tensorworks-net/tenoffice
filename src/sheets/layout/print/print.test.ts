@@ -1,13 +1,15 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { gridOf, MAX_ROWS } from '../../grid.ts';
 import { internFormat } from '../../format.ts';
 import { axisOf } from '../axis.ts';
+import { anchorRect } from '../anchors.ts';
 import { COLUMN, environment, fillsIn, leaves, type SheetInput, textsIn, wordsIn, workbookOf } from '../testing.ts';
 import { geometryOf } from '../geometry.ts';
 import { breakAxis } from './breaks.ts';
 import { parseHeader } from './header-footer.ts';
 import { livePage } from './live.ts';
 import { pages } from './pages.ts';
-import { layoutOf } from './plan.ts';
+import { layoutOf, PrintedRows } from './plan.ts';
 import { type Paper, SCREEN } from '../sizes.ts';
 import type { Fonts } from '../../../core/fonts/fonts.ts';
 import type { Field, Scene, Tag } from '../../../core/paint/scene.ts';
@@ -73,6 +75,19 @@ test('Excel fits a sheet to its page in whole dots, and keeps ten of them for th
   expect(at(whole / 2 + 12 * dot, { ...SCREEN, printer: 1 })).toBe(0.5); // each column is half a dot longer than half of it
 });
 
+test('fitting needs a dot below the last row even when fixed zoom fits exactly', () => {
+  // Excel 2021, 490 rows of 12.75 points on Letter, printed as 490 times 11 dots at 11%.
+  const cells = { A1: 1, A490: 2 }, paper = { ...SCREEN, rows: 0.96, printer: 1 };
+  const at = (bottom: number, settings: object) => {
+    const page = { width: 612, height: 792, margins: { ...MARGINS, top: 72, bottom }, ...settings };
+    return layoutOf(workbookOf({ cells, page }), 0, { ...environment, paper });
+  };
+  expect(at(72, { fitHeight: 1 }).scale).toBe(0.1);
+  expect(at(71.88, { fitHeight: 1 }).scale).toBe(0.11);
+  expect([...at(72, { scale: 0.11 }).cells]).toHaveLength(1);
+  expect([...at(72.12, { scale: 0.11 }).cells]).toHaveLength(2);
+});
+
 test('Excel keeps room for repeated rows on the page they are from too, to fit a sheet', () => {
   const names = [{ name: '_xlnm.Print_Titles', formula: 'One!$1:$2', sheet: '1' }], page = { ...PAPER, height: 1020, fitWidth: 1, fitHeight: 1 };
   const at = (rest: object, paper: Paper) => { const book = workbookOf({ cells: rowsOf(80), page }, rest); return layoutOf({ ...book, names: book.names.map((name) => ({ ...name, sheet: book.sheets[0]!.id })) }, 0, { ...environment, paper }).scale; };
@@ -101,6 +116,21 @@ test('Excel prints empty pages between others, and none after the last with some
   expect(on({})).toEqual(['A1', '', '', 'A22', '', 'C12', '', '', 'E1']);
   expect(on({ order: 'overThenDown' })).toEqual(['A1', '', 'E1', '', 'C12', '', '', '', '', 'A22']);
   expect(on({}, { E22: ' ' })).toHaveLength(12);
+});
+
+test('a row fill or line prints through the cells of its block of 16 rows, except where overridden', () => {
+  const plain = { format: { font: { italic: true } } };
+  const through = (row: number, cells: SheetInput['cells'], format: CellFormat, hidden = false) =>
+    print({ cells: { A1: 1, A40: 2, ...cells }, rows: { [row]: { format: internFormat(format), hidden } } }).length;
+  const yellow = { fill: { type: 'pattern', pattern: 'solid', color: { rgb: 'FFFF00' } } } as const;
+  for (const format of [yellow, { borders: { bottom: { style: 'thin' } } } as const]) {
+    expect(through(20, { E32: plain }, format)).toBe(9); // six down to A40 and three down to E20
+    expect(through(20, { E33: plain }, format)).toBe(6);
+    expect(through(20, { E32: plain, D20: plain, E20: plain }, format)).toBe(6);
+    expect(through(20, { E32: plain }, format, true)).toBe(6);
+    expect(through(32, { E17: plain }, format)).toBe(11);
+  }
+  expect(through(20, { E32: plain }, { font: { bold: true } })).toBe(6);
 });
 
 test('parts of a footer end together on paper, and a single line keeps a little more room than several', () => { // as asked of Excel 2021 with 20 workbooks
@@ -212,6 +242,30 @@ test('there is a page even if there is nothing to print', () => {
 test('there is a page even without a sheet', () => {
   const all = [...pages({ ...workbookOf({}), sheets: [] }, environment)];
   expect(all).toHaveLength(1);
+});
+
+test('printing a sheet with one visible row sizes just that row', () => {
+  const grid = gridOf({ rows: [[0, MAX_ROWS - 1, { hidden: true }]], cells: [[MAX_ROWS - 1, 0, { value: 'shown' }]] });
+  const book = workbookOf(), sheet = { ...book.sheets[0]!, grid };
+  const plan = new PrintedRows({ ...book, sheets: [sheet] }, 0, { ...environment, paper: { ...SCREEN, printer: 1 } });
+  const sized = vi.spyOn(plan.geometry.rows, 'resize');
+  plan.measure(0, MAX_ROWS - 1);
+  expect(sized).toHaveBeenCalledOnce();
+  expect(sized.mock.calls[0]![0]).toBe(MAX_ROWS - 1);
+});
+
+test('on paper only the points held by cells move with the rows and columns', () => {
+  const book = workbookOf({ cells: { A1: 1 } }), paper = { rows: 0.96, columns: 1.1, printer: 1 };
+  const { geometry } = layoutOf(book, 0, { ...environment, paper });
+  const fixed = { x: 72, y: 180, width: 216, height: 80 }, from = { cell: 'B2', dx: 24, dy: 10 };
+  expect(anchorRect(fixed, geometry)).toEqual(fixed);
+  const one = anchorRect({ from, width: 216, height: 80 }, geometry);
+  expect(one.x).toBeCloseTo(geometry.columns.start(1) + 24 * geometry.paper!.columns);
+  expect(one.y).toBeCloseTo(geometry.rows.start(1) + 10 * paper.rows);
+  expect([one.width, one.height]).toEqual([216, 80]);
+  const two = anchorRect({ from, to: { cell: 'F8', dx: 2, dy: 1 } }, geometry);
+  expect(two.x + two.width).toBeCloseTo(geometry.columns.start(5) + 2 * geometry.paper!.columns);
+  expect(two.y + two.height).toBeCloseTo(geometry.rows.start(7) + paper.rows);
 });
 
 test('drawings are printed wherever they are, also where there are no cells', () => {
@@ -329,6 +383,16 @@ test('a column with lines makes no pages in an OpenDocument, but as many as it i
   expect(print(filled(400), { dialect: 'opendocument' })).toHaveLength(1);
 });
 
+test('Excel prints through the far end of even an empty merge outside the cells', () => {
+  for (const gridLines of [false, true]) {
+    const page = { gridLines }, cells = { A1: 'one' };
+    expect(print({ cells, page, merges: ['E2:F3'] })).toHaveLength(2);
+    expect(print({ cells, page, merges: ['B2:E9'] })).toHaveLength(4);
+    expect(print({ page, merges: ['B2:E3'] })).toHaveLength(2);
+    expect(print({ cells, page, merges: ['B2:E9'] }, { dialect: 'opendocument' })).toHaveLength(1);
+  }
+});
+
 test('merged whole columns do not make a million rows of pages', () => {
   const merged = (vertical?: 'top') => print({ cells: { A1: { value: 'word', ...(vertical && { format: { align: { vertical } } }) } }, merges: ['A:B'] });
   expect(merged('top').map(({ scene }) => wordsIn(scene))).toEqual([['word']]);
@@ -364,4 +428,12 @@ test('on a page for a PDF, cells to tick can be ticked and comments are notes', 
   const field = page!.scene.flatMap(function find(item): Field[] { return item.type === 'group' ? [...(item.field ? [item.field] : []), ...item.items.flatMap(find)] : []; });
   expect(field).toMatchObject([{ kind: 'checkbox', name: 'Sheet1 A1', checked: true, other: [{ type: 'group' }] }]);
   expect(page!.notes).toMatchObject([{ author: 'Ann', text: 'Why?\n\nBob: So' }]);
+});
+
+test('Excel counts overflowing text before mirroring a right-to-left sheet', () => {
+  const view = { rtl: true }, value = 'A title in column C', cells = { C1: value };
+  expect(print({ cells, view }).map(({ scene }) => wordsIn(scene))).toEqual([[value], []]);
+  expect(print({ cells: { C1: { value, format: { align: { horizontal: 'right' } } } }, view })).toHaveLength(1);
+  expect(print({ cells: { C1: 'א'.repeat(20) } })).toHaveLength(2);
+  expect(print({ cells, view }, { dialect: 'opendocument' })).toHaveLength(1);
 });

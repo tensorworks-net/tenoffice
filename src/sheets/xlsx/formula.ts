@@ -2,8 +2,9 @@
 // written as a function: the model has XLOOKUP(…), A1#, @A1:A9 and x, a file _xlfn.XLOOKUP(…), _xlfn.ANCHORARRAY(A1),
 // _xlfn.SINGLE(A1:A9) and _xlpm.x. MS-XLSX 2.2.2 has the grammar.
 import { entryOf } from '../../core/entries.ts';
+import { FIRST_OF_2007, FIRST_TOOLPAK, functionByName } from '../biff/functions.ts';
 import { isKnownFunction } from '../formula/functions/index.ts';
-import { original, readable } from '../formula/readable.ts';
+import { isReadable, original, readable } from '../formula/readable.ts';
 import { tokenize, type Token } from '../formula/tokens.ts';
 import type { Workbook } from '../model.ts';
 import { parseArea } from '../refs.ts';
@@ -42,6 +43,13 @@ function withoutPrefix({ type, text }: Token): string {
   if (type !== 'function' && type !== 'name') return text;
   if (type === 'name' && /^_xlop\./i.test(text)) return `[${text.slice(6)}]`;
   const name = text.replace(PREFIX, '');
+  // Some XLSX files from Calc contain an Analysis service method in place of a
+  // ToolPak function. Restrict the repair to calls with a known Excel equivalent.
+  const method = type === 'function' && /^com\.sun\.star\.sheet\.addin\.analysis\.get([a-z0-9]+)$/i.exec(name);
+  if (method) {
+    const info = functionByName(method[1]!.toUpperCase());
+    if (info && info.number >= FIRST_TOOLPAK && info.number < FIRST_OF_2007) return info.name;
+  }
   return /^_xlfn\.(?!_xl)/i.test(text) && !(type === 'function' && (isLate(name.toUpperCase()) || isKnownFunction(name)))
     ? text
     : name;
@@ -50,7 +58,7 @@ function withoutPrefix({ type, text }: Token): string {
 // From a file to the model.
 export function readFormula(source: string): string {
   const formula = source[0] === '=' ? source.slice(1) : source;
-  if (!/_xl/i.test(formula)) return formula;
+  if (!/_xl|\.analysis\.get/i.test(formula)) return formula;
   const own = original(formula);
   if (own !== formula) return own;
   const tokens = tokenize(formula), out = tokens.map(withoutPrefix);
@@ -64,13 +72,35 @@ export function readFormula(source: string): string {
       out[end] = entryOf(TRIMS, name)!;
       return;
     }
-    // What was the argument gets the operator, and brackets if it is more than one thing.
-    const isOne = isOperand(tokens, i + 2, end), spills = name === '_XLFN.ANCHORARRAY';
-    out[i] = spills ? '' : '@';
+    // @ includes ranges and intersections, # applies only to the preceding operand.
+    const spills = name === '_XLFN.ANCHORARRAY', last = (spills ? operandEnd : singledEnd)(tokens, i + 2);
+    const isOne = last === end - 1 || (last >= 0 && last === end - 2 && tokens[last + 1]?.type === 'space');
+    // A following range operator or spill would otherwise become part of the argument. An enclosing
+    // ANCHORARRAY has already put its # where its closing parenthesis was.
+    const space = tokens[end + 1]?.type === 'space', next = end + (space ? 2 : 1);
+    const group = !spills && (out[next] === '#' || out[next] === ':' || (space && operandEnd(tokens, next) >= 0));
+    out[i] = spills ? '' : group ? '(@' : '@';
     out[i + 1] = isOne ? '' : '(';
-    out[end] = (isOne ? '' : ')') + (spills ? '#' : '');
+    out[end] = (isOne ? '' : ')') + (spills ? '#' : group ? ')' : '');
   });
   return out.join('');
+}
+
+// Excel rejects a defined name containing a hole in an array constant. Calc
+// writes #N/A for that item. Leave other malformed formulas to readable().
+export function namedArray(formula: string): string {
+  if (!/^\s*\{/.test(formula) || !/[{,;]\s*[,;]|[,;]\s*\}/.test(formula)) return formula;
+  const tokens = tokenize(formula), end = tokens.findIndex(({ type }) => type === '}');
+  if (end < 0 || tokens.slice(end + 1).some(({ type }) => type !== 'space')) return formula;
+  let empty = false, result = '';
+  for (const { type, text } of tokens) {
+    if (type !== 'space') {
+      if (empty && (type === ',' || type === ';' || type === '}')) result += '#N/A';
+      empty = type === '{' || type === ',' || type === ';';
+    }
+    result += text;
+  }
+  return result !== formula && isReadable(result) ? result : formula;
 }
 
 // The same for one that Excel may not be able to read, which would keep it from opening the file: `onUnreadable` hears of it.
@@ -155,15 +185,15 @@ function operandEnd(tokens: readonly Token[], start: number): number {
   const type = tokens[start]?.type;
   if (type === 'function') return closing(tokens, start + 1);
   if (type === '(') return closing(tokens, start);
-  return type === 'area' || type === 'name' || type === 'table' ? start : -1;
+  return type === 'area' || type === 'name' || type === 'table' || type === 'error' ? start : -1;
 }
 // And where all of it ends that an @ before it is for: @A1:INDEX(…), @A1#, @A1:B9 B2:C3, @-A1.
 function singledEnd(tokens: readonly Token[], start: number): number {
   const behindSpace = (at: number): number => (tokens[at]?.type === 'space' ? at + 1 : at);
-  const { type, text } = tokens[start] ?? {};
-  if (type === 'operator') return /^[-+@]$/.test(text!) ? singledEnd(tokens, behindSpace(start + 1)) : -1;
+  while (tokens[start]?.type === 'operator' && /^[-+@]$/.test(tokens[start]!.text)) start = behindSpace(start + 1);
+  const type = tokens[start]?.type;
   if (type === '{') return closing(tokens, start);
-  if (type === 'number' || type === 'text' || type === 'logical' || type === 'error') return start;
+  if (type === 'number' || type === 'text' || type === 'logical') return start;
   let end = operandEnd(tokens, start);
   while (end >= 0) {
     const next = behindSpace(end + 1), operator = tokens[next]?.type === 'operator' ? tokens[next]!.text : '';
@@ -173,8 +203,6 @@ function singledEnd(tokens: readonly Token[], start: number): number {
   }
   return end;
 }
-const isOperand = (tokens: readonly Token[], start: number, end: number): boolean =>
-  start < end && operandEnd(tokens, start) === end - 1;
 
 // Where the operand begins that ends right before an index.
 function operandStart(tokens: readonly Token[], end: number): number {

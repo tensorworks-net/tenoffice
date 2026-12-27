@@ -5,7 +5,8 @@
 //
 // Operations go in and come out in terms of the workbook that is seen, and are translated here. As long as no row,
 // column or sheet has come, gone or got another name, both forms are the same and there is nothing to do.
-import { apply, get, mapPath, type Op, type Path } from '../../core/document/op.ts';
+import { apply, applyAll, get, mapPath, type Op, type Path } from '../../core/document/op.ts';
+import { append } from '../../core/lists.ts';
 import {
   elementId, propertyId, type Change, type ChangeOp, type ChangeRange, type ObjectId, type Version,
 } from '../../core/edit/change.ts';
@@ -25,7 +26,7 @@ import { grids, type SheetGrids } from './cells.ts';
 import { fits } from './fits.ts';
 import { countingAt, originAt, textsIn } from './texts.ts';
 import { reuniting } from './apart.ts';
-import { meanwhile } from './ends.ts';
+import { meanwhile, reachesEdge } from './ends.ts';
 import { carriedText, type CellId } from './carried.ts';
 
 type Reading = (text: string, kind: Kind, where: Where, path: Path) => string;
@@ -230,19 +231,18 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     // A list cannot look at the document in between. So if thousands of rows are deleted, what refers to them is only
     // written anew after the last.
     const list: readonly Op[] = Array.isArray(ops) ? ops : [];
-    const follow = (): unknown => done.push(...this.#follow(this.#replica.done()));
-    let next = 0, wanted: Workbook | undefined; // lines came in beside some that are gone: the workbook as who puts them in sees it
+    const follow = (): void => append(done, this.#follow(this.#replica.done()));
+    let next = 0, wanted: { before: Workbook; from: number } | undefined; // what whoever moved the lines sees
     for (const op of ops) {
       const before = this.#shown, following = list[++next];
       if (movesLines(op)) {
-        if (wanted) yield* this.#meanwhile(wanted, follow);
+        if (wanted) yield* this.#meanwhile(applyAll(wanted.before, list.slice(wanted.from, next - 1)), follow);
         wanted = undefined;
-        if (isWithReferences(list, next) && this.#isBesideGone(op)) {
+        if (isWithReferences(list, next) && this.#checkEnds(op)) {
           follow();
-          wanted = this.#shown;
+          wanted = { before: this.#shown, from: next - 1 };
         }
       }
-      wanted &&= apply(wanted, op);
       if (isGridOrList(op.path) && 'set' in op) {
         throw new TypeError(`${op.path.join('/')} is not set as a whole, but changed by its own edits`);
       }
@@ -264,21 +264,25 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
         follow();
       }
     }
-    if (wanted) yield* this.#meanwhile(wanted, follow);
+    if (wanted) yield* this.#meanwhile(applyAll(wanted.before, list.slice(wanted.from)), follow);
   }
 
-  // Whether rows or columns are to come in where some are gone that a range may still know as its end.
-  #isBesideGone({ path, edit }: EditOp): boolean {
-    const own = edit as GridEdit, sheet = this.#sheetAt(path);
+  // A range may remember a line as its end that Excel has forgotten, either because it went or because it reached
+  // the edge. In the latter case it still ends at the edge when lines go, even if a different line is there now.
+  #checkEnds({ path, edit }: EditOp): boolean {
+    const own = edit as GridEdit, sheet = this.#sheetAt(path), index = path[1];
+    if (typeof index !== 'number') return false;
+    if ('delete' in own) return reachesEdge(this.#shown, index, own.delete);
     if (!('insert' in own) || sheet === undefined) return false;
     const sequence = this.#replica.sequence(propertyId(propertyId(sheet, 'grid'), own.insert));
     return sequence !== undefined && placesOf(own).some(([at]) => {
       const { before } = sequence.gapAt(at);
-      return before !== null && !sequence.find(before).run.visible;
+      // A range that has grown to a whole row or column no longer moves at the beginning either.
+      return (before !== null && !sequence.find(before).run.visible) || (at === 0 && reachesEdge(this.#shown, index, own.insert));
     });
   }
 
-  // What would say something else now than for who has put in lines (ends.ts), as it is meanwhile.
+  // What would say something else now than for who has moved lines (ends.ts), as it is meanwhile.
   *#meanwhile(wanted: Workbook, follow: () => unknown): Generator<Op> {
     for (const { path, text, kind } of textsIn(wanted, [], wanted)) {
       if (kind === 'title' || get(this.#shown, path) === text) continue;
@@ -373,8 +377,12 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
       const item = 'set' in op ? countingAt(op.path) : undefined, now = item && after(item, i);
       if (now) counting.push(now);
     }
-    if (isRearranged || moved.size) for (const op of this.#differences(moved)) add(op);
-    else for (const path of counting) for (const op of this.#textDifferences(path)) add(op);
+    if (isRearranged || moved.size) {
+      // A whole row of sparklines can have thousands of references in one list. Copy it only once.
+      const changed = [...this.#differences(moved)];
+      this.#shown = applyAll(this.#shown, changed);
+      append(done, changed);
+    } else for (const path of counting) for (const op of this.#textDifferences(path)) add(op);
     return done;
   }
 
@@ -529,15 +537,18 @@ function convert(
   others: string | undefined, reading: Reading, form: 'shown' | 'canonical',
 ): unknown {
   const pair = (a: string, b: string): Where['ranges'] => (form === 'shown' ? { shown: a, canonical: b } : { canonical: a, shown: b });
-  let origin = ranges !== undefined && others !== undefined ? pair(ranges, others) : undefined, result = value, last = path;
+  let origin = ranges !== undefined && others !== undefined ? pair(ranges, others) : undefined, last = path;
+  const changes: Op[] = [];
   for (const { path: at, text, kind } of textsIn(value, path, within)) {
     if (!isSameThing(at, last)) origin = undefined;
     last = at;
     const now = reading(text, kind, { ...(sheet !== undefined && { sheet }), ...(origin && { ranges: origin }) }, at);
     if (isOrigin(kind)) origin = pair(text, now);
-    if (now !== text) result = at.length === path.length ? now : apply(result, { path: at.slice(path.length), set: now });
+    if (now === text) continue;
+    if (at.length === path.length) return now;
+    changes.push({ path: at.slice(path.length), set: now });
   }
-  return result;
+  return changes.length ? applyAll(value, changes) : value;
 }
 
 function convertSheet(sheet: Sheet, path: Path, id: ObjectId, reading: Reading, form: 'shown' | 'canonical'): unknown {

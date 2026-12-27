@@ -66,7 +66,8 @@ export function sheetPointer(options: SheetInputOptions, input: SheetState, writ
   // along: the further away the pointer is, the further.
   const cellAt = (event: MouseEvent): Hit<'cell'> | undefined => {
     const point = pointAt(event), { window } = view(), { cells, geometry, zoom } = window, { rows, columns, rtl } = geometry;
-    if (!point) return undefined;
+    // Another editor may have hidden every row or column since the drag began.
+    if (!point || !rows.total || !columns.total) return undefined;
     const x = within(point[0], cells.x, cells.x + cells.width - 1), y = within(point[1], cells.y, cells.y + cells.height - 1);
     const pane = paneAt(window, x, y) ?? window.panes.at(-1)!, at = cellAtPoint(geometry, ...toSheet(pane, zoom, x, y));
     const next = (axis: typeof rows, line: number, away: number, pace: number): number => {

@@ -9,7 +9,7 @@ import type { Workbook } from '../model.ts';
 import { editWorkbook, repair, SharedWorkbook, validate } from './index.ts';
 import type { SheetCommand, SheetSelection } from './selection.ts';
 import { random, sheet, workbook } from './testing.ts';
-import { anyCommand, isLarge, mistakes } from './trying.ts';
+import { anyCommand, isLarge, mistakes, problems } from './trying.ts';
 
 const RUNS = Number(process.env['FUZZ'] ?? 10), FIRST = Number(process.env['SEED'] ?? 1);
 
@@ -31,6 +31,22 @@ const START = workbook([
 ], { names: [{ name: 'Rate', formula: 'S!$C$2' }], theme: OFFICE_THEME, styles: { Normal: { format: {} } } });
 
 const plain = (book: Workbook): unknown => JSON.parse(JSON.stringify(book));
+
+test('a random name change checks for a conflict in the scope of the chosen name', () => {
+  const local = { name: 'Rate', sheet: 'S', formula: '1' };
+  const rename = (sheet: string) => anyCommand({
+    ...START, names: [local, { name: 'other_0', sheet, formula: '2' }],
+  }, () => 0, ['changeName']).result.ops;
+  expect(rename('S')).toEqual([]);
+  expect(rename('T')).toEqual([{ path: ['names', 0, 'name'], set: 'other_0' }]);
+});
+
+test('renaming keeps the original problem with an unsupported defined name formula', () => {
+  const book = { ...START, names: [{ name: 'empty_array', formula: '{1,,3}' }] };
+  const { result } = anyCommand(book, () => 0, ['changeName']);
+  expect([...problems(book)]).toEqual(['empty_array: defined name is {1,,3}']);
+  expect([...mistakes(book, result)]).toEqual(['other_0: defined name is {1,,3}']);
+});
 
 test(`${RUNS} random sessions leave workbooks that are right`, () => {
   const found = new Map<string, string>(); // the first of each kind

@@ -82,6 +82,14 @@ test('footnotes stand in the columns too, as evenly as they can', () => {
   expect(page!.notes).toEqual(['10,90 1 one', '10,100 2 two', '70,90 3 3']);
 });
 
+test('through Word 2010 each column has the notes referred to in it', () => { // forcepoint-3.rtf
+  const at = (mode: string, split = false) => placed([withNote('a', note('one')), ...(split ? [paragraph('\x0e')] : []),
+    withNote('b', note('two\vmore'))], { section: COLUMNS, settings: { compatibility: { compatibilityMode: mode } } })[0]!.notes;
+  expect(at('11')).toEqual(['10,80 1 one', '10,90 2 two', '10,100 more']);
+  expect(at('14', true)).toEqual(['10,100 1 one', '70,90 2 two', '70,100 more']);
+  expect(at('15')).toEqual(at('15', true));
+});
+
 test('every column ends above the notes, whichever refers to them', () => {
   const [page] = placed([paragraph(lines(10), { widowControl: false }), withNote('ref', note(words(4)))], { section: COLUMNS });
   expect(page).toEqual({ text: [['l0', 'l1', 'l2', 'l3', 'l4', 'l5', 'l6'], ['l7', 'l8', 'l9', 'ref1']],
@@ -106,6 +114,20 @@ test('footnotes may have columns of their own', () => {
 test('the rest of a note goes on on pages of its own when its section ends', () => {
   const result = placed([withNote('a', note(words(12))), paragraph('', { section: SECTION }), paragraph('next')], { section: { start: 'continuous' } });
   expect(result.map(({ text, notes }) => [text.flat().filter(Boolean), notes.length])).toEqual([[['a1'], 8], [[], 4], [['next'], 0]]);
+});
+
+test('continued footnotes after a section keep their layout on the following paper', () => {
+  const first = { ...SECTION, headers: { default: 'a' } };
+  const second = (width: number) => paragraph('', { section: { ...SECTION, width, height: 170, marginLeft: 22, headers: { default: 'b' } } });
+  const blocks = [withNote('ref', note(words(21))), paragraph('', { section: first }), paragraph('next'), second(160), paragraph('last')];
+  const doc = wordDocument(blocks, { headers: { a: richText('a'), b: richText('b') } }), layout = lay(doc);
+  expect(layout.pages.map(({ width, height }) => [width, height])).toEqual([[120, 120], [160, 170], [160, 170], [160, 170], [120, 120]]);
+  for (const page of layout.pages.slice(1, 3)) {
+    expect(page.header?.id).toBe('a');
+    expect(page.notes[0]!.content).toMatchObject({ x: 10, width: 100 });
+  }
+  const edited = layout.update({ ...doc, body: richText(blocks.with(3, second(190))) }).finish();
+  expect(edited.pages.map(({ width }) => width)).toEqual([120, 190, 190, 190, 120]);
 });
 
 test('text goes on beside a note that is too high for the page, and the notes after it wait', () => {

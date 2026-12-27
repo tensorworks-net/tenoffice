@@ -12,7 +12,7 @@ import { SECTION_WORDS, sectionOf, type RawSection } from './section.ts';
 import { DOCUMENT_WORDS } from './settings.ts';
 import { Story } from './story.ts';
 import { CELL_WORDS, NEW_ROW, ROW_WORDS } from './table-props.ts';
-import { LINE_WORDS } from './values.ts';
+import { CHARACTERS, LINE_WORDS } from './values.ts';
 
 // ---- formatting ----
 
@@ -57,11 +57,6 @@ function changeLine(reader: Reader, change: (line: Line) => void): void {
 
 // ---- characters ----
 
-const CHARACTERS: Readonly<Record<string, string>> = {
-  tab: '\t', page: '\f', column: '\x0e', emdash: '—', endash: '–', emspace: '\u2003', enspace: '\u2002', qmspace: '\u2005', bullet: '•',
-  lquote: '‘', rquote: '’', ldblquote: '“', rdblquote: '”', zwbo: '\u200b', zwnbo: '\u2060', zwj: '\u200d', zwnj: '\u200c', ltrmark: '\u200e', rtlmark: '\u200f',
-};
-
 const embed = <E extends Embed>(made: E): E => made;
 const TAB_SIDES = { l: 'left', c: 'center', r: 'right' } as const, TAB_LEADERS: Readonly<Record<string, string>> = { dot: 'dot', mdot: 'middleDot', minus: 'hyphen', uscore: 'underscore' };
 const BREAK_SIDES = [undefined, 'left', 'right', 'all'] as const;
@@ -86,6 +81,7 @@ function paragraphHere(reader: Reader): ReturnType<Reader['useParagraph']> {
 }
 
 const say = (character: string): Action => (reader) => reader.group.story.text(character, reader.look);
+const orphanText: Action = (reader) => { if (!reader.isOutermost) reader.scanner.skipGroup(); };
 const endParagraph: Action = (reader) => reader.group.story.endParagraph(paragraphHere(reader), reader.useCharacter());
 const depthOf = (reader: Reader): number => Math.max(2, reader.group.paragraph.depth ?? 2);
 
@@ -124,7 +120,7 @@ export const ACTIONS: Readonly<Record<string, Action>> = {
   // Tables.
   trowd: newRow,
   cellx: (reader, value) => {
-    reader.row.cells = [...reader.row.cells, { ...reader.cell, right: value ?? 0 }];
+    reader.row.cells = [...reader.row.cells, { ...reader.cell, ...(value !== undefined && { right: value }) }];
     reader.cell = {};
   },
   cell: (reader) => reader.group.story.endCell(paragraphHere(reader), reader.useCharacter(), 1),
@@ -141,6 +137,8 @@ export const ACTIONS: Readonly<Record<string, Action>> = {
     if (side) reader.group.story.embed(embed<ClearingBreak>({ type: 'clearingBreak', side }), reader.look);
     else say('\v')(reader, undefined);
   },
+  // List labels and shape properties can turn up outside the groups that understand them.
+  pntxta: orphanText, pntxtb: orphanText, sn: orphanText, sv: orphanText,
   // Numbers and marks.
   chpgn: field('PAGE'), chdate: field('DATE'), chdpl: field('DATE \\@ "dddd, MMMM d, yyyy"'), chdpa: field('DATE \\@ "ddd, MMM d, yyyy"'), chtime: field('TIME'), sectnum: field('SECTION'),
   chftn: (reader) => {

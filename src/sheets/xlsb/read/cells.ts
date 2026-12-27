@@ -34,7 +34,7 @@ export class CellReader {
   #run: { readonly at: number; count: number; readonly key: number; readonly xf: number; readonly info: RowInfo } | undefined;
   #row = 0;
   #usualHeight = 0;                        // of rows, in twentieths of a point
-  #hidesRows = false;                      // those that the file does not have: that one is there means that it shows
+  #keepRows: 'all' | 'empty' | undefined;  // even an empty row can differ from one not in the file in visibility or height
   #cellMetadata: number | undefined;
   #table: DataTable | undefined;
   #valueMetadata: number | undefined;
@@ -51,11 +51,13 @@ export class CellReader {
   // From the record that begins the cells to the one that ends them. `sheet` has what stands before.
   read(records: Records, sheet: XmlElement): void {
     for (const { attributes: { min, max, style = '0' } } of elements(child(sheet, 'x:cols'), 'x:col')) {
-      if (this.#sink.formats[Number(style)]) this.#formattedColumns.push([Number(min) - 1, Number(max) - 1]);
+      const format = this.#sink.formats[Number(style)];
+      if (format) this.#formattedColumns.push([Number(min) - 1, Number(max) - 1]);
+      if (format?.font || format?.style) this.#keepRows = 'empty';
     }
     const { defaultRowHeight, zeroHeight } = child(sheet, 'x:sheetFormatPr')?.attributes ?? {};
     this.#usualHeight = Math.round((Number(defaultRowHeight) || USUAL_HEIGHT) * 20);
-    this.#hidesRows = isYes(zeroHeight);
+    if (isYes(zeroHeight)) this.#keepRows = 'all';
     while (records.move() && records.type !== RECORD.EndSheetData) {
       try {
         this.#take(records);
@@ -127,6 +129,12 @@ export class CellReader {
     }
     if (this.#cellMetadata !== undefined || this.#valueMetadata !== undefined) this.#addMetadata(cell);
     this.#sink.grid.cell(this.#row, column, cell);
+    // For column heights a cell already marks this row as present. Keep only the empty rows before it.
+    const run = this.#run;
+    if (this.#keepRows === 'empty' && run && isEmpty(run.info) && this.#sink.grid.has(this.#row, column)) {
+      if (--run.count) this.#closeRun();
+      else this.#run = undefined;
+    }
   }
 
   #addMetadata(cell: Mutable<Cell>): void {
@@ -208,7 +216,7 @@ export class CellReader {
 
   #closeRun(): void {
     const run = this.#run;
-    if (run && (this.#hidesRows || !isEmpty(run.info))) this.#sink.grid.rows(run.at, run.count, run.info);
+    if (run && (this.#keepRows || !isEmpty(run.info))) this.#sink.grid.rows(run.at, run.count, run.info);
     this.#run = undefined;
   }
 }

@@ -16,6 +16,13 @@ test('text begins on the left, numbers end on the right, truth values are in the
   expect(truth!.x + 11).toBeCloseTo(2.5 * COLUMN - 0.375, 1);
 });
 
+test('a reversed byte order mark prints as a space and remains in the cell value', () => {
+  const value = '\ufffeabc', book = workbookOf({ cells: { A1: value } });
+  expect(wordsIn(paintCells(book, 0, parseRange('A1')!, environment, PAPER))).toEqual([' abc']);
+  expect(book.sheets[0]!.grid.cell(0, 0)?.value).toBe(value);
+  expect(wordsIn(paint({ cells: { A1: richText('ab\ufffecd') } })).join('')).toBe('ab cd');
+});
+
 test('text goes on over empty cells and is cut at the next that has something', () => {
   const long = 'x'.repeat(30);
   expect(textsIn(paint({ cells: { A1: long } }))[0]!.clip).toBeUndefined();

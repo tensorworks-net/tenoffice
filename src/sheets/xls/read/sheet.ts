@@ -88,6 +88,7 @@ export function readSheet(
   }
   cells.end();
   const built = grid.build();
+  if (built.columnInfos.some(({ info }) => info.format)) sheet.defaults = { ...sheet.defaults, heightFromColumns: true };
   for (const part of parts) part.end(built);
   const code = (number: number): string | undefined => styles.code(number);
   const { pivotCaches, differential } = shared;

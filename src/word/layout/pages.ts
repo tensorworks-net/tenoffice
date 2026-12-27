@@ -15,7 +15,7 @@ import { numberLines } from './line-numbers.ts';
 import { layNotes, levelled } from './note-columns.ts';
 import { aboveNotes, NoteArea } from './notes.ts';
 import { Obstacles, type Obstacle } from './obstacles.ts';
-import { columnBoxes, continues, marginBox, noteBoxes, propsOn, variantOf, type ColumnBox, type Section, type Sections } from './sections.ts';
+import { columnBoxes, continues, continuesInColumn, marginBox, noteBoxes, propsOn, variantOf, type ColumnBox, type Section, type Sections } from './sections.ts';
 import { turnedRect, turnMatrix, turnOf, verticalOf } from './turn.ts';
 import type { Band, Cursor, HeaderFragment, LaidPage, NoteFragment, NoteRest, PageStart, StoryFragment, Totals } from './types.ts';
 
@@ -62,10 +62,14 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
   // Headers that repeat something of the text could not know it before.
   facts.reached = filled.next ?? { ...start, at: { block: Infinity } };
   const [upper, lower] = facts.quoted.length ? layBoth() : [header, footer];
+  // With the body and endnotes finished, a page of continued footnotes keeps its section's
+  // headers, margins and columns. Word prints it on the next section's paper (forcepoint-3.rtf).
+  const paper = start.endnotes?.index === Infinity ? sections.list[start.section + 1]?.props : undefined;
   return {
     index, number, section, facts, width, height, body, start, ...(turn && { turn }),
     ...(upper && { header: { id: upper.id, content: upper.content, ...(upper.box && { box: upper.box }) } }),
     ...(lower && { footer: { id: lower.id, content: lower.content, ...(lower.box && { box: lower.box }) } }), ...filled,
+    ...(paper && { width: paper.width, height: paper.height, reach: sections.starts[start.section + 2]! }),
     ...(facts.quoted.length && { quoted: facts.quoted.map((quote) =>
       ({ ...quote, text: quoteOf(context, quote, start.at.block, facts.reached!) })) }),
     ...(facts.usesTotals && { totals: totals ?? 'unknown' }), ...numberLines(context, filled.bands, start.lineNumber, filled.next),
@@ -108,7 +112,7 @@ type NoteCursor = NonNullable<PageStart['endnotes']>;
 
 interface Columns {
   readonly flows: readonly Flowed[];
-  readonly areas: readonly NoteArea[];     // of the notes below each column, in Writer
+  readonly areas: readonly NoteArea[];     // of the notes below each column, through Word 2010 and in Writer
   readonly tables: readonly Cursor[];
   readonly next?: Cursor;
   readonly stop?: Stop;
@@ -152,11 +156,13 @@ class PageFiller {
     this.#y = body.y;
     this.#end = body.y + body.height;
     const section = sections.list[start.section]!, boxes = noteBoxes(section.props, body);
-    this.#area = new NoteArea(context, facts, boxes, body.height, this.#hasOwnAreas(boxes) ? [] : start.notes, this.#vertical);
+    this.#area = new NoteArea(context, facts, boxes, body.height, this.#hasOwnAreas(section, boxes) ? [] : start.notes, this.#vertical);
   }
 
   get #bottom(): number { return this.#end - this.#area.height; }
-  #hasOwnAreas(boxes: readonly ColumnBox[]): boolean { return this.#context.spacesColumns && boxes.length > 1; }
+  #hasOwnAreas(section: Section, boxes: readonly ColumnBox[]): boolean {
+    return this.#context.notesByColumn && !section.props.noteColumns && boxes.length > 1;
+  }
 
   fill(): Filled | undefined {
     const { list, starts } = this.#sections, start = this.#start;
@@ -179,7 +185,7 @@ class PageFiller {
         if (!laid) return undefined;
         this.#settle(section, boxes, laid, goesOn || hasNotes);
         before = laid.flows.at(-1)!.above;
-        if (!laid.next && following?.props.start === 'nextColumn' && laid.flows.length < boxes.length) {
+        if (!laid.next && following && laid.flows.length < boxes.length && continuesInColumn(following, section)) {
           // It goes on in this page's columns, and has its own on the next (word-next-column.docx).
           [columnsLeft, taken, at, this.#y] = [boxes.slice(laid.flows.length), this.#taken(before, to), { block: to }, top];
           lowest = Math.max(lowest, top + heightOf(laid));
@@ -263,7 +269,7 @@ class PageFiller {
 
   #columns(section: Section, boxes: readonly ColumnBox[], at: Cursor, to: number, lead: Lead | undefined,
     goesOn: boolean, beside: number | undefined): Columns | undefined {
-    const height = Math.max(this.#end - this.#y, 0), isAbove = boxes.length > 1 && !this.#hasOwnAreas(boxes);
+    const height = Math.max(this.#end - this.#y, 0), isAbove = boxes.length > 1 && !this.#hasOwnAreas(section, boxes);
     const lay = (most: number): Columns | undefined => this.#fillColumns(section, boxes, at, to, lead, most);
     this.#area.begin(noteBoxes(section.props, this.#across(section)), height, beside);
     const laid = isAbove ? aboveNotes(this.#area, height, boxes.length, lay) : lay(height);
@@ -278,7 +284,7 @@ class PageFiller {
   #fillColumns(section: Section, boxes: readonly ColumnBox[], at: Cursor, to: number, lead: Lead | undefined,
     height: number): Columns | undefined {
     const flows: Flowed[] = [], areas: NoteArea[] = [], story = this.#context.source.body;
-    const occupied = this.#y > this.#body.y + TOLERANCE, isOwn = this.#hasOwnAreas(boxes);
+    const occupied = this.#y > this.#body.y + TOLERANCE, isOwn = this.#hasOwnAreas(section, boxes);
     // Tables go on in the first text of the page. If this is not it, they are done already or wait for the next page.
     const waiting = this.#bands.length ? this.#tables : [];
     let from: Cursor | undefined = at, stop: Stop | undefined, tables = this.#bands.length ? [] : this.#tables;

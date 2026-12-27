@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import { sheetHit } from './hit.ts';
 import { scrollBy, scrollTo, visibleParts, windowOf } from './panes.ts';
 import { COLUMN, environment, type SheetInput, workbookOf } from './testing.ts';
@@ -36,6 +37,22 @@ test('what is at a point', () => {
   expect(hit(cells.x + COLUMN * 2 - 1, 3)).toEqual({ type: 'headingEdge', kind: 'columns', index: 1 });
   expect(hit(cells.x + COLUMN * 2 + 1, 3)).toEqual({ type: 'headingEdge', kind: 'columns', index: 1 });
   expect(hit(3, 3)).toEqual({ type: 'corner' });
+});
+
+test('when all rows or columns are hidden there is no fill handle and no cell to drag to', () => {
+  const base = workbookOf(), sheet = base.sheets[0]!, selection = [{ top: 7, bottom: 7, left: 5, right: 5 }];
+  for (const edit of [{ rows: { hidden: true }, at: 0, count: MAX_ROWS }, { columns: { hidden: true }, at: 0, count: MAX_COLUMNS }]) {
+    const workbook = { ...base, sheets: [{ ...sheet, grid: sheet.grid.edited(edit) }] };
+    const window = windowOf(workbook, 0, { row: 0, column: 0 }, { width: 400, height: 200 }, environment);
+    const { x, y } = window.cells;
+    expect(visibleParts(window, selection[0]!)).toEqual([]);
+    expect(sheetHit(workbook, 0, window, x + ('rows' in edit ? 6 * COLUMN : 0), y + ('rows' in edit ? 0 : 8 * ROW), environment, { selection })).toBeUndefined();
+    expect(sheetHit(workbook, 0, window, x + 50, y + 50, environment)).toBeUndefined();
+    const kind = 'rows' in edit ? 'rows' : 'columns';
+    const heading = (by: number) => sheetHit(workbook, 0, window, kind === 'rows' ? 4 : x + by, kind === 'columns' ? 4 : y + by, environment);
+    expect(heading(80)).toBeUndefined();
+    expect(heading(1)).toEqual({ type: 'headingEdge', kind, index: 0 });
+  }
 });
 
 test('hidden columns are pulled out from the far side of the line', () => {

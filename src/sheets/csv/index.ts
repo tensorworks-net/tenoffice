@@ -146,6 +146,12 @@ export function writeCsv(
     line += fieldOf(value, at, across);
   }
   lines.push(line + rest(column));
+  // Even a formatted number or two fields joined by the delimiter can look like Excel's sep= directive.
+  const first = lines[0]!;
+  if (/^sep=.$/i.test(first)) {
+    const end = first.indexOf(delimiter);
+    lines[0] = end < 0 ? `"${first}"` : `"${first.slice(0, end)}"${first.slice(end)}`;
+  }
   const text = joined([...lines, ''], lineEnd);
   // eslint-disable-next-line no-control-regex
   return ((mark ?? /[^\0-\x7f]/.test(text)) ? '\ufeff' : '') + text;

@@ -36,6 +36,7 @@ export interface WriteContext {
   readonly ids?: { write(id: string): number };              // numbers for the ids of drawings, see `ShapeNumbers`
   readonly flows?: { write(id: string): number };            // numbers for texts that go on from box to box, in Word
   readonly part?: (anchor: string) => string | undefined;    // the part that an anchor means, when it is not a place in one
+  readonly action?: (action: string) => string | undefined;  // PowerPoint links may name a renumbered or deleted custom show
   readonly textBox?: (text: RichText) => XmlElement;         // gives w:txbxContent
   readonly beside?: boolean;                                 // it goes beside the record of an old format, for newer versions
   readonly place?: (part: string) => string | undefined;     // where a part is now that kept XML leads to; default: among the media
@@ -82,7 +83,8 @@ export class MediaReader {
     let id = name;
     for (let i = 2; Object.hasOwn(this.media, id); i++) id = dot < 0 ? `${name}-${i}` : `${name.slice(0, dot)}-${i}${name.slice(dot)}`;
     this.#ids.set(key, id);
-    const medium = setEntry(this.media, id, { type: this.#package.type(part), data, name: part });
+    const type = this.#package.type(part) || (dot >= 0 && MEDIA_TYPES.get(name.slice(dot + 1).toLowerCase())) || 'application/octet-stream';
+    const medium = setEntry(this.media, id, { type, data, name: part });
     const relationships = this.#package.relationships(part).flatMap((relationship) => {
       const anchor = relationship.external ? undefined : this.#anchor(relationship.target);
       if (anchor !== undefined) return [{ ...relationship, target: anchor, anchor: true as const }];
@@ -118,6 +120,11 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
   'image/vnd.ms-photo': 'wdp', 'audio/mpeg': 'mp3', 'audio/x-wav': 'wav', 'audio/wav': 'wav', 'audio/mp4': 'm4a', 'video/quicktime': 'mov',
   'video/x-ms-wmv': 'wmv', 'video/x-msvideo': 'avi', 'application/inkml+xml': 'xml', 'application/x-fontdata': 'fntdata',
 };
+// Some presentations name their sounds and films in the slide but omit them from [Content_Types].xml.
+const MEDIA_TYPES = new Map([
+  ['mp4', 'video/mp4'],
+  ...Object.entries(EXTENSIONS).filter(([type]) => /^(audio|video)\//.test(type)).map(([type, extension]) => [extension, type] as const),
+]);
 
 // Puts a document's media into a package, each when something first refers to it, under `root` ('/ppt').
 export class MediaWriter {

@@ -1,9 +1,9 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { Cell, Workbook } from '../model.ts';
 import { parseRange } from '../refs.ts';
 import { fill, fillExtent, fillSeries, fillTo, type FillOptions, type Side } from './fill.ts';
 import { filterColumn } from './filter.ts';
-import { continued } from './series.ts';
+import { continued, later } from './series.ts';
 import type { SheetCommand } from './selection.ts';
 import { after, at, cellsOf, sheet, workbook, type Cells } from './testing.ts';
 
@@ -71,6 +71,36 @@ describe('the handle', () => {
     expect(cells(after(book, fillTo(book, at('A1'), parseRange('A1:A2')!, { only: 'formats' })))['A2']).toEqual({ value: 9, format: bold });
     expect(cells(after(book, fillTo(book, at('A1'), parseRange('A1:A2')!, { only: 'contents' })))['A2']).toBe(1);
   });
+  test('empty ranges need no cell-by-cell fill even when another column reaches the last row', () => {
+    const base = sheet('S', { A1048576: 1 }, { merges: ['A1:A2'] });
+    const grid = base.grid.edited({ columns: { format: bold }, at: 0, count: 1 });
+    const sparse = workbook([{ ...base, grid }]), reads = vi.spyOn(grid, 'cell');
+    expect(fill(sparse, at('B1:C100'), 'up').ops).toEqual([]);
+    expect(reads.mock.calls.length).toBeLessThan(10);
+    const across = after(sparse, fill(sparse, at('A4:C4'), 'right'));
+    expect(cellsOf(across.sheets[0]!)).toMatchObject({ B4: { format: bold }, C4: { format: bold } });
+  });
+  test('filling up from a blank row visits only the stored cells and clears their rules', () => { // 880130
+    const source = sheet('S', { C3: '=A1', D1048574: { format: bold }, C1048576: 'outside', H1048576: { format: bold } }, {
+      merges: ['C5:D5', 'F5:G5'], validations: [{ ranges: 'C3 E3', type: 'whole', formulas: ['1'] }],
+    });
+    const sparse = workbook([source]), read = source.grid.cell.bind(source.grid);
+    let reads = 0;
+    vi.spyOn(source.grid, 'cell').mockImplementation((row, column) => {
+      if (++reads > 20) throw new Error('Filling a blank column one cell at a time');
+      return read(row, column);
+    });
+    const result = after(sparse, fill(sparse, at('C1:D1048575'), 'up')).sheets[0]!;
+    expect(cellsOf(result)).toEqual({ C1048576: 'outside', H1048576: { format: bold } });
+    expect(result.merges).toEqual(['F5:G5']);
+    expect(result.validations).toEqual([{ ranges: 'E3', type: 'whole', formulas: ['1'] }]);
+  });
+  test('a blank fill overrides a destination row format even in an empty cell', () => {
+    const grid = sheet('S').grid.edited({ rows: { format: bold }, at: 1, count: 1 });
+    const styled = workbook([{ ...sheet('S'), grid }]);
+    const result = after(styled, fillTo(styled, at('A1'), parseRange('A1:A2')!)).sheets[0]!;
+    expect(cellsOf(result)).toEqual({ A2: { format: { style: 'Normal' } } });
+  });
   test('repeats merges only as a whole', () => {
     expect(after(book, fillTo(book, at('F1:F2'), parseRange('F1:F5')!)).sheets[0]!.merges).toEqual(['F1:F2', 'F3:F4']);
   });
@@ -102,6 +132,69 @@ test('down, right and up from the edge of a selection', () => {
   expect(cellsOf(after(book, fill(book, at('A2:A3'), 'up')).sheets[0]!)['A2']).toBe('z');
 });
 
+describe('filling around filtered rows', () => {
+  const validations = ['A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B3'].map((ranges, i) =>
+    ({ ranges, type: 'whole' as const, formulas: [String(i + 2)] }));
+  const list = workbook([sheet('S', { A1: 'n', B1: 'm', A2: 1, A3: 2, A4: 3, A5: 4, A6: 5, A7: 6, A8: 7, B3: 'kept' }, {
+    filter: { range: 'A1:B8' }, validations,
+  })]);
+  const book = after(list, filterColumn(list, at('A1'), 0, { type: 'values', values: ['1', '3', '4', '6', '7'] }));
+  const drag = (from: string, to: string) => fillTo(book, at(from), parseRange(to)!, { how: 'copy' });
+
+  test('a hidden row alone neither gives nor takes cells and validations', () => {
+    expect(drag('A2', 'A2:A3').ops).toEqual([]);
+    expect(drag('A3', 'A3:A4').ops).toEqual([]);
+    expect(drag('A3', 'A3:B3')).toEqual({ ops: [], selection: at('A3') });
+    expect(drag('B3', 'A3:B3')).toEqual({ ops: [], selection: at('B3') });
+    expect(drag('A3:B3', 'A3')).toEqual({ ops: [], selection: at('A3:B3') });
+    expect(fillSeries(book, at('A3:B3'), { type: 'linear' }).ops).toEqual([]);
+  });
+
+  test('across a filter, the validations stay in their own rows', () => {
+    const result = after(book, drag('A2:A4', 'A2:B4')).sheets[0]!;
+    expect(cellsOf(result)).toMatchObject({ B2: 1, B3: 'kept', B4: 3 });
+    expect(result.validations).toContainEqual(validations[7]);
+    expect(result.validations).toContainEqual({ ...validations[2], ranges: 'A4:B4' });
+  });
+
+  test('up or down, the rules repeat with the visible cells even after a gap', () => {
+    for (const [from, first, second] of [['A2:A4', '2', '4'], ['A7:A8', '8', '7']] as const) {
+      const result = after(book, drag(from, 'A2:A8')).sheets[0]!;
+      expect(result.validations).toContainEqual({ ranges: 'A2 A5 A8', type: 'whole', formulas: [first] });
+      expect(result.validations).toContainEqual({ ranges: 'A4 A7', type: 'whole', formulas: [second] });
+      expect(result.validations).toContainEqual(validations[1]);
+      expect(result.validations).toContainEqual(validations[4]);
+      expect(cellsOf(result)).toMatchObject({ A5: Number(first) - 1, A6: 5, A7: Number(second) - 1 });
+    }
+  });
+});
+
+describe('an array is filled or cleared as a whole', () => {
+  const list = workbook([sheet('S', { A1: 'n', A2: 1, A3: { formula: '{8;9}', array: 'A3:A4', value: 8 }, A4: 9 }, { filter: { range: 'A1:A4' } })]);
+  const range = at('A2:A4'), back = (book: Workbook) => fillTo(book, range, parseRange('A2')!);
+
+  test.each(['8', '9'])('a filter shows only the result %s', (result) => {
+    const book = after(list, filterColumn(list, at('A1'), 0, { type: 'values', values: ['1', result] }));
+    expect(back(book)).toEqual({ ops: [], selection: range });
+    expect(fillSeries(book, range, { type: 'linear' })).toEqual({ ops: [], selection: range });
+  });
+
+  test('the whole array may be replaced', () => {
+    expect(cellsOf(after(list, back(list)).sheets[0]!)).toEqual({ A1: 'n', A2: 1 });
+    expect(cellsOf(after(list, fillSeries(list, range, { type: 'linear' })).sheets[0]!)).toEqual({ A1: 'n', A2: 1, A3: 2, A4: 3 });
+  });
+
+  test('a series that starts or stops inside the array leaves it alone', () => {
+    expect(fillSeries(list, range, { type: 'linear', stop: 2 }).ops).toEqual([]);
+    expect(fillSeries(list, at('A3:A4'), { type: 'linear', step: 2 }).ops).toEqual([]);
+  });
+
+  test('a series across rows cannot skip part of an array when a row has no number to start with', () => {
+    const book = workbook([sheet('S', { A1: 1, B1: { formula: '{8;9}', array: 'B1:B2', value: 8 }, B2: 9 })]);
+    expect(fillSeries(book, at('A1:C2'), { type: 'linear', byRow: true }).ops).toEqual([]);
+  });
+});
+
 test('what a filter hides is left alone', () => {
   const list = workbook([sheet('S', { A1: 'n', B1: 'm', A2: 1, B2: 'x', A3: 2, B3: 'y', A4: 3, A5: 4, B5: 'z' }, {
     filter: { range: 'A1:B5' },
@@ -119,6 +212,33 @@ test('what a filter hides is left alone', () => {
   expect(filled('C:C', 'right', 'C1')).toMatchObject({ C1: 'm', C2: 'x', C5: 'z' });
   expect(filled('A:A', 'up', 'A1')).toEqual({ A3: 2, B1: 'm', B2: 'x', B3: 'y', B5: 'z' });
 });
+test('a growth series from a negative number stops in the direction it moves', () => {
+  const book = workbook([sheet('S', { A1: -1, B1: -16 })]);
+  const grow = (step: number, stop: number) => cellsOf(after(book, fillSeries(book, at('A1:B6'), { type: 'growth', step, stop })).sheets[0]!);
+  expect(grow(2, -8)).toEqual({ A1: -1, A2: -2, A3: -4, A4: -8, B1: -16 });
+  expect(grow(0.5, -2)).toEqual({ A1: -1, B1: -16, B2: -8, B3: -4, B4: -2 });
+  for (const [step, stop] of [[2, 8], [0.5, 0], [1, -8], [-2, -8]] as const) expect(grow(step, stop)).toEqual({ A1: -1, B1: -16 });
+});
+
+test('a growth series continues with Excel errors after the last finite value', () => {
+  const book = workbook([sheet('S', { A1: 1976, A2: 0 })]);
+  const result = after(book, fillSeries(book, at('A1:ANZ2'), { type: 'growth' })).sheets[0]!.grid;
+  expect(result.cell(0, 1013)?.value).toBeGreaterThan(1e308);
+  expect(result.cell(0, 1014)?.value).toEqual({ error: '#NUM!' });
+  expect(result.cell(1, 1023)?.value).toBe(0);
+  expect(result.cell(1, 1024)?.value).toEqual({ error: '#NUM!' });
+  expect(goesOn([1e308, 1.5e308], 1)).toEqual([{ error: '#NUM!' }]);
+});
+
+test('weekday series skip whole weeks, also backwards from a weekend', () => {
+  const saturday = 45297.25;
+  expect(later(saturday, 5, 'weekdays')).toBe(saturday + 6);
+  expect(later(saturday, -5, 'weekdays')).toBe(saturday - 5);
+  expect(later(saturday, 1_000_001, 'weekdays')).toBe(saturday + 1_400_002);
+  expect(later(saturday, -1_000_001, 'weekdays')).toBe(saturday - 1_400_001);
+  expect(later(saturday, 1e306, 'weekdays') / 1e306).toBeCloseTo(1.4);
+});
+
 test('series by a rule', () => {
   const book = workbook([sheet('S', { A1: 2, B1: date(45322) })]);
   const values = (edit: ReturnType<typeof fillSeries>) =>
@@ -132,6 +252,46 @@ test('series by a rule', () => {
   expect(cellsOf(after(column, fill(column, whole)).sheets[0]!)).toEqual({ A1: 1, A2: 1, A3: 1, B3: 'used' });
   const merged = workbook([sheet('S', { A1: 1 }, { merges: ['A2:A3'] })]);
   expect(cellsOf(after(merged, fillSeries(merged, at('A1:A4'), { type: 'linear' })).sheets[0]!)).toEqual({ A1: 1, A2: 2, A4: 4 });
+});
+
+test('a format at the bottom of another column does not extend a nearly whole column fill', () => {
+  const mark = { format: { style: 'Normal' } };
+  const source = sheet('S', { I2: 'n', J2: 2, A4: 'last value', I6: mark, D1048576: mark });
+  const book = workbook([source]), read = source.grid.cell.bind(source.grid);
+  let reads = 0;
+  vi.spyOn(source.grid, 'cell').mockImplementation((row, column) => {
+    if (++reads > 100) throw new Error('Filling past the last relevant row');
+    return read(row, column);
+  });
+  const result = after(book, fill(book, at('I2:J1048575'))).sheets[0]!.grid;
+  expect(result.cell(5, 8)?.value).toBe('n');
+  expect(result.cell(5, 9)?.value).toBe(2);
+  expect(result.cell(6, 8)).toBeUndefined();
+  expect(result.cell(1_048_575, 3)).toEqual(mark);
+});
+
+test('a fill clipped to just its source leaves it alone, while an explicit fill reaches the selected row', () => {
+  const source = sheet('S', { A1: 8, A2: 3, B1048576: { format: { font: { bold: true } } } });
+  const book = workbook([source]), scan = vi.spyOn(source.grid, 'scan');
+  const result = after(book, fill(book, at('A2:A20'))).sheets[0]!.grid;
+  expect(result.cell(19, 0)?.value).toBe(3);
+  expect(result.cell(20, 0)).toBeUndefined();
+  expect(scan).not.toHaveBeenCalled();
+  expect(fill(book, at('A2:A1048575')).ops).toEqual([]);
+  expect(after(book, fill(book, at('A2'))).sheets[0]!.grid.cell(1, 0)?.value).toBe(8);
+});
+
+test('a value or formula in the last row of another column extends the fill across filtered gaps', () => {
+  for (const last of [0, '=A1']) {
+    const source = sheet('S', { A1: 'header', A2: 3, B1048576: last }, {
+      filter: { range: 'A1:A1048575', columns: { 0: { type: 'values', values: ['3'] } } },
+    });
+    const grid = source.grid.edited({ rows: { hidden: true }, at: 2, count: 1_048_572 });
+    const book = workbook([{ ...source, grid }]);
+    const result = after(book, fill(book, at('A2:A1048575'))).sheets[0]!.grid;
+    expect(result.cell(2, 0)).toBeUndefined();
+    expect(result.cell(1_048_574, 0)?.value).toBe(3);
+  }
 });
 
 test('a column but for its last row is filled like a whole one, as far as the sheet is used', () => {

@@ -15,7 +15,7 @@ import { evaluate as evaluateFormula, FormulaError, type FormulaContext, type Ou
 import { parseInstruction, type Comparison, type Instruction, type Operand } from './instruction.ts';
 import { CONTEXTS, paragraphNumber } from './numbers.ts';
 import { addressOf, greetingOf, rowOf, valueOf } from './rows.ts';
-import { dateIn, format, parseNumber, plain, shortDate, type Locale, type Moment, type Value } from './pictures.ts';
+import { dateIn, format, moment, parseNumber, plain, type Locale, type Value } from './pictures.ts';
 import { indexOf } from './terms.ts';
 import { copyOf, isBefore, textBetween, type BookmarkPlace, type ParagraphPlace, type Survey } from './survey.ts';
 
@@ -144,14 +144,6 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
     return [insertion(text, { ...props, ...(font && (switches.has('u') ? { font: { latin: font, other: font } } : { font: { symbol: font } })), ...(size && { size }) })];
   },
 };
-
-// ---- dates ----
-
-function moment(when: Date | string | undefined, usual: Moment, switches: Instruction['switches'], locale: Locale): Date | string | undefined {
-  const date = typeof when === 'string' ? new Date(when) : when;
-  if (!date || Number.isNaN(date.getTime())) return undefined;
-  return switches.get('@') || ['h', 's', 'u'].some((calendar) => switches.has(calendar)) ? date : shortDate(date, locale, usual);
-}
 
 // ---- mail merge ----
 

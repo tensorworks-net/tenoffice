@@ -5,14 +5,14 @@ import { type DateParts, daysInMonth, fromSerial, isLeap } from '../dates.ts';
 export type Basis = 0 | 1 | 2 | 3 | 4;
 export const isBasis = (value: number): value is Basis => Number.isInteger(value) && value >= 0 && value <= 4;
 
-// February of 1900, which has 29 days in Excel, has no last one there.
-export const isLastOfMonth = ({ year, month, day }: DateParts): boolean => day >= daysInMonth(year, month) && !(year === 1900 && month === 2);
+// Bonds and YEARFRAC use the real calendar. Only DAYS360 counts the fictitious 29 February 1900 as the last day.
+export const isLastOfMonth = ({ year, month, day }: DateParts): boolean => day === daysInMonth(year, month);
 
 export function days360(a: DateParts, b: DateParts, european: boolean): number {
   let first = a.day, second = b.day;
   if (european) [first, second] = [Math.min(first, 30), Math.min(second, 30)];
   else {
-    if (first === 31 || (a.month === 2 && isLastOfMonth(a))) first = 30;
+    if (first === 31 || (a.month === 2 && (a.year === 1900 ? first === 29 : isLastOfMonth(a)))) first = 30;
     if (second === 31 && first === 30) second = 30;
   }
   return (b.year - a.year) * 360 + (b.month - a.month) * 30 + second - first;

@@ -28,12 +28,13 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Automatic space vanishes at the edges of cells and at the top of pages, but up to mode 14 not after `pageBreakBefore`. With `doNotUseHTMLParagraphAutoSpacing` it is 5 points everywhere, in lists as well (0794-doc.doc). Word goes by the number beside it then, which we do not keep; it writes 5 itself
 - [x] Space above is dropped at the top of a page, also after a break; it counts at the start of a section, less the space below the text before it, and until Word 2010 with `pageBreakBefore` (word-rules.docx P2a, P2b, and 104 documents asked in four modes)
 - [x] A paragraph that begins with page or column breaks begins behind them: its number, first indent, space and border above are on the new page (asked with 220 documents). The line of a column break
-  alone makes its section no higher until Word 2010
+  alone makes its section no higher until Word 2010. When a drawing is anchored before the break, the paragraph begins there and keeps its space there (`0527-doc.doc`, checked in Word 2021).
 - [ ] `pageBreakBefore` with a space above of 72 points: Word leaves 62 of it, ours nothing (word-probes.docx U7a, U7c, pages 123 and 127)
 - [ ] A line of nothing but large blanks and a page break stays on a full page in Word; ours takes it to a page of its own (word-probes.docx U8a7, page 135)
 - [x] Keep with next (chains too, up to a page), keep lines together, widow and orphan control, page break before. In cells no paragraph is kept with the next: rows are broken between such in 6 places of the marked files in mode 15 and 2 in older ones. Lines are kept together in them since Word 2013 only
 - [x] Letters with a shadow, raised and engraved, as Word had them before it had effects: a hard shadow, and white letters for black ones
-- [x] Page and column breaks within paragraphs; the empty rest after one stays on the page unless `splitPgBreakAndParaMark`. A line with nothing but a break needs no room
+- [x] A page break alone takes no room. With its paragraph mark it needs a line, which can force a new page.
+  Through Word 2010 compatibility mode, `splitPgBreakAndParaMark` sends that mark to the next page. A column break sends it to the next column.
 - [x] Words divided at the ends of lines (`autoHyphenation`), if the application says where they may be (`hyphenate`); the zone, the most lines in a row, no capitals
 - [x] Room between letters of East Asia and Latin ones or digits, and punctuation that hangs in the margin, unless the paragraph wants none
 - [x] Documents from OpenDocument have Writer's lines: they may also end after ? ! | … and }, after a slash only if there is no other place, not before a digit after a hyphen ("COVID-19"); no room beside Hangul; and lines in fonts of East Asia are not higher than the font says, unless the file was a docx once (`MsWordCompGridMetrics`). Of 135 texts set by LibreOffice 132 end their line in the same place; with Word's rules 90 do. Beside LibreOffice's pages of 190 files, most of them without any of this, three became more alike and none less
@@ -61,10 +62,13 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 ## Tables (§17.4)
 
 - [x] Column widths: fixed; from the saved grid; fitted to the content when words would be broken; percent; what cells ask for
+- [~] With `autofitToFirstFixedWidthCell` an earlier fitted cell keeps its share when a later span or gap cuts across it.
+  This restores the three column widths on page 7 of `0330-doc.doc`. In other cases with competing preferred widths, Word still differs.
 - [x] Spans, vertical merges (also across pages), columns left out before and after a row
 - [x] Row heights: at least (the border above comes on top, as Word does it), exact (what does not fit is cut off); hidden rows. Below compatibility mode 15 the margins above and below come on top too, for exact heights the one below; so in eight files with Word's thumbnails
 - [x] Lines thinner than half a point take no height (not in documents from OpenDocument)
-- [x] The space below the last paragraph of a cell has to go in too where a row is broken
+- [x] When a row splits between paragraphs the space after the last one must fit on that page. Only the remainder of
+  the gap goes above the next one. Measured in Word 2021 with six combinations of spacing in modes 11, 14 and 15.
 - [x] Cell margins, cell spacing, vertical alignment, shading, conditional formats
 - [x] Which border wins between two cells, by the corrected rules of [MS-OI29500] 2.1.169; diagonal borders as plain lines
 - [x] Header rows on every page with their own lines, together at least where they begin; rows that break across pages, and that may not. Header rows are not divided, before Word 2013 also those further down; since then they stay together where the table begins, and with the row below them (tdf58944-repeating-table-header.docx, and 220 tables asked).
@@ -72,6 +76,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Tables in cells, alignment, indents, right-to-left tables
 - [x] Below compatibility mode 15 tables stand out by the margins of their cells on both sides, and percentages are of that width (so in 114 of 117 grids that Word saved); tables in cells do not. LibreOffice leaves some of them (Aspose's Tables.docx) where newer ones are
 - [x] Tables that float, in headers too, with their footnotes, and across pages: the next part is at the top of the page, unless `doNotBreakWrappedTables`. In mode 15 their borders stand within their place, below that half of the outer ones reaches out of it
+- [x] In DOC, paragraphs in a floating table can carry the position of that table. Rows split across pages as usual unless their first paragraph asks to stay with the next (`0352-doc.doc`).
 - [x] Header rows of tables that float are repeated, as Word does it today. It did not up to 2016: two files saved by it break accordingly, three by newer ones the other way
 - [x] Text beside the first part of such a table if the document wants it (`allowTextAfterFloatingTableBreak`), else beside the last part
 - [x] Text that runs down and up in cells; letters of East Asia stay upright in `tbRl`, and in the cells of a section that runs down
@@ -84,15 +89,22 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Text around: square, tight and through (by the polygon), above and below, none; on both sides, one, or the larger
 - [x] Behind and before the text, by z-order; in headers (the body goes around them; the text of the header itself goes over them until Word 2010), in cells, in notes
 - [x] Objects that must not overlap (`allowOverlap="0"`) go beside each other at the same height, to the left if they are aligned right. That they go below where the page has no room is a guess
-- [x] A paragraph whose object would hang over the bottom of the page goes to the next page with it. Distances from a paragraph count from the top of the space above it, and in Word the "character" is the one before the anchor (word-floats2.docx G19, word-stops-drawings.docx DR3)
+- [x] In Word 2013 and later an object wrapped by text can move up to fit between its anchor line and the end of the text.
+  Otherwise it takes its paragraph to the next page. Earlier modes allow it into the bottom margin (`0527-doc.doc`, `862232.rtf`),
+  but the space below a paragraph beside an object must still fit (`testWORD_numbered_list.doc`). Objects with no wrapping can extend off the paper.
+- [x] Distances from a paragraph count from the top of the space above it, and in Word the "character" is the one before the anchor (word-floats2.docx G19, word-stops-drawings.docx DR3)
 - [x] Text keeps 9 pt from the left and the right of an object of a .docx that does not say how far (`distL`, `distR`), and nothing above and below
 - [x] Reach of effects counts when an object is aligned; the space above a paragraph and a first-line indent go around an object with the first line; in a justified line a word alone in the last gap stands at its end
 - [x] Text goes into gaps of a quarter of an inch and more, beside drawings, frames and tables alike: Word uses 18 points, not 17.5 (asked in the modes 11, 12, 14 and 15). Beside a frame it wants an inch up to mode 14: 73 is enough, 71 not. The 54 and 30 points that stood here for tables were wrong: 24 are enough, also where the table goes on on the next page. Without pages 54, to be readable. A word or picture wider than the gap goes below the object
 - [x] Up to mode 14 it is the text in a floating table that is placed, not its border: at the left, in the middle and at the right, by the margins of the first and the last cell (30 places asked in each mode)
 - [x] A frame holds the tables whose rows stand in it, with the paragraphs around them (0187-doc.doc). Word goes by the first paragraph of a row
+- [x] A horizontal frame with no width fits a single paragraph and takes the whole column for several. When either frame
+  prohibits overlap, the next one goes beside the first including both frames' margins, or below it. Checked in Word 2021 with 64 RTFs.
 - [ ] Of a table with some rows in a frame Word takes those out of it; ours leaves the table where it is
 - [x] Text keeps out of the line, shadow and glow of an object too, and its outline turns with it: in eight files the lines end as in Word's own pictures of them, but for one beside a turned shape with a glow
 - [x] A cell reaches as far down as what floats in it, if text goes around that; the row goes to the next page if it does not fit
+- [x] When a row splits across pages, a wrapped picture too low for its cell takes the paragraph to the next page
+  since Word 2013 (`tdf172156.docx`). Earlier modes can move the picture up. Checked in Word 2021 in 36 cases.
 - [x] In cells page and margins are the cell's, also at its bottom and in its middle. Below compatibility mode 15 what is not to be laid out in its cell (`layoutInCell`) is placed on the page
 - [~] That goes for what no text goes around: the rest stays in the cell, whose lines go around it there
 - [ ] Seen in one file: Word draws the thick line of a VML box with its size in percent inside of it (TechnologyFax_TP10067041.dotx)
@@ -109,6 +121,10 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 ## Notes (§17.11)
 
 - [x] Footnotes on the page of their reference, at its bottom or beneath the text, in columns, in tables; long ones go on on the next page. The space below the last takes no room
+- [x] Through mode 14 the footnotes of each column sit directly below that column. In mode 15 they balance across the page.
+  Measured in Word 2021 with 40 DOCX and RTF examples, including notes that continue in another column (`forcepoint-3.rtf`).
+- [x] A page of continued footnotes after a section ends uses the next section's paper size and the previous section's
+  margins, columns and headers. Checked against 22 generated RTF and DOCX exports from Word 2021.
 - [x] The empty paragraph at the end of a section: no line below text, one below a table since Word 2013, and right after a table or frame beside the text it stays behind that
 - [x] Endnotes at the end of the document or of each section, below the space that the text above them has below it
 - [x] Numbers by document, section and page, in any format, from any start, and marks of one's own
@@ -119,6 +135,10 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 
 - [x] PAGE, NUMPAGES, SECTION, SECTIONPAGES with their formats, which look like the first letter of the field's code, or like the old result with `\\* MERGEFORMAT` (asked of Word 2021 with 34 fields); pages that say how many there are are made again when that is known
 - [x] STYLEREF in headers and footers: the first or last on the page, or the one before; its text or its number
+- [x] FILENAME in headers and footers when given a filename, including the path with `\p`. In `913180.rtf` this restores
+  the height of the footer and puts the words back on their lines on all 15 pages. Word keeps the saved result in the body.
+- [x] DATE and TIME when given a time, and locked fields. Of the page fields only PAGE and NUMPAGES in headers and footers
+  update even when locked, as seen in PDFs from Word 2021 for DOCX and RTF.
 - [x] LISTNUM, AUTONUM, AUTONUMLGL, AUTONUMOUT, for which files hold no result
 - [~] All others show the result they were saved with, PAGEREF and tables of contents too, as in Word until they are updated
 - [x] Links in tables of contents, and what REF and PAGEREF say, do not look like links, though their style says so (`resolve/links.ts`)
@@ -129,6 +149,8 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 
 - [x] Tracked changes: all marked (colors by author, underlined, struck, moved in green, bars beside the lines, also those in tables), marked only by bars, as accepted, as before
 - [x] Rows of tables that were inserted or deleted: colored, or left out of the view they do not belong to. [~] Single cells are only colored
+- [x] The paragraph mark at the end of a cell, when deleted or moved away, leaves one with the default spacing.
+  Measured in Word 2021 with the paragraph, table style and document each giving a different spacing (`TC-table-rowDND.docx`).
 - [x] What comments are on, as ranges and rectangles. The balloons are the application's
 - [x] Equations, set by `core/math` (`math.md`): in lines, displayed, broken over lines and pages, with their tracked changes. Without it, their letters
 - [x] Ruby
@@ -145,6 +167,8 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Pages one at a time; the first is there without the others. The rest in pieces while the application does other things (`advance`): large tables are measured row by row, before the page they are on
 - [x] In long tables, too: a key in a table of 5000 rows takes 6 ms with drawing the page, as in text (2.4 of them for the layout), also where columns fit their contents. The first look at such a table comes in pieces of at most 45 ms (measured on a busy server)
 - [x] After an edit only the pages it changes are laid out: about 2 ms a keystroke in 400 pages, without what measuring fonts takes (`test/word-layout.speed.ts`)
+- [x] Footers with NUMPAGES share the same section counts across edits. In a generated document with 600 sections
+  on 600 pages, median layout time per edit went from 6 to 3 ms on server2 with fixed fonts.
 - [x] Points to positions and back in the body, cells, headers, notes, frames and shapes, also where text is turned
 - [x] Selection rectangles, up and down by lines and pages, start and end of a line
 - [x] Drawings, column and row edges of tables under the pointer

@@ -54,6 +54,7 @@ export function readTable(element: XmlElement, input: OdtInput, read: (cell: Xml
   for (const { element: row, header } of rowsOf(element)) {
     for (let left = integer(row.attributes['table:number-rows-repeated']) ?? 1, isFirst = true; left > 0 && (isFirst || repeats.left > 0); left--, isFirst = false) {
       const one = readRow(row, header, { columns, usual, open, parts, input, read });
+      if (!one.cells.length) break; // A row needs a cell or a covered cell, even if it is empty.
       if (!isFirst) repeats.left -= 1 + one.cells.length;
       rows.push(one);
     }

@@ -8,6 +8,11 @@ test('parts of arrays', () => check({
   'CHOOSEROWS(A1:C3,4)': '#VALUE!', 'EXPAND({1,2},2,3,0)': [[1, 2, 0], [0, 0, 0]], 'EXPAND({1,2},1,1)': '#VALUE!', 'EXPAND({1},1,2)': [[1, '#N/A']],
 }, { A1: 1, B1: 2, C1: 3, A2: 4, B2: 5, C2: 6, A3: 7, B3: 8, C3: 9 }));
 
+test('TAKE and DROP require a second argument that can be left empty when selecting columns', () => check({
+  'TAKE({1,2;3,4})': '#VALUE!', 'DROP({1,2;3,4})': '#VALUE!',
+  'TAKE({1,2;3,4},,1)': [[1], [3]], 'DROP({1,2;3,4},,1)': [[2], [4]],
+}));
+
 test('arrays put together and laid out anew', () => check({
   'HSTACK({1;2},3)': [[1, 3], [2, '#N/A']], 'VSTACK({1,2},3)': [[1, 2], [3, '#N/A']], 'TOCOL({1,2;3,4})': [[1], [2], [3], [4]], 'TOROW({1,2;3,4},,TRUE)': [[1, 3, 2, 4]], 'WRAPROWS({1,2,3},2,0)': [[1, 2], [3, 0]], 'WRAPCOLS({1,2,3},2)': [[1, 3], [2, '#N/A']],
   'TOCOL(A1:A4,1)': [[1], [2]], 'ROWS(TOCOL(A1:A3))': 3, 'ROWS(TRIMRANGE(A1:C99))': 3,
@@ -17,6 +22,24 @@ test('arrays put together and laid out anew', () => check({
 test('arrays that are too large together', () => check({
   'VSTACK(1:2,A:A)': '#NUM!', 'HSTACK(A:A,1:2)': '#NUM!', 'ROWS(VSTACK(A:A,B1:B3))': 1_048_579, 'SUM(VSTACK(A:A,B1:B3))': 6, 'COLUMNS(HSTACK(A1:A2,1:1))': 16_385,
 }, { A1: 1, B1: 2, B3: 3 }));
+
+test('UNIQUE with several flags reports errors and uses the source at the first valid pair', () => check({
+  'UNIQUE({1,"a";TRUE,2},{5;3;9;1})': [[1], [0], [0], [0]],
+  'UNIQUE({1;1;2},{0;1},TRUE)': [[2], [0]],
+  'UNIQUE({10;11;12},{"x";1;0})': [['#VALUE!'], [10], [0]],
+  'UNIQUE({10;11;12},{0;1},{"x",1})': [['#VALUE!', 10], ['#VALUE!', 0]],
+}));
+
+test('SORT needs a single order or one for every key, in either direction', () => check({
+  'SORT({2,1,2;1,3,1},{1,2,3},{1,-1})': '#VALUE!',
+  'SORT({2,1;1,3},1,{1,-1})': '#VALUE!',
+  'SORT({2,1;1,3},{1,1,1},1)': '#VALUE!',
+  'SORT({1,2,3,4},{1,2;2,3},1)': '#VALUE!',
+  'SORT({1,2,3,4},{1,2,3,4},{1,-1;1,-1})': '#VALUE!',
+  'SORT({1,2;1,3;2,4},{1;2},{1,-1})': [[1, 3], [1, 2], [2, 4]],
+  'SORT({1,2;1,3;2,4},{1,2},-1)': [[2, 4], [1, 3], [1, 2]],
+  'SORT({1,2,3;1,3,2},{1,2,1},-1,TRUE)': '#VALUE!',
+}));
 
 test('sorting and filtering', () => check({
   'SORT({3;1;2})': [[1], [2], [3]], 'SORT({3,"b";1,"a"},2,-1)': [[3, 'b'], [1, 'a']], 'SORT({3,1,2},,,TRUE)': [[1, 2, 3]], 'SORT({"b";2;TRUE;"A";1})': [[1], [2], ['A'], ['b'], [true]], 'SORT({1,2;1,1;0,5},{1,2},{-1,1})': [[1, 1], [1, 2], [0, 5]],

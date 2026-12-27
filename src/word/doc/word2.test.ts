@@ -40,6 +40,16 @@ function file(texts: readonly string[], { character = [], paragraph = [], sectio
 }
 
 describe('Word 2', () => {
+  it.each([[0x9b, 33, 31], [0xdb, 45, 33]])('reads a quick save with a short piece table, signature %i', (id, version, index) => {
+    // The edit inserts "new " before "text" in a separate piece of the same file.
+    const table = new Bytes().u32(0, 4, 10).u16(0).u32(0x200).u16(0, 0).u32(0x180).u16(0).take();
+    const pieces = new Bytes().u8(2).u16(table.length).bytes(table).take();
+    const data = new Bytes().zeros(0x180).setU16(0, 0xa500 + id).setU16(2, version).setU16(10, 4)
+      .setU32(24, 0x180).setU32(28, 0x186).setU32(0x34, 10).setU32(0x58 + index * 6, 0x204).setU16(0x58 + index * 6 + 4, pieces.length)
+      .bytes(new TextEncoder().encode('text\r\n')).align(0x200).bytes(new TextEncoder().encode('new ')).bytes(pieces).take();
+    expect(read(data).body.blocks).toMatchObject([{ content: [{ text: 'new text' }] }]);
+  });
+
   it('has bits and values for characters, not codes', () => {
     expect(shown(characterPrls(Uint8Array.of(1, 4, 6, 0, 2, 0, 24, 0)))).toEqual([['835', [0x81]], ['837', [0x81]], ['4a4f', [2, 0]], ['4a51', [2, 0]], ['4a43', [24, 0]]]);
     expect(shown(characterPrls(Uint8Array.of(0, 0, 0x10, 0, 0, 0, 0, 0, 0, 0, 0xfa)))).toEqual([['4845', [0xfa, 0xff]]]);

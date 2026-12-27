@@ -59,7 +59,10 @@ export const showWord: Show<WordDocument, WordSelection> = async (parent, editor
   const show = (next: WordLayout): void => {
     layout = next;
     stop();
-    stop = layout.finishLater(soon);
+    // Give the visible pages the first frame after a keystroke. Otherwise the timer for the rest of the
+    // document can use up that frame before the caret moves.
+    const start = requestAnimationFrame(() => { stop = layout.finishLater(soon); });
+    stop = () => cancelAnimationFrame(start);
   };
 
   const input = wordInput({

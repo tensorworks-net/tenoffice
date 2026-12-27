@@ -1,10 +1,12 @@
 // What a presentation has besides text and shapes (MS-PPT 2.10 and 2.4.16): embedded documents, controls, links, videos
 // and sounds. They are in lists of the document; shapes and texts refer to them by number.
 import type { Media, Warning } from '../../core/document/document.ts';
+import { DOCUMENT_SUMMARY, readHyperlinkData } from '../../core/document/ole-properties.ts';
 import type { ObjectFrame } from '../../core/drawing/model.ts';
+import { Reader } from '../../core/image/reader.ts';
 import { urlOf } from '../../core/ole/addresses.ts';
 import { ArtPictures } from '../../core/ole/art/index.ts';
-import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
+import { findRecord, readUtf16, records, type OleRecord } from '../../core/ole/records.ts';
 import { isCfb, readCfb, readStream } from '../../core/package/cfb.ts';
 import { adler32 } from '../../core/package/checksum.ts';
 import { Room } from '../../core/package/room.ts';
@@ -33,8 +35,14 @@ export interface MediaObject {
 
 export interface Sound { readonly media: string; readonly name?: string }
 
+interface Link extends Hyperlink {
+  readonly slide?: number;
+  readonly label?: string;                 // PowerPoint 97, when only the display text is in the record
+}
+
 export interface Objects {
-  readonly links: ReadonlyMap<number, Hyperlink & { readonly slide?: number }>;
+  readonly links: ReadonlyMap<number, Link>;
+  readonly namedSlides?: ReadonlyMap<string, number | undefined>;
   readonly embedded: ReadonlyMap<number, EmbeddedObject>;
   readonly media: ReadonlyMap<number, MediaObject>;
   readonly sounds: ReadonlyMap<number, Sound>;
@@ -44,7 +52,7 @@ const u32 = ({ data }: OleRecord, at: number): number => (at + 4 <= data.length 
 
 export function readObjects(document: readonly OleRecord[], file: PptFile, pictures: ArtPictures, warn: (warning: Warning) => void): Objects {
   const list = findRecord(document, T.ExObjList), found = list ? records(list) : [];
-  const links = new Map<number, Hyperlink & { readonly slide?: number }>(), embedded = new Map<number, EmbeddedObject>(), media = new Map<number, MediaObject>();
+  const links = new Map<number, Link>(), embedded = new Map<number, EmbeddedObject>(), media = new Map<number, MediaObject>();
   const sounds = readSounds(findRecord(document, T.SoundCollection), pictures);
   const tips = readTips(document);
   for (const record of found) {
@@ -66,7 +74,8 @@ export function readObjects(document: readonly OleRecord[], file: PptFile, pictu
       }
     }
   }
-  return { links, embedded, media, sounds };
+  const namedSlides = [...links.values()].some((link) => link.label) ? slideNames(file) : undefined;
+  return { links, namedSlides, embedded, media, sounds };
 }
 
 // ---- links ----
@@ -74,11 +83,43 @@ export function readObjects(document: readonly OleRecord[], file: PptFile, pictu
 // Where in the presentation: the slide's id, its number and its title. Elsewhere it is a place in the file.
 const SLIDE = /^(-?\d+),(-?\d+),/;
 
-function readLink(parts: readonly OleRecord[]): Hyperlink & { readonly slide?: number } {
-  const target = stringAt(parts, 1) ?? (stringAt(parts, 3) ? undefined : addressIn(stringAt(parts, 0))), location = stringAt(parts, 3), slide = SLIDE.exec(location ?? '');
+function readLink(parts: readonly OleRecord[]): Link {
+  const target = stringAt(parts, 1), location = stringAt(parts, 3), slide = SLIDE.exec(location ?? '');
   if (!target && slide) return { slide: Number(slide[1]) };
-  if (!target) return location ? { anchor: location } : {};
+  if (!target) return location ? { anchor: location } : target === undefined ? { label: stringAt(parts, 0) } : {};
   return { url: urlOf(target) + (location ? `#${location}` : '') };
+}
+
+// MS-OSHARED §2.3.3.1.18–19. Match only unambiguous names of local slide destinations.
+function slideNames(file: PptFile): ReadonlyMap<string, number | undefined> {
+  const data = readHyperlinkData(file.stream(DOCUMENT_SUMMARY)), names = new Map<string, number | undefined>();
+  if (!data) return names;
+  const reader = new Reader(data), I4 = 3, LPWSTR = 31;
+  const integer = () => {
+    if (reader.u32() !== I4) throw new RangeError('Expected a hyperlink integer');
+    return reader.u32();
+  };
+  const readString = () => {
+    if (reader.u32() !== LPWSTR) throw new RangeError('Expected a Unicode hyperlink string');
+    const length = reader.u32(), value = readUtf16(reader.bytes(length * 2));
+    if (length % 2) reader.skip(2);
+    return value;
+  };
+  try {
+    const count = reader.u32();
+    if (count % 6 || count / 6 > reader.left / 48) return names;
+    for (let i = 0; i < count; i += 6) {
+      integer(); integer(); integer(); // hash, application, Office Art shape
+      const removed = integer() >>> 16 === 2, target = readString(), location = readString(), slide = SLIDE.exec(location);
+      if (removed || target || !slide) continue;
+      const name = location.slice(slide[0].length), id = Number(slide[1]);
+      names.set(name, names.has(name) && names.get(name) !== id ? undefined : id);
+    }
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    names.clear();
+  }
+  return names;
 }
 
 // PowerPoint 97 has only the text for what was typed as an address.
@@ -108,20 +149,25 @@ export interface Places {
   show(name: string): string | undefined;  // a custom show's
 }
 
-export function readAction(interactive: OleRecord, { links }: Objects, places: Places): Hyperlink | undefined {
+export function readAction(interactive: OleRecord, { links, namedSlides }: Objects, places: Places): Hyperlink | undefined {
   const parts = records(interactive), atom = findRecord(parts, T.InteractiveAtom);
   if (!atom || atom.data.length < 13) return undefined;
   const link = links.get(u32(atom, 4)), action = atom.data[8]!, verb = atom.data[9]!, jump = JUMPS[atom.data[10]!], flags = atom.data[11]!, to = atom.data[12]!;
-  const name = stringAt(parts, NAME) ?? stringAt(parts, 0), { slide: number, ...plain } = link ?? {};
+  const name = stringAt(parts, NAME) ?? stringAt(parts, 0), { slide: number, label, ...plain } = link ?? {};
   switch (action) {
     case 1: return name ? { action: `ppaction://macro?name=${encodeURI(name)}` } : undefined;
     case 2: return name ? { url: urlOf(name), action: 'ppaction://program' } : undefined;
     case 3: return jump ? { action: jump } : undefined;
     case 4: {
       if (LINKED_JUMPS[to]) return { ...(plain.tooltip && { tooltip: plain.tooltip }), action: LINKED_JUMPS[to] };
-      if (number !== undefined) {
-        const anchor = places.slide(number);
+      if (number !== undefined || (to === TO.slide && label)) {
+        const id = number ?? (label === undefined ? undefined : namedSlides?.get(label));
+        const anchor = id === undefined ? undefined : places.slide(id);
         return anchor === undefined ? undefined : { ...plain, anchor };
+      }
+      if (label) {
+        const address = addressIn(label);
+        if (address) plain.url = urlOf(address);
       }
       if (!link || (!plain.url && !plain.anchor)) return undefined;
       return { ...plain, ...(to === TO.presentation && { action: 'ppaction://hlinkpres' }), ...(to === TO.file && { action: 'ppaction://hlinkfile' }) };

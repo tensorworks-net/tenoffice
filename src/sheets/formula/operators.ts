@@ -19,14 +19,31 @@ export const ARITHMETIC: Partial<Record<BinaryOperator, (a: number, b: number) =
   '/': (a, b) => (b === 0 ? DIV0 : a / b),
   '^': power,
 };
+// Up to this limit Excel uses successive squares and takes the reciprocal last for negative exponents.
+// Rounding at each step matters for EFFECT and at the boundary between two binomial quantiles.
+const POWER_LIMIT = 0xffff_ffff;
+export function raised(base: number, exponent: number): number {
+  const magnitude = Math.abs(exponent);
+  if (!Number.isInteger(exponent) || magnitude >= POWER_LIMIT) return base ** exponent;
+  let value = 1;
+  for (let n = magnitude; n; n >>>= 1) {
+    if (n & 1) value *= base;
+    base *= base;
+  }
+  // Excel has no subnormal numbers. A zero denominator gives #DIV/0! even when the reciprocal would fit.
+  if (Math.abs(value) < 2 ** -1022) value = 0;
+  return exponent < 0 ? 1 / value : value;
+}
 export function power(a: number, b: number): Value {
   if (a === 0 && b <= 0) return b === 0 ? NUM : DIV0;
-  const result = a ** b;
+  if (a < 0 && Math.abs(b) >= POWER_LIMIT) return NUM;
+  const result = raised(a, b);
   if (Number.isNaN(result) && a < 0) {     // of the roots of negative numbers there are only the odd ones: (-8)^(1/3)
     const root = Math.round(1 / b);
     return root % 2 && Math.abs(1 / b - root) < 1e-9 ? -((-a) ** b) : NUM;
   }
-  return b < 0 && !Number.isFinite(result) ? DIV0 : result;
+  if (b < 0 && !Number.isFinite(result)) return DIV0;
+  return Math.abs(result) < 2 ** -1022 ? 0 : result;
 }
 
 export const COMPARISONS: Partial<Record<BinaryOperator, (order: number) => boolean>> = {

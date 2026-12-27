@@ -28,10 +28,18 @@ export interface EmbeddedFace {
   readonly isPacked: boolean;
 }
 
-type Source = Pick<OfficeDocument, 'fonts' | 'media'> & { readonly slides?: unknown; readonly kind?: string; readonly settings?: object };
+type Source = Pick<OfficeDocument, 'fonts' | 'media'> & {
+  readonly slides?: unknown; readonly kind?: string; readonly settings?: object;
+  readonly themes?: Readonly<Record<string, { readonly major: { readonly latin: string }; readonly minor: { readonly latin: string } }>>;
+};
 
-// PowerPoint 2021 takes Calibri for every font that is not there, whatever kind the file says it is (asked with 14 names, 7 kinds each).
-const FOR_SLIDES: DocumentFonts = { hints: new Map(), embedded: new Map(), instead: 'Calibri' };
+// PowerPoint 2021 normally takes Calibri. These names have other close substitutes on Linux, but the widths are
+// those of the fonts PowerPoint chose (measured in .ppt and .pptx). An installed or embedded face still comes first.
+const CALIBRI = { alternatives: ['Calibri'] }, YAHEI = { alternatives: ['Microsoft YaHei'] };
+const FOR_SLIDES: DocumentFonts = {
+  hints: new Map([['bitstream vera sans', CALIBRI], ['bitstream vera serif', CALIBRI], ['bitstream vera sans mono', CALIBRI], ['隶书', YAHEI], ['lisu', YAHEI]]),
+  embedded: new Map(), instead: 'Calibri',
+};
 
 // Word 2021 takes Cambria for one that is not there if the file says that it is roman or does not list it, and Calibri for all others,
 // whatever their pitch and PANOSE are. Some it knows by their names. (Asked with 118 names of up to five kinds in .docx and .rtf, each
@@ -65,21 +73,28 @@ export async function addDocumentFonts(document: Source, faces: FaceSet | undefi
 }
 const added = new WeakSet<EmbeddedFace>();
 
-const known = new WeakMap<object, { readonly usual: DocumentFonts | undefined; readonly own: DocumentFonts | undefined }>();
+const known = new WeakMap<object, { readonly usual: DocumentFonts | undefined; readonly own: DocumentFonts | undefined; readonly themes: Source['themes'] }>();
 
 export function documentFonts(document: Source): DocumentFonts | undefined {
   const { fonts, media, slides } = document, usual = slides ? FOR_SLIDES : isOfWord(document) ? FOR_WORD : undefined;
   if (!fonts) return usual;
+  const themes = slides ? document.themes : undefined;
   let found = known.get(fonts);
-  if (found?.usual !== usual || !found) known.set(fonts, (found = { usual, own: collect(fonts, media, usual) }));
+  if (!found || found.usual !== usual || found.themes !== themes) known.set(fonts, (found = { usual, themes, own: collect(fonts, media, usual, themes) }));
   return found.own;
 }
 
-function collect(fonts: Readonly<Record<string, FontInfo>>, media: Source['media'], usual: DocumentFonts | undefined): DocumentFonts | undefined {
-  const hints = new Map<string, FontHint>(), embedded = new Map<string, readonly EmbeddedFace[]>();
+function collect(fonts: Readonly<Record<string, FontInfo>>, media: Source['media'], usual: DocumentFonts | undefined, themes: Source['themes']): DocumentFonts | undefined {
+  const hints = new Map(usual?.hints), embedded = new Map<string, readonly EmbeddedFace[]>();
+  const themed = new Set(Object.values(themes ?? {}).flatMap(({ major, minor }) => [plain(major.latin), plain(minor.latin)]));
   for (const [name, info] of Object.entries(fonts)) {
     const hint = usual === FOR_WORD ? hintInWord(name, info) : hintOf(name, info), faces = facesOf(name, info, media);
-    if (hint) hints.set(plain(name), hint);
+    const key = plain(name), fallback = usual?.hints.get(key);
+    // In .ppt a Roman face outside the theme gets Cambria even when a theme font with the same pitch gets Calibri.
+    if (fallback && !hint?.alternatives) {
+      const own = fallback === CALIBRI && info.family === 'roman' && !themed.has(key) ? { alternatives: ['Cambria'] } : fallback;
+      hints.set(key, { ...hint, ...own });
+    } else if (hint) hints.set(key, hint);
     if (faces.length) embedded.set(plain(name), faces);
   }
   return hints.size || embedded.size ? { ...usual, hints, embedded } : usual;

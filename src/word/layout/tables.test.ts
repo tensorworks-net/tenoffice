@@ -221,6 +221,15 @@ test('a row does not break above the least height it has', () => {
   expect(pages(35)).toEqual([7, 5]);
 });
 
+test('a split row takes the space below the last paragraph on each page, the rest of the gap on the next', () => { // 0330-doc.doc
+  const cell = (spaceBefore: number, spaceAfter: number) => ['a', 'b', 'c'].map((text) => paragraph(text, { spaceBefore, spaceAfter }));
+  const above = paragraph(Array.from({ length: 7 }, () => 'x').join('\v'), { spaceAfter: 5 });
+  const row = [cell(0, 3), cell(3, 0), cell(3, 3), cell(5, 2)];
+  const pages = places([above, table([25, 25, 25, 25], [row]), end]);
+  expect(pages[0]!.slice(7)).toEqual(['10,85 a', '35,88 a', '60,88 a', '85,90 a']);
+  expect(pages[1]!.filter((line) => line.endsWith(' b'))).toEqual(['10,10 b', '35,13 b', '60,10 b', '85,13 b']);
+});
+
 const IN_TEXT: TableProps['floating'] = { x: { relativeTo: 'margin', align: 'right' },
   y: { relativeTo: 'paragraph', offset: 5 } }, ON_PAGE: TableProps['floating'] = { ...IN_TEXT, y: { relativeTo: 'page', offset: 85 } };
 const lines = (count: number): string => Array.from({ length: count }, (_, i) => `l${i}`).join('\v');
@@ -229,6 +238,15 @@ test('a floating table goes on at the top of the next page, and the text after i
   const [first, second] = places([paragraph(lines(7)), table([40], rowsOf(4), { floating: IN_TEXT }), paragraph('one two three four')]);
   expect(first!.slice(7)).toEqual(['70,85 r0', '70,95 r1']);
   expect(second).toEqual(['10,10 one two', '10,20 three four', '70,10 r2', '70,20 r3']);
+});
+
+test('the position of a floating table on its paragraphs in DOC does not keep its rows together', () => { // 0352-doc.doc
+  const first = (keep: boolean) => {
+    const rows = rowsOf(4).map(([text], i) => [[paragraph(text!, { frame: IN_TEXT, keepWithNext: i === 1 && keep })]]);
+    return places([paragraph(lines(7)), table([40], rows, { floating: IN_TEXT }), end])[0]!.slice(7);
+  };
+  expect(first(false)).toEqual(['70,85 r0', '70,95 r1']);
+  expect(first(true)).toEqual(['70,85 r0']);
 });
 
 test('header rows stay together where the table begins since Word 2013, but not before', () => { // 0794-doc.doc, by the pages that Word counted
@@ -374,6 +392,17 @@ test('text goes around a floating table in the footer', () => {
   const footer = richText([table([100], [['f']], { floating: { y: { relativeTo: 'page', offset: 90 } } }), paragraph('')]);
   const pages = places([paragraph(lines(10))], { headers: { f: footer }, section: { footers: { default: 'f' }, marginBottom: 10 } });
   expect(pages.map((page) => page.length)).toEqual([8, 2]);
+});
+
+test('a moved or deleted paragraph mark at the end of a cell leaves an ordinary paragraph', () => { // TC-table-rowDND.docx
+  const revision = { author: 'a' }, cell = (mark: object) => [{ ...paragraph('a', { spaceAfter: 2 }), mark }];
+  const rows = [[cell({ movedFrom: revision })], [cell({ deleted: revision })], [cell({ hidden: true })], ['b']];
+  const document = wordDocument([table([100], rows, { style: 'Grid' })], {
+    defaults: { character: { size: 10 }, paragraph: { spaceAfter: 8 } },
+    styles: { Grid: { type: 'table', name: 'Grid', paragraph: { spaceAfter: 0 } } },
+  });
+  expect(bodiesOf(lay(document, { markup: 'final' }))).toEqual([['10,10 a', '10,28 a', '10,46 a', '10,58 b']]);
+  expect(bodiesOf(lay(document, { markup: 'all' }))).toEqual([['10,10 a', '10,22 a', '10,34 a', '10,46 b']]);
 });
 
 test('rows that were inserted or deleted: colored, or left out of the view they do not belong to', () => {

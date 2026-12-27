@@ -12,7 +12,7 @@ import { tinyFont } from '../../../test/tiny-font.ts';
 import { unwrapFont } from '../../core/fonts/sfnt.ts';
 import { EMPTY_TEXT, paragraph, plainText, richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
-import type { Presentation, Slide, TimeNode } from '../model.ts';
+import type { Presentation, Slide, TimeNode, Transition } from '../model.ts';
 import { stepsOf } from '../animate/index.ts';
 import { addAnimation } from '../edit/animations.ts';
 import { EFFECTS } from '../edit/effects/index.ts';
@@ -36,6 +36,59 @@ test('a new presentation comes back as it was', async () => {
   expect(await back(blank)).toEqual(blank);
 });
 
+test('themes of different masters may have the same filename in different folders', async () => {
+  const master = blank.masters[blank.masterOrder[0]!]!, theme = blank.themes[master.theme]!;
+  const ocean = { ...theme, name: 'Ocean', colors: { ...theme.colors, accent1: { rgb: '00BBDD' } } };
+  const file = await parts({ ...blank, themes: { ...blank.themes, theme2: ocean }, notesMaster: { theme: 'theme2', colorMap: master.colorMap, shapes: [] } });
+  const source = '/ppt/notesMasters/notesMaster1.xml', other = '/ppt/notesMasters/theme1.xml';
+  const rel = file.relationships(source).find(({ type }) => type === 'theme')!;
+  file.set(other, file.type(rel.target), file.data(rel.target)!);
+  file.delete(rel.target);
+  file.unrelate(source, rel.id);
+  file.relate(source, 'theme', other);
+  const read = await pptx.read!(file.write());
+  for (const deck of [read, await back(read)]) {
+    expect(deck.themes[deck.masters[deck.masterOrder[0]!]!.theme]).toEqual(theme);
+    expect(deck.themes[deck.notesMaster!.theme]).toEqual(ocean);
+  }
+});
+
+test('a custom XML part can occupy the usual path of a slide', async () => {
+  const file = await parts(blank), main = '/ppt/presentation.xml', slide = '/ppt/slides/slide1.xml', moved = '/ppt/other/presentation.xml';
+  const rel = file.relationships(main).find(({ type }) => type === 'slide')!;
+  file.set(moved, file.type(slide), file.data(slide)!);
+  file.relate(moved, 'slideLayout', file.related(slide, 'slideLayout')!);
+  file.delete(slide);
+  file.unrelate(main, rel.id);
+  file.relate(main, 'slide', moved, { id: rel.id });
+  file.set(slide, 'application/xml', '<custom/>');
+  file.relate(main, 'customXml', slide);
+  const saved = await parts(await pptx.read!(file.write()));
+  expect(saved.xml(saved.related(main, 'customXml')!)?.name).toBe('custom');
+  expect(saved.xml(saved.related(main, 'slide')!)?.name).toBe('p:sld');
+});
+
+test('a link back to a relocated presentation stays with the presentation, without a second copy', async () => {
+  const file = await parts(blank), main = '/ppt/presentation.xml', other = '/other/main.xml';
+  const rel = file.relationships('').find(({ type }) => type === 'officeDocument')!;
+  file.unrelate('', rel.id);
+  file.relate('', 'officeDocument', other);
+  file.set(other, file.type(main), file.data(main)!);
+  for (const link of file.relationships(main)) file.relate(other, link.type, link.target, link);
+  file.delete(main);
+  file.set(main, 'application/xml', '<custom/>');
+  file.relate(other, 'customXml', main);
+  file.relate(main, 'backToDocument', other, { uri: 'https://example.org/backToDocument' });
+  let saved = file;
+  for (let i = 0; i < 2; i++) {
+    saved = await parts(await pptx.read!(saved.write()));
+    const data = saved.related(main, 'customXml')!;
+    expect(saved.xml(data)?.name).toBe('custom');
+    expect(saved.related(data, 'backToDocument')).toBe(main);
+    expect(saved.names.filter((part) => saved.type(part) === saved.type(main))).toEqual([main]);
+  }
+});
+
 test('the parts and ids that PowerPoint expects', async () => {
   const file = await parts(blank);
   const root = file.xml('/ppt/presentation.xml')!;
@@ -46,6 +99,20 @@ test('the parts and ids that PowerPoint expects', async () => {
   expect(file.related('/ppt/slides/slide1.xml', 'slideLayout')).toBe('/ppt/slideLayouts/slideLayout1.xml');
   expect(file.type('/ppt/presentation.xml')).toBe('application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml');
   expect(Package.read(await potx.write!(blank)).type('/ppt/presentation.xml')).toBe('application/vnd.openxmlformats-officedocument.presentationml.template.main+xml');
+});
+
+test('a layout listed twice belongs once to its own master, with a separate number even when both have the same id', async () => {
+  const id = blank.masterOrder[0]!, master = blank.masters[id]!, layout = blank.layouts[master.layouts[0]!]!;
+  const file = await parts({
+    ...blank, masterOrder: ['other', id], masters: { other: { ...master, layouts: [id] }, [id]: { ...master, layouts: [id, id] } },
+    layouts: { [id]: layout }, slides: [{ ...blank.slides[0]!, layout: id }],
+  });
+  expect(child(file.xml('/ppt/slideMasters/slideMaster1.xml'), 'p:sldLayoutIdLst')).toBeUndefined();
+  const listed = [...elements(child(file.xml('/ppt/slideMasters/slideMaster2.xml'), 'p:sldLayoutIdLst'))];
+  expect(listed).toHaveLength(1);
+  const masters = [...elements(child(file.xml('/ppt/presentation.xml'), 'p:sldMasterIdLst'))];
+  expect(new Set([...masters, ...listed].map(({ attributes }) => attributes['id'])).size).toBe(3);
+  expect(file.related('/ppt/slideLayouts/slideLayout1.xml', 'slideMaster')).toBe('/ppt/slideMasters/slideMaster2.xml');
 });
 
 test('a presentation without a master, or with one that has no layout, gets what PowerPoint does not open it without', async () => {
@@ -130,6 +197,27 @@ test('the look of a font stays where it was said, in the numbers it was said in'
   expect(found.fonts).toEqual({ [font]: { charset: '00', family: 'roman' } }); // what stands in for it goes by this
 });
 
+test('an impossible font family is ignored while signed charsets survive', async () => {
+  const name = 'Tahoma', font = { latin: name, looks: { latin: { name, pitchFamily: 34, charset: -128 } } };
+  const text = richText([paragraph([{ text: 'Text', props: { font } }], { bullet: { type: 'character', text: '-', font: name, fontLook: font.looks.latin } })]);
+  const file = await parts(withSlide({ shapes: [{ ...box('7'), text }] })), part = '/ppt/slides/slide1.xml';
+  const original = new TextDecoder().decode(file.data(part));
+  file.set(part, file.type(part), original.replaceAll('pitchFamily="34"', 'pitchFamily="-112"'));
+  const saved = xmlOf(await parts(await pptx.read!(file.write())), part);
+  expect(saved).toContain('<a:latin typeface="Tahoma" charset="-128"/>');
+  expect(saved).toContain('<a:buFont typeface="Tahoma" charset="-128"/>');
+});
+
+test('the normal view keeps both pane sizes in thousandths of a percent', async () => {
+  const part = '/ppt/viewProps.xml', main = '/ppt/presentation.xml';
+  const extra = '<p:viewPr lastView="sldView"><p:normalViewPr><p:restoredLeft sz="14.988%" autoAdjust="0"/><p:restoredTop sz="94.66%"/></p:normalViewPr></p:viewPr>';
+  const file = await parts({ ...blank, extra });
+  expect(file.related(main, 'viewProps')).toBe(part);
+  const expected = extra.replace('14.988%', '14988').replace('94.66%', '94660');
+  expect(xmlOf(file, part)).toBe(expected);
+  expect(xmlOf(await parts(await pptx.read!(file.write())), part)).toBe(expected);
+});
+
 test('what slides and the presentation say about themselves', async () => {
   const second: Slide = { ...blank.slides[0]!, id: '300', name: 'Second', hidden: true, showMasterShapes: false, colorMap: { ...blank.masters[blank.masterOrder[0]!]!.colorMap, bg1: 'dk1', tx1: 'lt1' }, shapes: [box('7')] };
   const presentation: Presentation = {
@@ -150,6 +238,37 @@ test('notes get a master when there is none', async () => {
   expect(read.slides[0]!.notes).toEqual(notes);
   expect(read.notesMaster?.shapes.map(({ placeholder }) => placeholder?.type)).toEqual(['header', 'date', 'slideImage', 'body', 'footer', 'slideNumber']);
   expect(await back(read)).toEqual(read);
+});
+
+test('PowerPoint rejects an invalid transition option even when the transition has a fallback', async () => {
+  const warnings: string[] = [];
+  const transitions: Transition[] = [
+    { type: 'push', options: { dir: 'up' } }, { type: 'morph', options: { option: 'byText' } }, { type: 'wheel', options: { spokes: 'five' } },
+    { type: 'shred', options: { pattern: 'rect', dir: 'out' } }, { type: 'flip', options: { dir: 'd' } },
+  ];
+  const slides = transitions.map((transition, i) => ({ ...blank.slides[0]!, id: String(256 + i), transition }));
+  const file = Package.read(await pptx.write!({ ...blank, slides }, { onWarning: ({ message }) => warnings.push(message) }));
+  const said = slides.map((_, i) => xmlOf(file, `/ppt/slides/slide${i + 1}.xml`));
+  for (const [i, option] of ['<p:push/>', '<p159:morph option="byObject"/>', '<p:wheel/>', '<p14:shred dir="out"/>', '<p14:flip dir="l"/>'].entries()) expect(said[i]).toContain(option);
+  expect(warnings.length).toBeGreaterThan(0);
+});
+
+test('a kiosk loops as it does in the player and in the older format', async () => {
+  const read = await back({ ...blank, show: { type: 'kiosk', restartAfter: 45 } });
+  expect(read.show).toEqual({ type: 'kiosk', restartAfter: 45, loop: true });
+});
+
+test('slide numbers, ranges and show times fit the fields that PowerPoint reads', async () => {
+  const warnings: string[] = [], presentation = withSlide({ transition: { type: 'fade', after: -1, duration: 5000000 } }, {
+    firstSlideNumber: 2 ** 32, show: { type: 'kiosk', slides: { from: -1, to: 2 ** 32 }, restartAfter: -5 },
+  });
+  const opened = await pptx.read!(await pptx.write!(presentation, { onWarning: ({ message }) => warnings.push(message) }));
+  expect(opened.firstSlideNumber).toBe(9999);
+  expect(opened.show).toMatchObject({ slides: { from: 1, to: 2147483647 }, restartAfter: 0 });
+  expect(opened.slides[0]!.transition).toEqual({ type: 'fade', after: 0, duration: 4294967.295 });
+  expect(warnings).toHaveLength(3);
+  const show = { type: 'kiosk', slides: { from: 1, to: 32768 }, restartAfter: 45, loop: true } as const;
+  expect(await back({ ...blank, firstSlideNumber: 0, show })).toMatchObject({ firstSlideNumber: 0, show });
 });
 
 test('transitions: older kinds plainly, newer ones with a fade for those who do not know them', async () => {
@@ -241,9 +360,113 @@ test('a sound that plays may be somewhere else', async () => {
   expect((await parts(presentation)).relationships('/ppt/slides/slide1.xml')).toContainEqual(expect.objectContaining({ type: 'audio', target: sound.url, external: true }));
 });
 
+test('a transition sound can say that it loops with a word as well as a digit', async () => {
+  const presentation = withSlide({ transition: { type: 'fade', sound: { media: 'a.wav', loop: true } } }, { media: { 'a.wav': { type: 'audio/wav', data: Uint8Array.of(1, 2) } } });
+  const file = await parts(presentation), part = '/ppt/slides/slide1.xml';
+  file.set(part, file.type(part), xmlOf(file, part).replace('loop="1"', 'loop="true"'));
+  expect((await pptx.read!(file.write())).slides[0]!.transition!.sound).toMatchObject({ loop: true });
+});
+
 test('a sound with a name that parts cannot have is no image', async () => {
   const presentation = withSlide({ transition: { type: 'fade', sound: { media: 'Cortázar.wav', name: 'Cortázar.wav' } } }, { media: { 'Cortázar.wav': { type: 'audio/wav', data: Uint8Array.of(1, 2) } } });
   expect((await parts(presentation)).related('/ppt/slides/slide1.xml', 'audio')).toBe('/ppt/media/media1.wav');
+});
+
+test('custom shows have distinct names and numbers, with the same number in settings and links', async () => {
+  const link = { action: 'ppaction://customshow?id=short&return=true' };
+  const customShows = ['0', 'short', '00', '0', '4294967296'].map((id) => ({ id, name: 'Demo', slides: ['256'] }));
+  const read = await back(withSlide({ shapes: [{ ...box('7'), link }] }, { customShows, show: { slides: { show: 'short' } } }));
+  const shows = read.customShows!, chosen = shows[1]!.id;
+  expect(new Set(shows.map(({ name }) => name)).size).toBe(shows.length);
+  expect(new Set(shows.map(({ id }) => Number(id))).size).toBe(shows.length);
+  expect(shows.every(({ id }) => /^\d+$/.test(id) && Number(id) < 2 ** 32)).toBe(true);
+  expect(read.show!.slides).toEqual({ show: chosen });
+  expect(read.slides[0]!.shapes[0]!.link?.action).toBe(`ppaction://customshow?id=${chosen}&return=true`);
+});
+
+test('a deleted show leaves neither a selection nor a link that PowerPoint would reject', async () => {
+  const link = { action: 'ppaction://customshow?id=12' }, show = { loop: true, slides: { show: '12' } };
+  const read = await back(withSlide({ shapes: [{ ...box('7'), link }] }, { show }));
+  expect(read.show).toEqual({ loop: true });
+  expect(read.slides[0]!.shapes[0]!.link?.action).toBeUndefined();
+});
+
+test('numbered comments and authors fit in unsigned integers, with replies still attached', async () => {
+  const author = '4294967296', id = author + '.4294967296';
+  const comments = [{ id, author, text: richText('Q'), date: '2025-07-08' }, { id: author + '.1', author, parent: id, text: richText('A') }];
+  const read = await back(withSlide({ comments }, { commentAuthors: { [author]: { name: 'Ann' } } }));
+  const [parent, reply] = read.slides[0]!.comments!;
+  expect(parent).toMatchObject({ author: '0', id: '0.0', date: '2025-07-08T00:00:00Z' });
+  expect(reply).toMatchObject({ author: '0', id: '0.1', parent: '0.0' });
+  expect(read.commentAuthors!['0']!.name).toBe('Ann');
+});
+
+test('a reply before its parent goes after it in files with numbered comments', async () => {
+  const comments = [{ id: '0.2', author: '0', parent: '0.1', text: richText('Reply') }, { id: '0.1', author: '0', text: richText('Original') }];
+  const read = await back(withSlide({ comments }));
+  expect(read.slides[0]!.comments).toMatchObject(comments.toReversed());
+});
+
+const GUID = /^\{[\dA-F]{8}(-[\dA-F]{4}){3}-[\dA-F]{12}\}$/i;
+
+test('modern comments require both GUIDs and a timestamp even when imported without one', async () => {
+  const comments = [{ id: 'q', author: 'a', text: richText('Q') }, { id: 'r', author: 'a', parent: 'q', text: richText('A'), date: '2025-07-08' }];
+  const warnings: string[] = [], document = withSlide({ comments }, { commentAuthors: { a: { name: 'Ann' } } });
+  const read = await pptx.read!(await pptx.write!(document, { onWarning: ({ message }) => warnings.push(message) }));
+  expect(warnings).toEqual([expect.stringContaining('1970-01-01')]);
+  const [parent, reply] = read.slides[0]!.comments!;
+  expect(parent).toMatchObject({ author: expect.stringMatching(GUID), id: expect.stringMatching(GUID), date: expect.stringMatching(/T00:00:00/) });
+  expect(reply).toMatchObject({ author: parent!.author, id: expect.stringMatching(GUID), parent: parent!.id, date: expect.stringMatching(/^2025-07-08T00:00:00/) });
+  expect(reply!.id).not.toBe(parent!.id);
+  expect(read.commentAuthors![parent!.author]!.name).toBe('Ann');
+});
+
+test('imported reply chains and cycles retain every message and impossible dates are replaced', async () => {
+  const comment = (id: string, parent?: string) => ({ id, author: 'Ann', text: richText(id), date: '2025-02-30T12:00:00Z', ...(parent && { parent }) });
+  const comments = [comment('C', 'B'), comment('B', 'A'), comment('A'), comment('D', 'E'), comment('E', 'D'), comment('F', 'absent')];
+  const warnings: string[] = [], data = await pptx.write!(withSlide({ comments }), { onWarning: ({ message }) => warnings.push(message) });
+  const read = await pptx.read!(data), list = read.slides[0]!.comments!;
+  expect(list.map(({ text }) => plainText(text))).toEqual(['A', 'C', 'B', 'D', 'E', 'F']);
+  expect(list.map(({ parent }) => parent)).toEqual([undefined, list[0]!.id, list[0]!.id, undefined, list[3]!.id, undefined]);
+  expect(list.every(({ date }) => date === '1970-01-01T00:00:00Z')).toBe(true);
+  expect(warnings).toEqual([expect.stringContaining('1970-01-01'), expect.stringContaining('Nested'), expect.stringContaining('separate comment')]);
+  expect((await back(read)).slides[0]!.comments).toEqual(list);
+});
+
+test('repeated slide ids keep all the slides, and the first one keeps its incoming links', async () => {
+  const slide = blank.slides[0]!, linked = { ...box('7'), link: { anchor: slide.id } };
+  const slides = [{ ...slide, name: 'Alpha' }, { ...slide, name: 'Beta' }, { ...slide, id: '257', name: 'Gamma', shapes: [linked] }];
+  const warnings: string[] = [], read = await pptx.read!(await pptx.write!({ ...blank, slides }, { onWarning: ({ message }) => warnings.push(message) }));
+  expect(read.slides.map(({ name }) => name)).toEqual(['Alpha', 'Beta', 'Gamma']);
+  expect(read.slides.map(({ id }) => id)).toEqual(['256', '258', '257']);
+  expect(read.slides[2]!.shapes[0]!.link?.anchor).toBe('256');
+  expect(warnings).toEqual([expect.stringContaining('Repeated slide ids')]);
+});
+
+test('sections keep every slide once, including one omitted between sections', async () => {
+  const slides = ['256', '257', '258', '259'].map((id) => ({ ...blank.slides[0]!, id }));
+  const sections = [{ id: 'a', name: 'A', slides: ['256', '257'] }, { id: 'b', name: 'B', slides: ['257', '259', 'gone'] }];
+  const read = await back({ ...blank, slides, sections });
+  expect(read.sections?.map(({ slides }) => slides)).toEqual([['256', '257', '258'], ['259']]);
+});
+
+test('PowerPoint reads note sizes in EMUs and guide positions in eighths of a point, both signed 32-bit numbers', async () => {
+  const guides = [{ direction: 'horizontal', at: -1e10 }, { direction: 'vertical', at: 1e10 }] as const;
+  const warnings: string[] = [], document = { ...blank, notesWidth: 0, notesHeight: 250000, guides };
+  const read = await pptx.read!(await pptx.write!(document, { onWarning: ({ message }) => warnings.push(message) }));
+  expect([read.notesWidth, read.notesHeight]).toEqual([72, 2147482688 / 12700]); // PowerPoint saves the next eighth as zero
+  expect(read.guides?.map(({ at }) => at)).toEqual([-0x80000000 / 8, 0x7fffffff / 8]);
+  expect(warnings).toEqual([expect.stringContaining('Notes page size'), expect.stringContaining('Guide positions')]);
+  expect(await back({ ...blank, notesHeight: 7200, notesWidth: 71.95 })).toMatchObject({ notesHeight: 7200, notesWidth: 71.95 });
+});
+
+test('sections get distinct GUIDs if their ids are words or repeated', async () => {
+  const existing = '{12345678-0000-0000-0000-000000000001}';
+  const sections = [existing, existing, 'Another'].map((id, i) => ({ id, name: String(i), slides: i ? [] : ['256'] }));
+  const read = await back({ ...blank, sections }), ids = read.sections!.map(({ id }) => id);
+  expect(ids[0]).toBe(existing);
+  expect(new Set(ids).size).toBe(3);
+  expect(ids.every((id) => GUID.test(id))).toBe(true);
 });
 
 test('comments, the older and the present kind', async () => {

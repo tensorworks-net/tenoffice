@@ -23,6 +23,12 @@ function seen(scene: Scene): readonly [before: number, after: number] {
   return counts as [number, number];
 }
 
+test('the options PowerPoint 2021 uses when no option is given', () => {
+  for (const [type, options] of [['warp', { dir: 'out' }], ['doors', { dir: 'horz' }], ['window', { dir: 'horz' }], ['glitter', { pattern: 'diamond' }]] as const) {
+    expect(JSON.stringify(play(type, 0.4)) === JSON.stringify(play(type, 0.4, options)), type).toBe(true);
+  }
+});
+
 test.each(Object.keys(IN_DEPTH))('%s goes from one slide to the other', (type) => {
   for (const options of [{}, { dir: 'u' }, { dir: 'r', invX: '1' }, { dir: 'horz', pattern: 'diamond' }, { dir: 'out', pattern: 'rectangle' }, { isContent: '1' }, { isInverted: '1', dir: 'd' }, { dir: 'nowhere' }]) {
     for (const share of [0, 1e-9, 0.2, 0.5, 0.8, 1 - 1e-9, 1]) expect(numbers(play(type, share, options)).every(Number.isFinite)).toBe(true);

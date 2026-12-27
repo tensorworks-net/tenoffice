@@ -58,6 +58,7 @@ export function readDbf(data: Uint8Array, options: ReadOptions & { readonly enco
       decimals: isLong ? 0 : decimals,
     });
     offset += isLong ? length + decimals * 256 : length;
+    if (offset > size) throw new DocumentError('damaged', 'The fields are wider than a record');
   }
   if (!fields.length) throw new DocumentError('damaged', 'The table has no fields');
 
@@ -101,7 +102,9 @@ function readField(
   if (type === 'T' && length === 8) {
     const day = view.getInt32(at, true),
       milliseconds = view.getInt32(at + 4, true);
-    return day ? number(day - UNIX_EPOCH_JULIAN + UNIX_EPOCH_SERIAL + milliseconds / 86_400_000) : undefined;
+    const serial = day - UNIX_EPOCH_JULIAN + UNIX_EPOCH_SERIAL;
+    // Julian days have no 29 February 1900. Excel inserts it as day 60.
+    return day ? number((serial <= 60 ? serial - 1 : serial) + milliseconds / 86_400_000) : undefined;
   }
   if ('MGP0'.includes(type)) return undefined;
   const text = read(at, at + length).replace(/(?<![\0 ])[\0 ]+$/, '');

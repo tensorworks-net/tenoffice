@@ -1,6 +1,6 @@
 // Statistics on lists of numbers: averages, ranks, how lists go together, regressions. Distributions are elsewhere.
 import type { CellError } from '../../model.ts';
-import { arrayNumbers, type At, dereference, eachValue, firstCell, type Functions, fn, integer, list, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt, present, severalCells } from '../signature.ts';
+import { arrayNumbers, type At, dereference, eachValue, firstCell, type Functions, fn, floored, integer, list, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt, present, severalCells } from '../signature.ts';
 import { toNumber } from '../coerce.ts';
 import { DIV0, eachPair, isError, Matrix, NA, NUM, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { type Grid, numbersOf, transpose } from './linear.ts';
@@ -129,12 +129,14 @@ const rank = (average: boolean) => fn([number, sortedNumbers, optional(logical)]
 
 const percentRank = (exclusive: boolean) => fn([sortedNumbers, number, omittable(integer)], (sorted, value, digits = 3) => {
   if (!sorted.length || value < sorted[0]! || value > sorted.at(-1)!) return NA;
+  if (sorted.length === 1) return 1;
   if (digits < 1) return NUM;
   const at = series.countBelow(sorted, value), below = at - 1;
   let place = at;
   if (sorted[at] !== value) place = below + (value - sorted[below]!) / (sorted[at]! - sorted[below]!);
-  const share = exclusive ? (place + 1) / (sorted.length + 1) : sorted.length === 1 ? 1 : place / (sorted.length - 1);
+  const share = exclusive ? (place + 1) / (sorted.length + 1) : place / (sorted.length - 1);
   const scale = 10 ** digits;
+  if (!Number.isFinite(scale)) return DIV0;
   return Math.floor(Number((share * scale).toPrecision(14))) / scale;
 });
 
@@ -247,14 +249,18 @@ export const functions: Functions = {
   }),
   STANDARDIZE: fn([number, number, number], (x, middle, spread) => (spread <= 0 ? NUM : (x - middle) / spread)),
   FISHER: fn([number], (x) => (Math.abs(x) >= 1 ? NUM : Math.atanh(x))),
-  FISHERINV: fn([number], Math.tanh),
-  PERMUT: fn([integer, integer], (n, k) => {
-    if (n < 0 || k < 0 || k > n) return NUM;
+  FISHERINV: fn([number], (x) => {
+    // The rounded exponential can be exactly one for a small nonzero argument.
+    const e = Math.exp(2 * x);
+    return e === Infinity ? 1 : (e - 1) / (e + 1);
+  }),
+  PERMUT: fn([floored, floored], (n, k) => {
+    if (n < 0 || n > series.MOST_TRIALS || k < 0 || k > n) return NUM;
     let result = 1;
     for (let i = 0; i < k && Number.isFinite(result); i++) result *= n - i;
     return result;
   }),
-  PERMUTATIONA: fn([integer, integer], (n, k) => (n < 0 || k < 0 ? NUM : n ** k)),
+  PERMUTATIONA: fn([floored, integer], (n, k) => (n < 0 || n > series.MOST_TRIALS || k < 0 ? NUM : n ** k)),
   PROB: fn([severalCells, severalCells, number, omittable(number)], (xs, shares, low, high = low) => {
     const pairs = pairsOf(xs, shares);
     if (isError(pairs)) return pairs;

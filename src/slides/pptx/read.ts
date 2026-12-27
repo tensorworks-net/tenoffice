@@ -3,7 +3,7 @@
 import { entryOf, setEntries, setEntry } from '../../core/entries.ts';
 import type { Background, CommentAuthor, HeaderFooter, Layout, Master, Notes, NotesMaster, Presentation, Slide, SlideBase, SlideComment } from '../model.ts';
 import { DocumentError, type FontInfo, type ReadOptions, type Warning } from '../../core/document/document.ts';
-import { Keeper } from '../../core/document/kept.ts';
+import { documentKeeper } from '../../core/document/kept.ts';
 import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxml-properties.ts';
 import { readColor } from '../../core/drawing/ooxml/color.ts';
 import { chartsOf, forPart, hasVml, MediaReader, type ReadContext as DrawingReader } from '../../core/drawing/ooxml/context.ts';
@@ -51,7 +51,7 @@ export async function read(data: Uint8Array, options: ReadOptions = {}): Promise
   if (presentation?.name !== 'p:presentation') throw new DocumentError('damaged', 'There is no presentation in the file');
 
   const slideIds = new Map<string, string>(), anchor = (part: string): string | undefined => slideIds.get(part.toLowerCase());
-  const media = new MediaReader(file, anchor), keeper = new Keeper(file, (part) => SLIDE_PARTS.test(file.type(part)));
+  const media = new MediaReader(file, anchor), keeper = documentKeeper(file, source, (part) => SLIDE_PARTS.test(file.type(part)));
   const fonts: Record<string, FontInfo> = {};
   const context: ReadContext = {
     package: file, source, media, warn, anchor, fonts, ...(charts && { charts }), ...(oldDiagrams && { oldDiagrams }),
@@ -67,12 +67,17 @@ export async function read(data: Uint8Array, options: ReadOptions = {}): Promise
 
   // ---- themes ----
 
-  const themes: Record<string, Theme> = {};
+  const themes: Record<string, Theme> = {}, themeIds = new Map<string, string>();
   const addTheme = (owner: string): string => {
-    const part = file.related(owner, 'theme'), root = load(part, 'theme');
-    if (part === undefined || !root) return '';
-    const name = part.slice(part.lastIndexOf('/') + 1).replace(/\.\w+$/, '');
-    setEntry(themes, name, entryOf(themes, name) ?? readTheme(root, forPart(context, part)));
+    const part = file.related(owner, 'theme');
+    if (!part) return '';
+    const key = part.toLowerCase(), known = themeIds.get(key);
+    if (known !== undefined) return known;
+    const root = load(part, 'theme');
+    if (!root) return '';
+    const base = part.slice(part.lastIndexOf('/') + 1).replace(/\.\w+$/, ''), name = entryOf(themes, base) ? part : base;
+    themeIds.set(key, name);
+    setEntry(themes, name, readTheme(root, forPart(context, part)));
     return name;
   };
   const override = (owner: string): { theme?: Partial<Theme> } => {

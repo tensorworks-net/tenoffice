@@ -1,19 +1,67 @@
 // What PowerPoint asks to repair, put right before a presentation is written. Files that are damaged or come from other
 // programs have such things; what PowerPoint itself has made passes as it is.
-import { mapDrawings } from '../../core/drawing/edit/ids.ts';
+import { mapDrawings, newGuid } from '../../core/drawing/edit/ids.ts';
 import type { ListStyle, Shape } from '../../core/drawing/model.ts';
 import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/list-style.ts';
 import { entryOf } from '../../core/entries.ts';
+import { equal } from '../../core/equal.ts';
+import { emu, fromEmu } from '../../core/units.ts';
 import { COLOR_MAP, DEFAULT_THEME } from '../blank.ts';
-import type { Presentation, Slide } from '../model.ts';
+import { FIRST_NUMBER_WARNING, firstNumber } from '../limits.ts';
+import type { Presentation, ShowSettings, Slide } from '../model.ts';
 import { resolveDrawing, sheetOf, stylesOf } from '../resolve/index.ts';
+import { arranged } from '../sections.ts';
 
 const SHORTEST = 72, LONGEST = 56 * 72;    // sides of slides
-const side = (length: number): number => Math.min(LONGEST, Math.max(SHORTEST, length));
+const side = (length: number, longest = LONGEST): number => Math.min(longest, Math.max(SHORTEST, length || SHORTEST));
 
-export function allowed(given: Presentation): Presentation {
+export function allowed(given: Presentation, warn: (message: string) => void): Presentation {
   const presentation = withLayouts(given);
-  return { ...presentation, width: side(given.width), height: side(given.height), slides: presentation.slides.map((slide) => withOneTitle(slide, presentation)) };
+  const first = given.firstSlideNumber === undefined ? undefined : firstNumber(given.firstSlideNumber);
+  if (first !== given.firstSlideNumber) warn(FIRST_NUMBER_WARNING);
+  // PowerPoint rounds to eighths of a point. At the signed 32-bit limit it opens the file but saves a size of zero.
+  const notesSide = (length: number): number => {
+    const eighths = Math.round(emu(fromEmu(length)) * 8), most = Math.floor(emu(0x7fffffff) * 8);
+    if (eighths >= SHORTEST * 8 && eighths <= most) return length;
+    warn('Notes page size is outside PowerPoint’s limits');
+    return side(length, most / 8);
+  };
+  // A part is addressed by its slide id. Keep the first address for links and give each further slide one of its own.
+  const seen = new Set<string>();
+  const slides = presentation.slides.map((original) => {
+    const slide = withOneTitle(original, presentation);
+    if (seen.has(slide.id)) {
+      warn('Repeated slide ids are replaced. Links to a repeated id go to the first slide with that id');
+      return { ...slide, id: newGuid() };
+    }
+    seen.add(slide.id);
+    return slide;
+  });
+  const sections = given.sections && arranged({ slides, sections: given.sections });
+  if (!equal(sections, given.sections)) warn('Sections are adjusted to list each slide once in presentation order');
+  return {
+    ...presentation, ...(first !== undefined && { firstSlideNumber: first }), width: side(given.width), height: side(given.height),
+    notesWidth: notesSide(given.notesWidth ?? 540), notesHeight: notesSide(given.notesHeight ?? 720),
+    ...(given.show && { show: allowedShow(given.show, warn) }), slides, ...(sections && { sections }),
+  };
+}
+
+// Durations, advance times and the kiosk timer are unsigned milliseconds.
+export function allowedTime(value: number, warn?: (message: string) => void): number {
+  const time = Math.max(0, Math.min(0xffffffff / 1000, value));
+  if (value !== time) warn?.('Slide show times are limited to 0 through 4294967295 milliseconds');
+  return time;
+}
+
+function allowedShow(show: ShowSettings, warn: (message: string) => void): ShowSettings {
+  const { slides, restartAfter } = show;
+  const settings = show.type === 'kiosk' && restartAfter !== undefined ? { ...show, restartAfter: allowedTime(restartAfter, warn) } : show;
+  if (!slides || !('from' in slides)) return settings;
+  const index = (value: number) => Math.max(1, Math.min(0x7fffffff, Math.round(value)));
+  const from = index(slides.from), to = index(slides.to);
+  if (from === slides.from && to === slides.to) return settings;
+  warn('Slide ranges are limited to 1 through 2147483647');
+  return { ...settings, slides: { from, to } };
 }
 
 // There has to be a master, and a layout for the slides to stand on. Empty ones leave everything looking as it did.

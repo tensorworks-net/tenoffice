@@ -3,14 +3,16 @@ import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { setEquations } from '../../core/math/in-text.ts';
 import { embedded, isParagraph, paragraph, richText, run, type Block } from '../../core/text/text.ts';
-import type { MathEmbed, WordDocument } from '../model.ts';
+import type { FieldStart, MathEmbed, WordDocument } from '../model.ts';
 import type { WordLayout } from './layout.ts';
 import { selectionRects } from './positions.ts';
 import type { ParagraphFragment } from './types.ts';
 import { bodiesOf, lay, linesOf, wordDocument, type Parts } from './testing.ts';
 
-const field = (instruction: string, shown: string) => [embedded({ type: 'fieldStart', id: 'f', instruction } as never),
-  run(shown), embedded({ type: 'fieldEnd', id: 'f' } as never)];
+const field = (instruction: string, shown: string, locked = false) => {
+  const start: FieldStart = { type: 'fieldStart', instruction, ...(locked && { locked }) };
+  return [embedded(start), run(shown), embedded({ type: 'fieldEnd' })];
+};
 const book = (count: number, parts?: Parts): WordDocument =>
   wordDocument(Array.from({ length: count }, (_, i) => paragraph(`Paragraph ${i} with some words in it`, i % 7 ? {}
   : { spaceBefore: 5 })), parts);
@@ -126,6 +128,33 @@ test('page numbers, and how many pages there are', () => {
   expect(layout.pages.map((page) => linesOf(page.header!.content)[0])).toEqual(layout.pages.map((_, i) => `10,0 ${i + 1} of ${count}`));
 });
 
+test('when printing, Word updates a filename in a header or footer, leaving one in the body as saved', () => {
+  const name = paragraph(field('FILENAME \\* Upper', 'Old.txt'));
+  const headers = { h: richText([name]), f: richText([paragraph(field('FILENAME \\p', 'Old.txt'))]) };
+  const document = wordDocument([name], { headers, section: { headers: { default: 'h' }, footers: { default: 'f' } } });
+  const layout = lay(document, { fileName: 'C:\\New.docx' }), page = layout.pages[0]!;
+  expect(linesOf(page.header!.content)).toEqual(['10,0 NEW.DOCX']);
+  expect(linesOf(page.footer!.content)).toEqual(['10,110 C:\\New.docx']);
+  expect(bodiesOf(layout)).toEqual([['10,10 Old.txt']]);
+  expect(linesOf(lay(document).pages[0]!.header!.content)).toEqual(['10,0 Old.txt']);
+  expect(linesOf(layout.withOptions({ fileName: 'Book.docx' }).finish().pages[0]!.header!.content)).toEqual(['10,0 BOOK.DOCX']);
+});
+
+test('DATE and TIME show a given moment and otherwise keep the saved result', () => {
+  const date = paragraph(field('DATE \\@ "yyyy-MM-dd"', 'old date')), time = paragraph(field('TIME \\@ "HH:mm"', 'old time'));
+  const document = wordDocument([date, time]);
+  expect(bodiesOf(lay(document))).toEqual([['10,10 old date', '10,20 old time']]);
+  expect(bodiesOf(lay(document, { now: new Date(2026, 11, 6, 17, 8) }))).toEqual([['10,10 2026-12-06', '10,20 17:08']]);
+});
+
+test('locked fields keep their text except for PAGE and NUMPAGES in a header or footer', () => {
+  const blocks = ['PAGE', 'NUMPAGES', 'SECTION', 'SECTIONPAGES', 'FILENAME', 'DATE'].map((code) => paragraph(field(code, 'old', true)));
+  const document = wordDocument(blocks, { headers: { h: richText(blocks) }, section: { height: 180, headers: { default: 'h' } } });
+  const layout = lay(document, { fileName: 'New.docx', now: new Date(2026, 11, 6) });
+  expect(linesOf(layout.pages[0]!.header!.content).map((line) => line.split(' ')[1])).toEqual(['1', '1', 'old', 'old', 'old', 'old']);
+  expect(bodiesOf(layout).flat().map((line) => line.split(' ')[1])).toEqual(blocks.map(() => 'old'));
+});
+
 test('the box of a form is as large as the letters, and makes the line no higher', () => { // LegacyForms.docx
   const box = { type: 'fieldStart', instruction: 'FORMCHECKBOX', form: { type: 'checkbox', checked: true } } as never;
   const layout = lay(wordDocument([paragraph([run('a'), embedded(box), run('old'), embedded({ type: 'fieldEnd' } as never), run('b')]), paragraph('c')]));
@@ -145,6 +174,17 @@ test('the number of pages in the text follows an edit', () => {
   const next = layout.update(after).finish();
   expect(bodiesOf(next)[0]![0]).toBe(`10,10 ${next.pages.length}`);
   expect(next.pages.length).toBeGreaterThan(layout.pages.length);
+});
+
+test('the pages keep sharing one count across keystrokes that leave the lengths of sections alone', () => {
+  const headers = { h: richText([paragraph(field('NUMPAGES', '?'))]) };
+  let layout = lay(book(30, { headers, section: { headers: { default: 'h' } } }));
+  const count = layout.pages[0]!.totals;
+  expect(count).toMatchObject({ pages: layout.pages.length });
+  for (const letter of ['A', 'B']) {
+    layout = layout.update(replaced(layout.document, typed(0, `Paragraph ${letter} with some words in it`))).finish();
+    expect(layout.pages.every((page) => page.totals === count)).toBe(true);
+  }
 });
 
 test('a header repeats the heading of the page, or the one before, also after that has been edited', () => {

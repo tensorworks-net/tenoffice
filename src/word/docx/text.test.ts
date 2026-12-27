@@ -237,6 +237,13 @@ test('every cell and every text ends with a paragraph', () => {
   expect(bodyOf(document)).toBe(`${table(`<w:tr>${cell(`${table(`<w:tr>${cell('<w:p/>')}</w:tr>`, 1)}<w:p/>`)}</w:tr>`, 1)}<w:p/>`);
 });
 
+test('a bookmark ending after the last paragraph inside a control needs no extra paragraph on saving', () => {
+  const marked = p('<w:bookmarkStart w:id="1" w:name="a"/>' + r('a')) + '<w:bookmarkEnd w:id="1"/>';
+  const control = `<w:sdt><w:sdtPr/><w:sdtContent>${marked}</w:sdtContent></w:sdt>`;
+  same(control);
+  same(table(`<w:tr>${cell(control)}</w:tr>`, 1) + '<w:p/>');
+});
+
 test('markers between rows and cells go on into the next cell', () => {
   const document = documentOf(`${table(`<w:bookmarkStart w:id="1" w:name="a"/><w:tr>${cell(p(r('x')))}<w:bookmarkEnd w:id="1"/>${cell(p(r('y')))}</w:tr>`)}${p(r('z'))}`);
   const [{ cells }] = (document.body.blocks[0] as unknown as Table).rows as [Table['rows'][0]];
@@ -248,7 +255,7 @@ test('markers between rows and cells go on into the next cell', () => {
 const NOTES = `<w:footnotes><w:footnote w:type="separator" w:id="-1">${p('<w:r><w:separator/></w:r>')}</w:footnote><w:footnote w:id="5">${p(`<w:r><w:footnoteRef/></w:r>${r('one')}`)}</w:footnote><w:footnote w:id="9">${p(r('two'))}</w:footnote></w:footnotes>`;
 
 test('notes are where they are referred to, and get their numbers in that order', () => {
-  const document = documentOf(p(`<w:r><w:footnoteReference w:id="9"/></w:r><w:r><w:footnoteReference w:customMarkFollows="1" w:id="5"/><w:t>*</w:t></w:r><w:r><w:footnoteReference w:id="77"/></w:r>`), { footnotes: NOTES });
+  const document = documentOf(p(`<w:r><w:footnoteReference w:id="9"/></w:r><w:r><w:footnoteReference w:customMarkFollows="1" w:id="5"/><w:t>*</w:t></w:r>`), { footnotes: NOTES });
   expect(inlines(document.body)).toEqual([
     { embed: { type: 'footnote', content: { blocks: [{ type: 'paragraph', props: {}, content: [{ text: 'two', props: {} }] }] } }, props: {} },
     { embed: { type: 'footnote', mark: '*', content: { blocks: [{ type: 'paragraph', props: {}, content: [{ embed: { type: 'noteMark' }, props: {} }, { text: 'one', props: {} }] }] } }, props: {} },
@@ -256,6 +263,36 @@ test('notes are where they are referred to, and get their numbers in that order'
   expect(bodyOf(document)).toBe(p('<w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:footnoteReference w:customMarkFollows="1" w:id="2"/><w:t>*</w:t></w:r>'));
   expect(partOf(document, '/word/footnotes.xml')).toMatch(/w:type="separator" w:id="-1".*w:id="1">.*two.*w:id="2">.*<w:footnoteRef\/>/s);
   expect(partOf(document, '/word/settings.xml')).toContain('<w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>');
+});
+
+test('Word repair keeps an empty note for a missing ID so later notes keep their numbers (tdf#153255)', () => {
+  const body = p([5, 77, 9].map((id) => `<w:r><w:footnoteReference w:id="${id}"/></w:r>`).join(''));
+  const document = documentOf(body, { footnotes: NOTES });
+  expect(outline(document)).toBe('[footnote][footnote][footnote]');
+  expect(bodyOf(document)).toContain('<w:footnoteReference w:id="3"/>');
+  expect(partOf(document, '/word/footnotes.xml')).toMatch(/w:id="1">.*one.*w:id="2"><w:p\/><w:p\/><\/w:footnote>.*w:id="3">.*two/s);
+});
+
+test('Word repair gives repeated references separate blank notes when both parts are missing', () => {
+  const document = documentOf(p('<w:r><w:footnoteReference w:id="1"/></w:r>' + '<w:r><w:endnoteReference w:id="3"/></w:r>'.repeat(2)));
+  expect(outline(document)).toBe('[footnote][endnote][endnote]');
+  expect(partOf(document, '/word/footnotes.xml')).toContain('<w:footnote w:id="1"><w:p/><w:p/></w:footnote>');
+  const endnotes = partOf(document, '/word/endnotes.xml');
+  for (const id of [1, 2]) expect(endnotes).toContain(`<w:endnote w:id="${id}"><w:p/><w:p/></w:endnote>`);
+});
+
+test('Word matches decimal note IDs and takes duplicate definitions once each in XML order', () => {
+  const body = p(['+1', '01', '1'].map((id) => `<w:r><w:endnoteReference w:id="${id}"/></w:r>`).join(''));
+  const endnotes = `<w:endnotes><w:endnote w:id="01">${p(r('first'))}</w:endnote><w:endnote w:id="1">${p(r('next'))}</w:endnote></w:endnotes>`;
+  const document = documentOf(body, { endnotes });
+  expect(partOf(document, '/word/endnotes.xml')).toMatch(/w:id="1">.*first.*w:id="2">.*next.*w:id="3"><w:p\/><w:p\/>/s);
+});
+
+test('a missing note ID matches zero, even for a separator with its own text', () => {
+  const body = p('<w:r><w:footnoteReference/></w:r>');
+  const footnotes = `<w:footnotes><w:footnote w:type="continuationSeparator" w:id="-0">${p(r('continued'))}</w:footnote></w:footnotes>`;
+  const document = documentOf(body, { footnotes });
+  expect(partOf(document, '/word/footnotes.xml')).toMatch(/w:type="continuationSeparator".*continued.*w:id="1">.*continued/s);
 });
 
 test('what a note within a note or in a comment says stands in brackets there, for Word knows none', () => {

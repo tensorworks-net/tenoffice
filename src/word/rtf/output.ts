@@ -70,6 +70,11 @@ export function escapeRtf(text: string): string {
   });
 }
 
+// Word 2021 reads the fallback of \u in a document variable and misreads even its own \'0d\'0a as "da".
+// Give it a paragraph break for each kind of line ending, retaining lone CR and LF through Unicode.
+export const escapeVariable = (text: string): string => text.replace(/\r\n?|\n|[^\r\n]+/g, (part) =>
+  part === '\r\n' ? '\\par ' : part === '\r' ? '\\u13\\par ' : part === '\n' ? '\\u10\\par ' : escapeRtf(part));
+
 // A name in one of the tables at the start of a file. Word counts bytes there: after a character by its number it leaves out one that
 // ends the word, and one more, whatever they are. So `\u246\'f6` leaves "f6" in the name, and `\u246?r` takes a letter from it.
 export const escapeName = (name: string): string => name.replace(/[^ -[\]-z|~]/g, (letter) => {

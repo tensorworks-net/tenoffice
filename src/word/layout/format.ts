@@ -35,7 +35,7 @@ export interface ParagraphFormat {
   readonly automaticAfter?: boolean;
   readonly borders?: ParagraphBorders;
   readonly shading?: Paint;
-  readonly frame?: FrameProps & Pick<CellFormat, 'vertical'> & { readonly turn?: Turn }; // how text runs in it, if not as around it
+  readonly frame?: FrameProps & Pick<CellFormat, 'vertical'> & { readonly turn?: Turn; readonly suppressOverlap?: boolean };
   readonly turn?: Turn;                    // it runs down or up, and what is drawn in it stands upright all the same
   readonly floats: readonly { readonly offset: number; readonly drawing: InlineDrawing }[];
   // line breaks after which the text goes on below what floats
@@ -57,6 +57,7 @@ export interface TableFormat {
   readonly kind: 'table';
   readonly table: Table;
   readonly nested?: true;                  // in a cell
+  readonly autofitToFirstFixedWidthCell?: true;
   readonly props: TableProps;
   readonly rows: readonly RowFormat[];
   readonly begins?: string;                // the style of the first paragraph in it, for contextual spacing

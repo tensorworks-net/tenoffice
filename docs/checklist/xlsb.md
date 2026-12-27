@@ -32,6 +32,7 @@ compared; what was written is opened by LibreOffice. `test/xls.fuzz.ts --formats
 - [~] Connections, query tables, web extensions, custom maps, volatile dependencies: kept from xlsb to xlsb. Between xlsb and xlsx they are lost, with a warning,
   for their records are not among the shapes
 - [x] Slicers and timelines (`shapes/slicers.ts`): the same model and XML as in xlsx, between both formats too
+- [x] Excel 2021 opened, saved and reopened pivot date filters with and without a timeline. The whole-day flag occupies one byte in `BrtSxFilter15` (2.4.831, `wanted.test.ts`)
 - [-] Calculation chain, indexes of sheets (`BrtIndexBlock`), revisions, sort maps, signatures: left out, for any change makes them wrong
 
 ## Cells (2.2.1)

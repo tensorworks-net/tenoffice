@@ -21,6 +21,7 @@ export interface SlideEnvironment extends PageEnvironment {
   readonly passages?: Passages;            // transitions in depth, from `loadPainters`
   readonly images?: DrawingEnvironment['images']; // the sizes of pictures, if better known than from the first bytes of their files
   readonly prompts?: boolean;                     // for editing: empty placeholders say what they are for
+  readonly printing?: boolean;                    // gradients shaded from the title have a point as their focus on paper
 }
 
 const environments = new Memory<DrawingEnvironment>(), CHARTS = { transparentCharts: true };
@@ -35,8 +36,8 @@ export function environmentFor(sheet: Sheet, environment: SlideEnvironment, numb
     const own: DrawingEnvironment = {
       fonts, theme, colors: { theme: theme.colors, map: colorMap }, ...(images && { images }), ...(hyphenate && { hyphenate }),
       ...paintingWith(environment, media, CHARTS),
-      ...(paragraphSpace && { paragraphSpace }),
-      ...(fill && { background: { fill: title ? around(title, fill, width, height) : fill, box: { x: 0, y: 0, width, height } } }),
+      powerPointFit: true, ...(paragraphSpace && { paragraphSpace }),
+      ...(fill && { background: { fill: title ? around(title, fill, width, height, environment.printing) : fill, box: { x: 0, y: 0, width, height } } }),
       tableStyle: (id) => entryOf(tableStyles, id),
       paragraphs: (text, { drawing, cell, defaults, box, width, colors }) => shapeParagraphs(text, {
         styles: stylesOf(drawing, sheet, defaults, cell), box, field: (field, language) => fieldText(field, number, now, language), ...(width !== undefined && { width }),
@@ -62,9 +63,18 @@ export const backgroundFill = remember((background: Background, theme: Theme): F
   return fill && color ? colored(fill, color) : fill;
 });
 
-// Shaded from the title outward rather than from where the gradient says.
-const around = ({ x, y, ...size }: Frame, fill: Fill, width: number, height: number): Fill => (fill.type !== 'gradient' || !fill.path ? fill
-  : { ...fill, path: 'rect', focus: { left: x / width, top: y / height, right: 1 - (x + size.width) / width, bottom: 1 - (y + size.height) / height } });
+// PowerPoint 2021 shades outward from the whole title box on screen. Its PDF uses the point that divides the
+// page in the same proportions as the title divides the space left over on either side, in both directions.
+function around({ x, y, ...size }: Frame, fill: Fill, width: number, height: number, printing = false): Fill {
+  if (fill.type !== 'gradient' || !fill.path) return fill;
+  if (printing) {
+    const left = share(x, width - size.width), top = share(y, height - size.height);
+    return { ...fill, path: 'rect', focus: { left, top, right: 1 - left, bottom: 1 - top } };
+  }
+  return { ...fill, path: 'rect', focus: { left: x / width, top: y / height, right: 1 - (x + size.width) / width, bottom: 1 - (y + size.height) / height } };
+}
+
+const share = (before: number, space: number): number => space > 0 ? Math.min(1, Math.max(0, before / space)) : 0.5;
 
 function colored(fill: Fill, own: Color): Fill {
   const mix = (color: Color): Color => ('theme' in color && color.theme === 'phClr' ? { ...own, changes: [...own.changes ?? [], ...color.changes ?? []] } : color);

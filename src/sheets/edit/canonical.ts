@@ -207,7 +207,7 @@ function find(axis: Axis | undefined, at: Coordinate): number {
 // If none is left between the two, all of it is gone, or loosely, it is the row after.
 function end(axis: Axis | undefined, one: Coordinate, other: Coordinate, limit: number, isLoose: boolean): number {
   if (!axis && typeof one === 'number') return one;
-  if ((one === 0 && other === limit - 1) || (one === limit - 1 && other === 0)) return one; // from edge to edge, whatever is there
+  if (typeof one === 'number' && across(one, other, limit)) return one; // from edge to edge, whatever is there
   const index = find(axis, one);
   if (index >= 0) return index;
   const before = ~index, theirs = find(axis, other), isLast = (theirs < 0 ? ~theirs : theirs) < before;
@@ -332,8 +332,8 @@ function canonicalArea(
 ): Written {
   const { rows, columns } = sheet === undefined ? UNTOUCHED : structure.axes(sheet);
   const { from, to, whole } = area, isAnchored = origin !== undefined && !isFixed(area);
-  const isTall = to !== undefined && from.row === 0 && to.row === MAX_ROWS - 1;
-  const isWide = to !== undefined && from.column === 0 && to.column === MAX_COLUMNS - 1;
+  const isTall = to !== undefined && across(from.row, to.row, MAX_ROWS);
+  const isWide = to !== undefined && across(from.column, to.column, MAX_COLUMNS);
   const row = ({ row: index, fixedRow }: Place): Coordinates =>
     coordinates(
       rows, index, isTall && (!isAnchored || whole === 'columns'),
@@ -358,7 +358,7 @@ function canonicalArea(
   // It would look as if it went from edge to edge, which it does not.
   if (
     !isAnchored &&
-    ((!isTall && top[0] === 0 && bottom[0] === MAX_ROWS - 1) || (!isWide && left[0] === 0 && right[0] === MAX_COLUMNS - 1))
+    ((!isTall && across(top[0], bottom[0], MAX_ROWS)) || (!isWide && across(left[0], right[0], MAX_COLUMNS)))
   ) return { plain: undefined, marked };
   const isSame = top[0] === from.row && left[0] === from.column && (!to || (bottom[0] === to.row && right[0] === to.column));
   return {
@@ -371,6 +371,9 @@ function canonicalArea(
     marked,
   };
 }
+
+const across = (one: Coordinate, other: Coordinate, limit: number): boolean =>
+  (one === 0 && other === limit - 1) || (one === limit - 1 && other === 0);
 
 type Coordinates = readonly [plain: number | undefined, marked: Coordinate];
 

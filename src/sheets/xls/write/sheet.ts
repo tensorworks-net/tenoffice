@@ -19,7 +19,7 @@ import { writeSheetDrawings, type DrawingTarget } from './drawings.ts';
 import type { Kept } from './kept.ts';
 import type { Losses } from './losses.ts';
 import type { PivotWriter } from './pivots.ts';
-import { fits, isCell, writeRange, writeRanges } from './ranges.ts';
+import { fits, isCell, LAST_COLUMN, LAST_ROW, writeRange, writeRanges } from './ranges.ts';
 import type { StringTable } from './strings.ts';
 import { writeFeatures, writeHeaderFooter, writePage, writeProtection, writeTab, writeView } from './view.ts';
 
@@ -37,7 +37,7 @@ export interface SheetTarget extends DrawingTarget {
 const MOST_MERGES = 1026;
 
 export function writeSheet(target: SheetTarget, plain: Sheet, index: number): void {
-  const sheet = withHiddenRest(plain);
+  const sheet = withHiddenRest(plain, { bottom: LAST_ROW, right: LAST_COLUMN });
   const { records, workbook, palette, places, styles, links, losses, tableNumber, kept, pivots, headerPictures } = target;
   const { out } = records;
   const { page = {}, view = {}, defaults = {}, outline = {}, merges = [], links: hyperlinks = [], code, type, id } = sheet;

@@ -86,9 +86,10 @@ const app = {
   legendOnTop(): void { now.input.run(now.input.onChart((document, chart) => setLegend(document, chart, { position: 'top' }))); },
   // Something of another program, as its clipboard has it. The input takes it from the event.
   paste(types: Readonly<Record<string, string>>): void {
-    const clipboardData = new DataTransfer();
-    for (const [type, text] of Object.entries(types)) clipboardData.setData(type, text);
-    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    const event = new ClipboardEvent('paste', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+    // Firefox creates an empty clipboard of its own for a synthetic paste.
+    for (const [type, text] of Object.entries(types)) event.clipboardData!.setData(type, text);
+    document.activeElement!.dispatchEvent(event);
   },
   asked: () => asked,                      // the pictures that were fetched
   part: () => now.input.chart?.element ?? null,

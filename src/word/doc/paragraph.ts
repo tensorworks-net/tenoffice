@@ -208,7 +208,7 @@ export const PARAGRAPH: Codecs<RawParagraph> = codecs<RawParagraph>(
   [0x2640, property('outlineLevel', (value) => Math.min(9, value.u8()), (level) => [level])],
   [0x2447, flag('snapToGrid')],
   [0x2448, flag('adjustRightIndent')],
-  [0x2462, extraFlag('w:suppressOverlap')],
+  [0x2462, flag('suppressOverlap')],
   [0x246d, flag('contextualSpacing')],
   [0x2470, flag('mirrorIndents')],
   [0x2471, extra('w:textboxTightWrap', (value) => TIGHT_WRAPS[value.u8()], (word) => [Math.max(0, TIGHT_WRAPS.indexOf(word))])],

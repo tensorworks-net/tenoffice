@@ -88,6 +88,23 @@ describe('text to columns', () => {
       D1: { value: 0.05, format: { number: '0%' } }, A2: 7, A3: 2,
     });
   });
+  test('a merge inside the output opens up so each field is visible', () => {
+    const list = workbook([sheet('S', { A1: 'a,b,c' }, { merges: ['A1:B1', 'E1:F1'] })]);
+    const result = after(list, textToColumns(list, at('A1'), { delimiters: [','] })).sheets[0]!;
+    expect(cellsOf(result)).toEqual({ A1: 'a', B1: 'b', C1: 'c' });
+    expect(result.merges).toEqual(['E1:F1']);
+  });
+  test('a partial merge blocks the whole output, including after leading empty rows', () => {
+    const list = workbook([sheet('S', { A3: 'a,b,c' }, { merges: ['F4:G4'] })]);
+    const split = (row: number) => textToColumns(list, at('A1:A3'), { delimiters: [','], to: { row, column: 3 } });
+    expect(split(1).ops).toEqual([]);
+    expect(split(0).selection.ranges).toBe('D1:F3');
+    expect(split(1_048_575).ops).toEqual([]);
+  });
+  test('skipped fields leave a merge alone', () => {
+    const list = workbook([sheet('S', { A1: 'a,b' }, { merges: ['A1:B1'] })]);
+    expect(textToColumns(list, at('A1'), { delimiters: [','], kinds: ['skip', 'skip'] }).ops).toEqual([]);
+  });
 });
 
 describe('duplicates', () => {

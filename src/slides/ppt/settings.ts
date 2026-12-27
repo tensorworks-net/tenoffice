@@ -3,6 +3,7 @@
 import { bytes, concat, findRecord, readUtf16, records, utf16, writeContainer, writeRecord, type OleRecord } from '../../core/ole/records.ts';
 import type { ColorContext } from '../../core/color.ts';
 import type { CustomShow, Guide, ShowSettings } from '../model.ts';
+import { distinctNames } from '../names.ts';
 import { points, T, units } from './names.ts';
 import { stringAt } from './tags.ts';
 import { readIndexedColor, writeIndexedColor } from './text-style.ts';
@@ -24,14 +25,24 @@ export function readShow(list: readonly OleRecord[], shows: readonly CustomShow[
   };
 }
 
+// PowerPoint looks up the selected show and the targets of links by name. The selection has just 31 characters and a zero.
+export function namedShows(shows: readonly CustomShow[], selection: ShowSettings['slides']): CustomShow[] {
+  const nameOf = distinctNames(), selected = selection && 'show' in selection ? selection.show : undefined;
+  return shows.map((show) => ({ ...show, name: nameOf(show.name, show.id === selected ? NAME / 2 - 1 : undefined) }));
+}
+
+const slideIndex = (index: number): number => Math.max(1, Math.min(32767, index));
+
 export function writeShow(show: ShowSettings, shows: readonly CustomShow[], colors: ColorContext): Uint8Array {
   const { type, slides, restartAfter = 300, penColor } = show, range = slides && 'from' in slides ? slides : undefined, named = slides && 'show' in slides ? shows.find(({ id }) => id === slides.show) : undefined;
   const flags = (show.useTimings === false ? 0 : FLAGS.auto) | (show.animation === false ? FLAGS.still : 0) | (range ? FLAGS.range : 0) | (named ? FLAGS.named : 0) | (type === 'window' ? FLAGS.window : 0)
     | (type === 'kiosk' ? FLAGS.kiosk : 0) | (show.narration ? 0 : FLAGS.silent) | (show.loop || type === 'kiosk' ? FLAGS.loop : 0) | (type === 'window' && show.scrollbar === false ? FLAGS.noScrollbar : 0);
   const name = new Uint8Array(NAME);
-  name.set(utf16((named?.name ?? '').slice(0, NAME / 2 - 1)));
+  name.set(utf16(named?.name ?? ''));
+  // PowerPoint 2021 refuses to open a file if this is anything but zero or five minutes.
+  const delay = type === 'kiosk' && restartAfter !== 0 ? 300000 : 0;
   return writeRecord(T.SlideShowDocInfoAtom, concat([
-    writeIndexedColor(penColor, colors), bytes('u4 i2', type === 'kiosk' ? Math.round(restartAfter * 1000) : 0, range?.from ?? 0, range?.to ?? 0), name, bytes('u2', flags, 0),
+    writeIndexedColor(penColor, colors), bytes('u4 i2', delay, range ? slideIndex(range.from) : 0, range ? slideIndex(range.to) : 0), name, bytes('u2', flags, 0),
   ]), { version: MANUAL });
 }
 

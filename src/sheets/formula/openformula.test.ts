@@ -28,6 +28,7 @@ const BOTH: Record<string, string> = {
   'of:=COM.MICROSOFT.ANCHORARRAY([.A1])': 'A1#',
   "of:=$Data.Rate*$'My sheet'.Rate": "Data!Rate*'My sheet'!Rate",
   'of:=COM.MICROSOFT.LET(_xlpm.x;[.A1];_xlpm.x*[.B1])': 'LET(x,A1,x*B1)',
+  'of:=COM.MICROSOFT.LAMBDA(_xlpm.x; _xlop.y; IF(COM.MICROSOFT.ISOMITTED(_xlpm.y);_xlpm.x;_xlpm.y))(1)': 'LAMBDA(x, [y], IF(ISOMITTED(y),x,y))(1)',
   'of:=SUM(COM.MICROSOFT.SINGLE(ABS([.A1:.A9]))+COM.MICROSOFT.ANCHORARRAY(([.A1])))': 'SUM(@ABS(A1:A9)+(A1)#)',
 };
 
@@ -38,11 +39,35 @@ test('OpenFormula and Excel say the same in different words', () => {
   }
 });
 
+test('Calc writes AND and OR between comparisons, with equal precedence below arithmetic and comparisons', () => {
+  const cases = {
+    'of:=([.A1]=3)AND([.B1]=4)AND([.C1]=5)': 'AND((A1=3),(B1=4),(C1=5))',
+    'of:=ISERROR([.A1])AND(ISERROR([.B1])AND([.C1]=5))': 'AND(ISERROR(A1),(AND(ISERROR(B1),(C1=5))))',
+    'of:=IF((1=1)OR(1=2)AND(2)+1=3;AND(0;1);"(1)AND(2)")': 'IF(AND(OR((1=1),(1=2)),(2)+1=3),AND(0,1),"(1)AND(2)")',
+    'of:=([.A1]) and ([.B1])': 'AND((A1) ,(B1))',
+    'of:=([.A1])!AND(1;2)': '(A1) AND(1,2)',
+  };
+  for (const [open, plain] of Object.entries(cases)) expect(fromOpenFormula(open)).toBe(plain);
+  expect(parseOpenFormula('of:=([.A1]=3)OR([.B1]=4)')).toEqual(parse('OR((A1=3),(B1=4))'));
+  expect(toOpenFormula(fromOpenFormula('of:=([.A1]=3)AND([.B1]=4)'))).toBe('of:=AND(([.A1]=3);([.B1]=4))');
+});
+
 test('names of the workbook are marked, for Excel does not find those of one sheet otherwise', () => {
   const place = { workbook: { sheets: [], names: [{ name: 'Rate', formula: '1' }] }, sheet: 0, row: 0, column: 0 };
   expect(toOpenFormula('RATE*Other+LET(x,Rate,x)', place)).toBe('of:=$$RATE*Other+COM.MICROSOFT.LET(_xlpm.x;$$Rate;_xlpm.x)');
   // As Excel writes them
   expect(fromOpenFormula("of:=$$Rate*'Data'.$$Rate+'My sheet'.$$Rate+COM.MICROSOFT.LET($$_xlpm.x;1;_xlpm.x)")).toBe("Rate*Data!Rate+'My sheet'!Rate+LET(x,1,x)");
+});
+
+test('optional arguments, ordinary names, quoted formulas and table columns keep their own meanings', () => {
+  expect(fromOpenFormula('of:=SUM(_xlop.Rate;_xlop.Total)')).toBe('SUM(_xlop.Rate,_xlop.Total)');
+  expect(fromOpenFormula('of:=COM.MICROSOFT.LAMBDA(_xlop.x;SUM(_xlop.Rate;_xlpm.x))(1)')).toBe('LAMBDA([x],SUM(_xlop.Rate,x))(1)');
+  expect(fromOpenFormula('of:=($$AND)OR(INDIRECT("R1C1";FALSE()))')).toBe('OR((AND),(INDIRECT("R1C1",FALSE())))');
+  expect(fromOpenFormula('of:="(1)AND(2) _xlop.x"')).toBe('"(1)AND(2) _xlop.x"');
+  const table = { id: 't', name: 'Prices', range: 'A1:B3', columns: [{ name: 'Item' }, { name: 'Price' }] };
+  const place = { workbook: { sheets: [sheetOf('One', {}, { tables: [table] })] }, sheet: 0, row: 1, column: 0 };
+  expect(toOpenFormula('LAMBDA([Price],SUM([Price])+Price)(1)', place)).toBe('of:=COM.MICROSOFT.LAMBDA(_xlop.Price;SUM([.$B$2:.$B$3])+_xlpm.Price)(1)');
+  expect(toOpenFormula('LAMBDA(_xlop.Price,Price)(1)', place)).toBe('of:=COM.MICROSOFT.LAMBDA(_xlop.Price;_xlpm.Price)(1)');
 });
 
 test("Excel's newer names are written as the standard's own, for it does not read the others", () => {

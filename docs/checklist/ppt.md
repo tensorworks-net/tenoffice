@@ -41,8 +41,14 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 ## The document (2.4)
 
 - [x] Size of slides and notes, number of the first slide, right to left, titles without footers
+- [x] The first number is limited to 0 through 9999. Wheel transitions can have 1, 2, 3, 4 or 8 spokes.
+  PowerPoint 2021 refused files outside these ranges. The writer warns when it substitutes a value.
 - [x] Slides, their order, hidden ones, names
 - [x] Settings of the show, custom shows (2.6)
+- [x] Show names, links and the selection agree when names repeat or the selected name exceeds its 31 UTF-16 units.
+  PowerPoint 2021 accepted kiosk delays of zero and five minutes. It refused all twelve other times tried, including one
+  millisecond to either side of five minutes. Other delays become five minutes. Ranges are limited to 1 through 32767.
+  The writer warns of these changes.
 - [x] Guides of slides and notes. In .pptx masters and layouts may have their own, which the writer leaves out with a warning
 - [-] Grid, zoom and which view was open
 - [x] Fonts with their character set, family and pitch, which go with each name in the text as a .pptx has them; the ten numbers of a font's look (panose) have no place in the format
@@ -63,6 +69,8 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 - [-] The order of a layout's own shapes among its placeholders: they are kept in the composite master, as PowerPoint does it, so the placeholders come last. On slides it is not seen
 - [x] Notes and handout masters
 - [x] Backgrounds, and whether shapes and colors of the master are shown
+- [x] PowerPoint 2021 shades a gradient exactly from the middle of the slide from the title instead. To keep a centered
+  gradient centered we place its point one 16.16 unit to the left and keep the exact position in DrawingML.
 - [x] Gradient backgrounds. LibreOffice shows none that goes around a point: for programs like it a plain one in the same direction is in the old records, and the real
   one in the DrawingML beside them `[w]`
 

@@ -130,12 +130,14 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [~] Indents are rounded to steps of the program they come from. The room inside a cell is one for all sides. Fills with a pattern or a gradient are one color
 - [-] Capitals, relief, spacing and languages of the text of cells: the model of sheets has no place for them
 - [x] Merged cells; named styles; conditional formats (`calcext`, and `style:map` in older files): comparisons, formulas, dates, texts, top and bottom, averages, duplicates, color scales, data bars, icons
+- [x] Adjacent vertical merges retain separate anchors under ODF 1.3 §19.675. Both sheets of
+  [tdf#134161](https://bugs.documentfoundation.org/show_bug.cgi?id=134161) keep all 26 ranges in ODS and XLSX.
 - [~] Rules about averages with standard deviations, and icons in reverse order: written as the nearest that there is
 - [x] Names (of the workbook and of sheets), print ranges, repeated rows and columns, database ranges with filters and sort order, tables, validations with messages, sparklines
 - [x] Page styles with headers and footers, scaling, order, grid, centering; sheets with different ones
 - [x] Comments with their place and the look of their text, drawings and charts on cells, sizes that go with the cells; views: frozen and split panes, zoom, grid, tabs with colors, hidden sheets
-- [~] Pivot tables: the cells are there, and the definitions are kept as they are, so they go on to be ones in OpenDocument and are none in other formats
-- [ ] Pivot tables read into `sheets/pivots`, computed anew and written, and those of xlsx written as ones (now as plain cells, with a warning): not begun. They would go into `sheets/ods/pivots/`
+- [~] OpenDocument keeps the original DataPilot definition. Range-based tables with one row field, an optional column field, one measure and grand totals can also be saved as working XLSX pivots. Explicit item groups, the displayed sort order and a hidden blank item are supported. A generated grouped example opened and refreshed in Excel 2021.
+- [~] For filtered sources, more complex layouts, unmatched labels or sources exceeding the repeated-cell budget, XLSX retains the displayed cells only. New XLSX pivots saved to ODS also keep their cells only. Editing the pivot definition does not regenerate DataPilot XML.
 - [~] Protection of sheets: what is allowed is read and written; password hashes that only Excel knows are left out
 - [-] Tracked changes, arrows of the detective, areas linked to other files, colors of the windows of comments: left out, and that is said when the file is opened. Scenarios and consolidation are kept where they are elements of the document
 - [x] Answers to comments, who wrote them and whether they are resolved (`loext:threaded-comment`, `loext:persons`); other programs find them as text in the comment
@@ -162,6 +164,13 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [~] Compared with recordings of LibreOffice's shows, one slide for each effect and transition it offers: see "Shows beside LibreOffice's" below
 - [x] Tables with styles (`table:table-template`, in older files named by `text:style-name`), merged cells and borders. `[~]` Styles have one part for a cell: looks at the corners and the outer lines of a style come out nearly. A style that goes by the theme is written once for each theme that it is used with
 - [x] Pictures with cropping, tiles and mirroring, and changes of color, video and sound with their settings, links and actions, comments, custom shows, how the show runs
+- [x] Comment text keeps spans, repeated spaces, tabs and line breaks. Replies preceding their parent stay linked even after resolving the thread. PowerPoint 2021 ignored
+  comments in the generated .odp with either `office:annotation` or `officeooo:annotation`. LibreOffice read both comments of the latter.
+- [x] A start page overrides a named show (ODF 1.4 §19.423). A range ending before the last slide is written as a named show, as checked with PowerPoint 2021
+  and LibreOffice. In that show's list commas separate page names (§19.408), so a comma within a listed page name becomes a semicolon with a warning.
+  Duplicate show names get distinct suffixes when needed. Links from shapes and text preserve literal percent escapes in page names.
+  On 2026-12-26 all 954 readable presentations and templates kept their comment texts, replies, resolved state and play order when saved, both as opened and
+  after adding a thread and a shorter show where possible (345 shows). One more archive had no OpenDocument content.
 - [x] Text in shapes: columns, autofit, vertical text, insets, bullets, hyphenation, automatic color by what is behind it; fitted and curved text (Fontwork)
 - [~] Hanging paragraphs in lists of LibreOffice's kind, equations within a line of text (written as linear text), counts of pages and names as fields: text
 - [-] Named graphic styles: shapes get what they say. Layers of the user are left out, and that is said; what is on a hidden one is hidden. Glue points of the user's own are lost

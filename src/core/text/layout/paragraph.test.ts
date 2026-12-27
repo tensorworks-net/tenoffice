@@ -126,6 +126,34 @@ describe('where lines stand', () => {
     expect(places(result)).toEqual([['ab', 0], ['c', 20]]);
     expect(result.lines[0]!.fragments[0]!.spacing).toBe(5);
   });
+  test('on slides a justified line stretches up to a manual break, or centers a single word there', () => {
+    for (const align of ['justify', 'justifyLow', 'thaiDistribute'] as const) {
+      const slide = { align, compatibility: { lineHeight: 'slides' } } as const;
+      const lines = layout('aa bb\vabc\vaa bb', 40, slide);
+      expect(edges(lines)).toEqual([[0, 40], [12.5, 27.5], [0, 25]]);
+      expect(lines.lines[0]!.fragments[0]).toMatchObject({ wordSpacing: 15 });
+      expect(edges(layout('abc defgh', 30, slide))).toEqual([[0, 15], [0, 25]]);
+    }
+  });
+  test('on slides a letter alone on a distributed line is centered, and text without wrapping stays together', () => {
+    const slide = { align: 'distribute', compatibility: { lineHeight: 'slides' } } as const;
+    expect(edges(layout('ab\vc', 25, slide))).toEqual([[0, 25], [10, 15]]);
+    expect(edges(layout('ab\vc', 25, { ...slide, wrap: false }))).toEqual([[0, 10], [0, 5]]);
+    expect(edges(layout('a b\vc', 25, { ...slide, align: 'justify', wrap: false }))).toEqual([[0, 15], [0, 5]]);
+  });
+  test('Thai distribution on a slide stretches Thai letters and the spaces between Latin words', () => {
+    const slide = { align: 'thaiDistribute', compatibility: { lineHeight: 'slides' } } as const;
+    expect(places(layout('ไทย\vab cd', 40, slide))).toEqual([['ไท', 0], ['ย', 35]]);
+    expect(places(layout('ภาษา ไทย\va', 60, slide))).toEqual([['ภาษา', 0], ['ไทย', 45]]);
+    expect(layout('aa bb cccc', 30, slide).lines[0]!.fragments[0]).toMatchObject({ wordSpacing: 5 });
+  });
+  test('PowerPoint keeps leading blanks at their natural width on stretched lines', () => {
+    const slide = { align: 'justify', compatibility: { lineHeight: 'slides' } } as const;
+    expect(edges(layout(' x\va', 40, slide))[0]).toEqual([15, 25]);
+    expect(layout('  x y\va', 40, slide).lines[0]!.fragments).toMatchObject([
+      { text: '  ', width: 10 }, { text: 'x y', x: 10, width: 30, wordSpacing: 15 }, { kind: 'break' },
+    ]);
+  });
   test('East Asian lines stretch between letters', () => {
     const result = layout('中文字中文', 34, { align: 'justify' });
     expect(edges(result)).toEqual([[0, 34], [0, 20]]);

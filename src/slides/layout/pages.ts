@@ -26,7 +26,8 @@ type Environment = PageEnvironment & { readonly access?: typeof accessSlide; rea
 // The slides alone unless something else is asked for: `presentation.print` is what its author would have. An outline is for
 // whoever prints.
 export function* pages(presentation: Presentation, environment: Environment, { colors = 'color', ...options }: PagesOptions = {}): Generator<Page> {
-  for (const page of inColor(presentation, environment, options)) yield colors === 'color' ? page : { ...page, scene: withoutColors(page.scene, colors) };
+  const paper = { ...environment, printing: true };
+  for (const page of inColor(presentation, paper, options)) yield colors === 'color' ? page : { ...page, scene: withoutColors(page.scene, colors) };
 }
 
 function* inColor(presentation: Presentation, environment: Environment, { what = 'slides', perPage = 6, hidden = false, framed = what === 'handouts', down = false, beside = false }: Omit<PagesOptions, 'colors'>): Generator<Page> {

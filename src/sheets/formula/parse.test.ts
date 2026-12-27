@@ -26,6 +26,7 @@ test.each([
   ['A1:INDEX(B:B,3)', '(A1:INDEX[B:B|3])'],
   ['SUM(A1:B9 B2:C3)', 'SUM[(A1:B9 B2:C3)]'],
   ['SUM((A1,B2),C3)', 'SUM[(A1,B2)|C3]'],
+  ['#REF!(SUM(A1:A2))', '#REF![SUM[A1:A2]]'],
   ['SUM((A1,B1:C3 C3))', 'SUM[(A1,(B1:C3 C3))]'],
   ['SUM(A1:B9 #REF!)', 'SUM[(A1:B9 #REF!)]'],
   ['#REF! A1:B9', '(#REF! A1:B9)'],

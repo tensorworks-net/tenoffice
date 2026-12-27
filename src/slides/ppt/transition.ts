@@ -45,9 +45,13 @@ function said(options: Options | undefined, usual: Options = {}): { options?: Op
 
 const DIRECTIONLESS: readonly [number, number] = [CUT, 0];
 
+// Other numbers of spokes make PowerPoint 2021 refuse the whole presentation.
+export const allowedWheel = ({ type, options }: Transition): boolean => type !== 'wheel' || [1, 2, 3, 4, 8].includes(Number(options?.['spokes'] ?? 4));
+export const advanceTime = (seconds: number): number => Math.max(0, Math.min(0x7fffffff, Math.round(seconds * 1000)));
+
 function numbersOf({ type, options = {} }: Transition): readonly [kind: number, direction: number] {
   if (type === 'none') return DIRECTIONLESS;
-  if (type === 'wheel') return [WHEEL, Math.min(255, Number(options['spokes'] ?? 4) || 4)];
+  if (type === 'wheel') return [WHEEL, allowedWheel({ type, options }) ? Number(options['spokes'] ?? 4) : 4];
   if (type === 'cut' && !flag(options['thruBlk'])) return [SMOOTH_FADE, 0]; // there is none that is not also "no transition"
   for (const [kind, [name, directions, usual]] of Object.entries(KINDS)) {
     if (name !== type) continue;
@@ -66,5 +70,5 @@ export function writeShowInfo(transition: Transition | undefined, hidden: boolea
   const id = heard && heard !== 'stop' ? sound(heard.media, heard.name) : 0;
   const flags = (onClick ? FLAGS.click : 0) | (hidden ? FLAGS.hidden : 0) | (id ? FLAGS.sound : 0) | (heard && heard !== 'stop' && heard.loop ? FLAGS.loop : 0)
     | (heard === 'stop' ? FLAGS.stop : 0) | (after === undefined ? 0 : FLAGS.after);
-  return writeRecord(T.SlideShowSlideInfoAtom, bytes('u4 u4 u1 u1 u2 u1 u1 u2', Math.round((after ?? 0) * 1000), id, direction, kind, flags, SPEEDS.indexOf(speed), 0, 0));
+  return writeRecord(T.SlideShowSlideInfoAtom, bytes('i4 u4 u1 u1 u2 u1 u1 u2', advanceTime(after ?? 0), id, direction, kind, flags, SPEEDS.indexOf(speed), 0, 0));
 }

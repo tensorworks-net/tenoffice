@@ -19,7 +19,8 @@ export type BookGroup = 'sharing' | 'macros' | 'caches' | 'bookViews' | 'links' 
 export type Group = SheetGroup | BookGroup;
 
 const { DCon, DConRef, DConName, DConBin, SXAddl, QsiSXTag, DBQueryExt, ExtString, SXString } = RECORD;
-const DbQuery = 0xdc, SxTbpg = 0xd2, SXTBRGIITM = 0xd1, OleDbConn = 0x80a, TxtQry = 0x805, Qsir = 0x806, Qsif = 0x807;
+const DbQuery = 0xdc, SxTbpg = 0xd2, SXTBRGIITM = 0xd1, OleDbConn = 0x80a, TxtQry = 0x805;
+export const Qsir = 0x806, Qsif = 0x807;
 const ObNoMacros = 0x1bd;
 
 const groupsOf = <G extends Group>(groups: Readonly<Record<G, readonly number[]>>): ReadonlyMap<number, G> =>

@@ -4,14 +4,15 @@ import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import { geometryOf } from '../layout/geometry.ts';
 import { fittingHeight, fittingWidth } from '../layout/heights.ts';
 import type { Workbook } from '../model.ts';
-import { changeLines, infoAt, limitOf, LineEdits, linesIn, seenAs, wholeLines, type Axis, type Lines } from './lines.ts';
+import { changeLines, infoAt, limitOf, linesIn, seenAs, wholeLines, type Axis, type Lines } from './lines.ts';
 import { heightOf, selected, widthOf, type EditContext, type SheetCommand, type SheetSelection } from './selection.ts';
+import { seen, visible } from './visible.ts';
 
 const MOST = { rows: 409.5, columns: 255 };
 
 // Rows in points, columns in characters of the default font. 0 hides them.
 export function setSize(workbook: Workbook, selection: SheetSelection, axis: Axis, size: number): SheetCommand {
-  const { index, sheet, ranges } = selected(workbook, selection), key = axis === 'rows' ? 'height' : 'width';
+  const { index, sheet, ranges } = (axis === 'rows' ? seen : selected)(workbook, selection), key = axis === 'rows' ? 'height' : 'width';
   const now = Math.min(MOST[axis], Math.max(0, size));
   return {
     ops: changeLines(
@@ -28,23 +29,26 @@ export function autofit(
   workbook: Workbook, selection: SheetSelection, axis: Axis,
   { fonts, calculation, locale, now }: EditContext & { readonly fonts: Fonts },
 ): SheetCommand {
-  const { index, sheet, ranges } = selected(workbook, selection), { grid } = sheet;
+  const { index, sheet, ranges } = (axis === 'rows' ? seen : selected)(workbook, selection), { grid } = sheet;
   const geometry = geometryOf(workbook, sheet, fonts);
   const environment = { fonts, ...(calculation && { cells: calculation }), ...(locale && { locale }), ...(now && { now }) };
   if (axis === 'rows') {
     // What was measured is written down, so that others see the same without measuring.
-    const heights = new LineEdits(axis), lines = linesIn(axis, ranges);
-    for (const [top, bottom] of lines) {
-      let done = -1;
+    const heights = new Map<Lines, number | null>();
+    for (const [top, bottom] of linesIn(axis, ranges)) {
+      let next = top;
       for (const [row] of grid.cells({ top, bottom, left: 0, right: MAX_COLUMNS - 1 })) { // only rows with something in them: there may be a million others
-        if (row === done) continue;
-        done = row;
+        if (row < next) continue;
+        if (next < row) heights.set([next, row - 1], null);
         const height = fittingHeight(workbook, index, geometry, row, environment);
-        if (height !== (sheet.defaults?.rowHeight ?? 0) && height !== grid.row(row)?.height) heights.add(row, 1, { height });
+        heights.set([row, row], height === sheet.defaults?.rowHeight ? null : height);
+        next = row + 1;
       }
+      if (next <= bottom) heights.set([next, bottom], null);
     }
-    const own = changeLines(index, grid, axis, lines, () => ({ height: null, custom: null, hidden: seenAs(sheet, axis) }));
-    return { ops: [...own, ...heights.ops(index)], selection };
+    const ops = changeLines(index, grid, axis, heights.keys(), (_, of) =>
+      ({ height: heights.get(of)!, custom: null, hidden: seenAs(sheet, axis) }));
+    return { ops, selection };
   }
   const columns = linesIn(axis, ranges).flatMap(([first, last]) => numbersFrom(first, Math.min(last, grid.used?.right ?? -1)));
   const widths = new Map<Lines, number>();
@@ -83,9 +87,10 @@ export function showLines(workbook: Workbook, selection: SheetSelection, axis: A
     }
     return wholeLines(axis, first, last);
   });
+  const lines = linesIn(axis, wider);
   return {
     ops: changeLines(
-      index, grid, axis, linesIn(axis, wider),
+      index, grid, axis, axis === 'rows' ? lines.flatMap((part) => visible(sheet, part)) : lines,
       (info) => (info.hidden || info[key] === 0 || isSeen === false ? { hidden: isSeen, ...(info[key] === 0 && { [key]: usual }) } : {}),
     ),
     selection,

@@ -5,6 +5,7 @@ import { MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET, whereOf, type CellRange, type GridE
 import type { Cell, ColumnInfo, RowInfo, Sheet, Workbook } from '../model.ts';
 import { contains, intersection, parseRange, parseRanges, rangeName, rangesName } from '../refs.ts';
 import { shiftReferences } from '../shift.ts';
+import { landing } from '../shift-places.ts';
 import {
   heightOf, nothing, putCells, select, selected, spillsOf, unspill, wholesIn, widthOf, type CellChange, type SheetCommand,
   type SheetSelection,
@@ -28,19 +29,20 @@ export function insertLines(workbook: Workbook, selection: SheetSelection, axis:
 // Before the first line of each piece as many as it has. No two pieces begin at the same line. Undefined if that cannot be.
 export function insertPieces(workbook: Workbook, index: number, axis: Axis, lines: readonly Lines[]): Op[] | undefined {
   const sheet = workbook.sheets[index]!, { used } = sheet.grid, end = (axis === 'rows' ? used?.bottom : used?.right) ?? 0;
-  if (end + lines.reduce((sum, [first, last]) => sum + last - first + 1, 0) >= limitOf(axis)) return undefined;
-  // An array formula that reaches to the end of the sheet cannot move on either.
-  if (wholesIn(sheet).some((area) => lines.some(([first]) => {
+  const limit = limitOf(axis), now = inserted(lines), edit = { insert: axis, lines };
+  if (now.some(([, last]) => last >= limit) || end + lines.reduce((sum, [first, last]) => sum + last - first + 1, 0) >= limit) return undefined;
+  // An array can reach further than its last stored result. All of it has to fit after all insertions.
+  if (wholesIn(sheet).some((area) => {
     const [from, to] = linesOf(axis, area);
-    return first <= to && (first > from || to >= limitOf(axis) - 1);
-  }))) {
+    return landing(edit, to) >= limit || lines.some(([first]) => first > from && first <= to);
+  })) {
     return undefined;
   }
-  const moved = [gridOp(index, { insert: axis, ...whereOf(lines.map(counted)) }), ...shiftReferences(workbook, sheet.id, { insert: axis, lines })];
+  const moved = [gridOp(index, { insert: axis, ...whereOf(lines.map(counted)) }), ...shiftReferences(workbook, sheet.id, edit)];
   // What the new lines get does not depend on the formulas that have changed, so those can wait until somebody asks for them.
   const book = applyAll(workbook, moved.filter((op) => !('edit' in op && 'follows' in (op.edit as GridEdit))));
-  const like = [...wholeMerges(index, sheet, axis, lines[0]!), ...likeBefore(book, index, axis, inserted(lines))];
-  return [...moved, ...like, ...(sheet.tables?.length ? inTables(applyAll(book, like), index, sheet, axis === 'rows' ? inserted(lines) : []) : [])];
+  const like = [...wholeMerges(index, sheet, axis, lines[0]!), ...likeBefore(book, index, axis, now)];
+  return [...moved, ...like, ...(sheet.tables?.length ? inTables(applyAll(book, like), index, sheet, axis === 'rows' ? now : []) : [])];
 }
 
 const gridOp = (index: number, edit: GridEdit): Op => ({ path: ['sheets', index, 'grid'], edit });
@@ -110,12 +112,25 @@ function inTables(workbook: Workbook, index: number, before: Sheet, rows: readon
 }
 
 export function deleteLines(workbook: Workbook, selection: SheetSelection, axis: Axis): SheetCommand {
-  const { index, sheet, ranges } = (axis === 'rows' ? seen : selected)(workbook, selection), lines = linesIn(axis, ranges);
+  const { index, ranges } = (axis === 'rows' ? seen : selected)(workbook, selection), lines = linesIn(axis, ranges);
+  const ops = deletePieces(workbook, index, axis, lines);
+  if (!ops) return nothing(selection);
+  const [first] = lines[0]!;
+  return {
+    ops,
+    selection: select(index, wholeLines(axis, first, first), axis === 'rows' ? { row: first, column: 0 } : { row: 0, column: first }),
+  };
+}
+
+// Moves and subtotal removal already know exactly which lines to remove, even across filtered gaps.
+export function deletePieces(workbook: Workbook, index: number, axis: Axis, lines: readonly Lines[]): Op[] | undefined {
+  if (!lines.length) return undefined;
+  const sheet = workbook.sheets[index]!;
   const isCut = wholesIn(sheet).some((area) => lines.some(([first, last]) => {
     const [from, to] = linesOf(axis, area);
     return first <= to && last >= from && (first > from || last < to);
   }));
-  if (isCut) return nothing(selection);
+  if (isCut) return undefined;
   // A filter may go with all its columns.
   const filters = axis === 'rows' ? [] : [sheet.filter, ...(sheet.tables ?? []).map(({ filter }) => filter)].filter((filter) => {
     const range = filter && parseRange(filter.range);
@@ -133,11 +148,7 @@ export function deleteLines(workbook: Workbook, selection: SheetSelection, axis:
     ...shiftReferences(workbook, sheet.id, { delete: axis, lines }),
   ];
   if (sheet.tables?.length) append(ops, withRows(applyAll(workbook, ops), index));
-  const [first] = lines[0]!;
-  return {
-    ops,
-    selection: select(index, wholeLines(axis, first, first), axis === 'rows' ? { row: first, column: 0 } : { row: 0, column: first }),
-  };
+  return ops;
 }
 
 // A table has at least one row. One that has lost them all gets an empty one.
@@ -214,7 +225,8 @@ function comesApart(sheet: Sheet, range: CellRange, axis: Axis, isInsert: boolea
     const [from, to] = linesOf(across, area), [start, end] = linesOf(axis, area);
     if (from < low || to > high) return true;
     // A part of it is all there is in the way: only what is a whole may not lose that.
-    return asWhole && (isInsert ? first > start && first <= end : first <= end && last >= start && (first > start || last < end));
+    if (!asWhole) return false;
+    return isInsert ? first > start || end + last - first + 1 >= limitOf(axis) : last >= start && (first > start || last < end);
   };
   // Rows of a table may come and go in it.
   const isAcross = (table: CellRange): boolean => contains(table, range) && linesOf(across, table).join() === `${low},${high}`;
@@ -247,10 +259,11 @@ function pushesTableOnFilter(workbook: Workbook, index: number, ops: readonly Op
 
 const insertedCells = withSpills((workbook, index, range, axis) => {
   const sheet = workbook.sheets[index]!, isRows = axis === 'rows', count = isRows ? heightOf(range) : widthOf(range);
-  const [at] = linesOf(axis, range), { used } = sheet.grid;
+  const [at] = linesOf(axis, range), band = bandOf(range, axis);
   if (comesApart(sheet, range, axis, true)) return undefined;
-  if (used && intersection(used, bandOf(range, axis)) && (isRows ? used.bottom : used.right) + count >= limitOf(axis)) return undefined;
-  const ops = movedBand(index, sheet, bandOf(range, axis), isRows ? count : 0, isRows ? 0 : count);
+  const lost = isRows ? { ...band, top: MAX_ROWS - count } : { ...band, left: MAX_COLUMNS - count };
+  if (!sheet.grid.cells(lost).next().done) return undefined;
+  const ops = movedBand(index, sheet, band, isRows ? count : 0, isRows ? 0 : count);
   const after = applyAll(workbook, ops).sheets[index]!, cells: CellChange[] = [];
   if (at > 0) {
     const before = isRows ? { ...range, top: at - 1, bottom: at - 1 } : { ...range, left: at - 1, right: at - 1 };

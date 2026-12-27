@@ -4,6 +4,7 @@
 // How the cells are kept is in chunks.ts, the properties of rows and columns in stretches.ts.
 import type { Editable } from '../core/document/op.ts';
 import { equal } from '../core/equal.ts';
+import { isEmpty } from '../core/text/text.ts';
 import { type CellEdits, CHUNK, type Chunk, chunkBefore, chunksBefore, chunksOf, Column, columnFor, type ColumnLists, cutChunks, endOf, followedChunks, type Following, isBlank, joinChunks, place, withCells, withColumnsMoved } from './chunks.ts';
 import type { Cell, CellFormat, CellValue, ColumnInfo, RowInfo } from './model.ts';
 import { append, changed, cut, infoAt, join, type Stretch, type Stretches } from './stretches.ts';
@@ -303,7 +304,9 @@ export class GridBuilder {
   }
 
   rows(at: number, count: number, info: RowInfo): void {
-    this.#rows = withStretch(this.#rows, at, Math.min(count, MAX_ROWS - at), info);
+    // A row present in a file can differ in height or visibility from an absent one. Give it a property
+    // even when it has none, so undo can tell the two apart after a resize or deletion.
+    this.#rows = withStretch(this.#rows, at, Math.min(count, MAX_ROWS - at), isEmpty(info) ? { hidden: false } : info);
   }
 
   columns(at: number, count: number, info: ColumnInfo): void {

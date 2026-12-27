@@ -79,8 +79,13 @@ function columnNeeds(format: TableFormat, whole: number, needsOf: NeedsOf = () =
   const { table, rows } = format, cells = gridCells(table), count = columnCount(table, cells), none = Array.from({ length: count }, () => 0);
   const min = none.slice(), max = none.slice(), around = none.slice(), asked: (number | undefined)[] = none.map(() => undefined);
   const wide: { readonly columns: readonly number[]; readonly own: number | undefined; readonly needs: CellNeeds }[] = [];
+  // With this compatibility option a later span (or gap) ending inside an earlier fitted cell does
+  // not set its width. Its text still needs room (0330-doc.doc, and measured in Word 2021).
+  const inside = format.autofitToFirstFixedWidthCell ? new Uint8Array(count) : undefined;
   const add = (column: number, span: number, width: TableWidth | undefined, needs: CellNeeds): void => {
-    const own = points(width, whole), all = own === undefined ? undefined : own + needs.space;
+    if (inside && span > 1 && needs !== NOTHING && (width === 'auto' || width === undefined)) inside.fill(1, column + 1, column + span);
+    const crosses = inside && (span > 1 || needs === NOTHING) && (inside[column] || inside[column + span]);
+    const own = crosses ? undefined : points(width, whole), all = own === undefined ? undefined : own + needs.space;
     if (span > 1) { wide.push({ columns: none.map((_, i) => i).slice(column, column + span), own: all, needs }); return; }
     if (all !== undefined) asked[column] = Math.max(asked[column] ?? 0, all);
     min[column] = Math.max(min[column]!, needs.min);

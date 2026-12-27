@@ -1,13 +1,14 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { internFormat, NORMAL } from '../format.ts';
-import { GridBuilder } from '../grid.ts';
+import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { CellFormat, Workbook } from '../model.ts';
 import { cellName } from '../refs.ts';
 import { geometryOf } from './geometry.ts';
 import { paintCells } from './cells.ts';
 import { fittingWidth, measureRows } from './heights.ts';
+import { inPixels } from './in-pixels.ts';
 import { neededHeight } from './place.ts';
 import { environment, sheetOf, type SheetInput, wordsIn, workbookOf } from './testing.ts';
 import { viewOf } from './view.ts';
@@ -57,6 +58,105 @@ test('cells in a hidden column count as if it were shown, but not in an OpenDocu
   expect(shown[1]).toBe(4 * LINE);
   expect(heightsOf(input, 2)).toEqual(shown);
   for (const height of heightsOf(input, 2, { dialect: 'opendocument' })) expect(height).toBeLessThan(1.2 * LINE);
+});
+
+test('the letters of a column count where a row has no cell in it, even in hidden columns', () => {
+  const columns = { C: { hidden: true, format: { font: { size: 20 } } } };
+  const cells = { A1: 'a', C1: 'b', A2: 'a', A3: 'a' };
+  const [filled, empty, formatted, absent] = heightsOf({ cells, columns, rows: { 3: { format: {} } } }, 4);
+  expect([filled, formatted, absent]).toEqual([LINE, LINE, LINE]);
+  expect(empty).toBeGreaterThan(1.5 * LINE);
+});
+
+test('all columns of an xls can have smaller letters than Normal', () => {
+  const builder = new GridBuilder(), format = internFormat({ font: { size: 8 } }), workbook = workbookOf({ defaults: { rowHeight: 10, heightFromColumns: true } });
+  builder.cell(0, 0, { value: 'a', format });
+  builder.columns(0, MAX_COLUMNS, { format });
+  expect(heightsIn({ ...workbook, sheets: [{ ...workbook.sheets[0]!, grid: builder.build() }] }, 2)).toEqual([9.75, 9.75]);
+});
+
+test('only an xls counts a single tall column for rows missing from the file', () => {
+  const columns = { C: { format: { font: { size: 20 } } } }, cells = { A1: 'x', A3: 'x' };
+  const [one, gap, three] = heightsOf({ cells, columns });
+  expect([one, gap]).toEqual([three, LINE]);
+  expect(heightsOf({ cells, columns, defaults: { heightFromColumns: true } })).toEqual([one, one, one]);
+});
+
+test('the first and last rows can follow a tall column even in a sheet without cells', () => {
+  const columns = { C: { format: { font: { size: 20 } } } }, rows = { 1: {}, [MAX_ROWS]: {} };
+  const book = workbookOf({ columns, rows }), sheet = book.sheets[0]!, geometry = geometryOf(book, sheet, environment.fonts);
+  const resize = vi.spyOn(geometry.rows, 'resize');
+  expect(measureRows(book, 0, geometry, 0, MAX_ROWS - 1, environment)).toBe(true);
+  const [line] = heightsOf({ columns, rows, cells: { A2: 'x' } });
+  expect([geometry.rows.size(0), geometry.rows.size(1), geometry.rows.size(MAX_ROWS - 1)]).toEqual([line, LINE, line]);
+  expect(resize).toHaveBeenCalledTimes(2);
+});
+
+test('a taller column does not shorten rows saved in whole lines of the normal font', () => {
+  const columns = { C: { format: { font: { size: 20 } } } }, cells = { A1: { value: 'abc def ghi', format: WRAP } };
+  const rows = { 1: { height: 4 * LINE } };
+  expect(heightsOf({ cells, rows, columns, defaults: { heightFromColumns: true } }, 1)).toEqual([4 * LINE]);
+});
+
+test('measuring the visible rows skips a hidden stretch down to the last row', () => {
+  const builder = new GridBuilder(), workbook = workbookOf();
+  builder.rows(0, MAX_ROWS - 1, { hidden: true });
+  builder.cell(MAX_ROWS - 1, 0, { value: 'a\nb', format: WRAP });
+  const grid = builder.build(), book = { ...workbook, sheets: [{ ...workbook.sheets[0]!, grid }] };
+  const geometry = geometryOf(book, book.sheets[0]!, environment.fonts);
+  const read = vi.spyOn(grid, 'row');
+  measureRows(book, 0, geometry, 0, MAX_ROWS - 1, environment);
+  expect(geometry.rows.total).toBe(2 * LINE);
+  expect(read.mock.calls.length).toBeLessThan(50);
+});
+
+test('a wide sheet looks for cells only in the rows that show', () => {
+  const builder = new GridBuilder(), workbook = workbookOf();
+  builder.rows(1, 2000, { hidden: true });
+  builder.cell(0, 0, { value: 'a' });
+  builder.cell(2001, 256, { value: 'a\nb', format: WRAP });
+  const grid = builder.build(), book = { ...workbook, sheets: [{ ...workbook.sheets[0]!, grid }] };
+  const geometry = geometryOf(book, book.sheets[0]!, environment.fonts), read = vi.spyOn(grid, 'cells');
+  measureRows(book, 0, geometry, 0, 2001, environment);
+  expect(geometry.rows.size(2001)).toBe(2 * LINE);
+  expect(read.mock.calls.length).toBeLessThan(50);
+});
+
+test('wrapping uses the widths measured by Excel when Calibri is missing', () => {
+  const font = { family: 'Calibri', size: 9 }, fonts = fixedFonts();
+  const substitute = inPixels({ ...fonts, resolve: () => 'Carlito' });
+  expect(substitute.width('A0 ', font)).toBe((7 + 6 + 3) * 0.75);
+  expect(inPixels(fonts).width('A0 ', font)).toBe(fonts.width('A0 ', font));
+  expect(substitute.width('A0 ', { ...font, bold: true })).toBe(fonts.width('A0 ', font));
+  expect(substitute.width('A0é', font)).toBe(fonts.width('A0é', font));
+});
+
+test('the last pixel at which AutoFit breaks a line in Calibri, measured in Excel 2021', () => {
+  const fonts = { ...fixedFonts(), resolve: () => 'Carlito' };
+  for (const [size, value, pixels] of [
+    [8, 'W'.repeat(5), 57], [8, '0'.repeat(40), 253], [11, 'Book-125'.repeat(10), 595], [12, 'abc'.repeat(20), 481],
+  ] as const) {
+    const cell = { value, format: { ...WRAP, font: { size } } };
+    const at = (width: number) => heightsIn(workbookOf({ cells: { A1: cell }, columns: { A: { width: width / 7 } } }), 1, { ...environment, fonts })[0]!;
+    expect(at(pixels - 1)).toBeGreaterThan(at(pixels));
+    expect(at(pixels)).toBe(at(pixels * 2));
+  }
+});
+
+test('in a column font a wrapped cell may need another line beyond the ones the file remembers', () => {
+  const font = { font: { latin: '바탕' }, size: 9 }, format = { font, align: { wrap: true } };
+  const widths = inPixels(Object.freeze(fixedFonts()));
+  expect(widths.width('a -', { family: 'Batang', size: 9 })).toBe((7 + 4 + 6) * 0.75);
+  expect(widths.width('a -', { family: '바탕', size: 9 })).toBe((7 + 4 + 6) * 0.75);
+  const builder = new GridBuilder(), workbook = workbookOf({ defaults: { rowHeight: 11.25, heightFromColumns: true } });
+  builder.columns(0, MAX_COLUMNS, { format, width: 9.25 });
+  builder.rows(0, 2, { height: 45 });
+  builder.cell(0, 0, { value: 'Economic History and Conditions', format });
+  builder.cell(1, 0, { value: 'Just one line', format });
+  const narrow = builder.build(), wide = narrow.edited({ cells: [[1, 256, { value: 'x', format }]] });
+  for (const grid of [narrow, wide]) {
+    expect(heightsIn({ ...workbook, sheets: [{ ...workbook.sheets[0]!, grid }] }, 2)).toEqual([56.25, 45]);
+  }
 });
 
 test('a thick border that the row knows of takes a pixel, but not of a height that was set', () => {

@@ -15,6 +15,35 @@ test('division and powers', () => check({
   'GCD(24,36)': 12, 'LCM(24,36)': 72, 'GCD(-1)': '#NUM!', 'SQRT(-1)': '#NUM!', 'SQRTPI(2)': 2.5066282746310002, 'LOG(8,2)': 3, 'LOG(0)': '#NUM!', 'LOG10(1000)': 3, 'EXP(1)': Math.E,
 }));
 
+test('positive integer powers round at each squaring', () => check({
+  '(1+0.01/1000000)^1000000-1': 0.01005016692787053,
+  'POWER(1+0.01/2147483648,2147483648)-1': 0.010050398200950772,
+  '(1+0.01/4294967295)^4294967295-1': 0.010050398263967697,
+}));
+
+test('negative integer powers take the reciprocal after rounding and underflow', () => check({
+  'POWER(-1.0000000001,-4294967294)': 0.65083653710943368,
+  'POWER(-1,4294967294)': 1, '(-1)^4294967295': '#NUM!', 'POWER(-1,-4294967295)': '#NUM!',
+  'POWER(0.5,-1022)': 2 ** 1022, 'POWER(-0.5,-1023)': '#DIV/0!', '0.1^-308': '#DIV/0!',
+  'POWER(0.5,1023)=0': true, 'POWER(2,-1023)=0': true, 'POWER(-2,1024)': '#NUM!',
+}));
+
+test('the last digit of LOG matters as an exponent of a negative number', () => check({
+  '(-2)^LOG(0.01)': 0.25, '(-2)^LOG10(0.01)': 0.25, '(-2)^LOG(0.01,10)': '#NUM!',
+  '(-2)^LOG(1000,10)': '#NUM!', '(-2)^LOG(100,10)': 4, 'LOG(1,1)': '#DIV/0!',
+}));
+
+test('an opposite-sign remainder that rounds to the divisor is zero', () => check({
+  'MOD(1E-300,-3)': 0, 'MOD(-1,1E30)': 0, 'MOD(1E-300,3)': 1e-300, 'MOD(1E-15,-3)': -2.999999999999999,
+}));
+
+test('AGGREGATE checks the rank before looking for errors inside an array', () => check({
+  'AGGREGATE(14,7,,1)': '#VALUE!', 'AGGREGATE(14,7,A1,1)': '#NUM!', 'AGGREGATE(14,7,5,1)': 5,
+  'AGGREGATE(14,6,NA(),1)': '#N/A', 'AGGREGATE(14,6,{#N/A,2},1)': 2,
+  'AGGREGATE(17,0,{#N/A,2},"x")': '#VALUE!', 'AGGREGATE(14,0,{#N/A,2},1/0)': '#DIV/0!',
+  'AGGREGATE(14,0,{#N/A,2},0)': '#N/A',
+}));
+
 test('counting', () => check({
   'FACT(5)': 120, 'FACT(1.9)': 1, 'FACT(-1)': '#NUM!', 'FACT(171)': '#NUM!', 'FACTDOUBLE(7)': 105, 'FACTDOUBLE(-1)': 1, 'COMBIN(8,2)': 28, 'COMBIN(2,3)': '#NUM!', 'COMBIN(1446,1165)>4.6E307': true, 'FACT(170.9)=FACT(170)': true, 'FACT(-0.04)': '#NUM!', 'COSH(709.7827)>8E307': true, 'COSH(709.782713)': '#NUM!', 'SINH(-709.782713)': '#NUM!', 'COMBINA(4,3)': 20,
   'MULTINOMIAL(2,3,4)': 1260, 'PERMUT(100,3)': 970200, 'PERMUTATIONA(3,2)': 9,
@@ -26,6 +55,8 @@ test('numbers as text', () => check({
 }));
 
 test('angles', () => check({
+  'ACOT(1E300)': 1e-300, 'ACOT(-2)': 2.677945044588987, 'ACOT(0)': Math.PI / 2,
+  'ACOT(45000)&""': '2.22222222185642E-05', 'ACOT(10)&""': '0.099668652491162',
   'SIN(RADIANS(30))': 0.5, 'DEGREES(PI())': 180, 'ATAN2(1,1)': Math.PI / 4, 'ATAN2(0,0)': '#DIV/0!', 'ACOT(2)': 0.4636476090008061, 'ACOTH(6)': 0.16823611831060645, 'COT(30)': -0.15611995216165922,
   'CSC(15)': 1.5377805615408537, 'SEC(45)': 1.9035944074044246, 'COTH(2)': 1.0373147207275480959, 'ACOS(2)': '#NUM!', 'COT(0)': '#DIV/0!',
 }));
@@ -48,3 +79,20 @@ test('matrices', () => check({
   'MDETERM({3,6,1;1,1,0;3,10,2})': 1, 'MDETERM({1,2})': '#VALUE!', 'MINVERSE({4,-1;2,0})': [[0, 0.5], [-1, 2]], 'MINVERSE({1,2;2,4})': '#NUM!', 'MMULT({1,3;7,2},{2,0;0,2})': [[2, 6], [14, 4]],
   'MMULT({1,2},{1,2})': '#VALUE!', 'MUNIT(2)': [[1, 0], [0, 1]], 'SEQUENCE(2,3,10,-2)': [[10, 8, 6], [4, 2, 0]], 'SEQUENCE(0)': '#CALC!',
 }));
+
+test('counts near zero and at the limit of COMBIN', () => check({
+  'COMBIN(-0.2,0)': '#NUM!', 'COMBIN(2147483646,1)': 2147483646, 'COMBINA(2147483646,2)': '#NUM!',
+  'PERMUT(2,-0.1)': '#NUM!', 'PERMUTATIONA(-0.1,2)': '#NUM!', 'QUARTILE({1,2},-0.5)': '#NUM!',
+}));
+
+test('a missing first argument and a blank cell', () => check({
+  'GCD(,2)': '#N/A', 'LCM(,3)': '#N/A', 'MULTINOMIAL(,2)': '#N/A', 'MULTINOMIAL(Z1)': '#VALUE!', 'SUMPRODUCT(1,)': '#VALUE!', 'SUMPRODUCT(Z1)': '#VALUE!',
+}));
+
+test('SERIESSUM leaves out fractional powers of a negative base', () => check({
+  'SERIESSUM(-2,0,0.5,{1,2,3})': -5, 'SERIESSUM(-2,0.5,1,{1,2,3})': 0, 'SERIESSUM(2,0,1,Z1)': 0,
+}));
+
+test('SERIESSUM reads a single text cell and skips blanks among coefficients', () => check({
+  'SERIESSUM(2,0,1,A1)': 2, 'SERIESSUM(2,0,1,A1:A2)': '#VALUE!', 'SERIESSUM(2,0,1,A2:A4)': 7,
+}, { A1: '2', A2: 1, A4: 3 }));

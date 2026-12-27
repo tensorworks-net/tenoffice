@@ -7,7 +7,7 @@
 //   layout.finish();                       all of them
 //   const next = layout.update(edited);    the edited document; pages before and after the edit are taken over
 //   layout.startingAt(layout.placeOf(9000));  pages far ahead, about as they will be, without those before them
-import type { Fonts } from '../../core/fonts/fonts.ts';
+import type { PageEnvironment } from '../../core/paint/pages.ts';
 import { locate, type Block } from '../../core/text/text.ts';
 import type { Table, WordDocument } from '../model.ts';
 import { TablesAhead } from './ahead.ts';
@@ -22,18 +22,14 @@ import type { Sections } from './sections.ts';
 import { Source } from './source.ts';
 import { firstStretch, layStretch, type Pageless } from './stretch.ts';
 import type { Band, Cursor, LaidPage, NotePlace, PageStart, Totals } from './types.ts';
-import type { Painters } from '../../core/drawing/paint/load.ts';
 import { equal } from '../../core/equal.ts';
 
 // `{ fonts, ...await loadPainters(document) }` is enough for all to be shown.
-export interface WordLayoutOptions extends Painters {
-  readonly fonts: Fonts;
+export interface WordLayoutOptions extends PageEnvironment {
   readonly markup?: Markup;                // tracked changes: 'all' shows them, the default unless the document hides them
   readonly fieldCodes?: boolean;           // fields show what they are instead of what they say
   // One column as wide as a window instead of pages: `pages` are then stretches of it, to be put below each other.
   readonly pageless?: Pageless;
-  // Where a word may be divided, for documents that want it. Absent: only where they say so themselves.
-  readonly hyphenate?: (word: string, language?: string) => readonly number[];
 }
 
 export const layoutDocument = (document: WordDocument, options: WordLayoutOptions): WordLayout =>
@@ -226,7 +222,9 @@ export class WordLayout {
     if (!this.#counted) {
       const sections: number[] = this.context.source.sections.list.map(() => 0);
       for (const { section } of this.#pages) sections[section.index]!++;
-      this.#totals = { pages: this.#pages.length, sections };
+      // Keep the same counts across edits so each NUMPAGES footer need not compare every section again.
+      const totals = { pages: this.#pages.length, sections };
+      if (!equal(this.#totals, totals)) this.#totals = totals;
       this.#counted = true;
       this.#checked = 0;
     }

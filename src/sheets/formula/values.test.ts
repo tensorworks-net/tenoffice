@@ -25,6 +25,13 @@ test('numbers come before text, and that before logical values', () => {
   expect(compare(null, '')).toBe(0);
 });
 
+test('hyphens and apostrophes decide between otherwise equal words', () => {
+  expect(compare('-5', '1')).toBeGreaterThan(0);
+  expect(compare("a'c", 'ab')).toBeGreaterThan(0);
+  expect(compare('a_b', 'ab')).toBeLessThan(0);
+  expect(['-ab', 'a-b', 'ab', "a'b", 'ab-'].sort(compare)).toEqual(['ab', 'ab-', "a'b", 'a-b', '-ab']);
+});
+
 test('days count from 1900, with the day that never was, or from 1904', () => {
   const date = (serial: number, date1904 = false) => { const { year, month, day } = fromSerial(serial, date1904); return `${year}-${month}-${day}`; };
   expect([date(1), date(59), date(60), date(61), date(45365), date(0, true), date(43903, true)]).toEqual(['1900-1-1', '1900-2-28', '1900-2-29', '1900-3-1', '2024-3-14', '1904-1-1', '2024-3-14']);

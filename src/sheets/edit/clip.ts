@@ -22,7 +22,7 @@ export interface Filled {
 
 export const keyOf = (row: number, column: number): number => row * MAX_COLUMNS + column;
 
-// Undefined if the ranges do not fit together: several must have the same rows or the same columns.
+// Undefined if no rows are visible or the ranges do not fit together. Several must have the same rows or the same columns.
 export function copy(workbook: Workbook, selection: SheetSelection, context: EditContext = {}): CellClip | undefined {
   const { index, sheet, ranges } = selected(workbook, selection), first = ranges[0]!;
   const sameColumns = ranges.every(({ left, right }) => left === first.left && right === first.right);
@@ -31,25 +31,34 @@ export function copy(workbook: Workbook, selection: SheetSelection, context: Edi
   const inOrder = (lines: Lines[]): Lines[] => lines.sort((a, b) => a[0] - b[0]);
   const rows = sameColumns ? inOrder(ranges.map(({ top, bottom }) => [top, bottom])) : [[first.top, first.bottom] as const];
   const columns = sameColumns ? [[first.left, first.right] as const] : inOrder(ranges.map(({ left, right }) => [left, right]));
+  const copied = rows.flatMap((lines) => visible(sheet, lines));
+  if (!copied.length) return undefined;
   const results = new Map<number, Scalar>(), filled: Filled[] = [], values = valuesOf(workbook, context);
+  const remember = (row: number, column: number): void => {
+    const value = values.value(index, row, column);
+    if (value !== undefined) results.set(keyOf(row, column), value);
+  };
   sheet.grid.eachFormula((row, column, { array, table, dynamic }) => {
     const { calculation } = context;
     const area = dynamic && calculation ? calculation.spill(index, row, column) : parseRange(array ?? table?.range ?? '');
     const own = cellRange({ row, column });
-    if (area) filled.push({ range: area, isWhole: !table && ranges.some((range) => contains(range, dynamic ? own : area)) });
+    if (area) {
+      const needed = dynamic ? own : area;
+      const isWhole = !table && ranges.some((range) => contains(range, needed)) &&
+        copied.some(([top, bottom]) => top <= needed.top && bottom >= needed.bottom);
+      filled.push({ range: area, isWhole });
+    }
     for (const range of ranges) {
       const part = intersection(range, area ?? own);
       if (!part) continue;
-      for (let r = part.top; r <= part.bottom; r++) {
-        for (let c = part.left; c <= part.right; c++) {
-          const value = values.value(index, r, c);
-          if (value !== undefined) results.set(keyOf(r, c), value);
-        }
-      }
+      // An array may say that it fills the whole sheet. Until it is calculated the only results are those in the file.
+      if (area && !values.filled(index, row, column)) {
+        for (const [r, c] of sheet.grid.cells(part)) remember(r, c);
+      } else for (let r = part.top; r <= part.bottom; r++) for (let c = part.left; c <= part.right; c++) remember(r, c);
     }
   });
   return {
-    workbook, sheet: index, rows: rows.flatMap((lines) => visible(sheet, lines)), columns, results,
+    workbook, sheet: index, rows: copied, columns, results,
     filled: filled.filter(({ range }) => ranges.some((one) => intersection(one, range))),
   };
 }
@@ -84,8 +93,9 @@ export const wholeOf = ({ rows, columns }: Pick<CellClip, 'rows' | 'columns'>): 
 // A range of the source where it is in the copy that begins at a place: in several parts, if rows between were not copied.
 export function translated(
   clip: CellClip, range: CellRange, to: { readonly row: number; readonly column: number }, transpose = false,
+  pieces: readonly Piece[] = piecesOf(clip),
 ): CellRange[] {
-  return piecesOf(clip).flatMap((piece): CellRange[] => {
+  return pieces.flatMap((piece): CellRange[] => {
     const part = intersection(range, piece.range);
     if (!part) return [];
     const top = piece.row + part.top - piece.range.top, left = piece.column + part.left - piece.range.left;

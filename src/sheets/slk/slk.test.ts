@@ -6,6 +6,16 @@ import { readSlk, writeSlk } from './index.ts';
 
 const cellsOf = (lines: string[]) => [...readSlk(['ID;PWXL;N;E', ...lines, 'E'].join('\r\n')).sheets[0]!.grid.cells()];
 
+test('Excel names both SYLK sheets and tab-delimited .slk files after the basename', () => {
+  const options = { name: 'examples/Table of figures.v1.slk' };
+  for (const data of ['ID;PWXL;N;E\r\nC;Y1;X1;K2\r\nE', 'A\tB\r\n1\t2']) {
+    const book = readSlk(data, options);
+    expect(book.sheets[0]!.name).toBe('Table of figures.v1');
+    expect(readSlk(writeSlk(book), options).sheets[0]!.name).toBe('Table of figures.v1');
+  }
+  expect(readSlk('ID;PWXL;N;E\r\nE').sheets[0]!.name).toBe('Sheet1');
+});
+
 test('a cell stays in the row and column of the one before, where it says nothing', () => {
   expect(cellsOf(['C;Y2;X1;K"a"', 'C;X2;K5', 'C;Y3;KTRUE'])).toEqual([
     [1, 0, { value: 'a' }],
@@ -14,8 +24,37 @@ test('a cell stays in the row and column of the one before, where it says nothin
   ]);
 });
 
+test('a tab-delimited ID header in a .slk file is data, not an ID record', () => {
+  const table = readSlk('ID\tAmount\r\n1\t2', { name: 'Alpha.slk' }).sheets[0]!;
+  expect([...table.grid.cells()].map(([, , c]) => c.value)).toEqual(['ID', 'Amount', 1, 2]);
+  expect(readSlk('ID My file\r\n1').sheets[0]!.grid.cell(0, 0)?.value).toBe('ID My file');
+  expect(readSlk('ID \r\nC;Y1;X1;K8\r\nE').sheets[0]!.grid.cell(0, 0)?.value).toBe(8);
+});
+
 test('formulas are in R1C1', () => {
   expect(cellsOf(['C;Y3;X1;K3;ESUM(R[-2]C:R[-1]C)'])).toEqual([[2, 0, { value: 3, formula: 'SUM(A1:A2)' }]]);
+});
+
+test('an array formula keeps both ends of its range', () => {
+  const first = readSlk('ID;PWXL;N;E\nC;Y2;X3;K5;R4;C6;MRC[-2]:R[2]C[1]+5\nE');
+  const cell = first.sheets[0]!.grid.cell(1, 2);
+  expect(cell).toEqual({ value: 5, array: 'C2:F4', formula: 'A2:D4+5' });
+  expect(readSlk(writeSlk(first)).sheets[0]!.grid.cell(1, 2)).toEqual(cell);
+});
+
+test('every saved result inside an array points to its first cell, as Excel requires', () => {
+  const first = readSlk('ID;PWXL;N;E\nC;Y2;X3;K8;R3;C4;MR[-1]C[-2]:RC[-1]+5\nC;X4;K8;I;R2;C3\nC;Y3;X3;K8;I\nC;X4;K8;I\nC;Y4;X3;K9\nE');
+  const text = writeSlk(first);
+  expect(text.split('\r\n').filter((line) => line.startsWith('C;'))).toEqual([
+    'C;Y2;X3;K8;R3;C4;MR[-1]C[-2]:RC[-1]+5', 'C;X4;K8;I;R2;C3', 'C;Y3;X3;K8;I;R2;C3', 'C;X4;K8;I;R2;C3', 'C;Y4;X3;K9',
+  ]);
+  expect(readSlk(text)).toEqual(first);
+});
+
+test('a literal escape is not the start of an accent or a line break', () => {
+  const values = ['\x1bNBe', '\x1b :', ';;\x1b;\n\x1b', '\0'];
+  const first = createWorkbook({ sheets: [{ name: 'S', rows: [values] }] });
+  expect([...readSlk(writeSlk(first)).sheets[0]!.grid.cells()].map(([, , { value }]) => value)).toEqual(values);
 });
 
 test('a doubled semicolon is one, and an escape a letter or a line break', () => {

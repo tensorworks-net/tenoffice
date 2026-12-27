@@ -50,12 +50,26 @@ test('values of every kind, and how rows and columns are', async () => {
   }));
 });
 
-// One of the sheet hides that of the workbook.
 test('in a sheet that hides its rows, those that the file has show', async () => {
   const { sheets: [sheet] } = await again(book((grid) => grid.rows(1, 2, {}), { defaults: { rowHeight: 15, zeroHeight: true } }));
-  expect([...sheet!.grid.rows()]).toEqual([[1, 2, {}]]);
+  expect([...sheet!.grid.rows()]).toEqual([[1, 2, { hidden: false }]]);
 });
 
+test('beside a tall column only empty rows need a separate record of their presence', async () => {
+  const original = book((grid) => {
+    grid.columns(2, 1, { format: { font: { size: 20 } } });
+    grid.rows(1, 2, {});
+    grid.cell(3, 0, { value: 'text' });
+    grid.cell(3, 1, { value: 2 });
+    grid.cell(4, 1, { formula: 'B4+1' });
+    grid.rows(5, 1, {});
+    grid.rows(7, 1, { hidden: true });
+  });
+  const { sheets: [sheet] } = await expectSame(original);
+  expect([...sheet!.grid.rows()]).toEqual([[1, 2, { hidden: false }], [5, 1, { hidden: false }], [7, 1, { hidden: true }]]);
+});
+
+// One of the sheet hides that of the workbook.
 const MINE = [{ name: 'mine', formula: 'One!$A$2' }, { name: 'mine', formula: 'One!$A$3', sheet: '1' }];
 test('formulas', async () => {
   const formulas = [

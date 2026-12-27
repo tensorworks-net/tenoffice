@@ -117,7 +117,9 @@ class Parser {
         left = { type: 'postfix', operator: token.text, operand: left };
         continue;
       }
-      if (token?.type === '(' && !space && (left.type === 'call' || left.type === 'parentheses')) {
+      // A deleted user-defined function can still have arguments, as in #REF!(SUM(A1:A2)).
+      if (token?.type === '(' && !space && (left.type === 'call' || left.type === 'parentheses' ||
+        (left.type === 'error' && left.value === '#REF!' && !left.text))) {
         left = { type: 'call', callee: left, ...this.#args() };
         continue;
       }

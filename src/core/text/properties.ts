@@ -201,6 +201,7 @@ export interface ParagraphProps {
   readonly autoSpaceNumbers?: boolean;
   readonly defaultTabSize?: number;
   readonly frame?: unknown;              // Word: a positioned frame (drop caps, old text frames), a FrameProps of word/model.ts
+  readonly suppressOverlap?: boolean;     // keep this frame clear of other frames
   readonly frameDirection?: TextDirection; // how text runs in that frame
   readonly section?: unknown;            // Word: this paragraph is the last of a section with these properties, a SectionProps of word/model.ts
   readonly conditional?: string;         // Word: which parts of the table style apply (cnfStyle)

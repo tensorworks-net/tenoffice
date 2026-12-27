@@ -1,6 +1,6 @@
 // How long it takes from a key to the picture, in long documents, in the view of examples/together:
 //
-//   ./dev light node test/typing.browser.ts [part of a case's name] [--keys 60] [--profile] [--browser firefox (or webkit)]
+//   ./dev light node test/typing.browser.ts [part of a case's name] [--keys 60] [--profile] [--slow 4] [--browser firefox (or webkit)]
 //
 // The time is that of the clock, from when the browser got the key until what it did is painted. For the server has other
 // things to do as well, there is that of the processor too, of all that the page does for a key (Chromium only). --profile
@@ -14,9 +14,13 @@ import { build } from 'esbuild';
 import { isBrowser, openBrowser } from '../tools/browser.ts';
 import type { Case } from './typing/page.ts';
 
-const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: { keys: { type: 'string', default: '60' }, profile: { type: 'boolean' }, browser: { type: 'string', default: 'chromium' } } });
-const { browser: name } = values;
+const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: {
+  keys: { type: 'string', default: '60' }, profile: { type: 'boolean' }, browser: { type: 'string', default: 'chromium' }, slow: { type: 'string', default: '1' },
+} });
+const { browser: name } = values, rate = Number(values.slow);
 if (!isBrowser(name)) throw new Error(`There is no browser ${name}`);
+if (!Number.isFinite(rate) || rate < 1 || (name !== 'chromium' && rate !== 1)) throw new Error('--slow takes a factor of at least 1, in Chromium only');
+if (rate > 1) console.log(`Typing in Chromium with the processor slowed by a factor of ${rate}`);
 
 const LONG = { pages: 1400 }, TABLES = { pages: 105, manyTables: true }; // which come to 1,000 and 100
 const CASES: Readonly<Record<string, Case>> = {
@@ -49,6 +53,7 @@ try {
     await page.waitForFunction('globalThis.app');
     const about = await page.evaluate(`app.open(${JSON.stringify(given)})`) as { pages: number; page: number };
     const devtools = name === 'chromium' ? await page.context().newCDPSession(page) : undefined, used: number[] = [];
+    if (rate > 1) await devtools!.send('Emulation.setCPUThrottlingRate', { rate });
     await devtools?.send('Performance.enable', { timeDomain: 'threadTicks' });
     const busy = async (): Promise<number> => ((await devtools?.send('Performance.getMetrics'))?.metrics.find((metric) => metric.name === 'TaskDuration')?.value ?? 0) * 1000;
     if (values.profile) { await devtools?.send('Profiler.enable'); await devtools?.send('Profiler.setSamplingInterval', { interval: 200 }); await devtools?.send('Profiler.start'); }

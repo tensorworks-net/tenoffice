@@ -63,12 +63,15 @@ export class Context {
   readonly memory: Memory;
   readonly olderSpacing: OlderSpacing;
   readonly addsSpacing: boolean;           // space below one paragraph and above the next: both, instead of the larger
-  readonly breakTakesMark: boolean;        // a page break at the end of a paragraph takes the paragraph's mark along
+  readonly breakTakesMark: boolean;        // a page break at the end of a paragraph takes the paragraph's mark along, if the document says so, until Word 2010
   readonly tableTextLinesUp: boolean;      // the text in a table, not its border, is in line with the text around it
   readonly spacesNotes: boolean;           // the line above endnotes has the space above it that the document gives it
   readonly looksPastFloats: boolean;       // the mark of a section break has no line below text, also with tables or frames between them that float
   readonly breaksTakeRoom: boolean;        // a line with nothing but a column break makes its section higher, since Word 2013
   readonly headersGoOver: boolean;         // the text of headers and footers goes around nothing that floats in them, until Word 2010 (asked with 42)
+  readonly drawingsHangOver: boolean;      // into the margin below, also those that text goes around, until Word 2010
+  readonly drawingsMoveUp: boolean;        // from there to the end of the text, if they are below the line of their anchor then: since Word 2013
+  readonly drawingsLeavePaper: boolean;    // those that no text goes around: Word
   readonly tablesFillMargin: boolean;      // tables placed on the page go on to its edge before they are broken
   readonly drawingsLeaveCells: boolean;    // those that say so are placed on the page, not in the cell they are anchored in
   readonly rowsLeaveOutMargins: boolean;   // the heights that rows are given
@@ -80,6 +83,7 @@ export class Context {
   readonly addsBelowBoxes: boolean;        // what a multiple of the line height adds to the last line of a paragraph is below its borders, as Writer has it
   readonly countsMargins: boolean;         // drawings have their margins also in a line and where they are aligned; and that with all the height of a paragraph, not with its top: Writer
   readonly spacesColumns: boolean;         // columns below other text all begin below the space above their first paragraph, and the space below their last one is below all: Writer
+  readonly notesByColumn: boolean;         // footnotes below the text of their own column, through Word 2010 and in Writer
   readonly spacesAfterBreaks: boolean;     // the space above a paragraph counts also at the top of a page that it begins itself (`pageBreakBefore`), until Word 2010; in Writer after every break
   readonly countsAcrossBreaks: boolean;    // after a page break the space above a paragraph is less by that below the last one, but in Writer
   readonly textGoesOnBeside: boolean;      // beside a floating table that is broken: else it is on the page with the last of it
@@ -96,17 +100,20 @@ export class Context {
     this.fonts = textRules === 'writer' ? inDots(source.options.fonts) : source.options.fonts;
     this.olderSpacing = olderSpacing;
     this.addsSpacing = compatibility.doNotUseHTMLParagraphAutoSpacing === true;
-    this.breakTakesMark = compatibility.splitPgBreakAndParaMark === true;
     const older = isOlder(source.document.settings);
+    this.breakTakesMark = older && compatibility.splitPgBreakAndParaMark === true;
     this.tableTextLinesUp = this.tablesFillMargin = this.drawingsLeaveCells = this.rowsLeaveOutMargins = older;
     this.narrowestGap = source.options.pageless ? READABLE : textRules === 'writer' ? WRITERS_NARROWEST : NARROWEST;
     this.breaksTakeRoom = !older;
-    this.headersGoOver = older && textRules !== 'writer';
+    this.headersGoOver = this.drawingsHangOver = older && textRules !== 'writer';
+    this.drawingsMoveUp = !older && textRules !== 'writer';
+    this.drawingsLeavePaper = textRules !== 'writer';
     this.leastBesideFrames = this.headersGoOver ? BESIDE_OLDER_FRAMES : 0;
     this.looksPastFloats = this.spacesNotes = this.headersKeepLine = older;
     this.keepsHeaders = !older || textRules === 'writer';
     this.addsBelowBoxes = this.countsMargins = textRules === 'writer';
     this.spacesColumns = textRules === 'writer';
+    this.notesByColumn = older || this.spacesColumns;
     this.spacesAfterBreaks = older || this.spacesColumns;
     this.countsAcrossBreaks = !this.spacesColumns;
     this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;

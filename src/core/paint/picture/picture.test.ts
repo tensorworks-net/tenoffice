@@ -38,6 +38,23 @@ test('a JPEG has always paper, and notes its density', async () => {
   expect([...data.subarray(13, 18)]).toEqual([1, 0, 144, 0, 144]);
 });
 
+test('a picture wider than a single canvas keeps the pixels on both sides of a join', async () => {
+  const wide = page([box(16_380), box(19_990)], 20_000, 24);
+  const createCanvas = (width: number, height: number) => {
+    expect(Math.max(width, height)).toBeLessThanOrEqual(16_384);
+    return newCanvas(width, height);
+  };
+  const { width, height, data } = decodePng(await pictureOf(wide, { density: 72, createCanvas, paper: false }));
+  expect([width, height]).toEqual([20_000, 24]);
+  const at = (x: number, y: number) => [...data.subarray(4 * (y * width + x), 4 * (y * width + x + 1))];
+  for (const x of [16_383, 16_384, 19_999]) {
+    expect(at(x, 9)).toEqual([0, 0, 0, 0]);
+    expect(at(x, 10)).toEqual([255, 0, 0, 255]);
+  }
+  const jpeg = await pictureOf(wide, { type: 'jpeg', density: 72, createCanvas });
+  expect([...jpeg.subarray(0, 2)]).toEqual([0xff, 0xd8]);
+});
+
 test('what no canvas can write is refused', async () => {
   const poor = (width: number, height: number) => { const canvas = createCanvas(width, height); return { width, height, getContext: () => canvas.getContext('2d') } as unknown as OffscreenCanvas; };
   await expect(pictureOf(page([box(0)]), { type: 'webp', createCanvas: poor })).rejects.toThrow('WebP cannot be written here');

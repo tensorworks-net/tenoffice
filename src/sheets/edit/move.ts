@@ -1,19 +1,20 @@
 // Cells, rows and columns that go somewhere else. Whatever refers to them follows.
 import { applyAll, chain, type Op, type Path } from '../../core/document/op.ts';
+import { append } from '../../core/lists.ts';
 import { isEmpty } from '../../core/text/text.ts';
 import { MAX_COLUMNS, MAX_ROWS, type CellRange, type Grid, type GridEdit } from '../grid.ts';
 import type { Workbook } from '../model.ts';
 import { contains, intersection, parseRange, without } from '../refs.ts';
 import { shiftReferences } from '../shift.ts';
 import { cutLinks, unmerge } from './attached.ts';
-import { copy } from './clip.ts';
-import { infoAt, LineEdits, linesOf, wholeLines, type Axis } from './lines.ts';
+import type { CellClip } from './clip.ts';
+import { infoAt, limitOf, LineEdits, linesOf, wholeLines, type Axis } from './lines.ts';
 import { attach } from './paste.ts';
 import {
   carrying, heightOf, nothing, putCells, select, selected, unspill, wholesIn, widthOf, type CellChange, type SheetCommand,
   type SheetSelection,
 } from './selection.ts';
-import { deleteLines, insertLines } from './structure.ts';
+import { deletePieces, insertLines } from './structure.ts';
 import { headerCells, tablesOf } from './table-cells.ts';
 
 // Cut and paste: the first selected range goes to where `to` begins, over what is there. Nothing happens if a table, an
@@ -65,7 +66,10 @@ export function moveCells(workbook: Workbook, selection: SheetSelection, to: She
     const all = inOne([...puts, ...shiftReferences(book, sheet.id, edit)]);
     return isExchange ? carrying(all, carried, index) : all;
   };
-  const clip = isHere ? undefined : copy(workbook, selection)!;
+  // Cut moves the whole rectangle, including the filtered rows. Its attachments must keep the same offsets.
+  const clip: CellClip | undefined = isHere ? undefined : {
+    workbook, sheet: index, rows: [[range.top, range.bottom]], columns: [[range.left, range.right]], results: new Map(), filled: [],
+  };
   const attached = { merges: true, conditions: true, validations: true, links: true, comments: true };
   const { ops } = chain(workbook, selection,
     // Merges and links that are pasted over in part do not go by themselves. What moves is not pasted over.
@@ -123,6 +127,7 @@ function widthsOf(workbook: Workbook, from: number, to: number, range: CellRange
 // Rows or columns that are dragged between others, or cut and inserted there: before row or column `before`.
 export function moveLines(workbook: Workbook, selection: SheetSelection, axis: Axis, before: number): SheetCommand {
   const { index, ranges } = selected(workbook, selection), [first, last] = linesOf(axis, ranges[0]!), count = last - first + 1;
+  if (!Number.isInteger(before) || before < 0 || before + count > limitOf(axis)) return nothing(selection);
   if (ranges.length > 1 || (before >= first && before <= last + 1)) return nothing(selection);
   const lines = (from: number): SheetSelection => select(index, wholeLines(axis, from, from + count - 1));
   const from = before <= first ? first + count : first;
@@ -131,12 +136,12 @@ export function moveLines(workbook: Workbook, selection: SheetSelection, axis: A
   const steps = [
     (now: Workbook) => insertLines(now, lines(before), axis),
     (now: Workbook) => moveCells(now, lines(from), lines(before)),
-    (now: Workbook) => deleteLines(now, lines(from), axis),
+    (now: Workbook) => ({ ops: deletePieces(now, index, axis, [[from, from + count - 1]]) ?? [] }),
   ];
   for (const step of steps) {
     const { ops: next } = step(book);
     if (!next.length) return nothing(selection); // one of them cannot be done
-    ops.push(...next);
+    append(ops, next);
     book = applyAll(book, next);
   }
   return { ops, selection: lines(before <= first ? before : before - count) };

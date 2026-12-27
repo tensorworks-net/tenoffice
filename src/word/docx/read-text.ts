@@ -3,7 +3,7 @@
 import { ShapeIds } from '../../core/drawing/ooxml/ids.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
-import { richText, paragraph, run, type Inline, type RichText } from '../../core/text/text.ts';
+import { richText, paragraph, run, type RichText } from '../../core/text/text.ts';
 import { attribute, child, elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
 import { instructionOf, labelOf, lookOf } from '../fields/code.ts';
 import type { FieldStart, InlineDrawing, MathEmbed, Note, PositionedTab, Ruby, WordEmbed } from '../model.ts';
@@ -61,9 +61,9 @@ export class TextReader {
     this.#preserve = root.attributes['xml:space'] === 'preserve';
   }
 
-  // A whole text. Markers that stood before it, outside of any, go to its start.
-  text(container: XmlElement | undefined, waiting: readonly Inline[] = []): RichText {
-    return this.#within(new Flow(waiting), () => {
+  // A whole text. A table cell may already have markers or runs at its start.
+  text(container: XmlElement | undefined, flow = new Flow()): RichText {
+    return this.#within(flow, () => {
       this.blocks(container);
       return this.flow.finish();
     });

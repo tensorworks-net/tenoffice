@@ -126,6 +126,23 @@ describe('written the same', () => {
     expect(both(`<c:chartSpace><c:chart>${bars(labels)}</c:chart></c:chartSpace>`).xml).toContain(extension);
   });
 
+  test('enabling leader lines without a style needs only the flag in the Office extension (tdf#81396)', () => {
+    const extension = '<c15:showLeaderLines val="1"/>';
+    const labels = `<c:dLbls><c:extLst><c:ext uri="{CE6537A1-D6FC-4f65-9D91-7224C49458BB}">${extension}</c:ext></c:extLst></c:dLbls>`;
+    const { chart, xml } = both(`<c:chartSpace><c:chart>${bars(labels)}</c:chart></c:chartSpace>`);
+    expect(chart.plots[0]!.labels?.leaderLines).toEqual({});
+    expect(xml).toContain(extension + '</c:ext>');
+    expect(xml).not.toContain('<c15:leaderLines');
+  });
+
+  test('a styled leader line retains its stroke', () => {
+    const line = '<c15:leaderLines><c:spPr><a:ln w="25400"><a:solidFill><a:srgbClr val="112233"/></a:solidFill></a:ln></c:spPr></c15:leaderLines>';
+    const labels = `<c:dLbls><c:extLst><c:ext uri="{CE6537A1-D6FC-4f65-9D91-7224C49458BB}">${line}</c:ext></c:extLst></c:dLbls>`;
+    const { xml } = both(`<c:chartSpace><c:chart>${bars(labels)}</c:chart></c:chartSpace>`);
+    expect(xml).toContain('<c15:leaderLines><c:spPr><a:ln w="25400">');
+    expect(xml).toContain('val="112233"');
+  });
+
   test('a series that was filtered out', () => {
     const hidden = `<c:extLst><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}"><c15:filteredBarSeries><c15:ser>${SERIES.slice(7, -8).replace('<c:idx val="3"/><c:order val="0"/>', '<c:idx val="4"/><c:order val="1"/>')}</c15:ser></c15:filteredBarSeries></c:ext></c:extLst>`;
     const { chart } = both(`<c:chartSpace><c:chart>${bars().replace('</c:barChart>', `${hidden}</c:barChart>`)}</c:chart></c:chartSpace>`);
@@ -166,6 +183,15 @@ describe('written the same', () => {
     expect(pack.names.filter((name) => /style|embeddings|drawings/.test(name))).toHaveLength(3);
   });
 
+  test('a zero-byte workbook is left out while the chart keeps its cached data', () => {
+    const chart = { ...chartOf(bars()), workbook: { media: 'book.xlsx' } };
+    const media = { 'book.xlsx': { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', data: new Uint8Array() } };
+    const { xml, chart: saved, pack } = written({ chart, media });
+    expect(xml).not.toContain('externalData');
+    expect(pack.names.some((name) => name.endsWith('.xlsx'))).toBe(false);
+    expect(saved.series[0]!.values?.values).toEqual([1.5, 2]);
+  });
+
   // Excel does not open a file in which two charts share their styles, and who edits the values of one means only that.
   test('a chart that is there twice has its styles and its workbook twice', () => {
     const media = { s: { type: 'application/vnd.ms-office.chartstyle+xml', data: new Uint8Array([60]), name: '/xl/charts/style1.xml' }, w: { type: 'application/zip', data: new Uint8Array([80]) } };
@@ -202,6 +228,25 @@ test('labels are not said to be where Excel does not know them, for it takes the
   }, media: {} }).xml.match(/dLblPos val="\w+"/g)?.join(' ');
   expect([placed('bar', 'top', 'clustered'), placed('bar', 'outsideEnd', 'stacked'), placed('area', 'top')]).toEqual([undefined, undefined, undefined]);
   expect([placed('bar', 'outsideEnd', 'clustered'), placed('line', 'top')]).toEqual(['dLblPos val="outEnd" dLblPos val="outEnd"', 'dLblPos val="t" dLblPos val="t"']);
+});
+
+test('a leading # can name a category, and only #N/A can be among the numbers', () => {
+  const chart = chartOf(bars()), [series] = chart.series;
+  const one = { ...series!, categories: { values: [2025, '#Sales', 2026] }, values: { values: [3, '#Sales', '#N/A', '#DIV/0!', 5] } };
+  const { chart: again, xml } = written({ chart: { ...chart, series: [one] }, media: {} });
+  expect(xml).toContain('<c:cat><c:strLit>');
+  expect(again.series[0]!.categories!.values).toEqual(['2025', '#Sales', '2026']);
+  expect(again.series[0]!.values!.values).toEqual([3, 0, '#N/A', 0, 5]);
+});
+
+test('the numeric cache agrees with Excel even when the workbook has errors', () => {
+  const chart = chartOf(bars()), [series] = chart.series;
+  const values = [1, '#DIV/0!', '#N/A', '#NUM!', '#VALUE!', 3, '#REF!', '#NULL!', '#NAME?'];
+  const { pack, chart: again } = written({ chart: { ...chart, workbook: { edited: true }, series: [{ ...series!, values: { values } }] }, media: {} });
+  expect(again.series[0]!.values!.values).toEqual([1, 0, '#N/A', 0, 0, 3, 0, 0, 0]);
+  const book = Package.read(pack.data(pack.names.find((name) => name.endsWith('.xlsx'))!)!);
+  const sheet = new TextDecoder().decode(book.data('/xl/worksheets/sheet1.xml'));
+  for (const error of values.filter((value) => typeof value === 'string')) expect(sheet).toContain(`t="e"><v>${error}</v>`);
 });
 
 test('dates among names are names as the cells show them, also in a workbook that counts from 1904', () => {

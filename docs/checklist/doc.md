@@ -27,6 +27,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 ## Text (2.4.1, 2.8)
 
 - [x] Main text, footnotes, endnotes, headers, comments, text boxes of the text and of headers
+- [x] With other texts the extra final mark repeats the formatting of the last paragraph of the main text and its mark. Word 2021 reads the page break, indents and alignment there.
 - [x] Special characters: tabs, breaks (line, page, column, clearing), hyphens, fields, symbols (`sprmCSymbol`), dates and page numbers of old headers
 - [x] Character sets of Word 2, 6 and 95 by font, also two bytes a character for East Asian ones `[r]`
 - [x] Fields, one in the other, locked and dirty ones, with formatting in their code; links as HYPERLINK
@@ -59,6 +60,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 ## Paragraphs, lists (2.6.2, 2.9.147–2.9.151)
 
 - [x] Indents, spacing (in points, lines and automatic), tabs that a style has and a paragraph clears, borders, shading, frames and drop caps, East Asian settings
+- [x] Frames kept apart by `sprmPFNoAllowOverlap` (0x2462), including a paragraph that clears this setting of its style, in documents and templates
 - [x] Lists (their tab, "list tab", is read as one to the left): definitions with nine levels, their text, picture bullets, single, multilevel and hybrid ones, overrides of start and level, names, levels with styles
 - [x] The automatic numbers of Word 6 and 95 (ANLD) become lists that number the same, also with bullets or paragraphs without a number between them, in headings, and down the columns of a table `[r]`. Headings and bullets have them from their style, as in later files
 - [ ] Those that count across the cells of a row: none of the 2,308 files has them, and they count down
@@ -77,7 +79,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
   and with all that it says for the others. What it says of the text that the defaults of the document would undo is written into the cells
 - [x] Columns without a width, as other programs leave them, are written with what a cell asks for or a share of what is left
 - [x] Rows that were inserted or deleted, properties of tables that were changed
-- [~] More than 63 columns: the format has no room for them, the others are left out
+- [~] Rows with more than 63 cells wrap onto additional rows on save, preserving cell content in reading order
 
 ## Sections (2.6.4)
 

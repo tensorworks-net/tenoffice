@@ -93,7 +93,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
     picture: (at) => drawings.inline(at), shape: shapeAt, object: (...object) => drawings.object(...object),
     form: (at) => { const content = binaryData(streams.data, at); return content && readForm(content, codepageOfLanguage(fib.language)); },
     symbolFont: (number) => context.fonts[number], ...(numbers && { numbers }), ...(bookmarks.pictureBullets && { hidden: bookmarks.pictureBullets }),
-    ...(dialect.rawText && { decode: fontDecoder(fonts, fib.isWide) }),
+    ...(dialect.rawText && { decode: fontDecoder(fonts, fib.isWide, warn) }),
   };
   const reader = new TextReader(characters, context, sheet, attached);
 

@@ -4,9 +4,12 @@
 import { entryOf } from '../../core/entries.ts';
 import { type CallNode, chain, joinsPlaces, type Node } from './ast.ts';
 import { sameText } from './coerce.ts';
-import type { Context } from './compile.ts';
+import type { Context as CalculationContext } from './compile.ts';
+import type { inputsOf } from './functions/index.ts';
 import { tryParse } from './parse.ts';
 import { type Param, paramAt } from './signature.ts';
+
+type Context = CalculationContext & { readonly functionInputs?: typeof inputsOf };
 
 // What a part of a formula may give. 'rows' are the numbers of ROW and COLUMN: only what takes arrays gets all of them.
 type Kind = 'one' | 'range' | 'array' | 'rows';
@@ -25,7 +28,7 @@ const LOOK_AT_ONE: Readonly<Record<string, readonly Kind[]>> = {
   TRANSPOSE: ['range'], GETPIVOTDATA: ['array'],
 };
 
-// `context` is a `Calculation`. For functions that it has not loaded yet the answer may be wrong.
+// `context` is a `Calculation`. Typing a formula need not load the functions it uses.
 export function isForSeveral(formula: string, sheet: number, context: Context): boolean {
   const node = tryParse(formula);
   return node !== undefined && looksAtSeveral(node, sheet, context);
@@ -103,8 +106,9 @@ function looksAtSeveral(node: Node, sheet: number, context: Context): boolean {
       return args.length ? kindOf(args.at(-1)!, inner) : 'one';
     }
     if (name === 'LAMBDA' || name === 'SINGLE') return 'one';
-    const definition = [...locals.keys()].some((local) => sameText(local, name)) ? undefined : context.findFunction(name);
-    if (!definition) {
+    const local = [...locals.keys()].some((local) => sameText(local, name));
+    const definition = local ? undefined : context.functionInputs?.(name) ?? context.findFunction(name);
+    if (!definition || (!definition.rest && args.length > definition.params.length)) {
       for (const arg of args) kindOf(arg, locals);
       needed ||= part.callee !== undefined;
       return ARRAYS.has(name) || locals.has(name.toLowerCase()) || context.directory.findName(name, sheet) !== undefined ? 'array' : 'one'; // or a LAMBDA
@@ -129,7 +133,7 @@ function looksAtSeveral(node: Node, sheet: number, context: Context): boolean {
 }
 
 // Whether a function looks at one value of what an argument gives.
-function asksForOne(name: string, { takes, refusesRanges }: Param<unknown>, kind: Kind, at: number): boolean {
+function asksForOne(name: string, { takes, refusesRanges }: Pick<Param<unknown>, 'takes' | 'refusesRanges'>, kind: Kind, at: number): boolean {
   const looks = entryOf(LOOK_AT_ONE, name);
   if (looks || kind === 'one' || takes === 'array') return looks?.includes(kind) ?? false;
   if (takes === 'lazy') return name === 'IFERROR' || name === 'IFNA';

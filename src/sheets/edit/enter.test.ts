@@ -58,6 +58,20 @@ test('an array formula fills its range, and is not changed in part', () => {
   expect(enterText(array, at('A6'), '1').ops).toEqual([]);
 });
 
+test('an array in a whole column starts at the top even when only a later cell was in use', () => {
+  const old = workbook([sheet('S', { B5: '=A5', B8: { value: 8, format: { number: '0%' } } })]);
+  expect(enter('=A:A*2', 'B:B', { array: true }, old)).toEqual({
+    B1: { formula: 'A:A*2', array: 'B:B' }, B8: { format: { number: '0%' } },
+  });
+});
+
+test('as in Excel, an array cannot be entered over merged cells, even over the whole merge', () => {
+  const merged = workbook([sheet('S', { B1: 1, B3: 2 }, { merges: ['B1:C2'] })]);
+  for (const range of ['B1', 'B1:C3', 'C1:C3']) {
+    expect(enterText(merged, at(range), '=D1:D3*3', { array: true }).ops).toEqual([]);
+  }
+});
+
 test('formulas that may have several results spill', () => {
   const calculation = new Calculation(book);
   calculation.calculate();

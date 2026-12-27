@@ -155,9 +155,10 @@ async function perform(name: BrowserName): Promise<boolean> {
     await page.keyboard.press('ArrowRight');
     await expect('until it has been on two', ({ heard }) => !heard.length, 1);
 
-    for (const what of ['a film again and again', 'a part of one']) {
+    for (const [what, second] of [['a film again and again', 0], ['a part of one', 4]] as const) {
       await page.keyboard.press('ArrowRight');
-      await expect(what, ({ heard, light }) => heard.length === 1 && heard[0]!.goes && typeof light === 'number' && light < 240, 3); // 255: the slide before
+      // The new player may already be running while the canvas still shows the film on the previous slide.
+      await expect(what, (seen) => seen.heard.length === 1 && seen.heard[0]!.goes && shows(seen, second), 3);
       // What stands for a film before it plays is not to be seen between its end and its beginning.
       const { laps, stills } = await page.evaluate(async () => {
         const context = document.querySelector('canvas')!.getContext('2d')!, zoom = context.canvas.width / 960, [element] = globalThis.heard.slice(-1), start = performance.now();

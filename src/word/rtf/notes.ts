@@ -51,16 +51,26 @@ const isEmpty = ({ blocks }: RichText): boolean => blocks.every((block) => isPar
 const WHICH: Readonly<Record<string, keyof PageVariants>> = { '': 'default', r: 'default', l: 'even', f: 'first' };
 
 export function header(reader: Reader, name: string): Destination {
-  const [, kind, side = ''] = /^(header|footer)([lrf]?)$/.exec(name) as unknown as [string, 'header' | 'footer', string];
-  const which = entryOf(WHICH, side)!, key = kind === 'header' ? 'headers' : 'footers';
-  return newStory(reader, (content) => {
+  // In a damaged file one can begin before the other ends. Word takes both as one, of the last kind.
+  const outer = reader.group.story;
+  if (outer.header) {
+    outer.header = name;
+    // If the two words share one group, it must still close the story and restore the body.
+    return reader.group.own ? reader.group.destination : body(reader);
+  }
+  const destination = newStory(reader, (content) => {
     if (!reader.isBody) return; // a note may talk of sections, but it has none
+    const [, kind, side = ''] = /^(header|footer)([lrf]?)$/.exec(story.header!) as unknown as [string, 'header' | 'footer', string];
+    const which = entryOf(WHICH, side)!, key = kind === 'header' ? 'headers' : 'footers';
     // One without a side is for all pages. A section may have one twice, of which the last counts.
     const { [which]: before, ...others }: PageVariants = reader[key], { even, ...odd } = others as PageVariants, isForAll = side === '' && reader.document.evenAndOddHeaders && (even === undefined || even === before), rest = isForAll ? odd : others;
     const id = before !== undefined && !Object.values(rest).includes(before) ? before : `${kind}${Object.keys(reader.stories).length + 1}`;
     setEntry(reader.stories, id, content);
     reader[key] = { ...rest, [which]: id, ...(isForAll && { even: id }) };
   });
+  const { story } = reader.group;
+  if (story !== outer) story.header = name;
+  return destination;
 }
 
 // ---- comments ----

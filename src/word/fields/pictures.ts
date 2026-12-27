@@ -256,6 +256,12 @@ const DAYS: Readonly<Record<string, string>> = {
 
 // The short forms of a language, for fields that do not say how: '12/31/2026', '3:04 PM' and '12/31/2026 3:04:00 PM'.
 export type Moment = 'day' | 'time' | 'both';
+export function moment(when: Date | string | undefined, usual: Moment, switches: Instruction['switches'], locale: Locale): Date | string | undefined {
+  const date = typeof when === 'string' ? new Date(when) : when;
+  if (!date || Number.isNaN(date.getTime())) return undefined;
+  return switches.get('@') || ['h', 's', 'u'].some((calendar) => switches.has(calendar)) ? date : shortDate(date, locale, usual);
+}
+
 export function shortDate(date: Date, { language }: Pick<Locale, 'language'>, which: Moment): string {
   const picture = entryOf(DAYS, language) ?? entryOf(DAYS, language.slice(0, 2));
   const day = (): string => (picture ? formatDate(date, picture, language) : formatter(language, 'gregory', { year: 'numeric', month: 'numeric', day: 'numeric' }).format(date));

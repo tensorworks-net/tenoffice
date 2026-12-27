@@ -7,7 +7,7 @@ import { layOut, painted, pdfOf, picturesOf, rasterized } from './ours.ts';
 import { wordsOfPdf } from './pdf-words.ts';
 import { likeness, sparing, strangeness } from './pictures.ts';
 import type { Task } from './pool.ts';
-import { against, MOST_PAGES, readReference, referencePicture, referenceWords } from './reference.ts';
+import { against, MOST_PAGES, readReference, referenceName, referencePicture, referenceWords } from './reference.ts';
 import { compareWords, type TextResult, type Word, withoutSymbols } from './words.ts';
 
 export interface Result {
@@ -48,10 +48,11 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
     const times = [computed()];
     const opened = await readDocument(file);
     times.push(computed());
-    const now = new Date(meta.rendered), pages = await layOut(opened, MOST_PAGES, { now, likeLibreOffice: true });
+    const now = new Date(meta.rendered), options = { fileName: referenceName(sha256, opened.format), likeLibreOffice: true };
+    const pages = await layOut(opened, MOST_PAGES, { now, ...options });
     times.push(computed());
     if (opened.app === 'slides' && !(opened.document as Presentation).slides.length) return { ...about, status: 'empty', score: 0 };
-    if (mayChange(opened) && !lookAlike(pages, await layOut(opened, MOST_PAGES, { ...another(now), likeLibreOffice: true }))) return { ...about, status: 'changing', score: 0 };
+    if (mayChange(opened) && !lookAlike(pages, await layOut(opened, MOST_PAGES, { ...another(now), ...options }))) return { ...about, status: 'changing', score: 0 };
     const images = await picturesOf(opened, pages), compared = pages.slice(0, Math.min(pictures, expected.length)), start = computed();
     for (const page of compared) painted(page, images, 96);
     const painting = computed() - start;

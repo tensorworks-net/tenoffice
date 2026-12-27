@@ -1,8 +1,10 @@
 import { expect, it } from 'vitest';
+import { RecordWriter } from '../../src/core/ole/biff/records.ts';
 import { readCfb, writeCfb, type CfbStream } from '../../src/core/package/cfb.ts';
 import { createWorkbook } from '../../src/sheets/create.ts';
 import { GridBuilder } from '../../src/sheets/grid.ts';
 import { xls } from '../../src/sheets/xls/index.ts';
+import { keptRecords, partName } from '../../src/sheets/xls/kept.ts';
 import { grammarOf } from './grammar.ts';
 import { strictXls } from './xls.ts';
 
@@ -28,6 +30,21 @@ it('goes by a grammar', () => {
 });
 it('finds nothing in a good file', () => {
   expect(strictXls(good)).toEqual([]);
+});
+it('accepts paired printer settings in an Excel custom view but still requires its end', async () => {
+  const book = createWorkbook({ sheets: [{ name: 'One' }] }), part = partName('views', book.sheets[0]!.id);
+  const view = async (first: number, end = true) => {
+    const records = new RecordWriter();
+    records.record(0x1aa, (out) => out.zeros(64));
+    records.record(0x4d, (out) => out.u16(first));
+    records.record(0x4d, (out) => out.u16(1).zeros(120));
+    if (end) records.record(0x1ab, (out) => out.u16(1));
+    const kept = { format: 'xls', parts: { [part]: keptRecords(records.out.copy()) } };
+    return strictXls(await xls.write!({ ...book, kept })).map(({ rule }) => rule);
+  };
+  for (const first of [0x11, 0x13, 0x1003]) expect(await view(first)).toEqual([]);
+  expect(await view(0x13, false)).toContain('Missing in WORKSHEET: UserSViewEnd');
+  expect(await view(0)).not.toEqual([]);
 });
 it('finds a record that is missing', () => {
   expect(changed([0x55, 0, 2, 0], [0x8d, 0, 2, 0])).toEqual(expect.arrayContaining(['Out of place in WORKSHEET: HideObj', 'Missing in WORKSHEET: DefColWidth']));

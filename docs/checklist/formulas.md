@@ -13,10 +13,13 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 
 - [x] Operators with their precedence: `-2^2` is 4, `2^3^2` goes from left to right, percent, intersection by a space, unions, ranges between expressions (`INDEX(…):B5`)
 - [x] Cells, whole rows and columns, other sheets, several sheets (`Jan:Dec!A1`), other workbooks, names, errors, arrays, arguments left out
+- [x] Calls to deleted functions keep their arguments, including `#REF!(SUM(A1:A2))` in XLS and XLSX.
+  Checked against Excel 2021 and the [Calc regression for cool#16026](https://github.com/LibreOffice/core/commit/f806ff98be1f6ee6795c70311502f0cf9d98cf6b).
 - [x] Tables: `Table1[[#Totals],[Price]]`, `[@Price]`, columns from one to another, signs behind `'`
 - [x] `@` and `#`, LET, LAMBDA, calling what an expression gives (`LAMBDA(x,x+1)(2)`)
 - [x] A formula that is read and printed is the same to the letter, white space included. What is wrong is said with its place (`FormulaError`)
 - [x] `_xlfn.`, `_xlws.` and `_xlpm.` in front of names are understood. Files are read without them, by the reader
+- [x] Calc Analysis calls in XLSX use their Excel ToolPak names. The [EOMONTH workbook](https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/unit/subsequent_filters_test3.cxx#L792-L801) returns 44926 at L7 without cached results
 - [x] R1C1, in INDIRECT and ADDRESS
 - [x] What Excel cannot read (too few arguments, values where it wants cells, texts over 255 characters) does not get into an .xlsx as it is, for Excel
   refuses the whole file: `readable.ts` splits texts and writes the rest as `_xludf.DUMMYFUNCTION("…")`, which is the formula again when we read it
@@ -103,19 +106,66 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   functions (only references as the database; without a field only DCOUNT and DCOUNTA), `#NUM!` for endless results of GROWTH, digits of FIXED, DOLLAR and BAHTTEXT, PROPER
 - [x] Results of the current Excel: in the 336 small workbooks of ironcalc, made to try out functions, 92,300 of 92,500 are the same. Of the 187 others none is a mistake: a file that
   LibreOffice calculated, dates in the order of another country, columns that almost depend on others, digits of TAN next to its poles, RATE where Excel gives up
+- [~] With Excel 2021's saved results, 20,000 formulas each for seeds 21, 77 and 101 (`test/formulas-random.corpus.ts --answers … --each 500 --errors`).
+  Of 60,000, 56,334 agree, 3,494 differ for reasons the test lists separately and 172 others still differ (down from 290).
+  Of those 172, 161 are nested. Simulating missing Excel 2021 functions reproduced 96 of them, including IFERROR taking its fallback.
+  The rest include convergence in RATE, YIELD and GAMMA.INV, error precedence and the last digits of numbers joined to text
+- [~] With seed 617 (`--count 8500 --each 500 --errors`), Excel 2021 calculated 17 workbooks. Of 8,500 formulas, 7,993 agree,
+  489 differ for listed reasons and 18 others still differ (down from 38). Replacing functions that gave `#NAME?` on their
+  own with a missing function inside the nested formulas reproduced 14 of the 18, including `IFERROR(HSTACK(…),…)`.
+  The other four differ in the last digit when joining POISSON, GAMMALN.PRECISE times T.DIST.2T, BETA.DIST or NEGBINOMDIST
+  to text. Neither sample gained a new unexplained difference
+- [x] Tests beside the functions cover long payment schedules, one-coupon yields, error precedence, very large Bessel orders, beta quantiles
+  near the limits of Excel's numbers, DATE arguments just below integers, text coercion, R1C1 addresses and comparisons with apostrophes and hyphens
+- [x] Excel 2021 rejects a range in a ToolPak argument where it accepts an array of values. An array of OFFSET or INDIRECT
+  references gives errors as cell values but SUM can read the references. UNIQUE takes the first valid pair of flags in an array
 - [x] Where versions of Excel differ, the current one counts: a text in `AND(1,"x")` is passed over, up to 2013 it was `#VALUE!`
 - [x] Logic, information, math, trigonometry, text, dates and times, databases, lookup, engineering
+- [x] INDEX of an entire row or column with one value still gives an array. SUM and COUNT ignore its text
+- [x] IMDIV when squaring would overflow or give zero, omitted and empty arguments in IMSUM and IMPRODUCT
+- [~] Some complex results still differ in the last digit or at extreme values, including IMEXP of `1000+2i`
 - [x] Conditions of databases that are formulas, also with headings used like names (`=Age>14`). `=TRUE` as text is text there, unlike in COUNTIF
 - [ ] `~~` finds nothing in conditions of databases, which is a mistake of Excel's. Here it finds `~`, as everywhere
 - [x] Arrays: FILTER, SORT, SORTBY, UNIQUE, TAKE, DROP, HSTACK, VSTACK, WRAPROWS, TOCOL, EXPAND, TRIMRANGE, SEQUENCE, RANDARRAY, GROUPBY, PIVOTBY
+- [x] Excel 2021 SORT accepts a row or column of keys and one direction or a direction for each. It rejects excess keys, rectangular key arrays and mismatched counts with `#VALUE!`. Checked against Calc's `sort.fods` and generated Excel cases
+- [x] [TAKE](https://support.microsoft.com/en-us/excel/functions/take-function) and [DROP](https://support.microsoft.com/en-us/excel/functions/drop-function) accept an empty rows argument for column selection. An absent second argument gives `#VALUE!`, as tested by Calc's `take.fods` and `drop.fods`
 - [x] LAMBDA and what goes with it: MAP, REDUCE, SCAN, BYROW, BYCOL, MAKEARRAY. Functions without parentheses count as one (`BYROW(A1:B2,SUM)`)
 - [x] Distributions and their inverses to about 12 digits, where Excel has fewer digits as well
+- [x] Limits of COMBIN, PERMUT and HYPGEOM.DIST, BETA.DIST at its endpoints, PERCENTRANK on a single number
+- [x] For wide ranges above the mean, BINOM.DIST.RANGE subtracts the two upper tails. Subtracting two
+  cumulative probabilities rounded to one gave zero for `BINOM.DIST.RANGE(4000,0.5,2316,3317)` instead
+  of about 7.8E-24. All 297 checks against Excel 2021 agreed within 3E-12 relative error or gave the same error.
+- [~] BINOM.INV returns 1 at the probability of zero successes, in all 104 comparisons with Excel 2021 using
+  `BINOM.INV(n,p,BINOM.DIST(0,n,p,TRUE))`. With `(1-p)^n` instead, rounding still changes the result in 15 of 150 cases
+  (previously 89). For example, Excel gives 0 at n=3 and p=0.25, here 1. At the median `BINOM.INV(5,0.5,0.5)` gives 2 here and 3 in Excel
+- [x] FISHERINV uses the rounded exponential. EFFECT and positive integer powers round at each squaring. All 295 generated
+  comparisons against Excel 2021 agreed within the test tolerance, including very small arguments and large exponents
+- [x] POWER and `^` take the reciprocal last for negative integer exponents. A denominator below the smallest normal number
+  gives `#DIV/0!`, and a negative base with an exponent of magnitude 4,294,967,295 or more gives `#NUM!`.
+  All 550 further comparisons with Excel 2021 matched within tolerance, including overflow and underflow
+- [~] BINOM.INV compares the midpoint of a symmetric distribution exactly, and scales the rounding allowance to the
+  smaller tail. Checking the resulting integers exactly, 18 of 160 cases near the median with an odd number of trials
+  through 63 differ from Excel 2021 (previously 49). In 96 further cases 7 differ (previously 31), and in 231 upper-tail
+  cases 25 differ (previously 71). One of 225 mixed cases still differs, down from four
+- [~] At exactly `p=0.5` and `alpha=0.5`, 42 of the 80 odd trial counts from 1 to 159 still differ. For five trials Excel 2021
+  gives `BINOM.DIST(2,5,0.5,TRUE)` as 0.49999999999999989, just below the exact 0.5. The difference moves its quantile up by one
 - [~] GAMMALN beside 1 and 2, where it is 0: right to 16 decimals, not to 12 digits
 - [x] Regressions with several columns, with or without a constant, columns that depend on others
 - [~] For columns that almost depend on others the noise in the last digits is not the same as Excel's
 - [~] With rates next to nothing (`FV(1E-15,…)`) the results are right, Excel's are not
 - [x] Payments, rates, depreciation, bonds and coupons in all five ways of counting days
-- [ ] ODDLPRICE with 30/360 days and the last interest on February 29: 99.548 where Excel has 99.562. Why is not known
+- [~] RATE refines the estimate until the balance as well as the change in rate is small. In 716 generated loan cases with
+  Excel 2021 answers, 12 now differ beyond the comparison tolerance (previously 228), all by less than 5E-12.
+  In a separate 540-case stress test 19 still differ, down from 27. Which three- and five-period loans converge at
+  extreme rates remains sensitive to rounding. A further 312 such cases had the same 50 disagreements before and after
+- [x] ACCRINT walks through short months in both directions. COUPDAYS, DAYS360 and YEARFRAC account for the different ways Excel counts the end of February 1900
+- [x] WORKDAY with zero days and NETWORKDAYS.INTL with one holiday given by itself or in an array, including workbooks with dates from 1904
+- [x] SERIESSUM and FVSCHEDULE accept numeric text in a single cell and skip empty cells in ranges
+- [x] ODDLPRICE counts the final period as complete if settlement is later than its end. ODDLYIELD returns zero
+  when there are no days left. All 5,088 generated US 30/360 prices and yields at and around month ends now
+  agree with Excel 2021 to within 1E-12 absolute or relative error, including coupons on February 29
+- [~] An earlier report of 99.548 instead of 99.562 for ODDLPRICE with the last coupon on February 29 lacks
+  the full inputs. That exact case has not been verified
 - [x] FORECAST.ETS without seasons: forecasts, how far off they may be and weights are Excel's to 10 digits, in the one series with Excel's own results at hand (`forecast.test.ts`)
 - [~] FORECAST.ETS with seasons: how the seasons go on, the confidence interval, the statistics (over the last season) and months as steps are Excel's; what it starts with and its way
   to the weights are not known. Of four series with Excel's results three are forecast within 1.5%, the fourth, which has hardly any season, is up to 20% off. The interval and
@@ -138,7 +188,7 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] `evaluate` for a formula in no cell: conditional formats, validations, names. Its places move with the cell
 - [x] What a cell uses and what uses it (`precedents`, `dependents`), cells that a formula fills (`filled`), cells that changed (`takeChanges`)
 - [x] In a half-typed formula: the function and argument at the cursor, what a name could go on with (functions, names, tables, columns), the places to be colored
-- [x] Whether a formula that was typed gives several values, and has to be marked as one that spills
+- [x] On the first edit, formulas that give several values are marked as spilling even before their functions have loaded
 - [x] Names, arguments and a few words about each function, without loading the functions. English only
 - [x] What users call "Formula Auditing" and "What-If Analysis", as an entry of its own (`analysis/`): what a cell uses and is used by, level by level; where an error comes from; a
   formula evaluated step by step (`stepsOf`); goal seek (`seekGoal`); making a data table (`insertDataTable`); error checking with Excel's rules over a whole workbook (`findProblems`)
@@ -156,6 +206,8 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 | 300 MB | 6 million | 14 s (490 MB) | 10 s (822 MB) | 0.3 s | 10 ms | 20 s (1.4 GB) | 29 s (1.3 GB) | 304 MB |
 
 - [x] Sheets are read from the file in pieces, row by row, without a tree of the XML, and written that way. Cells are kept in columns (`grid.ts`), values and the graph in blocks (`cells.ts`)
+- [x] Empty stretches of a column need no list of blocks. Recalculating after pasting into rows 771223 and 771224 across all columns
+  passed with a 512 MB heap limit (`sheets-editing.corpus.ts`, `16602__Positions.xlsx`, 25 steps from seed 41)
 - [~] A row inserted above more than a million formulas took 20 s, as in the table, when all was set up anew. Since then formulas are moved where they are (`rearrange.ts`), and the grid writes
   their texts only when asked. That has not been measured: `./dev light env RUNS=1 node test/formulas.speed.ts`. Before: 22.8 s for all, 5.6 s until what is in sight was right. The aim is 1 s
 - [ ] Typing into a cell that 100,000 formulas use, until it is seen in a browser: not measured, the aim is 50 ms. `test/sheets-typing.browser.ts` has the way to do it, but no such formulas

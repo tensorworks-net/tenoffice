@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { DamagedError } from '../error.ts';
 import { Package } from '../package/opc.ts';
 import { child, parseXml } from '../package/xml.ts';
-import { Keeper, restore, writeKeptParts } from './kept.ts';
+import { Keeper, restore, separateKeptParts, writeKeptParts } from './kept.ts';
 
 const CONTROLS = `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
   xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><controls><control shapeId="1" r:id="rId7"/></controls></worksheet>`;
@@ -51,6 +51,21 @@ test('parts the model has a place for are not kept twice', () => {
   const keeper = new Keeper(file(), (part) => part === BINARY);
   read(keeper);
   expect(Object.keys(keeper.parts)).toEqual([CONTROL]);
+});
+
+test('a kept part can move away from the new name of its owner without losing incoming or outgoing links', () => {
+  const keeper = new Keeper(file()), to = new Package(), taken = '/xl/activeX/KEPT1-activeX1.xml';
+  keeper.part(CONTROL, { source: CONTROL, type: 'control', id: 'rId7' });
+  const kept = separateKeptParts({ ...keeper.parts, [taken]: { type: 'application/xml', data: new Uint8Array([7]) } }, (name) => name === CONTROL || name === BINARY);
+  writeKeptParts(kept.parts, to, kept.place, same);
+  const moved = to.related(CONTROL, 'control')!;
+  expect(moved).not.toBe(CONTROL);
+  expect(kept.place(CONTROL.toUpperCase())).toBe(moved);
+  expect(to.data(taken)).toEqual(new Uint8Array([7]));
+  expect(to.xml(moved)?.name).toBe('ocx');
+  expect(to.data(to.related(moved, 'activeXControlBinary')!)).toEqual(new Uint8Array([1, 2, 3]));
+  expect(restore(read(keeper), to, SHEET, kept.place)).toContain('r:id="rId1"');
+  expect(to.related(SHEET, 'control')).toBe(moved);
 });
 
 test('XML that needs a part that is gone is not written', () => {

@@ -20,7 +20,7 @@ export function readTable(element: XmlElement, reader: TextReader): { readonly t
     const cells: TableCell[] = [];
     for (const cell of partsOf<TableCell>(row, 'w:tc', reader, (inner) => {
       const props = single(inner, 'w:tcPr');
-      return { props: { ...readCellProps(props, context), ...mergedOf(props) }, content: reader.text(inner, between.take()) };
+      return { props: { ...readCellProps(props, context), ...mergedOf(props) }, content: reader.text(inner, flow.cell(between.take())) };
     })) {
       // Cells that were merged with the one before them are part of it here.
       const { merged, ...props } = cell.props as CellProps & { merged?: boolean }, last = cells.at(-1);

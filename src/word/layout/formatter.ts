@@ -3,8 +3,7 @@
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { Rgba } from '../../core/color.ts';
-import type { Painters } from '../../core/drawing/paint/load.ts';
-import type { Fonts } from '../../core/fonts/fonts.ts';
+import type { PageEnvironment } from '../../core/paint/pages.ts';
 import { solid } from '../../core/paint/scene.ts';
 import type { LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
@@ -23,11 +22,9 @@ import { baseOf, besideShadow, bordersOf, narrowed, spaceOf } from './paragraph.
 import { roomOf, type Pageless } from './stretch.ts';
 import { turnOf, verticalOf } from './turn.ts';
 
-export interface SourceOptions extends Painters {
-  readonly fonts: Fonts;
+export interface SourceOptions extends PageEnvironment {
   readonly markup: Markup;
   readonly fieldCodes: boolean;
-  readonly hyphenate?: LayoutParagraph['hyphenate'];
   readonly pageless?: Pageless;
 }
 
@@ -164,8 +161,12 @@ export class Formatter {
     const { sheet, options } = this, { document } = sheet, { pageless } = options, inWord = document.settings.textRules !== 'writer';
     // Several shown as one look like the first in Word, with its indents, tabs, borders and the space above it
     // (word-stops-hidden.docx HD1, word-stops-hidden2.docx HD15), and end like the last.
-    const all = group.map(({ props }) => resolveParagraph(document, props, place)), named = inWord ? 0 : group.length - 1;
-    const last = group.at(-1)!, label = labels?.paragraphs.get(index + named), resolved = named === group.length - 1 ? all[named]! : joinedTo(all[0]!, all.at(-1)!);
+    const last = group.at(-1)!, named = inWord ? 0 : group.length - 1;
+    // A cell still needs an end when its last paragraph mark is moved or deleted. Word takes a fresh one
+    // with the document's defaults, even for spacing that the table style would normally override.
+    const newEnd = inWord && place?.table && last.mark && !isShown(last.mark, options.markup);
+    const all = group.map((block) => newEnd && block === last ? resolveParagraph(document, NONE) : resolveParagraph(document, block.props, place));
+    const label = labels?.paragraphs.get(index + named), resolved = named === group.length - 1 ? all[named]! : joinedTo(all[0]!, all.at(-1)!);
     const own = besideShadow(indentedBy(document, group, resolved)),
       props = pageless ? narrowed(own, roomOf(pageless).width) : own;
     const framed = frameOf(props), ownTurn = framed && !framed.dropCap && !turnAround ? turnOf(props.frameDirection) : undefined, turn = turnAround ?? ownTurn;
@@ -177,7 +178,8 @@ export class Formatter {
     };
     const { equations, fonts } = options, math = document.settings.math;
     const context: InlineContext = {
-      markup: options.markup, fieldCodes: options.fieldCodes, ...(place?.table && { inCell: true }), ...(ownNumber !== undefined && { ownNumber }),
+      markup: options.markup, fieldCodes: options.fieldCodes, environment: options,
+      ...(place?.table && { inCell: true }), ...(ownNumber !== undefined && { ownNumber }),
       ...(labels?.fields.size && { numbers: (paragraph: number) => labels.fields.get(index + paragraph) }),
       ...(links.size && { plainLinks: (paragraph: number) => links.get(index + paragraph) }),
       indents: (props.indentStart ?? 0) + (props.indentEnd ?? 0), ...(turn && { turn }),
@@ -188,7 +190,7 @@ export class Formatter {
       ...(equations && { equations: (inlines: readonly LayoutInline[], width: number | undefined) =>
         equations(inlines, { fonts, styleOf, ...(math !== undefined && { settings: math }), ...(width !== undefined && { width }) }) }),
     };
-    const mark = resolveRun(document, last.mark ?? NONE, inWord ? all.at(-1)! : resolved, options.letters).style;
+    const mark = resolveRun(document, newEnd ? NONE : last.mark ?? NONE, inWord ? all.at(-1)! : resolved, options.letters).style;
     const usual = baseOf(props, document, mark, label && this.#label(group[named]!, label, resolved), grid, options.hyphenate),
       base = pageless ? { ...usual, compatibility: { ...usual.compatibility, tabsPastMargin: false } } : usual;
     const parts = inWord && all.length > 1 ? partsOf(group, all) : undefined;
@@ -209,7 +211,7 @@ export class Formatter {
     const shading = shadingColor(props.shading, sheet.colors), borders = bordersOf(props, document.settings.olderSpacing?.emptySides);
     // What is placed on the page has no place without pages: converted files have every line in such a frame.
     const vertical = ownTurn && verticalOf(props.frameDirection), frame = !framed || (pageless && !framed.dropCap && !followsText(framed.y)) ? undefined
-      : { ...framed, ...(ownTurn && { turn: ownTurn }), ...(vertical && { vertical }) };
+      : { ...framed, ...(ownTurn && { turn: ownTurn }), ...(vertical && { vertical }), ...(props.suppressOverlap && { suppressOverlap: true }) };
     const marksChanges = options.markup === 'all' || options.markup === 'simple';
     const isSame = (style: string | undefined): boolean => props.contextualSpacing === true && style !== undefined && style === resolved.style;
     return {
@@ -243,6 +245,7 @@ export class Formatter {
     const rowAt = (r: number): RowFormat => this.#row(table.rows[r]!, row(r), props.rtl === true, labels?.[r], notes, given, r ? this.sheet.paragraphStyle : before);
     const { sheet: { document: { settings }, paragraphStyle } } = this;
     return { kind: 'table', table, props, ...(place && { nested: true }), ...(settings.textRules !== 'writer' && { begins: this.#firstStyle(table), ends: paragraphStyle }), rows: old ? withRows(old.rows, edit!.rows, rowAt) : table.rows.map((_, r) => rowAt(r)),
+      ...(props.layout !== 'fixed' && settings.compatibility.autofitToFirstFixedWidthCell === true && { autofitToFirstFixedWidthCell: true }),
       ...(old && { edited: { before: new WeakRef(old), rows: edit!.rows } }) };
   }
 
@@ -327,7 +330,7 @@ export const stampOf = (block: Block, index: number, labels: TextLabels | undefi
 // What a text that shows something of its page is remembered by. One that quotes other text is made anew every time.
 const keyOf = (depends: Dependence, facts: PageFacts, width: number): string => {
   if (depends === 'nothing') return '';
-  const page = `${facts.number.value} ${facts.number.text} ${facts.section} ${width}`;
+  const page = `${facts.number.value} ${facts.number.text} ${facts.section} ${width}${facts.styled ? ' header' : ''}`;
   return depends === 'page' ? page : `${page} ${facts.pages} ${facts.sectionPages}`;
 };
 

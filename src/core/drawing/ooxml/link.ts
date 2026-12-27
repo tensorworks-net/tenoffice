@@ -22,12 +22,14 @@ export function readLink(element: XmlElement, context: ReadContext): Hyperlink {
   });
 }
 
-export function writeLink(link: Hyperlink, name: string, context: WriteContext): XmlElement {
+export function writeLink(link: Hyperlink, name: string, context: WriteContext): XmlElement | undefined {
   const { url, anchor, tooltip, target, color } = link;
+  const wanted = link.action !== undefined && context.action ? context.action(link.action) : link.action;
+  if (link.action !== undefined && wanted === undefined && url === undefined && anchor === undefined) return undefined;
   const relate = (type: string, to: string, external = false): string => context.package.relate(context.source, type, to, { external });
   const part = anchor === undefined ? undefined : context.part?.(anchor);
   const id = url !== undefined ? relate('hyperlink', url, true) : part ? relate('slide', part) : anchor !== undefined ? relate('hyperlink', `#${anchor}`) : '';
-  const action = link.action === undefined ? (part ? TO_SLIDE : undefined) : link.action.includes(':') ? link.action : JUMP + link.action;
+  const action = wanted === undefined ? (part ? TO_SLIDE : undefined) : wanted.includes(':') ? wanted : JUMP + wanted;
   return xml(name, { 'r:id': id, action, tgtFrame: target, tooltip },
     color && writeExtension(COLOR, xml('a18hc:hlinkClr', { val: 'tx' })));
 }

@@ -2,7 +2,7 @@
 // `PartTarget`.
 import * as charts from '../../core/chart/chartml/part.ts';
 import type { KeptPart, Warning } from '../../core/document/document.ts';
-import { writeKeptParts } from '../../core/document/kept.ts';
+import { separateKeptParts, writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import { forPart, MediaWriter, type WriteContext } from '../../core/drawing/ooxml/context.ts';
 import { writeTheme } from '../../core/drawing/ooxml/theme.ts';
@@ -22,11 +22,11 @@ import { withPeople, writePeople } from './comments.ts';
 import { mergeExtra, parseExtra, sorted, writeExtensions } from './extra.ts';
 import { writeExternal } from './externals.ts';
 import { escape, escapeInline, writeFields } from './fields.ts';
-import { tableNames, writeReadable } from './formula.ts';
+import { namedArray, tableNames, writeReadable } from './formula.ts';
 import { withDynamic } from './metadata.ts';
 import { picturesInCells } from './read.ts';
 import { RICH_PARTS, RichValues } from './rich-values.ts';
-import { cachePart, PEOPLE_URI, SHEETS, sheetPart, tablePart, TYPES, WORKBOOK } from './names.ts';
+import { cachePart, MODEL_PREFIX, PEOPLE_URI, SHEETS, sheetPart, tablePart, TYPES, WORKBOOK } from './names.ts';
 import { withHiddenRest } from '../hidden-rest.ts';
 import { restoreCodes, restoreFonts } from './codes.ts';
 import { completed, writePivotCache } from './pivot-cache-write.ts';
@@ -90,6 +90,7 @@ export const write = async (workbook: Workbook, options: WriteOptions): Promise<
 
 // Toolbars are not among them: Excel leaves them in workbooks without macros too.
 const MACROS = /^application\/vnd\.ms-(?:office\.vbaProject|office\.vbaProjectSignature|word\.vbaData)/;
+const GENERATED = /^\/xl\/(pivotCache\/pivotCacheRecords|pivotTables\/pivotTable|externalLinks\/externalLink|(slicer|timeline)Caches\/\2Cache)\d+\.(xml|bin)$/i;
 
 export async function writePackage(
   given: Workbook,
@@ -114,20 +115,29 @@ export async function writePackage(
   const tableNumbers = numbered(whole.sheets.flatMap(({ tables = [] }) => tables.map(({ id }) => id)));
   for (const [id, number] of tableNumbers) names.set(`/xl/tables/table${id}.xml`, `/xl/tables/table${number}.${extension}`);
 
-  const kept = keptParts(whole, extension, macros, onWarning),
-    media = new MediaWriter(file, whole.media, '/xl');
-  const place = (part: string): string | undefined => names.get(part) ?? (Object.hasOwn(kept, part) ? part : media.place(part));
+  const reserved = new Set([
+    ...names.values(), `/xl/styles.${extension}`, `/xl/sharedStrings.${extension}`, '/xl/theme/theme1.xml', '/xl/persons/person.xml', BAGS.part,
+  ].map((name) => name.toLowerCase()));
+  const { parts: kept, place: keptAt } = separateKeptParts(keptParts(whole, extension, macros, onWarning), (name, kind) => {
+    const key = name.toLowerCase();
+    return reserved.has(key) || GENERATED.test(name) || (key === `/xl/metadata.${extension}` && !kind.includes('heetMetadata')) ||
+      Object.values(RICH_PARTS).some(({ part, type }) => key === part.toLowerCase() && kind !== type);
+  });
+  const media = new MediaWriter(file, whole.media, '/xl');
+  const place = (part: string): string | undefined => part.startsWith(MODEL_PREFIX)
+    ? names.get(part.slice(MODEL_PREFIX.length))
+    : keptAt(part) ?? names.get(part) ?? media.place(part);
   const drawing: WriteContext = {
     package: file, source: workbookPart, media, place, charts,
     ...(whole.fonts && { fonts: whole.fonts }),
     ...(diagram && { diagram }),
   };
-  writeKeptParts(kept, file, place); // first, so that their relationships keep their ids
-  const queryOf = (table: string): string | undefined => file.relationships(place(tablePart(table))!).find(({ type: kind }) => kind === 'queryTable')?.target;
+  writeKeptParts(kept, file, place, (source) => names.get(source) ?? place(source)); // first, so that their relationships keep their ids
+  const queryOf = (table: string): string | undefined => file.relationships(names.get(tablePart(table))!).find(({ type: kind }) => kind === 'queryTable')?.target;
   const workbook = withQueries(whole, {
     of(table) { const part = queryOf(table); return part === undefined ? undefined : target.read(file, part); },
     put(table, query) { const part = queryOf(table)!; target.put(file, part, file.type(part), query); },
-    drop(table) { file.delete(queryOf(table) ?? ''); file.delete(place(tablePart(table))!); }, // which is not written yet, but leads to the query
+    drop(table) { file.delete(queryOf(table) ?? ''); file.delete(names.get(tablePart(table))!); }, // which is not written yet, but leads to the query
   }), { sheets } = workbook;
 
   // Kept XML without what leads to parts that are gone, or that the file never had: Office repairs a file that refers to nothing
@@ -430,7 +440,7 @@ export function writeNames(workbook: Workbook, macros: boolean, onUnreadable: (f
         xml(
           'x:definedName',
           { ...writeFields(name, NAME), localSheetId, ...(macro && !extra && { xlm: true }) },
-          escape(writeReadable(formula, { tables, onUnreadable, macros })),
+          escape(writeReadable(namedArray(formula), { tables, onUnreadable, macros })),
         ),
         extra,
       ),

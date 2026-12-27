@@ -158,12 +158,13 @@ export interface ColumnInfo {
 // Of rows and columns that say nothing.
 export interface SheetDefaults {
   readonly rowHeight?: number;             // points
+  readonly heightFromColumns?: boolean;    // in xls the fonts of columns count even for rows missing from the file
   // Somebody chose `rowHeight`: rows have it whatever is in them, but if one row has a height of its own, only those of which the
   // grid says nothing. Otherwise it is what the default font took where the file was written, and Excel measures that again.
   readonly custom?: boolean;
   readonly columnWidth?: number;
   readonly baseColumnWidth?: number;
-  readonly zeroHeight?: boolean;           // rows are hidden, but for those that the grid says something of, be it only `{}`
+  readonly zeroHeight?: boolean;           // rows are hidden unless present in the grid, even with just `hidden: false`
 }
 
 export interface Sheet {

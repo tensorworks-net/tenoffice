@@ -25,6 +25,7 @@ import { MASTER, ON_SLIDE, SIZES } from './placeholders.ts';
 import { isWordArt } from './plain.ts';
 import { shrinking, shrunkText } from './shrunk.ts';
 import { schemeColor } from './scheme.ts';
+import { followsTitle } from './shapes.ts';
 import type { ObjectWriter } from './write-objects.ts';
 import type { Fonts, LevelFields } from './write-style.ts';
 import { tableGroup, tableProps } from './write-tables.ts';
@@ -161,8 +162,13 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
     { ...writeBackgroundElement(from, context), name: 'p:background' }));
   const fill = background && fillOfBackground(background, sheet);
   const filled = fill ? fillOf(fill, host, NO_CENTER) : { fFilled: false };
-  const isKnown = !background || page.masterBackground || ('fill' in background && !Object.keys(background.effects ?? {}).length && isFillEnough(background.fill, filled, { pictures: deck.pictures, scheme: schemeColor }));
-  const behind = { ...filled, ...(!isKnown && { metroBlob: metroOf(background) }) };
+  // PowerPoint 2021 takes the exact middle in the records to mean the title even with DrawingML beside them.
+  // For a centered background use the nearest other point in 16.16 and keep the exact one in DrawingML.
+  const fromTitle = !!(background && 'fill' in background && background.followsTitle), writtenTitle = followsTitle(filled);
+  const center = !fromTitle && writtenTitle;
+  const isKnown = !background || page.masterBackground || ('fill' in background && !Object.keys(background.effects ?? {}).length &&
+    fromTitle === writtenTitle && isFillEnough(background.fill, filled, { pictures: deck.pictures, scheme: schemeColor }));
+  const behind = { ...filled, ...(center && { fillToLeft: 0.5 - 1 / 65536, fillToRight: 0.5 - 1 / 65536 }), ...(!isKnown && { metroBlob: metroOf(background) }) };
   const { container, ids } = writeDrawings(drawings.map((drawing) => (drawing.type === 'group' ? closeGroup(drawing) : drawing)), host, behind);
   return { drawing: writeContainer(T.Drawing, [container]), shapes: ids, texts, diagram };
 }

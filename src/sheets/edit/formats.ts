@@ -49,12 +49,14 @@ export function resizeText(workbook: Workbook, selection: SheetSelection, direct
 
 // A named style: one that the workbook has, or one of Excel's, which it then gets. What it does not apply stays as it looks.
 export function applyStyle(workbook: Workbook, selection: SheetSelection, name: string): SheetCommand {
+  const { index, sheet, ranges } = seen(workbook, selection);
+  if (!ranges.length) return { ops: [], selection };
   const made = Object.hasOwn(workbook.styles, name) || !Object.hasOwn(BUILT_IN_STYLES, name) ? undefined : entryOf(BUILT_IN_STYLES, name);
   if (made) {
     return chain(workbook, selection,
       () => ({ ops: [{ path: ['styles', name], set: made }], selection }), (book) => applyStyle(book, selection, name));
   }
-  const { index, sheet, ranges } = seen(workbook, selection), { styles } = workbook, { applies } = thereIs(entryOf(styles, name), `style '${name}'`);
+  const { styles } = workbook, { applies } = thereIs(entryOf(styles, name), `style '${name}'`);
   const base = styleFormat(styles, name);
   return { ops: restyle(index, sheet, ranges, (format) => {
     if (!applies) return { style: name };

@@ -18,6 +18,7 @@
   "scripts": {
     "check": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "test:interop": "node test/interop.corpus.ts",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "prepack": "npm run build"
   },

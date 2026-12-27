@@ -107,7 +107,7 @@ export interface FloatFragment extends Rect {
 export interface LaidPage {
   readonly index: number;
   readonly number: PageNumber;
-  readonly section: Section;               // the one it begins with, which decides its size, margins and headers
+  readonly section: Section;               // the one it begins with, which decides its margins and headers
   readonly width: number;
   readonly height: number;
   readonly blank?: boolean;                // left empty so that a section starts on an odd or even page
@@ -191,5 +191,5 @@ export interface PageStart {
   readonly notes: readonly NoteRest[];     // footnotes that did not fit on the page before,
   readonly tables?: readonly Cursor[];     // and floating tables beside which the text goes on
   readonly above?: Above;                  // without pages: what is right above
-  readonly endnotes?: { readonly index: number; readonly from: Cursor }; // the text is done, these are left
+  readonly endnotes?: { readonly index: number; readonly from: Cursor }; // the text is done, these are left. Infinity when only footnotes remain
 }

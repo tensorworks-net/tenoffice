@@ -12,6 +12,10 @@ of them (`read(data, { first: 1 })`) in 1.2 s. Nothing in them stands out; next 
 
 ## What a slide inherits (`resolve/`)
 
+The Office score for `PPTX_Group.pptx` is 69.6. PowerPoint's PDF outlines the two rotated labels, so its text
+extractor sees only one word. TenOffice keeps all three searchable. Both rotated labels were within one pixel
+of PowerPoint's positions at 96 dpi.
+
 - [x] Placeholders find those of the layout by index, titles, dates, footers and numbers by kind, and those of the master by kind
 - [x] The placeholder of the layout is the first with the same index, whatever its kind, and none is 0, as in PowerPoint 2021 (30 pairs measured). It matters for files of
   LibreOffice, in whose layouts title and text both have none
@@ -19,10 +23,12 @@ of them (`read(data, { first: 1 })`) in 1.2 s. Nothing in them stands out; next 
 - [x] Place, geometry, fill, line, effects, text body, each part from the nearest that has it; a style of the shape's own before what it inherits
 - [x] Text: master's style for titles and content, layout, shape, paragraph, run. Other text boxes go by the presentation's defaults, tables by the master's "other" style
 - [x] Theme fonts by the script of the text and its language, theme colors through the color map, overrides of both by slide and layout
+- [x] Missing Bitstream Vera faces use Calibri, or Cambria for a Roman face outside the theme in .ppt. Missing LiSu (隶书) uses Microsoft YaHei.
+  Checked by text widths and PDF exports from PowerPoint 2021. On 000995.ppt the share of words on the right line rose from 89% to 99.9%.
 - [x] Table styles: those in the file, PowerPoint's own by their ids; without an id "No Style, Table Grid"
 - [x] Backgrounds, with the color given to one of the theme's
-- [x] Backgrounds that are shaded "from the title" (`shadeToTitle`): outward from its box, also where the slide has it from its layout. One deck of the corpus has that, without a
-  picture of it by PowerPoint
+- [x] Gradients shaded from the title (`shadeToTitle`) spread from its box on screen. In a PDF they spread from the point that divides the page
+  in proportion to the margins around the title. Checked against PowerPoint 2021 PNG and PDF exports of ten slides in both PPT and PPTX.
 - [x] Shapes of layout and master behind the slide, unless hidden. Their placeholders are patterns only
 - [x] Notes pages, with the slide in its frame; a master is made up where there is none
 
@@ -36,6 +42,10 @@ of them (`read(data, { first: 1 })`) in 1.2 s. Nothing in them stands out; next 
 - [x] A shape is painted once and again only when it, or what it takes its looks from, has changed
 - [x] Fields: slide number, date and time in PowerPoint's thirteen ways and the text's own language. Without a `now` the text in the file shows
 - [x] Empty placeholders: their prompts only for those who edit (`prompts`), their fill and line for everyone
+- [x] PowerPoint 2021 stretches justified lines up to a manual break, centers a single word there and a single
+  letter on a distributed line, and leaves lines without wrapping alone. Both vertical justification modes put
+  text at the bottom in shapes and table cells. Checked in three generated presentations.
+- [~] Thai distribution on Thai and Latin lines. Lines mixing scripts still need comparison.
 - [x] SmartArt that comes without shapes is laid out by its definition (`core/drawing/diagram`, see `drawing.md`)
 - [x] Charts, equations, objects by their pictures; what paints them is loaded only if there are any (`loadPainters`)
 - [~] 3-D: cameras, bevels and depth are flat pictures of them (see `drawing.md`)
@@ -65,6 +75,8 @@ of them (`read(data, { first: 1 })`) in 1.2 s. Nothing in them stands out; next 
   own does, text by the levels of its paragraphs, unless the slide says no (`showMasterPhAnim`). Two decks of the corpus have some, neither with a picture of it
 - [-] The templates by level that PowerPoint writes beside them (`p:tmplLst`): they say the same again, and are kept
 - [x] Transitions: all of 2007 as PowerPoint plays them. Circles and wheels are round, whatever the slide's sides. A random one is another one each time in a show, and a fade elsewhere
+- [x] A 63-slide presentation compared omitted options with two explicit choices each in PowerPoint 2021. Its default
+  effects match Warp out, horizontal Doors and Window, and diamond Glitter.
 - [x] Those since 2010 that turn, fold or shatter the slide in depth, 24 kinds from cube to shred: the slide in pieces, each a strip or a tile on a surface
   under a perspective, drawn by the canvas alone (`animate/depth.ts`, a table of one short function each; loaded only if a slide has one). `[~]` The way they go is ours by
   the descriptions and pictures of PowerPoint's, which no reference here can play. `prestige` stays flat
@@ -91,6 +103,9 @@ three (on one or two slides of each), and 130 ms in `transition_no_orientation.p
 - [x] Forth and back through steps and slides, first, last, by number, the one seen before; hidden slides are passed over but can be gone to
 - [x] A click ends what still moves; a slide that takes no clicks (`advClick="0"`) still takes them for its animations
 - [x] Slides that go on by themselves, once their animations have played; loops, kiosks, a range of slides, a custom show and back from it
+- [x] Custom shows advance through repeated slides, including consecutive visits and returns from links. PowerPoint 2021
+  kept the show order, hidden slides and link actions in seven generated decks. TenOffice played the saved copies and
+  passed 1,944 combinations of slide order and visibility with forward, backward and timed navigation.
 - [x] Links in text, on shapes and on what is behind the slide, to slides, custom shows and the outside; action buttons; what the pointer does by passing over
 - [x] Steps of shapes that are clicked themselves, again and again
 - [x] Black and white screens, pausing with films and sounds standing still
@@ -100,8 +115,8 @@ three (on one or two slides of each), and 130 ms in `transition_no_orientation.p
 - [x] The same beside a show, on a slide in an editor (`playingBeside`, `withFilms`): one film or sound by itself, with a place to go to and from
 - [x] In real browsers: `./dev light node test/media.browser.ts` plays a click, a start by itself, a cut, fades, a volume, a bookmark, loops, and a sound over two slides in
   Chromium, Firefox and WebKit, and looks at the pixels of the films and the state of the players
-- [~] On a server with a load of 77 Firefox missed two moments of that test (a film that stood had one more picture under way, for which the test now waits; an end 0.3 s late); with less to do it
-  passed them all. To be run again when the server is quiet
+- [x] The loop check waits for the first frame of the current clip, since Firefox can still show the previous one
+  while seeking. Passed 30 successive Firefox trials and the full media test in all three browsers on 2026-12-26.
 - [x] How an application does that is in `test/app/show.ts`: it rehearses as soon as nothing moves any more (`isSettled`)
 - [x] For whoever speaks: the present slide, what the next click brings, the notes, the time, how many slides and steps there are (`progressOf`), a spot of light to point with (`point`)
 - [x] A second window needs nothing but the state, which is plain data: `test/show.browser.ts` has two that follow each other, through steps, black screens and pointing

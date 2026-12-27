@@ -4,6 +4,7 @@
 const MS = 86_400_000;
 const EPOCH_1900 = Date.UTC(1899, 11, 30) / MS, EPOCH_1904 = Date.UTC(1904, 0, 1) / MS;
 export const LAST_DATE = 2_958_465;        // 31 December 9999
+export const offsetOf = (date1904: boolean): number => date1904 ? EPOCH_1904 - EPOCH_1900 : 0;
 
 export interface DateParts {
   readonly year: number;

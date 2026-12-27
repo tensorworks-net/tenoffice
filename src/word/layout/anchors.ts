@@ -77,12 +77,12 @@ export interface Positions {
 }
 
 // `margin`: what is kept free around it, where that is what is aligned: in Writer its margins, in Word how far its line, its effects
-// and its turn reach beyond it (word-floats.docx F38).
+// and its turn reach beyond it (word-floats.docx F38). `mayLeave`: it goes off the paper with its text.
 export function placeAnchored({ x, y }: Positions, size: { readonly width: number; readonly height: number }, at: Surroundings,
-  margin?: InlineDrawing['margin']): Rect {
+  margin?: InlineDrawing['margin'], mayLeave = false): Rect {
   if (margin && (x?.align || y?.align)) {
     const { top, right: after, bottom: below, left: before } = margin, across = x?.align !== undefined && x.align !== 'center', high = y?.align !== undefined && y.align !== 'center';
-    const box = placeAnchored({ ...(x && { x }), ...(y && { y }) }, { width: size.width + (across ? before + after : 0), height: size.height + (high ? top + below : 0) }, at);
+    const box = placeAnchored({ ...(x && { x }), ...(y && { y }) }, { width: size.width + (across ? before + after : 0), height: size.height + (high ? top + below : 0) }, at, undefined, mayLeave);
     return { x: box.x + (across ? before : 0), y: box.y + (high ? top : 0), width: size.width, height: size.height };
   }
   const left = along(x, HORIZONTAL[x?.relativeTo ?? 'column'](at), size.width, at.mirrored);
@@ -93,8 +93,8 @@ export function placeAnchored({ x, y }: Positions, size: { readonly width: numbe
       : at.paragraph.y), ...size,
   };
   let top = along(y, y?.relativeTo === 'page' && isBookSide(y) ? betweenHeaders(at) : VERTICAL[y?.relativeTo ?? 'paragraph'](at), size.height, at.mirrored);
-  // What goes with the text is pushed up rather than off the paper. How high a cell will be is not known.
-  if (followsText(y) && at.page.height) top = Math.max(Math.min(top, bottom(at.page) - size.height), Math.min(top, at.page.y));
+  // What goes with the text is pushed up rather than off the paper, except for what no text goes around in Word. How high a cell will be is not known.
+  if (followsText(y) && at.page.height && !mayLeave) top = Math.max(Math.min(top, bottom(at.page) - size.height), Math.min(top, at.page.y));
   return { x: left, y: top, width: size.width, height: size.height };
 }
 

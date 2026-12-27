@@ -40,8 +40,8 @@ test('a histogram with the line of a pareto chart, which names its owner', () =>
 
 test('only numbers are among the values: PowerPoint does not open it otherwise', () => {
   const { chart, media } = same(space('<cx:series layoutId="funnel" uniqueId="{1}"><cx:dataId val="0"/></cx:series>', AXES)), [one] = chart.series;
-  const again = written({ chart: { ...chart, series: [{ ...one!, values: { values: [3, 'word', '#N/A', '', null, 4] } }] }, media }).chart;
-  expect(again.series[0]!.values!.values).toEqual([3, 0, null, 0, null, 4]);
+  const again = written({ chart: { ...chart, series: [{ ...one!, values: { values: [3, 'word', '#N/A', '', null, 4, '#Sales'] } }] }, media }).chart;
+  expect(again.series[0]!.values!.values).toEqual([3, 0, null, 0, null, 4, 0]);
 });
 
 test('the words of a title may be only in the text that says how it looks', () => {

@@ -1,6 +1,6 @@
 // Writes a WordprocessingML file, the way Word itself would name and arrange its parts.
 import * as charts from '../../core/chart/chartml/part.ts';
-import { writeKeptParts } from '../../core/document/kept.ts';
+import { separateKeptParts, writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import { forPart } from '../../core/drawing/ooxml/context.ts';
 import { writeTheme } from '../../core/drawing/ooxml/theme.ts';
@@ -16,7 +16,7 @@ import { writeContext, type WriteContext } from './context.ts';
 import { writeFonts } from './fonts.ts';
 import { commentNumbers, commentsAt, firstNote, writeComments, writeNotes } from './notes.ts';
 import { writeNumbering } from './numbering.ts';
-import { addPart, MAIN, PARTS, setPart, STORY_TYPES, type PartKind } from './parts.ts';
+import { addPart, isFixedPart, MAIN, PARTS, setPart, STORY_TYPES, type PartKind } from './parts.ts';
 import { writeSection } from './section.ts';
 import { writeSettings } from './settings.ts';
 import { writeSources } from './sources.ts';
@@ -36,9 +36,10 @@ const MACROS = /vbaProject|vbaData|\.macroEnabled|keyMapCustomizations|attachedT
 export function writePackage(given: WordDocument, { type, macros, diagram }: Target): Package {
   const document = spreadNotes(withPlainLevels(given)), file = new Package();
   const parts = document.kept?.format === 'docx' ? Object.fromEntries(Object.entries(document.kept.parts).filter(([, part]) => macros || !MACROS.test(part.type))) : {};
-  const context = writeContext(file, MAIN, document, new Set(Object.keys(parts)), { charts, ...(diagram && { diagram }) });
+  const kept = separateKeptParts(parts, isFixedPart);
+  const context = writeContext(file, MAIN, document, kept.place, { charts, ...(diagram && { diagram }) });
   file.relate('', 'officeDocument', MAIN);
-  writeKeptParts(parts, file, context.place);
+  writeKeptParts(kept.parts, file, context.place, (source) => source === MAIN ? MAIN : context.place(source));
   if (document.bibliography) writeSources(document.bibliography, file);
 
   // The text first, for that is what the other parts are about. Notes are taken in as they are met.

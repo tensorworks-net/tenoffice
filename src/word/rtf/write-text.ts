@@ -267,9 +267,14 @@ export class TextWriter {
   // ---- what is beside the text ----
 
   #note({ type, content, mark }: Note, look: string): void {
-    this.out.add(`{${mark === undefined ? `${look}\\chftn` : lead(look) + escapeRtf(mark)}{\\footnote${type === 'endnote' ? '\\ftnalt' : ''} `);
+    // Word takes the preceding letter as the mark if none is written. An empty custom
+    // mark needs a character of its own, so give it a zero-width word joiner.
+    if (mark === '') mark = '\u2060';
+    // Word puts the note after the first character of a custom mark, as in "[{\footnote …}1]".
+    const split = mark && /^\S{2,10}(?<![.,:;])$/.test(mark) ? /^./u.exec(mark)![0].length : mark?.length;
+    this.out.add(`{${mark === undefined ? `${look}\\chftn` : lead(look) + escapeRtf(mark.slice(0, split))}{\\footnote${type === 'endnote' ? '\\ftnalt' : ''} `);
     this.apart(() => this.text(content, { end: endOf(content) }));
-    this.out.add('}}');
+    this.out.add(`}${escapeRtf(mark?.slice(split) ?? '')}}`);
   }
 
   // Markers take up no room, and most of them have no looks.

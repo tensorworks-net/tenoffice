@@ -13,8 +13,9 @@ import { shortName, withShortName } from '../bookmark-names.ts';
 import { drawingsIn, embedsIn } from '../walk.ts';
 import { REVISION_KINDS, writeCharacter } from './character.ts';
 import { restoreRaw, type WriteContext } from './context.ts';
-import { writeControl } from './controls.ts';
+import { isControl, writeControl } from './controls.ts';
 import { writeWordDrawing } from './drawings.ts';
+import { lastContent } from './flow.ts';
 import { writeForm } from './forms.ts';
 import { writeParagraphProps } from './paragraph.ts';
 import { revisionAttributes, toHalfPoints } from './values.ts';
@@ -77,8 +78,9 @@ export class TextWriter {
 
   // A whole text, which has to end with a paragraph.
   text({ blocks }: RichText): XmlElement[] {
-    const written = this.#blocks(blocks);
-    return blocks.findLast((block) => block.type !== 'controlEnd')?.type === 'paragraph' ? written : [...written, xml('w:p')];
+    const written = this.#blocks(blocks), last = written.at(-1)?.name;
+    if (last === 'w:p' || (last && isControl(last) && isParagraph(blocks[lastContent(blocks)]))) return written;
+    return [...written, xml('w:p')];
   }
 
   #textBox(text: RichText): XmlElement {

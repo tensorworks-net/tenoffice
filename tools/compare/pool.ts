@@ -22,12 +22,16 @@ export interface PoolOptions {
 // What a task gives, or as text what became of its process.
 type Answer = string | object;
 
-export async function runTasks(tasks: readonly Task[], { jobs, timeout }: PoolOptions, done: (task: Task, answer: Answer) => void): Promise<void> {
+export function runTasks(tasks: readonly Task[], options: PoolOptions, done: (task: Task, answer: Answer) => void): Promise<void> {
+  return runInPool(join(import.meta.dirname, 'worker.ts'), tasks, options, done);
+}
+
+export async function runInPool<T extends object>(file: string, tasks: readonly T[], { jobs, timeout }: PoolOptions, done: (task: T, answer: Answer) => void): Promise<void> {
   const waiting = tasks.values();
   await Promise.all(Array.from({ length: Math.min(jobs, tasks.length) }, async () => {
     let worker: Worker | undefined;
     for (const task of waiting) {
-      worker ??= await startWorker().catch(afterChange);
+      worker ??= await startWorker(file).catch(() => afterChange(file));
       const { answer, alive } = await worker.ask(task, timeout);
       if (!alive) worker = undefined;
       done(task, answer);
@@ -37,18 +41,18 @@ export async function runTasks(tasks: readonly Task[], { jobs, timeout }: PoolOp
 }
 
 // A worker reads the sources as they are now, which may be in the middle of somebody's change.
-async function afterChange(): Promise<Worker> {
+async function afterChange(file: string): Promise<Worker> {
   await new Promise((resolve) => { setTimeout(resolve, 60_000); });
-  return startWorker();
+  return startWorker(file);
 }
 
 interface Worker {
   readonly child: ChildProcess;
-  ask(task: Task, timeout: number): Promise<{ readonly answer: Answer; readonly alive: boolean }>;
+  ask(task: object, timeout: number): Promise<{ readonly answer: Answer; readonly alive: boolean }>;
 }
 
-async function startWorker(): Promise<Worker> {
-  const child = fork(join(import.meta.dirname, 'worker.ts'), {
+async function startWorker(file: string): Promise<Worker> {
+  const child = fork(file, {
     execArgv: ['--max-old-space-size=1024', '--disable-warning=ExperimentalWarning'], stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
   });
   let said = '';

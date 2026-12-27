@@ -86,6 +86,15 @@ test('the same paragraph twice gets two numbers', () => {
   expect(numbers([same, same], { a: { definition: 'legal' } })).toEqual(['1.', '2.']);
 });
 
+test('the covered cells of a vertical merge do not advance the list in the visible cells', () => {
+  const row = (merge: 'start' | 'continue') => ({ props: {}, cells: [{ props: { merge }, content: richText([at('a', 0)]) }] });
+  const table: Block & Table = { type: 'table', block: true, props: {}, columns: [100], rows: [row('start'), row('continue'), row('continue'), row('start'), row('continue')] };
+  const document = createDocument([table, at('a', 0)], { listDefinitions: DEFINITIONS, lists: { a: { definition: 'legal' } } });
+  const { paragraphs, tables } = labelsOf(document, document.body);
+  expect(tables.get(0)!.map(([cell]) => cell?.paragraphs.get(0)?.text)).toEqual(['1.', undefined, undefined, '2.', undefined]);
+  expect(paragraphs.get(1)?.text).toBe('3.');
+});
+
 test('lists go on through tables, and are numbered again when the text changes', () => {
   const cell = (...blocks: Block[]) => ({ props: {}, content: richText(blocks) });
   const table: Block & Table = { type: 'table', block: true, props: {}, columns: [100, 100], rows: [{ props: {}, cells: [cell(at('a', 0)), cell(paragraph('x'))] }, { props: {}, cells: [cell(paragraph('x')), cell(at('a', 0))] }] };

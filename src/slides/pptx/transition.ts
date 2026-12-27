@@ -5,25 +5,32 @@ import type { Transition } from '../model.ts';
 import { readTarget, relateMedia, type ReadContext, type WriteContext } from '../../core/drawing/ooxml/context.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { attributeNames, flag, readAttributes, seconds, writeAttributes, type AttributeTable, type Codec } from './attributes.ts';
+import { allowedTime } from './allowed.ts';
 import { keepLeftover, merge } from './extra.ts';
 
-// Which attributes each takes: `dir` is a side (l r u d), a corner (lu ru ld rd), either, 'in' or 'out', 'horz' or 'vert'.
-const KINDS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+// PowerPoint rejects the whole file if an option has a value meant for another kind of transition. ECMA-376 §19.5
+// and MS-PPTX §2.3, §2.4, §2.6. For example, six different sets of values go by the name 'dir'.
+type Options = Readonly<Record<string, readonly string[] | ((value: string) => boolean)>>;
+const FLAG = ['0', '1', 'true', 'false'], AXIS = { dir: ['horz', 'vert'] }, IN_OUT = { dir: ['in', 'out'] }, LEFT_RIGHT = { dir: ['l', 'r'] };
+const SIDE = { dir: ['l', 'r', 'u', 'd'] }, CORNER = { dir: ['lu', 'ru', 'ld', 'rd'] }, EIGHT = { dir: [...SIDE.dir, ...CORNER.dir] };
+const WHEEL = { spokes: (value: string) => /^\d+$/.test(value) && Number(value) < 2 ** 32 }, INVERT = { invX: FLAG, invY: FLAG };
+const KINDS: Readonly<Record<string, Readonly<Record<string, Options>>>> = {
   p: {
-    blinds: ['dir'], checker: ['dir'], circle: [], comb: ['dir'], cover: ['dir'], cut: ['thruBlk'], diamond: [], dissolve: [], fade: ['thruBlk'],
-    newsflash: [], plus: [], pull: ['dir'], push: ['dir'], random: [], randomBar: ['dir'], split: ['orient', 'dir'], strips: ['dir'], wedge: [],
-    wheel: ['spokes'], wipe: ['dir'], zoom: ['dir'],
+    blinds: AXIS, checker: AXIS, circle: {}, comb: AXIS, cover: EIGHT, cut: { thruBlk: FLAG }, diamond: {}, dissolve: {}, fade: { thruBlk: FLAG },
+    newsflash: {}, plus: {}, pull: EIGHT, push: SIDE, random: {}, randomBar: AXIS, split: { orient: AXIS.dir, ...IN_OUT }, strips: CORNER, wedge: {},
+    wheel: WHEEL, wipe: SIDE, zoom: IN_OUT,
   },
   p14: {
-    conveyor: ['dir'], doors: ['dir'], ferris: ['dir'], flash: [], flip: ['dir'], flythrough: ['dir', 'hasBounce'], gallery: ['dir'], glitter: ['dir', 'pattern'],
-    honeycomb: [], pan: ['dir'], prism: ['dir', 'isContent', 'isInverted'], reveal: ['thruBlk', 'dir'], ripple: ['dir'], shred: ['pattern', 'dir'],
-    switch: ['dir'], vortex: ['dir'], warp: ['dir'], wheelReverse: ['spokes'], window: ['dir'],
+    conveyor: LEFT_RIGHT, doors: AXIS, ferris: LEFT_RIGHT, flash: {}, flip: LEFT_RIGHT, flythrough: { ...IN_OUT, hasBounce: FLAG }, gallery: LEFT_RIGHT,
+    glitter: { ...SIDE, pattern: ['diamond', 'hexagon'] }, honeycomb: {}, pan: SIDE, prism: { ...SIDE, isContent: FLAG, isInverted: FLAG },
+    reveal: { thruBlk: FLAG, ...LEFT_RIGHT }, ripple: { dir: [...CORNER.dir, 'center'] }, shred: { pattern: ['strip', 'rectangle'], ...IN_OUT },
+    switch: LEFT_RIGHT, vortex: SIDE, warp: IN_OUT, wheelReverse: WHEEL, window: AXIS,
   },
   p15: { // all <p15:prstTrans prst="…">
-    airplane: ['invX'], crush: [], curtains: [], drape: ['invX'], fallOver: ['invX'], fracture: [], origami: ['invX'], pageCurlDouble: ['invX'],
-    pageCurlSingle: ['invX'], peelOff: ['invX'], prestige: [], wind: ['invX'],
+    airplane: INVERT, crush: INVERT, curtains: INVERT, drape: INVERT, fallOver: INVERT, fracture: INVERT, origami: INVERT, pageCurlDouble: INVERT,
+    pageCurlSingle: INVERT, peelOff: INVERT, prestige: INVERT, wind: INVERT,
   },
-  p159: { morph: ['option'] },
+  p159: { morph: { option: ['byObject', 'byWord', 'byChar'] } },
 };
 const PREFIX: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(KINDS).flatMap(([prefix, kinds]) => Object.keys(kinds).map((kind) => [kind, prefix])));
 
@@ -44,27 +51,32 @@ export function readTransition(element: XmlElement, context: ReadContext): Trans
     type: prst ?? kind?.name.slice(kind.name.indexOf(':') + 1) ?? 'none',
     ...(Object.keys(options).length > 0 && { options }),
     ...readAttributes(element.attributes, ATTRIBUTES),
-    ...(media !== undefined && { sound: { media, ...(name && { name }), ...(start?.attributes['loop'] === '1' && { loop: true }) } }),
+    ...(media !== undefined && { sound: { media, ...(name && { name }), ...(flag.read(start?.attributes['loop'] ?? '') && { loop: true }) } }),
     ...(child(element, 'p:sndAc', 'p:endSnd') && { sound: 'stop' as const }),
     ...extra,
   };
 }
 
-export function writeTransition(transition: Transition, context: WriteContext): XmlElement {
-  const { type, options, sound, duration } = transition;
+export function writeTransition(transition: Transition, context: WriteContext, warn?: (message: string) => void): XmlElement {
+  const { type, options, sound, duration, after } = transition;
   const prefix = entryOf(PREFIX, type) ?? 'p';
   const known = entryOf(entryOf(KINDS, prefix)!, type);
-  const allowed = Object.fromEntries(Object.entries(options ?? {}).filter(([name]) => known?.includes(name) || (prefix === 'p15' && name === 'invY')));
+  const allowed = Object.fromEntries(Object.entries(options ?? {}).filter(([name, value]) => {
+    const choices = entryOf(known, name);
+    if (typeof choices === 'function' ? choices(value) : choices?.includes(value)) return true;
+    warn?.(`The option ${name} of the ${type} transition is left out`);
+    return false;
+  }));
   const kind = known && (prefix === 'p15' ? xml('p15:prstTrans', { prst: type, ...allowed }) : xml(`${prefix}:${type}`, { ...entryOf(NEEDED, type), ...allowed }));
   const sounds = sound && xml('p:sndAc', null, sound === 'stop'
     ? xml('p:endSnd')
     : xml('p:stSnd', { loop: sound.loop || undefined }, xml('p:snd', { 'r:embed': relateMedia(sound.media, context, 'audio'), name: sound.name })));
 
-  const { duration: _, ...plain } = transition;
+  const { duration: _, ...plain } = { ...transition, ...(after !== undefined && { after: allowedTime(after, warn) }) };
   const element = (content: XmlElement | undefined, attributes: Transition) =>
     merge(xml('p:transition', writeAttributes(attributes, ATTRIBUTES), content, sounds), transition.extra, context);
   if (prefix === 'p' && duration === undefined) return element(kind, plain);
   return xml('mc:AlternateContent', null,
-    xml('mc:Choice', { Requires: prefix === 'p' ? 'p14' : prefix }, element(kind, transition)),
+    xml('mc:Choice', { Requires: prefix === 'p' ? 'p14' : prefix }, element(kind, { ...plain, ...(duration !== undefined && { duration: allowedTime(duration, warn) }) })),
     xml('mc:Fallback', null, element(prefix === 'p' ? kind : xml('p:fade'), plain)));
 }

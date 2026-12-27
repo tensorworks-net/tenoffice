@@ -134,7 +134,7 @@ export function visibleParts({ panes, geometry, zoom }: SheetWindow, range: Cell
     const bottom = top + whole.height * zoom, { rect } = pane;
     const x = Math.max(left, rect.x), y = Math.max(top, rect.y), endX = Math.min(right, rect.x + rect.width);
     const endY = Math.min(bottom, rect.y + rect.height);
-    if (endX < x || endY < y || (endX === x && whole.width) || (endY === y && whole.height)) return [];
+    if (endX <= x || endY <= y) return [];
     const near = 0.01;
     const edges = {
       left: left >= rect.x - near, right: right <= rect.x + rect.width + near, top: top >= rect.y - near, bottom: bottom <= rect.y + rect.height + near,

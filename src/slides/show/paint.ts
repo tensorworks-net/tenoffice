@@ -84,7 +84,7 @@ export function* rehearse(presentation: Presentation, state: ShowState, environm
     // A canvas keeps a thing that it sees again. By these moments all have been seen, those too that come late or go early.
     if (seconds > 0) for (const share of [0.3, 0.31, 0.6, 0.61, 0.95, 0.96]) yield paintShow(presentation, after, from + Math.min(seconds, LONG) * share, environment);
   };
-  const isNew = after.slide !== state.slide, begins = isNew ? arrivalOf(presentation, after, slide) : now;
+  const isNew = after.seed !== state.seed, begins = isNew ? arrivalOf(presentation, after, slide) : now;
   if (isNew) {
     const scene = paintNow(presentation, slide, after, begins, environment);
     for (const item of scene) yield [item];

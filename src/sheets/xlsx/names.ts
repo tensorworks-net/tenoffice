@@ -2,6 +2,8 @@
 import type { Sheet } from '../model.ts';
 
 export const WORKBOOK = '/xl/workbook.xml';
+// In kept references only, when the model's name for a part is also the path of an unrelated part in the file.
+export const MODEL_PREFIX = 'workbook:';
 
 const OPEN = 'application/vnd.openxmlformats-officedocument.spreadsheetml.', EXCEL = 'application/vnd.ms-excel.';
 export const TYPES = {

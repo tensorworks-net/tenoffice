@@ -208,15 +208,17 @@ class FormulaWriter {
   }
 
   #call(node: CallNode & Spaces, wanted: TokenClass, array: boolean): void {
-    if (node.name === undefined) throw new CannotWrite('A function that is the result of another');
-    const out = this.#out, info = this.#targets.number(node.name.toUpperCase()), { args } = node;
+    const lost = node.callee?.type === 'error' && node.callee.value === '#REF!';
+    if (node.name === undefined && !lost) throw new CannotWrite('A function that is the result of another');
+    const out = this.#out, name = node.name ?? '#REF!', info = this.#targets.number(name.toUpperCase()), { args } = node;
     const last = args.at(-1);
     if (!info || args.length < info.min || args.length > info.max) { // a name, given to a function that calls it
       // Some have a number in another version of the format; the table with the numbers knows what they take.
-      const plain = node.name.toUpperCase().replace(PREFIXES, ''), known = isNewer(plain) ? undefined : functionByName(plain);
+      const plain = name.toUpperCase().replace(PREFIXES, ''), known = isNewer(plain) ? undefined : functionByName(plain);
       const numbered = known && known.number < COMMAND ? known : undefined;
       const kind = given(numbered ? resultClass(plain) : newerResult(plain), wanted, array);
-      this.#name(this.#targets.addIn(`${node.prefix ?? ''}${node.name}`), 'R');
+      if (lost) this.#error('#REF!', undefined, 'R');
+      else this.#name(this.#targets.addIn(`${node.prefix ?? ''}${name}`), 'R');
       args.forEach((arg, i) => {
         const type = numbered ? argumentClass(numbered, i) : newerArgument(plain, i);
         this.#argument(arg, type, type === 'A' || array || kind === 'A', arrayClass(plain, i));

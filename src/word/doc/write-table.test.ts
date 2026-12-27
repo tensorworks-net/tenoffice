@@ -23,6 +23,13 @@ it('writes tables with merged cells, borders, shading and padding', () => {
   expect(made.rows[0]!.cells[1]!.props).toMatchObject({ verticalAlign: 'center' });
   expect(made.rows[1]!.cells[0]!.props).toMatchObject({ margins: { start: 10 } });
 });
+it('keeps cells beyond the binary row limit in order on the next rows', () => {
+  const cells = Array.from({ length: 127 }, (_, i) => cell(String(i)));
+  const source = table([cells, [cell('last')]], { columns: Array<number>(63).fill(6) });
+  const { rows } = tableOf(trip([source, 'after']));
+  expect(rows.map(({ cells }) => cells.length)).toEqual([63, 63, 1, 1]);
+  expect(rows.flatMap(({ cells }) => cells.flatMap(({ content }) => words(content)))).toEqual([...cells.map((_, i) => String(i)), 'last']);
+});
 it('writes tables that have a style twice, for programs that know them and for others', () => {
   const style = { type: 'table', name: 'Dark', custom: true, table: { borders: { top: { style: 'single', width: 1 } } }, conditions: { firstRow: { cell: { shading: { fill: { rgb: '123456' } } } } } };
   const cell = (props: object): { props: object; content: RichText } => ({ props, content: text(paragraph('a')) }), row = { props: {}, cells: [cell({ width: 50, merge: 'start', verticalAlign: 'center' }), cell({ width: 70, noWrap: true })] };

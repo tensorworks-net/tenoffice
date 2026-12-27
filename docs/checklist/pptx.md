@@ -13,6 +13,18 @@ that name every slide once), and leaves out what the original had already. Of 1,
 refused when they were read, none crashed, and 996 have no complaint. The one that is left has a link that its original
 has too, which is encrypted, so that the checker cannot see that. No version of PowerPoint has opened them.
 
+On 2026-12-27 PowerPoint 2021 (16.0 build 20326) opened 203 of 203 generated PPT and PPTX test files, up from 158.
+These included deliberately invalid settings. We checked show selections, link destinations and replies through PowerPoint's
+object model. The test checks opening the files and these properties. It does not check playback of each transition.
+An additional 121 generated files tested boundary values of timers, first slide numbers, ranges and wheel transitions.
+PowerPoint 2021 opened 97 before the corrections and all 121 afterwards.
+Another 59 generated three-slide decks tested section membership, repeated IDs, notes sizes and guide positions.
+PowerPoint opened 32 initially, one with a missing slide. After the fixes it opened all 59, saved copies and reopened
+the copies with the text of all three slides in order.
+
+PowerPoint 2021 also opened, saved and reopened five generated presentations with alternate part paths and their five
+TenOffice copies. The slide names, notes theme colors and custom XML payloads matched before and after saving.
+
 ## Files
 
 - [x] pptx, pptm, potx, potm, ppsx, ppsm: read and written, and one saved as another. They differ in the type of the main part
@@ -21,6 +33,8 @@ has too, which is encrypted, so that the checker cannot see that. No version of 
 - [x] Damaged files give what can be read: parts that are missing or no XML, layouts and masters that are not there, ids that occur twice
 - [x] Parts are named and numbered as PowerPoint does; ids of slides, masters and shapes stay
 - [x] Embedded fonts, custom XML, tags, printer settings, web extensions and other parts we do not know are kept, with what refers to them
+- [x] Custom XML can use the usual path of the presentation, a slide or a theme. Saving moves it to a free name in the
+  same folder and updates its relationships. Theme files in different folders can have the same filename.
 - [-] Digital signatures: they do not outlive a change, and are left out
 
 ## The presentation (`read.ts`, `write.ts`, `settings.ts`)
@@ -29,6 +43,8 @@ has too, which is encrypted, so that the checker cannot see that. No version of 
 - [x] Masters, layouts with their kinds, notes master, handout master, a theme for each; themes and color maps of a slide's own
 - [x] Text styles of masters and of the presentation; table styles, and which one new tables get
 - [x] Sections; custom shows; guides of slides, layouts, masters and notes
+- [x] Sections get distinct GUIDs. Custom shows get distinct names and unsigned numbers. Links and the selection follow the
+  new numbers. PowerPoint refuses the file if either points to a deleted show, so those references are omitted with a warning.
 - [x] Settings of the show: presenter, window, kiosk, loop, which slides, pen color, narration, animation, timings
 - [x] Settings of printing: what, how many slides to a page, in color or gray, hidden ones, frames
 - [~] Settings of the view, of the browser, recent colors: kept as they are, not modeled. The list of slides unfolded in the outline is left out
@@ -59,6 +75,8 @@ Five decks in `examples/slides`, made with the public functions alone, are check
 
 - [x] All 21 of 2007, with their options; speed, on click, after some time, sounds that loop and stop
 - [x] Those of 2010 (`p14`), 2013 (`p15:prstTrans`) and morph (`p159`), written with a fade for older versions; durations in milliseconds
+- [x] Invalid options are omitted individually with warnings. PowerPoint rejected four of 73 generated transition files
+  before this change, including a morph with an invalid option and a valid fade fallback. It opened all 73 afterwards.
 - [~] Kinds that come after those: read by name, written as none
 
 ## Animations (`timing.ts`)
@@ -76,6 +94,11 @@ Five decks in `examples/slides`, made with the public functions alone, are check
 - [x] The older kind, with numbered authors, places and replies (`p15:threadingInfo`)
 - [x] The present kind (`p188`): threads, resolved ones, what they are about: a shape, some of its text, the slide
 - [x] Authors with accounts, both kinds of lists. Each comment is written as the kind it came as
+- [x] Numbered comments precede their replies even when imported in reverse order. Authors, comments and parent references
+  use the same replacement numbers or GUIDs. Dates without times get midnight. Modern comments and replies require a
+  timestamp, so a missing or invalid date becomes 1970-01-01 with a warning. Older comments can omit it.
+- [x] Replies to replies are attached to the original thread. A missing parent or a cycle starts a separate thread.
+  The writer warns when changing these links and retains all messages.
 - [~] Reactions, tasks and history of present comments: kept, not modeled
 
 ## What PowerPoint would ask to repair (`allowed.ts`, `../timing.ts`)
@@ -84,6 +107,11 @@ A presentation may hold what a file of PowerPoint may not. It is put right when 
 
 - [x] A master and an empty layout where there is none, and every slide with a layout
 - [x] Slides from one to 56 inches wide and high
+- [x] If slide IDs repeat, the first keeps incoming links and the others get new IDs, with a warning. Sections list
+  every slide once in presentation order. Each layout belongs to one master and gets a number distinct from its master's.
+- [x] Guide positions fit a signed 32-bit number in eighths of a point. Notes dimensions fit a signed 32-bit length
+  in EMUs after rounding to eighths of a point. PowerPoint 2021 can otherwise open a file but save an unreadable copy
+  with a notes page of size zero.
 - [x] One title on a slide: further ones become text boxes that look the same. No file that PowerPoint saved has two
 - [x] Animations of shapes that are not there, and such without a target, are left out
 - [x] Ids of table styles are GUIDs; sizes of bullets from 25 to 400 %; objects without data or link are written as their pictures

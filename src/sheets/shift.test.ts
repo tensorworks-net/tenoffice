@@ -79,6 +79,39 @@ test('cells cut and pasted are followed, pasted over are lost', () => {
   expect(shifted('SUM(S!A1:A9)', { move: parseRange('A9')!, to: { row: 11, column: 0 } })).toBe('SUM(S!A1:A12)');
 });
 
+test.each([
+  ['B6:B7', 'B3', 'B2:B7', 'B2:B5'],
+  ['B2:B3', 'B5', '$B$2:$B$7', '$B$4:$B$7'],
+  ['F2:G2', 'C2', 'B2:G2', 'B2:E2'],
+  ['B6:B7', 'B3', 'B2:B6', 'B2:B3'],
+  ['B6:B7', 'B3', 'B4:B7', 'B3:B5'],
+  ['B6:B7', 'B3', 'B4:B8', 'B5:B8'],
+  ['B6:B7', 'B3', 'B2:C7', 'B2:C7'],
+  ['B5:B7', 'B4', 'B4:B6', 'B4:B5'],
+  ['B1', 'B3', 'B1:B1048576', 'B1:B1048576'],
+  ['D2:D4', 'B3', 'B4:B8', 'B6:B8'],
+  ['D2:D4', 'B3', 'B3:D3', 'B4:B4'],
+  ['C5:D6', 'B2', 'C2:C5', 'B2:B2'],
+  ['D2:E4', 'C1', 'D2:F2', 'D2:F2'],
+  ['B2:C3', 'C4', 'C3:D4', 'D5:D5'],
+  ['A1:B3', 'C3', 'B3:C4', 'D4:D5'],
+  ['C5:E5', 'A3', 'B3:C5', 'A3:B3'],
+  ['B3:E4', 'C1', 'C2:F4', 'D3:F4'],
+  ['F2:F5', 'C3', 'C3:F6', 'C4:F6'],
+  ['B2:D4', 'D4', 'D1:E5', 'D1:E3'],
+])('cutting %s to %s in a formula referring to %s leaves %s', (from, to, before, after) => {
+  const edit: SheetEdit = { move: parseRange(from)!, to: parseCell(to)! };
+  expect(shifted(`SUM(S!${before})`, edit)).toBe(`SUM(S!${after})`);
+});
+
+test('moving rows 6 and 7 before row 3 keeps the sum over rows 2 through 7', () => {
+  let book = workbook([sheet('Other', { A1: 'SUM(S!B2:B7)' }), sheet('S')]);
+  book = edited(book, { insert: 'rows', at: 2, count: 2 });
+  book = edited(book, { move: parseRange('8:9')!, to: { row: 2, column: 0 } });
+  book = edited(book, { delete: 'rows', at: 7, count: 2 });
+  expect(formulaAt(book, 'A1')).toBe('SUM(S!B2:B7)');
+});
+
 test('a formula that moves to another sheet still means the cells of the first', () => {
   const book = edited(workbook([sheet('S', { B1: 'A5+B2+T!C1', B2: '1' }), sheet('T')]), {
     move: parseRange('B1:B2')!,
@@ -219,6 +252,19 @@ test('a filter that only some cells are pushed out of keeps its criteria where t
   const filter = { range: 'B2:C9', columns: { 0: { type: 'top' as const, count: 3 } } }, book = workbook([sheet('S', {}, { filter })]);
   expect(edited(book, { insert: 'columns', at: 0, count: 1, within: [1, 3] }).sheets[0]!.filter).toEqual(filter);
   expect(edited(book, { insert: 'columns', at: 0, count: 1, within: [1, 8] }).sheets[0]!.filter).toEqual({ ...filter, range: 'C2:D9' });
+});
+
+test('moving the last rows within a filtered list keeps the filter and sort over all the rows', () => {
+  const filter = {
+    range: 'B2:D9', columns: { 1: { type: 'top' as const, count: 3 } },
+    sort: { range: 'B3:D9', keys: [{ range: 'C3:C9', descending: true }] },
+  };
+  const book = workbook([sheet('S', {}, { filter })]);
+  const moved = (from: string, row: number) => edited(book, { move: parseRange(from)!, to: { row, column: 0 } }).sheets[0]!.filter;
+  expect(moved('8:9', 3)).toEqual(filter);
+  expect(moved('3:4', 7)).toEqual(filter);
+  expect(moved('8:9', 10)?.range).toBe('B2:D12');
+  expect(moved('2:9', 10)).toMatchObject({ range: 'B11:D18', sort: { range: 'B12:D18' } });
 });
 
 test('a table stays as it is when one of its cells is moved away', () => {

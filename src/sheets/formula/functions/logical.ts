@@ -90,7 +90,7 @@ export const functions: Functions = {
     return next(0);
   }),
   SWITCH: variadicAt([values], lazy, (at, subject, ...args) => {
-    const isSame = (one: Value, value: Value): boolean => (typeof one === typeof value || one === null || value === null) && compare(one, value) === 0;
+    const isSame = (one: Value, value: Value): boolean => compare(one ?? 0, value ?? 0) === 0;
     const next = (i: number): Result => {
       if (i + 1 >= args.length) return i < args.length ? given(args[i]!) : NA;
       const option = single(args[i]!(), at);

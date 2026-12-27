@@ -13,6 +13,7 @@ import { parseInput, type CellInput } from '../number/input.ts';
 import { localCode } from '../number/builtin.ts';
 import { separatorsOf } from '../number/locale.ts';
 import { intersection, rangeName, sameName } from '../refs.ts';
+import { meets } from './attached.ts';
 import { formatFor, readFormula, toLocal } from './formulas.ts';
 import { setLink } from './links.ts';
 import {
@@ -35,7 +36,7 @@ export function enterText(workbook: Workbook, selection: SheetSelection, text: s
   const { index, sheet, ranges, active: chosen } = selected(workbook, selection), active = cellAround(sheet, chosen);
   const { locale, calculation, all = false, array = false, tables = true } = options;
   const target = array ? ranges.slice(0, 1) : all ? seen(workbook, selection).ranges : [cellRange(active)];
-  if (cutsWhole(sheet, target)) return nothing(selection);
+  if (!target.length || cutsWhole(sheet, target)) return nothing(selection);
   // A number has more digits than can be seen, and rich text its formatting: left as they were, they stay.
   const old = sheet.grid.cell(active.row, active.column);
   const isKept = old?.formula === undefined && (typeof old?.value === 'number' || isRichText(old?.value));
@@ -45,13 +46,15 @@ export function enterText(workbook: Workbook, selection: SheetSelection, text: s
   if (input.formula !== undefined) input = { ...input, formula: readFormula(input.formula, workbook, locale) };
   const { formula } = input;
   if (array) {
-    if (formula === undefined || tablesOf(sheet).some(({ range }) => intersection(range, target[0]!))) return nothing(selection);
-    const { top, left } = target[0]!;
-    // The cells it fills say nothing of their own.
-    const cells = placesIn(sheet, target).map(([row, column]): CellChange => {
-      const content = row === top && column === left ? { formula, array: rangeName(target[0]!) } : {};
-      return [row, column, cellWith(sheet, row, column, content, formatOf(sheet, row, column))];
-    });
+    const area = target[0]!, { top, left } = area;
+    if (formula === undefined || tablesOf(sheet).some(({ range }) => intersection(range, area)) ||
+      sheet.merges?.some((merge) => meets(merge, area))) return nothing(selection);
+    // Only the first cell holds the formula, even if it is above the part of a whole column that was in use.
+    const content = { formula, array: rangeName(area) };
+    const cells: CellChange[] = [[top, left, cellWith(sheet, top, left, content, formatOf(sheet, top, left))]];
+    for (const [row, column] of sheet.grid.cells(area)) {
+      if (row !== top || column !== left) cells.push([row, column, cellWith(sheet, row, column, {}, formatOf(sheet, row, column))]);
+    }
     return { ops: putCells(index, sheet, cells), selection };
   }
   const suggested = formula === undefined ? input.number : formatFor(formula, codesOf(workbook, sheet));

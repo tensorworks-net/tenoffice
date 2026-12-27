@@ -14,10 +14,12 @@ export interface ShowState {
   readonly clicks: readonly ShowClick[];   // on it since then
   readonly from?: Left;                    // what it came from, for the transition
   readonly slides?: ShowSettings['slides']; // only these. Absent: all
+  readonly position?: number;             // index in a custom show, where the same slide can occur more than once
   readonly started: number;                // the show itself
   readonly seed: number;                   // for what is left to chance: another one for every slide that is gone to
   readonly viewed: readonly string[];      // the slides before, the last one last
-  readonly returns?: Pick<ShowState, 'slide' | 'slides'>; // where a custom show leads back to
+  readonly viewedPosition?: number;       // position of the last slide viewed, if it had one
+  readonly returns?: Pick<ShowState, 'slide' | 'slides' | 'position'>; // where a custom show leads back to
   readonly sounds?: readonly Sound[];      // of transitions, and from slides before, that go on
   readonly screen?: 'black' | 'white';     // instead of the slide, until something is pressed
   readonly paused?: number;                // since when time stands still
@@ -51,12 +53,14 @@ export function slidesOfShow({ slides, customShows = [], ...rest }: Presentation
 }
 
 // `delta` slides on from the present one, which need not be one of the show's.
-function beside(presentation: Presentation, state: ShowState, delta: 1 | -1): Slide | undefined {
-  const list = slidesOfShow(presentation, state.slides), at = list.findIndex(({ id }) => id === state.slide);
-  if (at >= 0) return list[at + delta];
-  if (state.slide === undefined) return delta < 0 ? list.at(-1) : undefined;
-  const all = presentation.slides, from = all.findIndex(({ id }) => id === state.slide), shown = new Set(list);
-  return delta > 0 ? all.slice(from + 1).find((slide) => shown.has(slide)) : all.slice(0, Math.max(0, from)).findLast((slide) => shown.has(slide));
+function beside(presentation: Presentation, { slide, position }: ShowState, list: readonly Slide[], delta: 1 | -1): number {
+  if (slide === undefined) return delta < 0 ? list.length - 1 : -1;
+  // An edit may have changed the order, and a direct link gives only a slide id.
+  const at = position !== undefined && list[position]?.id === slide ? position : list.findIndex(({ id }) => id === slide);
+  if (at >= 0) return at + delta;
+  const all = presentation.slides, from = all.findIndex(({ id }) => id === slide), shown = new Set(list);
+  const other = delta > 0 ? all.slice(from + 1).find((one) => shown.has(one)) : all.slice(0, Math.max(0, from)).findLast((one) => shown.has(one));
+  return other ? list.indexOf(other) : -1;
 }
 
 // ---- time ----
@@ -110,23 +114,27 @@ export function back(presentation: Presentation, state: ShowState, now: number):
   if (state.screen) return resume(state, now);
   const last = state.clicks.findLastIndex(({ shape }) => shape === undefined);
   if (last >= 0) return { ...state, clicks: state.clicks.toSpliced(last, 1) };
-  const before = beside(presentation, state, -1);
-  return before ? arrive(presentation, state, before.id, now, { atEnd: true }) : state;
+  const list = slidesOfShow(presentation, state.slides), position = beside(presentation, state, list, -1), before = list[position];
+  return before ? arrive(presentation, state, before.id, now, { atEnd: true, position }) : state;
 }
 
 export function goTo(presentation: Presentation, state: ShowState, to: ShowPlace | { readonly slide: string }, now: number): ShowState {
   if (typeof to === 'object') return presentation.slides.some(({ id }) => id === to.slide) ? arrive(presentation, state, to.slide, now) : state;
   const list = slidesOfShow(presentation, state.slides);
+  const at = (position: number): ShowState => arrive(presentation, state, list[position]?.id, now, { position });
   switch (to) {
-    case 'previous': { const slide = beside(presentation, state, -1); return slide ? arrive(presentation, state, slide.id, now) : state; }
-    case 'first': return arrive(presentation, state, list[0]?.id, now);
-    case 'last': return arrive(presentation, state, list.at(-1)?.id, now);
-    case 'viewed': { const slide = state.viewed.at(-1); return slide === undefined ? state : arrive(presentation, state, slide, now); }
+    case 'previous': { const before = beside(presentation, state, list, -1); return list[before] ? at(before) : state; }
+    case 'first': return at(0);
+    case 'last': return at(list.length - 1);
+    case 'viewed': { const slide = state.viewed.at(-1); return slide === undefined ? state : arrive(presentation, state, slide, now, { position: state.viewedPosition }); }
     case 'end': return arrive(presentation, state, undefined, now);
     case 'next': {
-      const slide = beside(presentation, state, 1);
-      if (slide) return arrive(presentation, state, slide.id, now);
-      if (state.returns) { const { returns, slides: _, ...rest } = state; return arrive(presentation, { ...rest, ...(returns.slides && { slides: returns.slides }) }, returns.slide, now); }
+      const after = beside(presentation, state, list, 1);
+      if (list[after]) return at(after);
+      if (state.returns) {
+        const { returns, slides: _, ...rest } = state;
+        return arrive(presentation, { ...rest, ...(returns.slides && { slides: returns.slides }) }, returns.slide, now, { position: returns.position });
+      }
       return arrive(presentation, state, presentation.show?.loop || presentation.show?.type === 'kiosk' ? list[0]?.id : undefined, now);
     }
   }
@@ -136,19 +144,23 @@ export function goTo(presentation: Presentation, state: ShowState, to: ShowPlace
 export function runCustomShow(presentation: Presentation, state: ShowState, id: string, now: number, comesBack = false): ShowState {
   const slides = { show: id }, [first] = presentation.customShows?.some((show) => show.id === id) ? slidesOfShow(presentation, slides) : [];
   if (!first) return state;
-  const { slide, slides: before, returns } = state;
-  return arrive(presentation, { ...state, slides, ...(comesBack ? { returns: { ...(slide !== undefined && { slide }), ...(before && { slides: before }) } } : returns && { returns }) }, first.id, now);
+  const { slide, position, slides: before } = state;
+  const returns = { ...(slide !== undefined && { slide }), ...(before && { slides: before }), ...(position !== undefined && { position }) };
+  return arrive(presentation, { ...state, slides, ...(comesBack && { returns }) }, first.id, now);
 }
 
 // On another slide, or behind the last one. Which slides are shown, since when and where they lead back to stays as it was,
 // all else begins anew, and what stood still goes on.
 function arrive(
-  presentation: Presentation, state: ShowState, slide: string | undefined, now: number, { atEnd = false, from = state.slide }: { readonly atEnd?: boolean; readonly from?: string | undefined } = {},
+  presentation: Presentation, state: ShowState, slide: string | undefined, now: number,
+  { atEnd = false, from = state.slide, position }: { readonly atEnd?: boolean; readonly from?: string; readonly position?: number | undefined } = {},
 ): ShowState {
   const { slide: before, slides, started, seed, viewed, returns, pointer } = state, to = presentation.slides.find(({ id }) => id === slide);
   const steps = atEnd ? stepsOfSlide(presentation, to) : [], sounds = soundsAfter(presentation, resume(state, now), to, now);
+  const remember = before !== undefined && before !== slide, viewedPosition = remember ? state.position : state.viewedPosition;
   return {
-    began: now, started, seed: seed + 1, clicks: steps.slice(1).map(() => ({ at: now - HOURS })), viewed: before === undefined || before === slide ? viewed : [...viewed.slice(-99), before],
+    began: now, started, seed: seed + 1, clicks: steps.slice(1).map(() => ({ at: now - HOURS })), viewed: remember ? [...viewed.slice(-99), before] : viewed,
+    ...(slide !== undefined && slides && 'show' in slides && position !== undefined && { position }), ...(viewedPosition !== undefined && { viewedPosition }),
     ...(slide !== undefined && { slide }), ...(slides && { slides }), ...(returns && { returns }), ...(sounds.length && { sounds }), ...(pointer && { pointer }),
     ...(from !== undefined && !atEnd && { from: { slide: from, step: stepOf(state) } }),
   };

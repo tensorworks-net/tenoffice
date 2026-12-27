@@ -7,7 +7,7 @@ import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import { WORD_DEFAULTS } from '../defaults.ts';
 import type { Table, WordDocument } from '../model.ts';
 import { MAIN } from './parts.ts';
-import { documentOf, fileOf, readPackage } from './testing.ts';
+import { documentOf, fileOf, readPackage, written } from './testing.ts';
 
 const p = (content: string, props = ''): string => `<w:p>${props && `<w:pPr>${props}</w:pPr>`}${content}</w:p>`;
 const r = (text: string, props = ''): string => `<w:r>${props && `<w:rPr>${props}</w:rPr>`}<w:t>${text}</w:t></w:r>`;
@@ -59,6 +59,23 @@ test('sections that are there twice are one, with the headers of the first', () 
 test('choices between rows and between cells', () => {
   const either = (known: string, other: string): string => `<mc:AlternateContent><mc:Choice Requires="w14">${known}</mc:Choice><mc:Fallback>${other}</mc:Fallback></mc:AlternateContent>`;
   expect(text(`<w:tbl>${either(`<w:tr>${cell('a')}</w:tr>`, `<w:tr>${cell('b')}</w:tr>`)}<w:tr>${either(cell('c'), cell('d'))}</w:tr></w:tbl>${p('')}`)).toBe('(a/c)|');
+});
+
+test('an oversized row is written in parts inside one content control', () => {
+  const cells = Array.from({ length: 64 }, (_, i) => cell(String(i))).join('');
+  const table = documentOf(`<w:tbl><w:sdt><w:sdtPr><w:alias w:val="All"/></w:sdtPr><w:sdtContent><w:tr>${cells}</w:tr></w:sdtContent></w:sdt></w:tbl>`);
+  const { rows } = readPackage(written(table)).body.blocks[0] as Table;
+  expect(rows.map(({ cells }) => cells.length)).toEqual([63, 1]);
+  expect(rows.map(({ props }) => props.controls)).toEqual([{ start: [expect.objectContaining({ alias: 'All' })] }, { end: 1 }]);
+  expect(said(rows[1]!.cells[0]!.content)).toBe('63');
+});
+
+test('a table inside a paragraph takes the preceding runs into its first cell', () => {
+  const table = '<w:tbl><w:tr>' + cell('inside') + cell('other') + '</w:tr></w:tbl>';
+  const nested = p(r('before') + '<w:r><w:br/></w:r>' + table);
+  expect(text('<w:tbl><w:tr><w:tc>' + nested + '</w:tc></w:tr></w:tbl>')).toBe('((before\vinside;other)|)|');
+  expect(text(p(r('before') + table) + p(r('after')))).toBe('(beforeinside;other)||after');
+  expect(text(p(r('before') + '<w:tbl/>' + r('after')))).toBe('beforeafter');
 });
 
 test('a document may begin with anything', () => {

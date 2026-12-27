@@ -2,14 +2,16 @@
 import { chain } from '../../core/document/op.ts';
 import { formatOf, internFormat, mergeFormat } from '../format.ts';
 import { toSerial } from '../formula/dates.ts';
-import { MAX_COLUMNS, type CellRange } from '../grid.ts';
+import { MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
 import { plainValue } from '../layout/environment.ts';
 import type { Cell, Workbook } from '../model.ts';
+import { contains, intersection, parseRange } from '../refs.ts';
+import { unmerge } from './attached.ts';
 import { cellFrom } from './enter.ts';
 import { hasMerges } from './merges.ts';
 import { regionOf } from './region.ts';
 import {
-  cellWith, cutsWhole, heightOf, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext,
+  cellWith, cutsWhole, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext,
   type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { fitsTables, hasArrays, movedLines } from './sort.ts';
@@ -70,9 +72,15 @@ export function textToColumns(workbook: Workbook, selection: SheetSelection, opt
     });
     widest = Math.max(widest, column - to.column);
   }
-  const area: CellRange = { top: to.row, left: to.column, bottom: to.row + heightOf(part) - 1, right: to.column + widest - 1 };
-  if (area.right >= MAX_COLUMNS || cutsWhole(sheet, [area])) return nothing(selection);
-  return withTables(workbook, index, { ops: putCells(index, sheet, cells), selection: select(index, area) });
+  const area: CellRange = { top: to.row, left: to.column, bottom: to.row + part.bottom - range!.top, right: to.column + widest - 1 };
+  if (!cells.length || area.bottom >= MAX_ROWS || area.right >= MAX_COLUMNS || cutsWhole(sheet, [area])) return nothing(selection);
+  // Excel refuses a partial merge but writes hidden fields into a complete one. Expose all the fields here.
+  for (const merge of sheet.merges ?? []) {
+    const whole = parseRange(merge);
+    if (whole && intersection(area, whole) && !contains(area, whole)) return nothing(selection);
+  }
+  const ops = [...unmerge(index, sheet, [area]), ...putCells(index, sheet, cells)];
+  return withTables(workbook, index, { ops, selection: select(index, area) });
 }
 
 function fieldCell(

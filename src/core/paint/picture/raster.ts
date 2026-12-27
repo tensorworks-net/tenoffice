@@ -7,7 +7,7 @@ import { type Canvas, contextOf, type NewCanvas, offscreen } from '../canvas/lay
 import { paintScene } from '../canvas.ts';
 import type { FontNames } from '../../fonts/css.ts';
 import type { Images } from '../images.ts';
-import type { Page } from '../scene.ts';
+import type { Page, Rect } from '../scene.ts';
 
 export interface RasterOptions {
   readonly type: 'png' | 'jpeg' | 'webp';
@@ -29,37 +29,41 @@ export async function rasterFile(page: Page, options: RasterOptions): Promise<Ui
   if (!createCanvas) throw new DocumentError('unsupported', 'There is no canvas to draw on: give createCanvas');
   const width = Math.max(1, Math.round(page.width * scale)), height = Math.max(1, Math.round(page.height * scale));
   if (width * height > MOST) throw new RangeError(`A picture of ${width} × ${height} pixels is too large`);
+  const size = { width, height }, drawing = { ...options, createCanvas };
   const isOne = width * height <= MOST_PIXELS && Math.max(width, height) <= LONGEST;
   if (isOne || type === 'webp') {
-    const canvas = drawn(page, { ...options, createCanvas }, width, height, 0, height), data = await encoded(canvas, `image/${type}`, quality);
+    const canvas = drawn(page, drawing, size, { x: 0, y: 0, ...size }), data = await encoded(canvas, `image/${type}`, quality);
     if (data) return withDensity(data, scale * 72);
     if (type === 'webp') throw new DocumentError('unsupported', 'WebP cannot be written here');
   }
-  const raster = pixels(page, { ...options, createCanvas }, width, height);
+  const raster = pixels(page, drawing, size);
   if (type === 'jpeg') return (await import('../../image/jpeg-writer.ts')).encodeJpeg(raster, { quality, density: scale * 72 });
   return withDensity(await (await import('../../image/png.ts')).encodePngInSlices(raster), scale * 72);
 }
 
 type Drawing = RasterOptions & { readonly createCanvas: NewCanvas };
 
-// So many rows of the picture.
-function drawn({ width, height, scene }: Page, { type, scale, paper = WHITE, images, fonts, createCanvas }: Drawing, across: number, down: number, top: number, rows: number): Canvas {
-  const canvas = createCanvas(across, rows), context = contextOf(canvas), color = paper || (type === 'jpeg' ? WHITE : undefined);
+// Any rectangle of the picture, in pixels.
+function drawn(page: Page, { type, scale, paper = WHITE, images, fonts, createCanvas }: Drawing, size: Pick<Rect, 'width' | 'height'>, { x, y, width, height }: Rect): Canvas {
+  const canvas = createCanvas(width, height), context = contextOf(canvas), color = paper || (type === 'jpeg' ? WHITE : undefined);
   if (color) {
     context.fillStyle = `rgba(${color.join(',')})`;
-    context.fillRect(0, 0, across, rows);
+    context.fillRect(0, 0, width, height);
   }
-  context.setTransform(across / width, 0, 0, down / height, 0, -top);
-  paintScene(context, scene, { images, fonts, createCanvas, crisp: scale >= SMALL });
+  context.setTransform(size.width / page.width, 0, 0, size.height / page.height, -x, -y);
+  paintScene(context, page.scene, { images, fonts, createCanvas, crisp: scale >= SMALL });
   return canvas;
 }
 
-function pixels(page: Page, options: Drawing, width: number, height: number): Raster {
-  const data = new Uint8Array(width * height * 4), rows = Math.min(LONGEST, Math.max(1, Math.floor(MOST_PIXELS / width)));
-  if (width > LONGEST) throw new RangeError(`A picture can have at most ${LONGEST} pixels in a row`);
-  for (let top = 0; top < height; top += rows) {
-    const part = Math.min(rows, height - top), canvas = drawn(page, options, width, height, top, part);
-    data.set(contextOf(canvas).getImageData(0, 0, width, part).data, top * width * 4);
+function pixels(page: Page, options: Drawing, size: Pick<Rect, 'width' | 'height'>): Raster {
+  const { width, height } = size, data = new Uint8Array(width * height * 4);
+  const columns = Math.min(LONGEST, width), rows = Math.min(LONGEST, Math.floor(MOST_PIXELS / columns));
+  for (let y = 0; y < height; y += rows) for (let x = 0; x < width; x += columns) {
+    const across = Math.min(columns, width - x), down = Math.min(rows, height - y);
+    const canvas = drawn(page, options, size, { x, y, width: across, height: down });
+    const part = contextOf(canvas).getImageData(0, 0, across, down).data;
+    if (across === width) data.set(part, y * width * 4);
+    else for (let row = 0; row < down; row++) data.set(part.subarray(row * across * 4, (row + 1) * across * 4), ((y + row) * width + x) * 4);
   }
   return { width, height, data };
 }

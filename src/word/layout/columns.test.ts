@@ -91,6 +91,15 @@ test('a row that begins further in asks for that room', () => { // LW7a
     .toEqual(near([180.5, 270.8]));
 });
 
+test('a later row that cuts across fitted cells leaves the earlier spans their share', () => { // 0330-doc.doc
+  const rows: Row[] = [
+    { props: { columnsAfter: 1, widthAfter: 107.1 }, cells: [[57.6, 254.25, 'auto', 2], [49, 146.35, 'auto', 2], [68.8, 451.1, 282.9]] },
+    { props: { columnsBefore: 1, widthBefore: 48.8 }, cells: [[10.8, 10.8, 101.55, 2], [10.8, 10.8, 442.7, 3]] },
+  ];
+  const format: TableFormat = { ...formatOf(rows, { width: 593.05 }), autofitToFirstFixedWidthCell: true };
+  expect(fittedEdges(format, PAGE, PAGE, needsOf(rows))).toEqual(near([0, 61.05, 122.15, 162.6, 203.05, 485.95, 593.05]));
+});
+
 test('the space between cells comes on top of what they ask for', () => { // LW5c
   const rows: Cell[][] = [[[35.4, 72.1, 200], [35.4, 72.1, 301.3]]];
   expect(widthsOf(fittedEdges(formatOf(rows, { width: PAGE }), PAGE, PAGE, needsOf(rows, 9)))).toEqual(near([182.9, 268.4]));

@@ -3,7 +3,7 @@
 import { entryOf } from '../../core/entries.ts';
 import type { Background, Layout, Master, Notes, NotesMaster, Presentation, SlideBase, SlideComment } from '../model.ts';
 import type { Warning } from '../../core/document/document.ts';
-import { writeKeptParts } from '../../core/document/kept.ts';
+import { MAIN_TARGET, separateKeptParts, writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import { everyDrawing } from '../../core/drawing/edit/ids.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
@@ -23,15 +23,16 @@ import { append } from '../../core/lists.ts';
 import { Package } from '../../core/package/opc.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import { writeAttributes } from './attributes.ts';
-import { creationId, isNumbered, writeAuthors, writeComments, writeNumberedAuthors, writeNumberedComments } from './comments.ts';
+import { creationId, forComments, isNumbered, writeAuthors, writeComments, writeNumberedAuthors, writeNumberedComments } from './comments.ts';
 import { withBoxIds } from './diagrams.ts';
 import { merge, writeExtensions } from './extra.ts';
 import { writeEmbeddedFonts } from './fonts.ts';
+import { distinctNumbers } from './ids.ts';
 import { defaultNotesMaster } from '../blank.ts';
 import { livingTiming } from '../timing.ts';
 import { allowed } from './allowed.ts';
 import { COMMENTS, HEADER_FOOTER, LAYOUT, LAYOUT_GUIDES, MASTER_GUIDES, NOTES, PRESENTATION_PART, SIZE, SLIDE, TEXT_STYLES } from './names.ts';
-import { NOTES_GUIDES, PRESENTATION, SECTIONS, SLIDE_GUIDES, writeCustomShows, writeGuides, writePrint, writeSections, writeShow } from './settings.ts';
+import { NOTES_GUIDES, numberedShows, PRESENTATION, SECTIONS, SLIDE_GUIDES, writeCustomShows, writeGuides, writePrint, writeSections, writeShow, writeView } from './settings.ts';
 import { forEverybody, writeTiming } from './timing.ts';
 import { writeTransition } from './transition.ts';
 
@@ -39,6 +40,8 @@ const TYPE = 'application/vnd.openxmlformats-officedocument.';
 const typeOf = (name: string): string => `${TYPE}presentationml.${name}+xml`;
 const MICROSOFT = 'http://schemas.microsoft.com/office/2018/10/relationships/';
 const MACROS = 'application/vnd.ms-office.vbaProject';
+const GENERATED = /^\/ppt\/(presentation|presProps|viewProps|tableStyles|authors|commentAuthors|theme\/theme(?:Override)?\d+|comments\/(?:comment\d+|modernComment_[\da-f]+_[\da-f]+))\.xml$/i;
+const PAGES = /^\/ppt\/(slide|slideMaster|slideLayout|notesSlide|notesMaster|handoutMaster)s\/\1\d+\.xml$/i;
 
 export interface WriteOptions {
   readonly type: string;                   // the content type of the presentation: a template's, a show's
@@ -48,7 +51,11 @@ export interface WriteOptions {
 }
 
 export function write(given: Presentation, { type, macros, onWarning, diagrams }: WriteOptions): Promise<Uint8Array<ArrayBuffer>> {
-  const file = new Package(), presentation = allowed(given);
+  const warned = new Set<string>(), warn = (message: string) => {
+    if (!warned.has(message)) onWarning?.({ message });
+    warned.add(message);
+  };
+  const file = new Package(), presentation = allowed(given, warn);
   const { slides, layouts, masters, themes } = presentation;
   const notesMaster = presentation.notesMaster ?? (slides.some(({ notes }) => notes) ? defaultNotesMaster(presentation) : undefined);
 
@@ -56,15 +63,27 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
   file.set(PRESENTATION_PART, type, '');
   const slideParts = new Map(slides.map(({ id }, i) => [id, `/ppt/slides/slide${i + 1}.xml`]));
   const masterParts = new Map(presentation.masterOrder.filter((id) => entryOf(masters, id)).map((id, i) => [id, `/ppt/slideMasters/slideMaster${i + 1}.xml`]));
-  const layoutParts = new Map([...masterParts.keys()].flatMap((id) => entryOf(masters, id)!.layouts).filter((id) => entryOf(layouts, id)).map((id, i) => [id, `/ppt/slideLayouts/slideLayout${i + 1}.xml`]));
-  const slideNumbers = numbers(slideParts.keys(), 256, 2 ** 31), masterNumbers = numbers([...masterParts.keys(), ...layoutParts.keys()], 2 ** 31, 2 ** 32);
+  // A layout belongs to exactly one master. If more than one claims it, prefer the one named on the layout.
+  const owner = new Map<string, string>();
+  for (const id of masterParts.keys()) for (const key of entryOf(masters, id)!.layouts) {
+    const layout = entryOf(layouts, key);
+    if (!layout) continue;
+    if (owner.has(key)) warn('Repeated references to a slide layout are left out');
+    if (!owner.has(key) || layout.master === id) owner.set(key, id);
+  }
+  const layoutParts = new Map([...owner.keys()].map((id, i) => [id, `/ppt/slideLayouts/slideLayout${i + 1}.xml`]));
+  const slideNumbers = numbers(slideParts.keys(), 256, 2 ** 31), number = distinctNumbers([...masterParts.keys(), ...layoutParts.keys()], 2 ** 31, 2 ** 32);
+  const masterNumbers = new Map([...masterParts.keys()].map((id) => [id, number(id)]));
 
   // Of what was kept of a file of another format only macros can be in this one.
-  const isOurs = presentation.kept?.format === 'pptx', kept = Object.fromEntries(Object.entries(presentation.kept?.parts ?? {}).filter(([, { type }]) => (type === MACROS ? macros : isOurs)));
-  const place = (part: string): string | undefined => (Object.hasOwn(kept, part) || part === PRESENTATION_PART ? part : undefined);
+  const isOurs = presentation.kept?.format === 'pptx', parts = Object.entries(presentation.kept?.parts ?? {}).filter(([, { type }]) => (type === MACROS ? macros : isOurs));
+  const kept = separateKeptParts(Object.fromEntries(parts), (name) => GENERATED.test(name) || PAGES.test(name));
+  const main = (part: string): string | undefined => part === PRESENTATION_PART || part === MAIN_TARGET ? PRESENTATION_PART : undefined;
+  const place = (part: string): string | undefined => kept.place(part) ?? main(part);
   const part = (anchor: string): string | undefined => slideParts.get(anchor);
-  const context: WriteContext = { package: file, source: PRESENTATION_PART, charts, ...(presentation.fonts && { fonts: presentation.fonts }), media: new MediaWriter(file, presentation.media, '/ppt', part), place, part };
-  writeKeptParts(kept, file, place); // first, so that their relationships keep their ids
+  const { shows, settings, action } = numberedShows(presentation, warn);
+  const context: WriteContext = { package: file, source: PRESENTATION_PART, charts, ...(presentation.fonts && { fonts: presentation.fonts }), media: new MediaWriter(file, presentation.media, '/ppt', part), place, part, action };
+  writeKeptParts(kept.parts, file, place, (source) => main(source) ?? kept.place(source)); // first, so that their relationships keep their ids
 
   // ---- pieces that several parts have ----
 
@@ -95,25 +114,25 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
 
   for (const [id, part] of masterParts) {
     const master = entryOf(masters, id)!, own = numbered(part, master);
-    const list = master.layouts.filter((layout) => layoutParts.has(layout)).map((layout) => {
+    const list = [...new Set(master.layouts)].filter((layout) => owner.get(layout) === id).map((layout) => {
       const target = layoutParts.get(layout)!;
-      return xml('p:sldLayoutId', { id: masterNumbers.get(layout), 'r:id': file.relate(part, 'slideLayout', target) });
+      return xml('p:sldLayoutId', { id: number(layout), 'r:id': file.relate(part, 'slideLayout', target) });
     });
     relateTheme(part, master.theme);
     file.set(part, typeOf('slideMaster'), merge(xml('p:sldMaster', null,
       writeContent(master, own),
       writeColorMap(master.colorMap, 'p:clrMap'),
       list.length > 0 && xml('p:sldLayoutIdLst', null, list),
-      writeMotion(master, own),
+      writeMotion(master, own, warn),
       writeHeaderFooter(master),
       xml('p:txStyles', null, Object.entries(TEXT_STYLES).map(([key, name]) => writeListStyle(master[key as keyof typeof TEXT_STYLES], name, own))),
-      writeExtensions({ [MASTER_GUIDES]: writeGuides(master.guides, 'p15:sldGuideLst', true) })), master.extra, own));
+      writeExtensions({ [MASTER_GUIDES]: writeGuides(master.guides, warn, 'p15:sldGuideLst', true) })), master.extra, own));
   }
   for (const [id, part] of layoutParts) {
     const layout = entryOf(layouts, id)!, own = numbered(part, layout);
-    file.relate(part, 'slideMaster', masterParts.get(layout.master) ?? [...masterParts.values()][0]!);
+    file.relate(part, 'slideMaster', masterParts.get(owner.get(id)!)!);
     relateOverride(part, layout.theme);
-    file.set(part, typeOf('slideLayout'), writeLayoutElement(layout, own));
+    file.set(part, typeOf('slideLayout'), writeLayoutElement(layout, own, warn));
   }
   const addNotesMaster = (master: NotesMaster | undefined, kind: 'notesMaster' | 'handoutMaster'): XmlElement | undefined => {
     if (!master) return undefined;
@@ -129,7 +148,7 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
 
   // ---- slides ----
 
-  const comments: SlideComment[] = [];
+  const { authors, onSlide } = forComments(presentation, warn), comments: SlideComment[] = [];
   let notesCount = 0, commentParts = 0;
   const addNotes = (notes: Notes, slide: string): void => {
     const part = `/ppt/notesSlides/notesSlide${++notesCount}.xml`, own = numbered(part, notes);
@@ -147,10 +166,11 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
     if (slide.notes) addNotes(slide.notes, part);
 
     const write = (extensions?: XmlElement) => merge(xml('p:sld', writeAttributes(slide, SLIDE),
-      writeContent(slide, own), writeColorMapOverride(slide.colorMap), writeMotion(slide, own), extensions), slide.extra, own);
+      writeContent(slide, own), writeColorMapOverride(slide.colorMap), writeMotion(slide, own, warn), extensions), slide.extra, own);
     let root: XmlElement | undefined;
-    const old = slide.comments?.filter(({ author }) => isNumbered(author)) ?? [], present = slide.comments?.filter(({ author }) => !isNumbered(author)) ?? [];
-    append(comments, [...old, ...present]);
+    const list = onSlide(slide.comments ?? []);
+    const old = list.filter(({ author }) => isNumbered(author)), present = list.filter(({ author }) => !isNumbered(author));
+    append(comments, old);
     if (old.length) {
       const target = `/ppt/comments/comment${++commentParts}.xml`;
       file.set(target, typeOf('comments'), writeNumberedComments(old, forPart(own, target)));
@@ -176,12 +196,12 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
     xml('p:sldSz', writeAttributes(presentation, SIZE)),
     xml('p:notesSz', writeAttributes({ width: presentation.notesWidth ?? 540, height: presentation.notesHeight ?? 720 }, SIZE)),
     writeEmbeddedFonts(context, (name) => onWarning?.({ message: `The font ${name} could not be put into the file` })),
-    writeCustomShows(presentation.customShows, context),
+    writeCustomShows(shows, context),
     presentation.defaultText && writeListStyle(presentation.defaultText, 'p:defaultTextStyle', context),
     writeExtensions({
       [SECTIONS]: writeSections(presentation.sections, (id) => slideNumbers.get(id)),
-      [SLIDE_GUIDES]: writeGuides(presentation.guides),
-      [NOTES_GUIDES]: writeGuides(presentation.notesGuides, 'p15:notesGuideLst'),
+      [SLIDE_GUIDES]: writeGuides(presentation.guides, warn),
+      [NOTES_GUIDES]: writeGuides(presentation.notesGuides, warn, 'p15:notesGuideLst'),
     }));
   file.set(PRESENTATION_PART, type, merge(root, presentation.extra, context));
 
@@ -191,11 +211,10 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
     file.set(part, typeOf(kind), element);
     file.relate(PRESENTATION_PART, kind, part);
   };
-  addSettings('/ppt/presProps.xml', 'presProps', (own) => merge(xml('p:presentationPr', null, presentation.print && writePrint(presentation.print, own), presentation.show && writeShow(presentation.show, own)), presentation.extra, own));
-  addSettings('/ppt/viewProps.xml', 'viewProps', (own) => merge(xml('p:viewPr'), presentation.extra, own));
+  addSettings('/ppt/presProps.xml', 'presProps', (own) => merge(xml('p:presentationPr', null, presentation.print && writePrint(presentation.print, own), settings && writeShow(settings, own)), presentation.extra, own));
+  addSettings('/ppt/viewProps.xml', 'viewProps', (own) => writeView(presentation.extra, own));
   if (presentation.defaultTableStyle || Object.keys(presentation.tableStyles).length) addSettings('/ppt/tableStyles.xml', 'tableStyles', (own) => writeTableStyles(presentation.tableStyles, presentation.defaultTableStyle, own));
 
-  const authors = { ...Object.fromEntries(comments.map(({ author }) => [author, { name: 'Author' }])), ...presentation.commentAuthors };
   const addAuthors = (part: string, contentType: string, relationship: string, list: XmlElement, uri?: string): void => {
     if (!list.children.length) return;
     file.set(part, contentType, list);
@@ -211,30 +230,19 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
 
 // Numbers for ids, from a range that the format gives them: their own, if they are such numbers, else free ones.
 function numbers(ids: Iterable<string>, first: number, end: number): Map<string, number> {
-  const result = new Map<string, number>(), used = new Set<number>(), later: string[] = [];
-  for (const id of ids) {
-    const own = /^\d+$/.test(id) ? Number(id) : NaN;
-    if (own >= first && own < end && !used.has(own)) used.add(own), result.set(id, own);
-    else later.push(id);
-  }
-  let next = first;
-  for (const id of later) {
-    while (used.has(next)) next++;
-    used.add(next);
-    result.set(id, next);
-  }
-  return result;
+  const all = [...ids], numberOf = distinctNumbers(all, first, end);
+  return new Map(all.map((id) => [id, Number(numberOf(id))]));
 }
 
 const allIds = (drawings: readonly Drawing[]): string[] => Array.from(everyDrawing(drawings), ({ id }) => id);
 
 // A p:sldLayout by itself, for .ppt files too.
-export const writeLayoutElement = (layout: Layout, context: WriteContext): XmlElement => merge(xml('p:sldLayout', writeAttributes(layout, LAYOUT),
+export const writeLayoutElement = (layout: Layout, context: WriteContext, warn?: (message: string) => void): XmlElement => merge(xml('p:sldLayout', writeAttributes(layout, LAYOUT),
   writeContent(layout, context),
   writeColorMapOverride(layout.colorMap),
-  writeMotion(layout, context),
+  writeMotion(layout, context, warn),
   writeHeaderFooter(layout),
-  writeExtensions({ [LAYOUT_GUIDES]: writeGuides(layout.guides, 'p15:sldGuideLst', true) })), layout.extra, context);
+  writeExtensions({ [LAYOUT_GUIDES]: writeGuides(layout.guides, warn, 'p15:sldGuideLst', true) })), layout.extra, context);
 
 // ---- what slides, layouts and masters have in common ----
 
@@ -258,9 +266,9 @@ export function writeBackground(background: Background, context: WriteContext): 
     writeFill(background.fill, context), background.effects && writeEffects(background.effects, context)));
 }
 
-function writeMotion({ transition, timing, shapes }: SlideBase, context: WriteContext): (XmlElement | undefined)[] {
+function writeMotion({ transition, timing, shapes }: SlideBase, context: WriteContext, warn?: (message: string) => void): (XmlElement | undefined)[] {
   const living = timing && livingTiming(timing, new Set(allIds(shapes)));
-  return [transition && writeTransition(transition, context), living && forEverybody(writeTiming(withBoxIds(living, shapes, context.diagram), context))];
+  return [transition && writeTransition(transition, context, warn), living && forEverybody(writeTiming(withBoxIds(living, shapes, context.diagram), context))];
 }
 
 const writeColorMapOverride = (map: ColorMap | undefined): XmlElement =>

@@ -4,7 +4,7 @@
 import type { Matrix } from '../../core/paint/scene.ts';
 import { blockStarts } from '../../core/text/text.ts';
 import type { Note } from '../model.ts';
-import { breaksBefore, keepsWithNext, TOLERANCE } from './breaks.ts';
+import { breaksBefore, TOLERANCE } from './breaks.ts';
 import { withCellHeight } from './cell-drawings.ts';
 import { tableLines, type TableLines } from './borders.ts';
 import type { Context } from './context.ts';
@@ -299,8 +299,12 @@ class TableFlow {
   // `strict`: rather nothing than lines that should not be alone.
   #cell(row: number, cell: number, height: number, at: Cursor | undefined, strict = false): Flowed {
     const { context, facts, measured } = this.#room, { vertical, story } = this.#format.rows[row]!.cells[cell]!;
+    // Only the part of the gap that belongs to the new paragraph goes with it to the next page.
+    const above = at?.block && !at.offset && context.document.settings.textRules !== 'writer' ? story.format(at.block - 1) : undefined;
+    const spaceTaken = above?.kind === 'paragraph' && !context.addsSpacing && !above.automaticAfter ? above.after : 0;
     return layStory({ context, facts, x: 0, y: 0, width: textWidth(context, this.#format, this.#grid, row, cell, facts, measured.rows),
-      height, spaceAbove: !at, isCell: true, holdsFloats: true, ...(strict && { occupied: true, isParted: true }), ...(vertical && { vertical }) }, story, at);
+      height, spaceAbove: !at || above?.kind === 'paragraph', spaceTaken, isCell: true, holdsFloats: true,
+      ...(strict && { occupied: true, isParted: true }), ...(vertical && { vertical }) }, story, at);
   }
 
   // Of a cell whose text has ended on an earlier page.
@@ -332,8 +336,11 @@ class TableFlow {
   }
 }
 
-// Whether a row has to be on a page with what follows it, by the first paragraph in it.
-export const isKeptWithNext = ({ rows }: TableFormat, row: number): boolean => keepsWithNext(rows[row]!.cells[0]?.story.format(0) ?? { kind: 'empty' });
+// A frame on the first paragraph can be the position of the table itself in a DOC. Only an explicit keep joins rows.
+export function isKeptWithNext({ rows }: TableFormat, row: number): boolean {
+  const first = rows[row]!.cells[0]?.story.format(0);
+  return first?.kind === 'paragraph' && first.props.keepWithNext === true;
+}
 
 // Whether a cell goes on from the row before into this one.
 const isMergedAbove = ({ cells }: TableGrid, row: number): boolean => cells[row]!.some(({ rows }) => !rows);

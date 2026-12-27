@@ -11,10 +11,18 @@ same, and whether undo gives back what was there. A second part has two people d
 `shared.fuzz.test.ts` does the same for several people and single operations. `test/sheets-editing.corpus.ts` does all commands
 (`trying.ts`) to the workbooks of the corpus: 792 files, 9,006 commands, none that crashed or left something wrong.
 `test/cells-kept.corpus.ts` does one of each to a file, saves it, opens it again and looks what is still there ("In files" below).
+On December 26 the editing sample with `--formats xls,xlsx --steps 10 --every 120 --seed 53 --write` tried 141 files.
+After two refusals and five files left out, 610 commands passed and all edited values and formulas survived saving to XLSX.
+
+On December 27, seeds 880080 through 881059 passed the editing and input tests, including undo and collaboration.
+A sample at seed 130 covered 115 XLS and XLSX files for sizing, moves, outlines, subtotals and filters. One file
+was refused and one was left out. The remaining 113 passed 638 commands and the XLSX save and reopen check.
 
 Sessions with seeds of their own that went through with the code of 2026-12-26, 03:00 local: 60 each from 620000, 730000 (both files),
-880000 (all but the pivot table below), 40764, 77310 and 912000 (`shared.fuzz.test.ts`). Two thousand in one go have not been run
-with it. A session that takes more than 20 seconds is named and ended (`test/sessions.ts`).
+880000 (all but the pivot table below), 40764, 77310 and 912000 (`shared.fuzz.test.ts`). Later on December 26 both tests in
+`shared.fuzz.test.ts` passed 2,000 sessions from 3400374. Both tests in `commands.fuzz.test.ts` passed 400 from 3400374
+and 300 from 3400780.
+A session that takes more than 20 seconds is named and ended (`test/sessions.ts`).
 
 ## Together (`shared.ts`, `canonical.ts`, `ends.ts`, `axis.ts`, `cells.ts`, `texts.ts`)
 
@@ -28,6 +36,9 @@ with it. A session that takes more than 20 seconds is named and ended (`test/ses
 - [x] Relative references of names, conditions and validations, whole rows and columns, ranges over several sheets
 - [x] A range whose last row was deleted ends at the row before. If a new row comes in there it is not in the range, as in Excel,
   and if the old one comes back it is
+- [x] A formula or print area that reaches the last row or column keeps that end when lines go. Excel 2021 keeps
+  `B1:XFD1` through deletion of column D but moves the single cell reference `XFD1` to `XFC1`. A column moved between
+  others can make `A1:XFC1` a whole row (3400374). Shared workbooks follow the same rules, including undo
 - [x] Pictures and notes: sized with their cells, only moved with them, or neither
 - [x] What is sorted goes along as whole rows: what others write in one of them meanwhile is in the same row afterwards
 - [x] Two sheets that get the same name at once: the newer one is `Name (2)` for all
@@ -58,6 +69,8 @@ with it. A session that takes more than 20 seconds is named and ended (`test/ses
 - [x] Formulas: brackets left open, small letters, spaces; the format of what they refer to; refused with the place of the
   mistake
 - [x] Into all selected cells, relative references moving along; array formulas; formulas that spill
+- [x] An array over a whole column begins at its first cell even when only cells further down were used. An array cannot
+  be entered over a merged cell
 - [x] What a formula spilled is never taken for typed, nor the other way around: it goes with the formula, and if its cells are
   typed into, moved, merged or pasted over apart from each other, the formula is as if just entered
 - [~] Except when undoing brings back such a formula after someone else has typed where its results were: they count as results
@@ -86,37 +99,75 @@ with it. A session that takes more than 20 seconds is named and ended (`test/ses
 
 - [x] Typing into all selected cells, clearing, formatting, links, filling, series, one cell pasted into many, and deleting rows
   leave it alone, as in Excel. Rows that somebody hid are changed like others; `visibleCells` leaves these out too (Alt+;)
-- [~] Borders, merging and pasting several cells do change it; so does everything if only hidden rows are selected
+- [x] A selection can become entirely filtered. It keeps its address, but copying, clearing, deleting rows, pasting
+  a single cell and applying formats or links leave the hidden cells alone. In a selection with several ranges,
+  only the ranges with visible rows contribute cells to the copy.
+- [x] A hidden dropdown alone leaves manually hidden rows in a copy. Clearing criteria keeps the dropdown hidden.
+  Sizing, AutoFit and Unhide skip filtered rows. Alt+; skips absent rows on sheets that hide them by default.
+- [~] Borders, merging and pasting several cells can still change filtered rows. Cutting a rectangle between sheets
+  moves the whole rectangle, including filtered rows, with links kept beside their own cells.
 
 ## Copying, moving, filling (`clip.ts`, `paste.ts`, `exchange.ts`, `clipboard/`, `move.ts`, `fill.ts`, `series.ts`)
 
 - [x] Copying cells next to each other, several ranges in line, without what a filter hides; from another workbook with its
   styles
+- [x] Calculated array results can be pasted as values before they are saved. When a filter splits an array, the visible
+  results go along as values. Copying an uncalculated array visits only the stored cells
 - [x] Pasting: all, formulas, values, formats, with number formats or widths, without borders, comments, validations,
   conditions; adding, subtracting, multiplying, dividing; without blanks; turned; as links; as often as it fits
 - [x] What hangs on cells comes along: merges, links, conditions, validations, comments, whole tables under a new name
 - [x] Cutting and dragging: whatever refers to the cells follows, also to other sheets. Rows and columns between others
+- [x] Moving a block inside a filtered list preserves its filter and sort range in 512 generated moves. For formulas
+  that refer to part of a moved or overwritten range, 51,485 comparisons matched Excel 2021 exactly. Another 104
+  whole-row and whole-column references matched after equivalent spellings were normalized.
 - [x] Text with tabs in and out
 - [x] HTML tables (Excel, Calc, Google Sheets, web pages) in and out, with looks, merges and links (`sheets/edit/clipboard`, an
   entry point of its own, for it reads and writes pages)
 - [x] The fill handle down, right, up and left, and back into the selection to clear; double click; Ctrl+D and Ctrl+R
+- [x] In filtered lists, filling skips hidden rows. Validation rules follow the same pattern as values even with gaps
+  in both the source and the destination. Checked in all four directions with 1,536 combinations.
+- [x] Filling from blank cells across a nearly empty sheet visits stored cells only. At seed 880130 the fill
+  from row 1 through row 1,048,575 in C:D clears just C3. Compared the two paths in 1,792 generated fills.
+- [x] On server2, filling `I2:J1048575` in `0111-xlsx.xlsx` at seed 120 took 3.6–6.5 ms of CPU time for 132
+  changed cells, down from 3,012 ms for 2,097,024 writes. Only formatting in `D1048576` extended the sheet
+  beyond row 129. Checked 780 generated fills and their undo, including single rows, validation and formulas
+  at the bottom of a filtered sheet.
+- [~] When both the selection and the used range reach past row 1,000,000, a vertical fill spanning more than
+  a million rows counts values and formulas anywhere on the sheet and formatted cells in the selected columns.
+  Row or column formatting in the selection keeps the full used extent. A validation rule alone does not
+  extend the fill.
 - [x] Series: linear trends, growth, dates by day, weekday, month (the end of a month stays), year, times, weekdays and months
   in any language, lists of one's own, texts with numbers (`Item 1`, `1st`), several kinds beside each other
-- [x] Only formats, or without them
+- [x] Growth series stop in the direction of growth even for negative starting values. All 560 cases agreed with
+  Excel 2021 on the number of cells filled and their values. Overflow gives `#NUM!` in the affected cells.
+  Weekday series now skip whole weeks at once.
+- [x] Only formats, or without them. Pasting formats from a merged cell preserves values and formulas in the target (3400572)
+- [x] Repeated column widths and groups of sparkline references are changed together. Filling an empty range takes no
+  work per cell even when another column reaches the last row
 - [~] Pasting whole columns turned: only their used part. More than a million cells at once: only the used part
 - [~] Moving cells to another sheet: names and conditions of the sheet they leave go as Excel has it, charts follow
-- [ ] Inserting rows can leave a formula that fills cells which it cannot fill: `FUZZ=1 SEED=614024`, src/sheets/edit/commands.fuzz.test.ts. A merged cell with two
-      links after `moveLines` (614039) was found by one run and not by the next, after other changes to sheets
+- [~] Earlier failures after inserting rows into an array (614024) and moving rows or columns with links (614039)
+  did not recur in a run of `commands.fuzz.test.ts` from 614024 through 614039 on December 26
 - [ ] Flash Fill; pasting as a picture; inserting copied cells is `insertCells` and `paste` one after the other
 
 ## Rows, columns, cells (`structure.ts`, `sizes.ts`, `outline.ts`, `merges.ts`)
 
 - [x] Rows and columns: insert several at several places, looking like those before; delete. All references follow
 - [x] Cells: insert and delete, the others moving down, right, up or left. In tables these are whole rows of the table
-- [x] Nothing is pushed over the end of the sheet; merges, tables and arrays are not torn apart
+- [x] Nothing is pushed over the end of the sheet. Several insertions must leave room for all results of an array,
+  including those yet to be calculated. When only cells move, only their rows or columns need room
 - [x] Heights and widths, hidden and shown; AutoFit of rows and columns, or for selected cells only
+- [x] AutoFit preserves a measured height if repeated. Ungroup leaves folded rows hidden. Clear Outline shows them.
+- [x] Undo restores explicitly visible rows, including empty rows in sheets that hide unused rows by default.
 - [x] Groups in groups: made, taken away, folded by their button, by level or around the active cell, all removed
-- [x] Subtotals: 11 functions, several beside each other, page breaks, replaced and removed without a trace
+- [x] Subtotals use 11 functions and can go beside each other with page breaks. A final SUBTOTAL is outside
+  the data used for a worksheet filter, including Top 10. Removing subtotals in filter mode keeps the levels
+  and visibility of the remaining rows, as in Excel 2021. Otherwise it clears the outline.
+- [x] In filter mode each group that has a visible member gets a subtotal over the whole group.
+  Replacing totals keeps the filter area and outline levels. Checked 2,056 additions and replacements
+  on 514 generated lists. Removing the last subtotal leaves groups outside the selection alone.
+  Two corpus samples (seeds 7429 and 7633) passed 2,205 edits including 626 moves and 94 sequences
+  of adding, replacing and removing subtotals. Ten files were skipped and three inputs required repairs.
 - [x] Merging all, across, centered; apart again
 - [ ] Groups made from formulas ("Auto Outline"); settings of the outline (sums above) are plain properties
 
@@ -134,6 +185,8 @@ with it. A session that takes more than 20 seconds is named and ended (`test/ses
   added below
 - [x] What a filter's menu shows: values with counts, dates, blanks, colors, icons, what kind the column is
 - [x] Text to columns: delimiters, quotes, fixed widths, orders of dates, columns left out
+- [~] Text to columns refuses an output that cuts a merge, as Excel 2021 does. Where the output covers the entire
+  merge, Excel keeps it and hides some fields. Here the cells come apart so every field stays visible
 - [x] Duplicates removed, by some columns or all
 - [x] Find: in formulas, values or comments, by format, whole cells, wildcards, regular expressions, sheet, selection or
   workbook. Replace, with formats, keeping the look of rich text
@@ -145,8 +198,7 @@ with it. A session that takes more than 20 seconds is named and ended (`test/ses
 - [ ] Advanced filter with a range of criteria, consolidating several ranges, pivot tables on several ranges: not begun
 - [ ] Scenarios, forecast sheets
 - [x] Data tables and goal seek: `insertDataTable` and `seekGoal` in `sheets/formula/analysis`
-- [ ] `createPivot` throws ("There is no field 'Item'") for a table whose first row is not a header, it seems: it reads names from the first
-  row and not from the table's columns. `FUZZ=60 SEED=880000`, commands.fuzz.test.ts
+- [x] `createPivot` reads the column names from the table when its header is hidden. Rechecked `FUZZ=60 SEED=880000` in commands.fuzz.test.ts
 - [x] Pivot tables are moved along with their cells, and like array formulas not torn apart. Making and refreshing them:
   `sheets/pivots`
 
@@ -240,6 +292,8 @@ at work, all but the first took two to three times as long by the clock, and und
   top 381, filling 100,000 rows 939. Two people: typing 23, a row 1,380. Firefox: typing 24 (46), alone; a row 499
 - [x] A row that is moved goes in two or three pieces, whatever it goes by; more than 100,000 rows carried by one change are refused
 - [x] Commands in a filtered list of 10,000 rows with every other one hidden: 0.05 to 0.6 s
+- [x] When the selection is already split into 4,000 visible pieces, resizing rows took 15 ms on server2
+  (402 ms before). AutoFit on empty cells went from 440 to 15 ms. The filter gaps are computed once per sheet.
 - [~] Subtotals of 4,000 groups: 1 s, of 30,000 groups 10 s
 - [~] A row inserted above 20,000 links takes 0.3 s, in a shared workbook 1.3 s more (40,000: 6 s), as each link has a range of
   its own

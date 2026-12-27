@@ -29,6 +29,13 @@ test.each<Entries>([{}, { Z30: 1 }])('looking up in what is not sorted, with emp
   A1: 0, A2: 3, A3: 6, A4: 3, A5: 8, A6: 2, A7: 4, A8: 'x', A11: 5, A12: 6, A13: 1, B1: 6, B2: 5, B3: 0, C3: 5, C4: 0, C5: 8, C6: 1, C8: 1, C9: 0, D1: 6, D2: 1, D5: 5, D6: 7, D7: 8, D8: 8, D10: 7, D11: 1, ...elsewhere,
 }));
 
+test('relative R1C1 addresses can refer to this row or column or earlier ones', () => check({
+  'ADDRESS(0,0,4,FALSE)': 'RC', 'ADDRESS(-1,-2,4,FALSE)': 'R[-1]C[-2]', 'ADDRESS(2,0.999,2,FALSE)': 'R2C',
+  'ADDRESS(0,2,3,FALSE)': 'RC2', 'ADDRESS(0,1,1,FALSE)': '#VALUE!', 'ADDRESS(-1,2,4,TRUE)': '#VALUE!',
+  'ADDRESS(1,-16384,4,FALSE)': '#VALUE!', 'ADDRESS(1048576,1,4,FALSE)': '#VALUE!',
+  'ADDRESS(1,2,1,FALSE,"😀x𝒳")': '😀x𝒳!R1C2',
+}));
+
 test('the column and the kind of a lookup', () => check({
   'VLOOKUP("Apple",A2:C6,#N/A,FALSE)': '#N/A', 'VLOOKUP("Apple",A2:C6,"x",FALSE)': '#VALUE!', 'VLOOKUP("Apple",A2:C6,"2",FALSE)': 25, 'VLOOKUP("Apple",A2:C6,2.9,FALSE)': 25, 'VLOOKUP("Apple",A2:C6,3.9,FALSE)': 0.69,
   'VLOOKUP("Apple",A2:C6,2,"1")': '#VALUE!', 'VLOOKUP("Apple",A2:C6,2,"false")': 25, 'VLOOKUP(#NULL!,A2:C6,#N/A,"x")': '#NULL!', 'VLOOKUP("Fig",A2:C6,1/0,FALSE)': '#DIV/0!', 'VLOOKUP("Fig",3,1)': '#N/A', 'VLOOKUP("Fig","x",1)': '#VALUE!', 'VLOOKUP("Fig",A2:C6,0,FALSE)': '#N/A', 'INDEX(A2:C6,2)': '#REF!', 'INDEX(A2:C6,2,)': [['Banana', 38, 0.34]], 'INDEX({1,2;3,4},2)': [[3, 4]],
@@ -104,3 +111,12 @@ test('a pivot table that changes', async () => {
   await bench.set({ A6: 'Ohio' });
   expect([bench.at('H3'), bench.at('H4')]).toEqual(['#REF!', 6]);
 });
+
+test('a single value in place of a lookup table', () => check({
+  'VLOOKUP(1,"1",1,0)': '#N/A', 'HLOOKUP(1,"12%",1)': '#N/A', 'VLOOKUP(TRUE,TRUE,1,FALSE)': '#N/A',
+}));
+
+test('INDEX of an entire row or column retains the array even for one value', () => check({
+  'SUM(INDEX({"1";"2"},2))': 0, 'SUM(INDEX({"1","2"},2))': 2,
+  'INDEX(,3)': '#VALUE!', 'INDEX({1,2},-0.2)': '#VALUE!', 'SUM(INDEX("1",0))': 0, 'SUM(INDEX("1",1))': 1, 'COUNT(INDEX(TRUE,0,0))': 0,
+}));

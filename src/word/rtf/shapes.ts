@@ -277,6 +277,8 @@ export function drawingObject(reader: Reader): Destination {
   const gray = (color: Color, value: number): void => { color.fill(Math.round(255 * (1 - Math.min(200, value) / 200))); };
   return {
     word(name, value = 0) {
+      // Some writers give a closed polygon without the initial polyline (fdo94835.rtf).
+      if (name === 'dppolygon' && (!now || now.children)) begin(PRIMITIVES.dppolyline, false);
       if (Object.hasOwn(PRIMITIVES, name)) begin(PRIMITIVES[name as keyof typeof PRIMITIVES], name === 'dpgroup' || name === 'dpcallout');
       else if (name === 'dptxbxtext') {
         const box = now;

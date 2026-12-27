@@ -3,8 +3,9 @@ import type { ReadContext } from '../../core/drawing/ooxml/context.ts';
 import { MediaReader } from '../../core/drawing/ooxml/context.ts';
 import { Package } from '../../core/package/opc.ts';
 import { elements, parseXml, serialize, type XmlElement } from '../../core/package/xml.ts';
-import { plainText } from '../../core/text/text.ts';
+import { plainText, richText } from '../../core/text/text.ts';
 import type { SheetDrawing } from '../model.ts';
+import { writeBoxes, writeVml } from './comments.ts';
 import { splitDrawings, withOldControls, withoutControls } from './old-controls.ts';
 
 const file = new Package();
@@ -110,6 +111,18 @@ describe('controls in VML', () => {
     const vml = vmlOf(CHECK), { vml: written, drawn, gone } = split(read(vml), vml);
     expect(written).toBe(vml);
     expect([drawn, gone.size]).toEqual([[], 0]);
+  });
+
+  test('keep extension namespaces declared on the VML root when moved or saved with notes', () => {
+    const vml = parseXml(`<xml xmlns:vendor="urn:controls" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:x="urn:schemas-microsoft-com:office:excel">
+      ${CHECK.replace('<v:shape ', '<v:shape vendor:tag="item" ')}</xml>`);
+    const [item] = read(vml), anchor = { from: { cell: 'C2', dx: 0, dy: 0 }, to: { cell: 'D3', dx: 0, dy: 0 } };
+    const moved = split([{ ...item!, anchor }], vml).vml!;
+    const noted = writeBoxes([{ cell: 'A1', id: 'note', text: richText('Note') }], vml, 1);
+    for (const saved of [writeVml(moved), writeVml(noted)]) {
+      expect(saved).toContain('xmlns:vendor="urn:controls"');
+      expect(saved).toContain('vendor:tag="item"');
+    }
   });
 
   test('are written with their new place, text and settings', () => {

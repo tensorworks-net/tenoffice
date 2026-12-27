@@ -26,12 +26,45 @@ test('a page that would need more pixels than a canvas may have is less sharp', 
   expect([canvas.width, canvas.style.width]).toEqual([4096, '8000px']);
 });
 
+test('zooming a letter page never rounds the canvas past its pixel limit', async () => {
+  const { canvas } = canvasOf();
+  await showPage(canvas, page(612, 792), { scale: 4, density: 3 });
+  expect(canvas.width * canvas.height).toBeLessThanOrEqual(1 << 24);
+  expect(canvas.width).toBeGreaterThanOrEqual(3600);
+  expect(canvas.style.width).toBe('2448px');
+});
+
+test('a long page fits on each side even while the canvas changes orientation', async () => {
+  const { canvas } = canvasOf(), sizes: number[] = [];
+  let width = 300, height = 150;
+  Object.defineProperties(canvas, {
+    width: { get: () => width, set: (n: number) => { width = n; sizes.push(n * height); } },
+    height: { get: () => height, set: (n: number) => { height = n; sizes.push(n * width); } },
+  });
+  for (const paper of [page(500, 20_000), page(20_000, 500), page(500, 20_000)]) {
+    await showPage(canvas, paper, { scale: 1, density: 1 });
+    expect(Math.max(canvas.width, canvas.height)).toBe(16_384);
+    expect(Math.min(canvas.width, canvas.height)).toBe(409);
+  }
+  expect(Math.max(...sizes)).toBeLessThanOrEqual(1 << 24);
+});
+
 test('what was asked for last is what is shown, also if an earlier page has pictures to wait for', async () => {
   const { canvas, calls } = canvasOf(), image = { type: 'image', bounds: { x: 0, y: 0, width: 5, height: 5 }, image: 'gone' } as const;
   const first = showPage(canvas, page(10, 10, [image]), { density: 1, scale: 1 });
   await showPage(canvas, page(20, 20), { density: 1, scale: 1 });
   await first;
   expect(calls.filter((call) => call.startsWith('fillRect'))).toEqual(['fillRect 0,0,20,20']);
+});
+
+test('a restored canvas draws the most recent page once each time', async () => {
+  const { canvas, calls } = canvasOf(), surface = Object.assign(new EventTarget(), canvas);
+  await showPage(surface, page(100, 200), { density: 1, scale: 1 });
+  await showPage(surface, page(40, 30), { density: 2, scale: 1 });
+  calls.length = 0;
+  surface.dispatchEvent(new Event('contextrestored'));
+  surface.dispatchEvent(new Event('contextrestored'));
+  expect(calls.filter((call) => call.startsWith('fillRect'))).toEqual(['fillRect 0,0,80,60', 'fillRect 0,0,80,60']);
 });
 
 test('thin lines are full pixels in a page to work on, and pale in a small one, as they are thin', async () => {

@@ -23,7 +23,7 @@ import { flag, integer, isYes, number, readFields, text, unescape, unless, words
 import { readFormula } from './formula.ts';
 import { readMetadata } from './metadata.ts';
 import { readErrors, readPictures, type PictureLists } from './rich-values.ts';
-import { cachePart, SHEETS, sheetPart, WORKBOOK } from './names.ts';
+import { cachePart, MODEL_PREFIX, SHEETS, sheetPart, WORKBOOK } from './names.ts';
 import { inCapitals, IN_WORKBOOK, isNameOfCache, readSlicerCaches, slicedFields, withColumns } from './slicers.ts';
 import { keepCodes } from './codes.ts';
 import { readPivotCache } from './pivots.ts';
@@ -156,6 +156,9 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
     ...sheets.flatMap((one) => (one.part ? [[one.part.toLowerCase(), sheetPart(one.type, one.basics.id)] as const] : [])),
     ...caches.map((one) => [one.part.toLowerCase(), cachePart(one.id)] as const),
   ]);
+  for (const [path, name] of names) {
+    if (!names.has(name.toLowerCase()) && file.has(name)) names.set(path, MODEL_PREFIX + name);
+  }
   const media = new MediaReader(file),
     keeper = new Keeper(
       file,

@@ -23,10 +23,12 @@ import { mergesOf } from '../merges.ts';
 import { type AreaView, viewOf } from '../view.ts';
 import type { Ends, PageStretch, ShownPages } from './breaks.ts';
 import { EmptyCells } from './empty-cells.ts';
+import { isEndless } from './setup.ts';
 
 const GOES_ON: ReadonlySet<Look['horizontal']> = new Set(['general', 'left', 'center', 'right']); // over the cells beside it
 const ON_EMPTY: ReadonlySet<ConditionalRule['type']> = new Set(['formula', 'cell', 'text', 'blanks', 'noErrors']); // rules that may hold there
 const LONG = 1000;                         // characters
+const BLOCK = 16;                          // rows Excel considers together for the width of a formatted row
 const LEANING = 16;                        // columns that slanted text may reach over
 const isPrinted = ({ item: { printed } }: { readonly item: SheetDrawing }): boolean => printed !== false;
 const NEARLY = 0.01;                       // points
@@ -130,6 +132,8 @@ export class SheetContents implements ShownPages, Ends {
   #addCells(): void {
     const { grid } = this.#sheet, { rows, columns } = this.#geometry, cells = cellsOf(this.#workbook, this.#environment), { isMerged } = this.#view;
     const empty = printsEmptyPages(this.#workbook, this.#environment) ? undefined : new EmptyCells((column) => this.#lookSeen(grid.column(column)?.format)), last = grid.used?.right ?? 0;
+    const styled = empty ? [] : grid.rowInfos.filter(({ info }) => !info.hidden && info.format && this.#shows(info.format));
+    const blocks = styled.length ? new Map<number, [number, number]>() : undefined;
     const widths = Float64Array.from({ length: last + 1 }, (_, column) => columns.size(column));
     // A text waits for the cell after it. Between two that are not empty it goes nowhere, which is so for most of them.
     let text: string | RichText = '', textRow = -1, textColumn = -1, isHeld = false, fullRow = -1, fullColumn = -1, line = -1, height = 0;
@@ -138,6 +142,14 @@ export class SheetContents implements ShownPages, Ends {
       textRow = -1;
     };
     grid.scan((row, column, given, format, formula) => {
+      if (blocks) {
+        const block = Math.floor(row / BLOCK), span = blocks.get(block);
+        if (!span) blocks.set(block, [column, column]);
+        else {
+          if (column < span[0]) span[0] = column;
+          if (column > span[1]) span[1] = column;
+        }
+      }
       const isFull = formula === undefined && given !== undefined && given !== '', width = widths[column]!;
       if (textRow >= 0) place(isFull && row === textRow && column === textColumn + 1);
       const follows = column === 0 || (fullRow === row && fullColumn === column - 1);
@@ -156,10 +168,37 @@ export class SheetContents implements ShownPages, Ends {
       if (seen && (typeof value === 'string' || isRichText(value))) [text, textRow, textColumn, isHeld] = [value, row, column, follows && this.#lies(format)];
     });
     place(false);
+    if (blocks) this.#addRows(styled, blocks);
     for (const [row, column] of empty?.ends() ?? []) {
       this.#bottom = Math.max(this.#bottom, row);
       this.#right = Math.max(this.#right, column);
     }
+  }
+
+  // A row fill or border reaches the last stored column in its block, except where cells have their own formats.
+  // Only in columns within the block's span does it also extend the sheet downwards.
+  #addRows(styled: Sheet['grid']['rowInfos'], blocks: ReadonlyMap<number, [number, number]>): void {
+    const { grid } = this.#sheet, { rows, columns } = this.#geometry;
+    let part: CellRange | undefined;
+    for (const { at, count } of styled) for (let row = at; row < at + count; row++) {
+      const block = Math.floor(row / BLOCK), span = blocks.get(block);
+      if (!span) {
+        row = (block + 1) * BLOCK - 1;
+        continue;
+      }
+      if (!rows.size(row)) continue;
+      let end = columns.visible(span[1], -1);
+      while (end !== undefined && grid.cell(row, end)) end = columns.visible(end - 1, -1);
+      if (end === undefined) continue;
+      this.#right = Math.max(this.#right, end);
+      if (end < span[0]) continue;
+      if (part && part.right === end && part.bottom + 1 === row) part = { ...part, bottom: row };
+      else {
+        if (part) this.#add(this.#perhaps, part);
+        part = { top: row, bottom: row, left: 0, right: end };
+      }
+    }
+    if (part) this.#add(this.#perhaps, part);
   }
 
   // The text of a cell where it goes over others.
@@ -174,7 +213,10 @@ export class SheetContents implements ShownPages, Ends {
 
   // The first and the last column that a text covers.
   #reachOf(row: number, column: number, text: string | RichText, look: Look): readonly [number, number] {
-    const { looks, options, isEmpty, isMerged } = this.#view, { columns, rtl } = this.#geometry, { value } = this.#view.at(row, column), side = sideOf({ value, look });
+    const { looks, options, isEmpty, isMerged } = this.#view, { columns } = this.#geometry;
+    // Excel counts pages before mirroring the columns or choosing the reading direction of unaligned text.
+    const excel = printsEmptyPages(this.#workbook, this.#environment), rtl = !excel && this.#geometry.rtl;
+    const side = excel && look.horizontal === 'general' ? 'left' : sideOf(this.#view.at(row, column));
     const isFree = (at: number): boolean => at >= 0 && at < MAX_COLUMNS && isEmpty(row, at) && !isMerged(row, at);
     const goesOn = side !== (rtl ? 'left' : 'right') && isFree(column + 1), goesBack = side !== (rtl ? 'right' : 'left') && isFree(column - 1);
     if (!goesOn && !goesBack) return [column, column];
@@ -192,18 +234,23 @@ export class SheetContents implements ShownPages, Ends {
     return covered(isClear ? rough : lineOf(text, look, looks, options).width);
   }
 
-  // Of merged cells what is filled counts, or else where the text is: whole columns may be merged.
+  // Even an empty merge extends the printed area in Excel, with or without grid lines. For whole columns
+  // and in OpenDocument count the fill or the text itself.
   #addMerges(measure: (merge: CellRange) => void): void {
     const { merges, grid } = this.#sheet, { rows, columns } = this.#geometry, { looks, options, at } = this.#view;
-    if (!merges?.length || !grid.used) return;
-    for (const { value: merge } of mergesOf({ merges }).in(grid.used)) {
+    if (!merges?.length) return;
+    const excel = printsEmptyPages(this.#workbook, this.#environment);
+    if (!excel && !grid.used) return;
+    for (const { value: merge } of mergesOf({ merges }).in(excel ? WHOLE_SHEET : grid.used!)) {
       const { top, left } = merge;
-      if (this.#shows(grid.cell(top, left)?.format)) {
-        this.#add(this.#perhaps, { top, left, bottom: rows.visible(merge.bottom, -1) ?? 0, right: columns.visible(merge.right, -1) ?? 0 });
+      if ((excel && !isEndless(merge)) || this.#shows(grid.cell(top, left)?.format)) {
+        const bottom = rows.visible(merge.bottom, -1), right = columns.visible(merge.right, -1);
+        if (bottom !== undefined && bottom >= top && right !== undefined && right >= left) this.#add(this.#perhaps, { top, left, bottom, right });
       } else {
         // Down to where the text goes counts only for the last page.
+        if (at(top, left).value === undefined) continue;
         if (merge.bottom > top && merge.bottom <= this.#bottom && merge.right <= this.#right) {
-          if (at(top, left).value !== undefined) this.#mark(this.#perhaps, merge);
+          this.#mark(this.#perhaps, merge);
           continue;
         }
         if (merge.bottom > top) measure(merge);

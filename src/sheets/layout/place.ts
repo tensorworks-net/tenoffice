@@ -5,6 +5,7 @@ import { isRichText, type RichText } from '../../core/text/text.ts';
 import { internFormat } from '../format.ts';
 import type { Scalar } from '../model.ts';
 import { type BlockOptions, type TextBlock, textBlock } from './block.ts';
+import { wrappingRoom } from './in-pixels.ts';
 import { charactersWidth, fittedLine, lineOf, type LineOptions, paintLine, readsRightToLeft, type TextLine } from './line.ts';
 import { isSlanted, type Look, type Looks } from './look.ts';
 import { iconSize } from './marks.ts';
@@ -256,7 +257,9 @@ export function neededHeight(cell: CellView, width: number, looks: Looks, option
     return Math.max(single, rules.several(blockOf(value, look, looks, look.wrap ? { width: Math.max(1, width - around.before - around.after) } : {}).height, around));
   }
   if (isLine) return single;
-  const side = sideOf(cell), room = Math.max(1, width - around.before - around.after - (side === 'center' ? 0 : look.indent));
+  const screen = isPlain && look.wrap && rotation === 0 && isWord(value) && rules.measuresAgain === 'elsewhere' && around.longer === undefined
+    ? wrappingRoom(width, looks.digit, looks.fonts, look.font, value) : undefined;
+  const side = sideOf(cell), room = Math.max(1, (screen ?? width - around.before - around.after) - (side === 'center' ? 0 : look.indent));
   if (rotation === 'stacked') {
     return rules.several(stackedText(lineOf(value, look, looks, options).shown.text, look, looks, Infinity).height, around);
   }

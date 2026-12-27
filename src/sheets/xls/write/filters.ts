@@ -118,10 +118,9 @@ function writeNewColumn(
   }
 }
 
-// Whether the old record does not say it all.
+// A hidden button alone is in its drawing or table field. Excel treats even an empty AutoFilter as a criterion.
 const needsMore = (column: FilterColumn, old: Uint8Array | undefined): boolean =>
-  (column.type === 'none' ? column.hiddenButton === true
-    : !old || column.hiddenButton === true || column.type === 'dynamic' || column.type === 'color' || column.type === 'icon');
+  column.type !== 'none' && (!old || column.hiddenButton === true || column.type === 'dynamic' || column.type === 'color' || column.type === 'icon');
 // The old record of a column, which can be empty: without one Excel leaves out the new one, of a sheet as of a table.
 function oldOrEmpty(index: number, column: FilterColumn): Uint8Array | undefined {
   const old = oldColumn(index, column);
@@ -165,8 +164,9 @@ function writeSort(records: RecordWriter, { styles }: RuleTarget, sort: SortStat
 export function writeFilter(target: RuleTarget, { filter, sort, grid }: Pick<Sheet, 'filter' | 'sort' | 'grid'>): void {
   const { records } = target, range = filter && parseRange(filter.range);
   if (range && fits(range) && filter) {
-    const isFiltered = [...grid.rows()].some(([at, count, { hidden }]) => hidden && at <= range.bottom && at + count > range.top);
-    if (isFiltered && Object.keys(filter.columns ?? {}).length) records.record(RECORD.FilterMode);
+    const hasCriteria = Object.values(filter.columns ?? {}).some((column) => column.type !== 'none');
+    const isFiltered = hasCriteria && grid.rowInfos.some(({ at, count, info }) => info.hidden && at <= range.bottom && at + count > range.top);
+    if (isFiltered) records.record(RECORD.FilterMode);
     records.value(RECORD.AutoFilterInfo, Math.min(range.right, 0xff) - range.left + 1);
     writeColumns(records, target, filter, range, NO_TABLE);
     if (filter.sort) writeSort(records, target, filter.sort, 2, 0, range.top);

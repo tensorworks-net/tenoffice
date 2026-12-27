@@ -341,5 +341,5 @@ export function writeBoxes(comments: readonly CellComment[], rest: XmlElement | 
   const layout = known
     ? undefined
     : xml('o:shapelayout', { 'v:ext': 'edit' }, xml('o:idmap', { 'v:ext': 'edit', 'data': block }));
-  return xml('xml', null, layout, others, shapes.length > 0 && !used.has(NOTES_SHAPE) && type, shapes);
+  return xml('xml', rest?.attributes, layout, others, shapes.length > 0 && !used.has(NOTES_SHAPE) && type, shapes);
 }

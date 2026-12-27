@@ -1,0 +1,197 @@
+# Historical Office compatibility tests
+
+Run this once on a release candidate, from the tenoffice directory.
+
+```sh
+./dev node test/interop.corpus.ts --strict --schemas
+```
+
+The full run goes through the server1 queue. It uses the lab's files and fonts and makes no requests to bug trackers.
+It runs independently of `npm test`, builds and packing. On a provisioned Linux lab with Node 22.18 or newer,
+`npm run test:interop -- --strict --schemas` runs the same program. The lab root defaults to `~/tenoffice`. Use `LAB` to
+change it or `--root` for a directory containing the three source trees. Layout checks use the [lab fonts](../tools/lab-fonts.ts)
+and the [hyphenation patterns](../tools/fonts/hyphens.ts) installed by the lab's font pack. The optional `--schemas` step
+requires the lab's Python environment with lxml and the ECMA-376 schemas under `~/tenoffice/specs/ecma-376/xsd`.
+
+To save a complete JSON report on server1, use a fresh directory. The command prints its name.
+
+```sh
+./dev long bash -c 'dir=$(mktemp -d "$HOME/tenoffice/tmp/interop-XXXXXX") && echo "$dir" && node test/interop.corpus.ts --strict --schemas --report "$dir/results.json"'
+```
+
+A nonzero exit blocks the release. The runner reports missing or altered files, incorrect import or save results,
+failed assertions, worker crashes and timeouts. An empty selection is an error. Strict mode also verifies the inventory
+sizes and issue corrections against the reviewed revision. Calc's formula comparisons have a separate
+diagnostic mode because some workbooks deliberately exercise differences with Excel.
+
+## Finding a regression
+
+```sh
+./dev node test/interop.corpus.ts --list --only 'tdf#134455'
+./dev node test/interop.corpus.ts --only 'attachment.cgi?id=162579'
+./dev node test/interop.corpus.ts --examples --strict --schemas
+./dev node test/interop.corpus.ts --attachments --app slides
+./dev node test/interop.corpus.ts --references
+./dev node test/interop.corpus.ts --only "Apache Calc"
+./dev node test/interop.corpus.ts --app sheets --format ods --only filesave
+./dev small node test/interop.corpus.ts --sample 30 --format rtf
+./dev light node --test test/interop/runner.spec.ts test/interop/cells.spec.ts
+```
+
+- `--list` emits one JSON object per selected file without opening documents. `--report` writes a summary and
+  rows in inventory order, including the original file URL, issue links, upstream test location when available,
+  matching attachments, specific expectations, planned and actual saves, and any failures.
+- `--only` searches filenames, hashes, source collections, issue labels, attachment links, years, tags and case titles by substring.
+  Combine it with `--app word|sheets|slides`, `--format`, `--examples` for hand-checked behavior or `--attachments`
+  for exact public attachment matches. `--references` selects inputs with Office PDF measurements.
+  `--sample N` selects evenly spaced entries after filtering.
+- Two workers run by default with a 1 GB Node heap each and a 30 second CPU allowance per document. Set
+  `--jobs` and `--timeout` in seconds as needed. The server2 sample lab has files up to 500 KB. A byte-identical
+  indexed copy may supply a missing path on that lab. The report names the copy. An explicit `--root` disables this fallback.
+  Use server1 for the complete set of examples. One PowerPoint text-fitting example exceeds the server2 cutoff.
+- The two `.spec.ts` files test the runner with generated inputs, including missing and damaged fixtures, changes
+  to spreadsheet cells and misleading cached formula results. They need no upstream documents.
+
+## Coverage and interpretation
+
+The December 2026 inventory has **8,893 paths** with **8,767 distinct file contents** in 31 formats.
+Of these paths, 4,870 carry an issue reference and 7,467 point to an upstream C++ test. The sets overlap.
+
+| Application | Paths | Reopens | Specific cases | Checks across stages | Attachment links |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Word | 5,321 | 8,272 | 102 | 261 | 776 |
+| Sheets | 2,499 | 4,338 | 134 | 339 | 260 |
+| Slides | 1,073 | 1,532 | 113 | 271 | 130 |
+| Total | 8,893 | 14,142 | 349 | 871 | 1,166 |
+
+Every file is checked against its SHA-256 and opened with TenOffice. Each readable input is saved and reopened in its own
+format (XLT uses XLS). Non-OOXML inputs are also saved as DOCX, XLSX or PPTX and reopened. CSV uses full numeric values
+to retain times with seconds.
+
+[Nineteen inputs](../test/interop/cases.ts) require a specific error class, reason and message. These include
+an unclosed paragraph in [forcepoint108](https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sw/qa/extras/odfimport/odfimport.cxx#L1570),
+a corrupt ZIP member in [ofz18563](https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sw/qa/extras/uiwriter/uiwriter10.cxx#L1596),
+five binary fragments without RTF headers, six damaged compound files, one unsupported Word for DOS file
+and five BIFF password challenges. The last five are tested without a password. Their companion workbooks
+using the built-in password must open. A missing input, a crash or a different error always fails.
+
+[Common comparisons](../test/interop/compare.ts) cover Word body and table text, body note order and text,
+top-level table counts, sheet order, names, merged ranges, scalar values and formula locations, slide counts and
+slide text. New formulas and nonempty scalar cells also fail, except for new cached results in an existing
+array formula's output range. Text comparisons normalize Unicode and ignore whitespace and soft breaks. A formula's presence alone
+does not establish the correctness of its expression or recalculated value. These comparisons can catch data loss
+on save but cannot detect every issue already present on import.
+
+[Specific cases](../test/interop/cases.ts) assert independently expected behavior on import and after saving.
+Cases marked `office` repeat the check on conversion to modern Office XML. This stage still runs in TenOffice.
+Some checks use page layout with a fixed clock or force formula recalculation. A case may check many cells or links.
+The runner counts one passed check per case per applicable stage. Use the [Office reference tools](development.md)
+for native rendering checks. Treat public files as untrusted data. Never execute macros or open them in desktop apps.
+
+For 76 distinct documents, the runner also compares page counts and dimensions with 197 pages from the lab's
+Office 2021 for Windows PDFs. One Writer document occurs under two paths. [office.tsv](../test/interop/office.tsv)
+records the input and PDF hashes, PDF date and page sizes in points. These measurements cover 36 Word documents,
+15 Excel workbooks and 25 PowerPoint presentations. The comparison uses the recorded clock, a Windows font
+profile with lab substitutes, Word's print settings and Excel's available printer paper sizes.
+A difference of one point or more in either dimension fails the check. Matching page boxes alone does not
+establish visual fidelity. Four [Impress examples](https://github.com/LibreOffice/core/commit/9bfe698bbf02ddf8e91bb5473508768b206c88d9)
+also provide PowerPoint overlays. The tests compare rendered letter positions with the ink in the embedded images.
+
+The separate [Office comparison](state.md) examined text and appearance. Of the 76 historical documents,
+49 were classified as the same, 25 as near and one as wrong. The damaged RTF `forcepoint-105.rtf` still differs
+in its footer and metadata text. One workbook, `pagesettings_import_biff12_12.xlsb`, varies with time or random
+numbers and was omitted from visual scoring. Its page dimensions were checked at the recorded export time.
+
+`--schemas` independently checks the 348 modern Office packages produced by the 349 specific positive cases.
+Two cases use the same SORT workbook.
+It uses the same bytes as the reopen step. The lab validates XML and package relationships and checks additional
+Word and PowerPoint constraints. The report includes the validator and part for each finding, including defects
+that the input already contained. The staged copies are removed after validation. With a filter, select at least
+one of these cases or omit `--schemas`.
+
+When a documented expectation differs from Microsoft Office, the case records which behavior it checks. For
+[tdf#162093](https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/unit/subsequent_filters_test4.cxx#L149)
+Calc expects an empty string in H15. The file's cached result and an independent Excel 2021 workbook both gave zero.
+For [tdf#153255](https://bugs.documentfoundation.org/show_bug.cgi?id=153255), generated examples confirmed that
+Word's repair mode keeps the numbering of unmatched footnote references and leaves their text blank.
+
+### Calc formula comparisons
+
+The [upstream function tests](https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/unit/functions_test.cxx#L22-L31)
+use B3 of the first sheet to summarize checks in the workbook. The release run clears cached formula and array
+results in memory and recalculates all 520 workbooks on import and after each save. The JSON report records the
+actual B3 values at each stage and counts workbooks returning TRUE or 1 throughout. A lost B3 formula,
+failed calculation run or change from success to failure on save blocks a release.
+[285 workbooks](../test/interop/calc-expected.txt) have established agreement and must pass from the first read.
+The aggregate count includes the upstream placeholder `fake_test_file.fods`, which compares blank cells.
+That workbook is outside the required 285.
+
+The [array cases](../test/interop/sheets-arrays.ts) also check 814 individual Boolean results across 20 workbooks,
+including formulas with Calc's infix AND syntax. The [Excel cases](../test/interop/sheets-excel.ts) and
+[add-in cases](../test/interop/sheets-addin.ts) record results verified in generated workbooks in Excel 2021.
+For instance, Calc and Excel return different positions for FIND after a character outside the Basic Multilingual Plane.
+
+The same cache clearing applies to the spreadsheet formula examples. It exposed an import error in
+[tdf#141495](https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/unit/subsequent_filters_test3.cxx#L792-L801).
+The original workbook already held 44926 in L7. The check requires the Excel formula `EOMONTH(L5,12)` and the
+recomputed result, so an unrecognized Calc service name cannot pass on the strength of the stored number.
+A new Excel 2021 workbook starting at 31 January 2021 reproduced 44255 in B5, 44561 in L5 and 44926 in L7.
+
+Use `./dev node test/interop.corpus.ts --require-calc` to select these workbooks and fail on **any** disagreement
+with Calc, including on initial import. This diagnostic intentionally reports differences. Some tests use Basic,
+regular expressions, dates before 1900 or conventions that differ from Excel. The aggregate only covers the cells
+the author's formula references. A passing B3 cannot establish that every calculation agrees.
+
+The December run returned TRUE throughout on 286 workbooks. For the other 234 the first result was FALSE
+in 108, `#VALUE!` in 71, `#NUM!` in 25, `#N/A` in 10, `#DIV/0!` in eight, `#NAME?` in six and `#REF!` in six.
+The workbook-level JSON includes the result for every stage. Review these differences against Excel before
+changing formula behavior.
+
+## Where the examples came from
+
+[history.tsv](../test/interop/history.tsv) starts with source URLs and commit IDs. Its data columns are SHA-256,
+application, detected format, issue labels, search tags, QA source location and corpus path. A dash means absent.
+The sources are pinned in [sources.json](../tools/corpus/sources.json).
+
+- The discovery tool scanned 413 C++ QA files at the [LibreOffice revision](https://github.com/LibreOffice/core/tree/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c).
+  It matched document references within their module and recognized issue numbers in filenames and test names.
+  Public Bugzilla metadata for 3,970 reports supplied dates and search terms from 2010 through 2026.
+  Discovery excluded 43 paths marked `encrypted` or `expected-fail` in the corpus index. The five early BIFF
+  files that request passwords are unflagged in that index. Directory-based tests also include 220 filter
+  inputs and the [Calc function workbooks](https://github.com/LibreOffice/core/tree/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/unit/data/functions).
+- The 4,122 issue labels resolve to 4,119 tracker URLs. Some old fdo and tdf numbers refer to the same report.
+  An issue label describes upstream attribution. A QA example may be a reduced or adapted reproduction.
+  [Reviewed exceptions](../test/interop/origins.ts) record the original commits when names are misleading.
+- [attachments.tsv](../test/interop/attachments.tsv) records SHA-256, report number and attachment ID for 1,166 byte-for-byte
+  matches across 1,107 public reports and 1,153 distinct files. For example, [tdf#134455](https://bugs.documentfoundation.org/show_bug.cgi?id=134455)
+  has [attachment 162579](https://bugs.documentfoundation.org/attachment.cgi?id=162579). The test checks elapsed minutes in TIMEVALUE.
+  Matching only considers public attachments of the same size as a fixture, up to 2 MB.
+- Apache examples include 271 [Calc test documents](https://github.com/apache/openoffice-org/tree/b5b515c1facf4994f92e6f0544459c895bd595e5/assets/sc/testdocs),
+  two [array calculation workbooks](https://github.com/apache/openoffice-org/tree/b5b515c1facf4994f92e6f0544459c895bd595e5/assets/specs/calc/compatibility/cac)
+  and 64 [Writer filter documents](https://github.com/apache/openoffice/tree/085a44c2023a98250ef1ad97f49ab703c89f5773/main/writerfilter/qa/documents).
+  Additional OpenOffice issues are represented by fixtures preserved in LibreOffice.
+
+## Updating the inventory
+
+The release command never refreshes the inventory. The optional maintainer tools below contact public servers.
+Provision a new lab with [the corpus tools](../tools/corpus/README.md) for `libreoffice openoffice openoffice-org` and
+rebuild its index. Use a fresh scratch directory for each new revision. Reuse it when resuming interrupted discovery.
+
+```sh
+./dev long bash -c 'node test/interop/discover.ts "$HOME/tenoffice/tmp/interop-refresh"'
+./dev pull tenoffice/tmp/interop-refresh/history.tsv test/interop/
+./dev long bash -c 'node test/interop/attachments.ts "$HOME/tenoffice/tmp/interop-refresh/attachments.tsv"'
+./dev pull tenoffice/tmp/interop-refresh/attachments.tsv test/interop/
+./dev bash -c 'node test/interop/measurements.ts "$HOME/tenoffice/tmp/interop-refresh/office.tsv"'
+./dev pull tenoffice/tmp/interop-refresh/office.tsv test/interop/
+```
+
+The last two commands extract measurements from the existing lab reference set. No PDFs enter the repository.
+Review the TSV differences and update the expected counts in [the release runner](../test/interop.corpus.ts).
+When a Calc aggregate starts passing consistently, review its formulas and add the relative path under
+`sc/qa/unit/data/functions/` to `calc-expected.txt`. Never drop a failing expectation without investigating it.
+Only use completed runs. Check changed paths and tracker IDs against the original QA source or commit.
+Add an expectation to an application module, with a source URL and issue or QA identifier.
+For a production fix add a small generated regression beside the code as well.
+Run the runner tests and full strict command, then remove the lab scratch directory.
+Keep upstream documents, attachment contents and downloaded metadata outside this repository.

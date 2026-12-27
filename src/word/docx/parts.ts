@@ -33,6 +33,10 @@ export const PARTS = {
 } as const satisfies Readonly<Record<string, PartKind>>;
 export const STORY_TYPES = { header: `${WORD}header+xml`, footer: `${WORD}footer+xml` } as const;
 
+// These names are reserved before the document, styles and other parts are written. OPC ignores case.
+const FIXED = new Set([MAIN, ...Object.values(PARTS).map(({ name }) => name)].map((name) => name.toLowerCase()));
+export const isFixedPart = (name: string): boolean => FIXED.has(name.toLowerCase());
+
 // ---- reading ----
 
 export class Loader {

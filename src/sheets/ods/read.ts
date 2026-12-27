@@ -5,7 +5,6 @@ import { DocumentError, type ReadOptions } from '../../core/document/document.ts
 import { readOdfProperties } from '../../core/document/odf-properties.ts';
 import { limit } from '../../core/limits.ts';
 import { append } from '../../core/lists.ts';
-import { parseAddress } from '../../core/odf/addresses.ts';
 import { drawingIds, type OdfInput } from '../../core/odf/context.ts';
 import { controlsIn } from '../../core/odf/controls.ts';
 import { readFonts } from '../../core/odf/fonts.ts';
@@ -18,11 +17,11 @@ import { readShapeText } from '../../core/odf/text.ts';
 import { readTheme } from '../../core/odf/theme.ts';
 import { boolean, color, complexColor, integer, number, type Mutable } from '../../core/odf/values.ts';
 import { child, elements, isElement, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
-import type { CalculationSettings, CellComment, DefinedName, PivotTable, Sheet, SheetDrawing, SheetView, Workbook } from '../model.ts';
+import type { CalculationSettings, CellComment, DefinedName, Sheet, SheetDrawing, SheetView, Workbook } from '../model.ts';
 import { NORMAL } from '../format.ts';
 import { GridBuilder } from '../grid.ts';
 import { soundMerges } from '../edit/ranges.ts';
-import { parseArea, parseRange, rangeName, rangeOf, sameName } from '../refs.ts';
+import { parseArea, rangeName, rangeOf, sameName } from '../refs.ts';
 import { plainValue } from '../xlsx/strings.ts';
 import { COLUMN_UNIT, LENGTHS } from '../widths.ts';
 import { Books, EXTERNAL } from './books.ts';
@@ -34,6 +33,7 @@ import { FormatReader, sheetColor } from './formats.ts';
 import { ALLOWED } from './losses.ts';
 import { readNames, printNames } from './names.ts';
 import { PageReader } from './pages.ts';
+import { withPivots } from './pivots.ts';
 import { Places } from './places.ts';
 import { SheetReader, type SheetsInput } from './read-sheet.ts';
 import { readSparklines } from './sparklines.ts';
@@ -153,19 +153,19 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
   for (const draw of drawn) draw();
 
   const text = (sheet: string, row: number, column: number): string => { const value = sheets.find(({ name }) => name === sheet)?.grid.cell(row, column)?.value; return value === undefined ? '' : typeof value === 'object' && 'error' in value ? value.error : String(plainValue(value)); };
-  const databases = readDatabases(child(body, 'table:database-ranges'), sheets, text), pivots = readPivots(child(body, 'table:data-pilot-tables'));
-  for (const sheet of sheets) Object.assign(sheet, databases.sheets.get(sheet.name), pivots.has(sheet.name) && { pivots: pivots.get(sheet.name) });
+  const databases = readDatabases(child(body, 'table:database-ranges'), sheets, text);
+  for (const sheet of sheets) Object.assign(sheet, databases.sheets.get(sheet.name));
   const allNames = [...readNames(body, books), ...names, ...databases.names];
 
   if (child(body, 'table:tracked-changes')) warn({ message: 'The list of tracked changes is left out; the sheets are as they were last', where: 'table:tracked-changes' });
   const people = readPeople(child(body, 'loext:persons'));
   const { active } = views, activeSheet = sheets.findIndex(({ name }) => name === active), externals = books.result();
   const fonts = readFonts(styles.fonts, file, media), kept = keepParts(file, new Set(Object.values(media.media).map(({ name }) => name ?? '')), { 'office:declarations': readKept(body) });
-  return {
+  return withPivots({
     kind: 'sheets', sheets, names: allNames, columnUnit: COLUMN_UNIT, dialect: 'opendocument', styles: formats.styles, theme: readTheme(styles.default('loext:theme')), calculation: { ...readCalculation(child(body, 'table:calculation-settings'), styles.default('table-cell')), ...(readConfiguration(file).get('AutoCalculate') === false && { mode: 'manual' }) }, ...(fonts && { fonts }), media: media.media,
     properties: readOdfProperties(file.section('meta.xml', 'office:meta')), ...(externals.length && { externals }), ...(people && { people }), ...(activeSheet > 0 && { activeSheet }),
     ...(body.attributes['table:structure-protected'] === 'true' && { protection: { structure: true, ...keyOf(body) } }), ...(kept && { kept }),
-  };
+  }, child(body, 'table:data-pilot-tables'));
 }
 
 // ---- parts of a sheet ----
@@ -186,18 +186,6 @@ function keyOf({ name, attributes }: XmlElement): { readonly extra?: string } {
 function readExtra(table: XmlElement, styles: OdfStyles): string | undefined {
   const parts = [...elements(table)].filter(({ name, children }) => name === 'table:table-source' || name === 'table:scenario' || (name === 'office:forms' && children.some(isElement)));
   return parts.length ? parts.map((element) => keepElement(element, styles)).join('') : undefined;
-}
-
-function readPivots(parent: XmlElement | undefined): ReadonlyMap<string, readonly PivotTable[]> {
-  const result = new Map<string, PivotTable[]>();
-  for (const element of elements(parent, 'table:data-pilot-table')) {
-    const place = parseAddress(element.attributes['table:target-range-address']), range = place && parseRange(place.cells.replaceAll('$', ''));
-    if (!range || place.sheet === undefined) continue;
-    const list = result.get(place.sheet) ?? [];
-    list.push({ name: element.attributes['table:name'] ?? `Pivot${list.length + 1}`, range: rangeName(range), xml: serialize(element) });
-    result.set(place.sheet, list);
-  }
-  return result;
 }
 
 // ---- parts of the workbook ----

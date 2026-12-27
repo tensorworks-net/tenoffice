@@ -28,12 +28,12 @@ export interface OdpKind { readonly kind: string; readonly flat: boolean } // 'p
 
 export async function write(presentation: Presentation, { kind, flat }: OdpKind, { password, onWarning }: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   const { media, slides, masterOrder, defaultText } = presentation, fromOdf = presentation.kept?.format === 'odf', out = new OdfOutput({ media, flat, onWarning }), texts = new TextWriter(fromOdf);
-  const first = sheetOfMaster(presentation, masterOrder[0] ?? ''), names = namesFor(slides), common: XmlElement[] = [], diagrams = await findDiagrams(presentation);
+  const first = sheetOfMaster(presentation, masterOrder[0] ?? ''), { nameOf, settings } = writeShow(presentation, (message) => out.warn(message)), common: XmlElement[] = [], diagrams = await findDiagrams(presentation);
   let count = 0;
   useColors(out, first);
   describeFonts(presentation.fonts, out);
   const standard = plainStyle({ name: 'standard', display: 'standard' }, [defaultText], { fill: NONE, line: NO_LINE, body: BODY }, texts, out, 'graphic');
-  const shared: Shared = { presentation, out, texts, standard: standard.style, tableStyles: new Map(), nameOf: (id) => names.get(id) ?? id, newId: () => `id${++count}`, common };
+  const shared: Shared = { presentation, out, texts, standard: standard.style, tableStyles: new Map(), nameOf, newId: () => `id${++count}`, common };
   const masters = new MasterWriter(shared, { sizes: pageLayouts(presentation, out), diagrams, fromOdf }), writer = new SlideWriter(shared, masters, diagrams, fromOdf);
   const pages = slides.map((slide, i) => writer.write(slide, i + 1)), handout = masters.handout();
   tellLosses(presentation, (message) => { out.warn(message); });
@@ -42,7 +42,7 @@ export async function write(presentation: Presentation, { kind, flat }: OdpKind,
   return out.write({
     kind, meta: writeOdfProperties(presentation.properties), ...scriptsOf(presentation), settings: writeSettings({ ParagraphSummation: presentation.paragraphSpace !== 'larger' }, keptPart(presentation, 'office:settings'), writeGuides(presentation)),
     styles: [xml('style:default-style', { 'style:family': 'graphic' }), ...(slides.some(({ background }) => background) ? [OWN_BACKGROUND] : []), ...standard.elements, ...[...Map.groupBy([...common, ...tableStyles], ({ name }) => name).values()].flat()], master: [layers(), handout, ...masters.pages].filter((element) => element !== undefined),
-    body: xml('office:presentation', null, writer.footers.declarations, pages, writeShow(presentation, shared.nameOf)),
+    body: xml('office:presentation', null, writer.footers.declarations, pages, settings),
   }, keptParts(presentation, (message) => { out.warn(message); }), password);
 }
 
@@ -51,17 +51,6 @@ const scriptsOf = (presentation: Presentation): { readonly scripts?: XmlElement 
   return scripts ? { scripts } : {};
 };
 const layers = (): XmlElement => xml('draw:layer-set', null, ['layout', 'background', 'backgroundobjects', 'controls', 'measurelines'].map((name) => xml('draw:layer', { 'draw:name': name })));
-
-// Links and shows go by the names of slides, which are therefore all different.
-function namesFor(slides: readonly Slide[]): ReadonlyMap<string, string> {
-  const wanted = slides.map(({ name }, i) => name || `page${i + 1}`), taken = new Set<string>();
-  return new Map(slides.map(({ id }, i) => {
-    let name = wanted[i]!;
-    for (let n = 2; taken.has(name); n++) name = `${wanted[i]} ${n}`;
-    taken.add(name);
-    return [id, name];
-  }));
-}
 
 function pageLayouts({ width, height, notesWidth = 540, notesHeight = 720, extra }: Presentation, out: OdfOutput): { readonly slides: string; readonly notes: string } {
   const margins = { 'fo:margin-top': '0pt', 'fo:margin-bottom': '0pt', 'fo:margin-left': '0pt', 'fo:margin-right': '0pt' }, own = parseKept(extra ?? '').find(({ name }) => name === 'style:page-layout-properties')?.attributes;
@@ -98,7 +87,7 @@ class SlideWriter {
     }, [sound === undefined ? undefined : xml('presentation:sound', { 'xlink:href': sound, 'xlink:type': 'simple', 'xlink:show': 'new', 'xlink:actuate': 'onRequest' })], out.content, this.#shared, presentation, background && OWN_BACKGROUND.attributes['style:name']);
     return xml('draw:page', {
       'draw:name': nameOf(slide.id), 'draw:style-name': style, 'draw:master-page-name': master.name, 'presentation:presentation-page-layout-name': arrangement, ...(animations && { 'draw:id': page, 'xml:id': page }), ...footers.attributes,
-    }, restoreElements(slide.extra, out.content, (name) => name === 'office:forms'), shapes, animations, this.#notes(slide, number, master.styles), writeComments(slide.comments, presentation.commentAuthors));
+    }, restoreElements(slide.extra, out.content, (name) => name === 'office:forms'), shapes, animations, this.#notes(slide, number, master.styles), writeComments(slide.comments, presentation.commentAuthors, writer.target, newId));
   }
 
   #sound(transition: Transition | undefined): string | undefined {

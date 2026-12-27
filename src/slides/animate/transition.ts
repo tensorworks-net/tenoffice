@@ -139,7 +139,7 @@ const KINDS: Passages = {
     return halves((at, old, _, room) => [cover(WHITE, room), group([moved(old, times(way, at), room)], { opacity: 1 - at })], (at, _, fresh, room) => [cover(WHITE, room), group([moved(fresh, times(way, at - 1), room)], { opacity: at })])(share, before, after, size);
   }),
   pan: pushed, conveyor: pushed, gallery: pushed, ferris: pushed, prism: cubed, flip: ({ dir }) => flip(dir !== 'u' && dir !== 'd'), switch: plain(flip(true)),
-  doors: (options) => doors(options['dir'] !== 'horz'), window: plain(window), flythrough: ({ dir = 'in' }) => zoomThrough(dir === 'in'), warp: ({ dir = 'in' }) => zoomThrough(dir === 'in'),
+  doors: (options) => doors(isUpright(options)), window: plain(window), flythrough: ({ dir = 'in' }) => zoomThrough(dir === 'in'), warp: ({ dir = 'out' }) => zoomThrough(dir === 'in'),
   ripple: plain(through(MASKS.circleOut)), honeycomb: plain(through(MASKS.dissolve)), glitter: plain(through(MASKS.dissolve)), vortex: plain(through(MASKS.dissolve)), shred: plain(through(MASKS.dissolve)),
 
   // 2013

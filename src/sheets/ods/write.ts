@@ -3,6 +3,7 @@
 import type { WriteOptions } from '../../core/document/document.ts';
 import { writeOdfProperties } from '../../core/document/odf-properties.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
+import { entryOf } from '../../core/entries.ts';
 import { joinedIds, type OdfTarget, type TextOwner } from '../../core/odf/context.ts';
 import { describeFonts } from '../../core/odf/fonts.ts';
 import { parseKept } from '../../core/odf/kept.ts';
@@ -25,6 +26,7 @@ import { DEFAULT } from './formats.ts';
 import { tellLosses } from './losses.ts';
 import { writeNames } from './names.ts';
 import { writePage } from './pages.ts';
+import { writtenPivot } from './pivots.ts';
 import { writeValidation } from './validations.ts';
 import { writeViews } from './views.ts';
 import { CellWriter } from './write-cells.ts';
@@ -58,10 +60,11 @@ export async function write(workbook: Workbook, { kind, flat }: OdsKind, { passw
   });
 
   const declared = [...elements(keptPart(workbook, 'office:declarations'))], kept = (name: string): XmlElement | undefined => declared.find((element) => element.name === name);
-  const pivots = sheets.flatMap(({ pivots: own = [] }) => own.flatMap(({ name, xml: source }) => {
+  const pivots = sheets.flatMap(({ name: sheet, pivots: own = [] }) => own.flatMap((pivot) => {
+    const { name, xml: source, cache } = pivot;
     const found = parseKept(source ?? '').filter((element) => element.name === 'table:data-pilot-table');
     if (!found.length) onWarning({ message: `The pivot table ${name} is written as plain cells`, where: name });
-    return found;
+    return found.map((element) => writtenPivot(element, pivot, sheet, cache && entryOf(workbook.pivotCaches, cache)?.source));
   }));
   tellLosses(workbook, onWarning);
   const key = parseKept(protection?.extra ?? '').find(({ name }) => name === 'office:spreadsheet')?.attributes;

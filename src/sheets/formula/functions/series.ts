@@ -4,6 +4,7 @@ import type { CellError } from '../../model.ts';
 import { DIV0, NUM, NA } from '../values.ts';
 
 export type Answer = number | CellError;
+export const MOST_TRIALS = 2 ** 31 - 2; // Excel's limit for binomial coefficients, permutations and samples
 
 export const sum = (list: readonly number[]): number => {
   let total = 0;
@@ -16,9 +17,8 @@ export const smallest = (list: readonly number[]): number => list.reduce((a, b) 
 export const mean = (list: readonly number[]): Answer => (list.length ? sum(list) / list.length : DIV0);
 
 // The sum of squared distances from the mean, with the rounding errors of the mean taken out again.
-export function squares(list: readonly number[]): number {
+export function squares(list: readonly number[], middle = sum(list) / list.length): number {
   if (!list.length) return 0;
-  const middle = sum(list) / list.length;
   let total = 0, error = 0;
   for (const value of list) {
     const distance = value - middle;
@@ -28,8 +28,15 @@ export function squares(list: readonly number[]): number {
   return total - (error * error) / list.length;
 }
 export const variance = (list: readonly number[], sample = true): Answer => {
+  // Excel checks both intermediate squares even for a single observation. DEVSQ does not.
+  let total = 0, squared = 0;
+  for (const value of list) {
+    total += value;
+    squared += value * value;
+  }
+  if (!Number.isFinite(squared) || !Number.isFinite(total * total)) return NUM;
   const count = list.length - (sample ? 1 : 0);
-  return count > 0 ? squares(list) / count : DIV0;
+  return count > 0 ? squares(list, total / list.length) / count : DIV0;
 };
 export const deviation = (list: readonly number[], sample = true): Answer => {
   const result = variance(list, sample);
@@ -82,7 +89,7 @@ export function percentile(list: readonly number[], k: number, exclusive = false
   return index + 1 < count && fraction > 1e-12 ? sorted[index]! + fraction * (sorted[index + 1]! - sorted[index]!) : sorted[index]!;
 }
 export function quartile(list: readonly number[], quart: number, exclusive = false): Answer {
-  const q = Math.trunc(quart);
+  const q = Math.floor(quart);
   return q < (exclusive ? 1 : 0) || q > (exclusive ? 3 : 4) ? NUM : percentile(list, q / 4, exclusive);
 }
 

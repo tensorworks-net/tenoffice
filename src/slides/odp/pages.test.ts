@@ -2,10 +2,10 @@
 import { expect, test } from 'vitest';
 import type { Drawing, TextField } from '../../core/drawing/model.ts';
 import { readZip, writeZip } from '../../core/package/zip.ts';
-import { paragraph, plainText, richText } from '../../core/text/text.ts';
+import { paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide, TimeNode, Transition } from '../model.ts';
-import { click, playing, startShow } from '../show/index.ts';
+import { click, playing, slidesOfShow, startShow } from '../show/index.ts';
 import { fodp, odp } from './index.ts';
 
 const again = async (presentation: Presentation): Promise<Presentation> => odp.read!(await odp.write!(presentation));
@@ -53,10 +53,67 @@ test('comments with their authors and places', async () => {
   expect(back.commentAuthors![comment!.author]).toMatchObject({ name: 'Ann' });
 });
 
+test('the text of a comment keeps spans, spaces, tabs and breaks in both kinds of file', async () => {
+  const text = richText([paragraph([run('  Rate\t'), run('5%  ', { bold: true }), run('\vPlease check. ')]), paragraph('Next')]);
+  const document = withSlides([{ comments: [{ id: '1.1', author: '1', text }] }], { commentAuthors: { 1: { name: 'Ann' } } });
+  for (const format of [odp, fodp]) {
+    const back = await format.read!(await format.write!(document)), comment = back.slides[0]!.comments![0]!;
+    expect(plainText(comment.text)).toEqual(plainText(text));
+    expect(comment.text.blocks[0]).toMatchObject({ content: [{ text: '  Rate\t' }, { text: '5%  ', props: { bold: true } }, { text: '\vPlease check. ' }] });
+  }
+});
+
+test('replies stay with their own comment even before it or with similar ids', async () => {
+  const comment = (id: string, parent?: string) => ({ id, author: '1', text: richText(id), ...(parent && { parent }) });
+  const comments = [comment('first', 'a b'), comment('a b'), comment('ab'), comment('second', 'a b'), comment('third', 'ab')];
+  const back = await again(withSlides([{ comments }], { commentAuthors: { 1: { name: 'Ann' } } }));
+  const [first, a, b, second, third] = back.slides[0]!.comments!;
+  expect([first!.parent, second!.parent, third!.parent]).toEqual([a!.id, a!.id, b!.id]);
+});
+
 test('shows of some of the slides, and how to show', async () => {
   const back = await again(withSlides([{ name: 'a' }, { name: 'b' }, { name: 'c' }], { customShows: [{ id: '1', name: 'Short', slides: ['258', '256'] }], show: { type: 'kiosk', slides: { show: '1' } } })), ids = back.slides.map(({ id }) => id);
   expect(back.customShows).toMatchObject([{ name: 'Short', slides: [ids[2], ids[0]] }]);
   expect(back.show).toEqual({ loop: true, slides: { show: back.customShows![0]!.id } });   // there is no word for a kiosk
+});
+
+test('a selected show with the same name as another still shows its own slides', async () => {
+  const customShows = [{ id: '1', name: 'Demo', slides: ['256'] }, { id: '2', name: 'Demo', slides: ['258', '257'] }];
+  const back = await again(withSlides([{}, {}, {}], { customShows, show: { slides: { show: '2' } } }));
+  expect(slidesOfShow(back)).toEqual([back.slides[2], back.slides[1]]);
+  expect(slidesOfShow(back, { show: back.customShows![0]!.id })).toEqual([back.slides[0]]);
+});
+
+test('a show that ends early keeps its last page without replacing an existing show', async () => {
+  const customShows = [{ id: '1', name: 'Slides 2–4', slides: ['260', '256'] }];
+  const document = withSlides([{ name: 'A' }, { name: 'B' }, { name: 'C', hidden: true }, { name: 'D' }, { name: 'E' }], { customShows, show: { slides: { from: 2, to: 4 } } });
+  const back = await again(document);
+  expect(slidesOfShow(back).map(({ name }) => name)).toEqual(['B', 'D']);
+  expect(slidesOfShow(back, { show: back.customShows![0]!.id }).map(({ name }) => name)).toEqual(['E', 'A']);
+});
+
+test('a show past the last remaining slide stays empty', async () => {
+  const document = withSlides([{}, {}], { show: { slides: { from: 3, to: 4 } } });
+  expect(slidesOfShow(document)).toEqual([]);
+  expect(slidesOfShow(await again(document))).toEqual([]);
+});
+
+test('commas in the names of slides cannot split a show into other slides', async () => {
+  const document = withSlides([{ name: 'A' }, { name: 'A, B' }, { name: 'B' }, { name: 'C, D' }], { show: { slides: { from: 2, to: 2 } } });
+  const warnings: string[] = [], back = await odp.read!(await odp.write!(document, { onWarning: ({ message }) => warnings.push(message) }));
+  expect(slidesOfShow(back)).toEqual([back.slides[1]]);
+  expect(back.slides[3]!.name).toBe('C, D');
+  expect(warnings).toEqual([expect.stringContaining('Commas')]);
+});
+
+test('a start page takes precedence over the chosen show, also on the first page', async () => {
+  const customShows = [{ id: '1', name: 'Short', slides: ['258', '256'] }];
+  const file = await fodp.write!(withSlides([{ name: 'A' }, { name: 'B' }, { name: 'C' }], { customShows, show: { slides: { show: '1' } } }));
+  const xml = new TextDecoder().decode(file);
+  for (const first of ['A', 'B']) {
+    const back = await fodp.read!(new TextEncoder().encode(xml.replace('<presentation:settings ', `<presentation:settings presentation:start-page="${first}" `)));
+    expect(slidesOfShow(back).map(({ name }) => name)).toEqual(first === 'A' ? ['A', 'B', 'C'] : ['B', 'C']);
+  }
 });
 
 test('links to other slides, from shapes and from text, lead there', async () => {
@@ -64,6 +121,14 @@ test('links to other slides, from shapes and from text, lead there', async () =>
   const back = await again(withSlides([{ shapes: [box('2', 'a', { link }), box('3', '', { text: words })] }, {}])), [shape, text] = back.slides[0]!.shapes, next = back.slides[1]!.id;
   expect(shape).toMatchObject({ link: { anchor: next } });
   expect(text).toMatchObject({ text: { blocks: [{ content: [{ props: { link: { anchor: next } } }] }] } });
+});
+
+test('a percent escape in a slide name stands for itself in both links and shows', async () => {
+  const link = { anchor: '257' }, text = richText([paragraph([run('go', { link })])]);
+  const document = withSlides([{ shapes: [box('2', '', { link, text })] }, { name: 'S%20T' }, { name: 'S T' }], { show: { slides: { from: 2, to: 2 } } });
+  const back = await again(document);
+  expect(slidesOfShow(back)).toEqual([back.slides[1]]);
+  expect(back.slides[0]!.shapes[0]).toMatchObject({ link, text: { blocks: [{ content: [{ props: { link } }] }] } });
 });
 
 test('footers, dates and numbers that a slide shows', async () => {

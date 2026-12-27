@@ -7,7 +7,7 @@ import { describe } from './measure.ts';
 import { layOut, pdfOf, picturesOf, rasterized } from './ours.ts';
 import { overlay, type Pixels } from './pictures.ts';
 import type { Task } from './pool.ts';
-import { against, hasReference, readReference, referencePicture } from './reference.ts';
+import { against, hasReference, readReference, referenceName, referencePicture } from './reference.ts';
 
 const GAP = 8, CAPTION = 18;
 
@@ -19,7 +19,8 @@ export async function show({ file, page, output, height }: Task & { type: 'show'
   let ours: Pixels | undefined, trouble = '';
   try {
     const opened = await readDocument(file);
-    const pages = await layOut(opened, page + 1, { now: rendered ? new Date(rendered) : undefined, likeLibreOffice: known });
+    const pages = await layOut(opened, page + 1, { now: rendered ? new Date(rendered) : undefined,
+      fileName: referenceName(file.sha256, opened.format), likeLibreOffice: known });
     if (pages[page]) [ours] = await rasterized(pdfOf([pages[page]], await picturesOf(opened, [pages[page]])), dpi);
     else trouble = `we have only ${pages.length} pages`;
   } catch (error) {

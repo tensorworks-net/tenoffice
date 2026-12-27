@@ -114,7 +114,7 @@ class CellReader {
   #source = '';
   #value: string | undefined;
   #inside: 'value' | 'formula' | undefined;
-  #hidesRows = false; // those that the file does not have: that one is there means that it shows
+  #keepRows: 'all' | 'empty' | undefined; // even an empty row can differ from one not in the file in visibility or height
   readonly #shared = new Map<
     string,
     { readonly row: number; readonly column: number; readonly copy: (rows: number, columns: number) => string }
@@ -127,11 +127,13 @@ class CellReader {
 
   // `sheet` has what stands before the cells.
   begin(sheet: XmlElement): void {
-    this.#hidesRows = isYes(child(sheet, 'x:sheetFormatPr')?.attributes['zeroHeight']);
+    if (isYes(child(sheet, 'x:sheetFormatPr')?.attributes['zeroHeight'])) this.#keepRows = 'all';
     for (const {
       attributes: { min, max, style = '0' },
     } of elements(child(sheet, 'x:cols'), 'x:col')) {
-      if (this.#sink.formats[Number(style)]) this.#formattedColumns.push([Number(min) - 1, Number(max) - 1]);
+      const format = this.#sink.formats[Number(style)];
+      if (format) this.#formattedColumns.push([Number(min) - 1, Number(max) - 1]);
+      if (format?.font || format?.style) this.#keepRows ??= 'empty';
     }
   }
 
@@ -188,7 +190,7 @@ class CellReader {
     let key = '';
     for (const name in attributes) if (!ROW_HINTS.has(name)) key += `${name}=${entryOf(attributes, name)} `;
     if (this.#run && (this.#run.key !== key || this.#run.at + this.#run.count !== this.#row)) this.#closeRun();
-    if ((key || this.#hidesRows) && !this.#run) {
+    if ((key || this.#keepRows) && !this.#run) {
       const format = isYes(attributes['customFormat']) ? (this.#sink.formats[Number(attributes['s'] ?? 0)] ?? PLAIN) : undefined;
       this.#run = {
         at: this.#row,
@@ -205,7 +207,7 @@ class CellReader {
 
   #closeRun(): void {
     const run = this.#run;
-    if (run && (this.#hidesRows || !isEmpty(run.info))) this.#sink.grid.rows(run.at, run.count, run.info);
+    if (run && (this.#keepRows || !isEmpty(run.info))) this.#sink.grid.rows(run.at, run.count, run.info);
     this.#run = undefined;
   }
 
@@ -262,6 +264,12 @@ class CellReader {
     else if (!hasValue && (this.#rowFormat || this.#formattedColumns.some(([from, to]) => column >= from && column <= to)))
       cell.format = PLAIN;
     grid.cell(row, column, cell);
+    // For column heights a cell already marks this row as present. Keep only the empty rows before it.
+    const run = this.#run;
+    if (this.#keepRows === 'empty' && run && row === run.at + run.count - 1 && isEmpty(run.info) && grid.has(row, column)) {
+      if (--run.count) this.#closeRun();
+      else this.#run = undefined;
+    }
   }
 
   #readFormula(cell: Mutable<Cell>, attributes: Attributes, row: number, column: number): void {

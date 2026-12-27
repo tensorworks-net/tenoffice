@@ -150,7 +150,8 @@ function writeCells(row: number, stretches: readonly Stretch[], list: readonly (
     const own = cell ? cells.cell(cell, row, column) : undefined, look = cell ? cells.styleOf(cell, row, column, style !== undefined, stretch?.maps) : stretch?.isColumns ? undefined : style;
     const tag = `<${name}${look === undefined ? '' : ` table:style-name="${look}"`}${validation === undefined ? '' : ` table:content-validation-name="${validation}"`}${merge ? spans(merge) : ''}${own?.attributes ?? ''}`;
     const content = `${held?.before.map(serialize).join('') ?? ''}${own?.content ?? ''}${held?.after.map(serialize).join('') ?? ''}`;
-    add(to - column + 1, tag, content ? `>${content}</${name}>` : '/>', held !== undefined || cell?.array !== undefined);
+    // ODF forbids repeating a merged cell. Each adjacent vertical span needs its own anchor.
+    add(to - column + 1, tag, content ? `>${content}</${name}>` : '/>', merge !== undefined || held !== undefined || cell?.array !== undefined);
     column = to + 1;
   };
   const special = things ? [...new Set([...list.map(([at]) => at), ...things.keys()])].sort((a, b) => a - b) : undefined;

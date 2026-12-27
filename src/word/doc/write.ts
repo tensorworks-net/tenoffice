@@ -124,7 +124,8 @@ export function write(given: WordDocument, isTemplate = false, { password, onWar
   if (hasMore) word.text('\r');
   const textEnd = word.length, all = (kind: 'characters' | 'paragraphs'): Formatted[] => [
     ...STORIES.flatMap((name) => stories[name][kind].map(({ end, data: look }) => ({ end: TEXT + (starts[name] + end) * 2, data: look }))),
-    ...(hasMore ? [{ end: textEnd, data: new Uint8Array(kind === 'paragraphs' ? 2 : 0) }] : []),
+    // With other stories Word reads the formatting of the main text's last paragraph and its mark here.
+    ...(hasMore ? [{ end: textEnd, data: main[kind].at(-1)!.data }] : []),
   ];
   const sectionPlaces = sections.map(({ props }) => {
     const look = new Bytes();

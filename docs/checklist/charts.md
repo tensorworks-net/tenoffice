@@ -52,8 +52,13 @@ Where LibreOffice and Excel differ, Excel is followed, except in charts of OpenD
 - [x] All sixteen types of plots, several of them in one chart, each on its own axes
 - [x] Series: name, categories, values, bubble sizes, points, markers, labels, trendlines, error bars, shape, picture options
 - [x] References with their caches, literal values, categories in several levels, dates in the 1904 system
+- [x] In numeric caches Excel 2021 writes zero for text and all six classic cell errors besides `#N/A`. The cells in the workbook
+  keep their errors. PowerPoint 2021 opened all 64 generated test files after the change, up from 52, and another twelve cases.
+  Separately, we checked chart type and series count for 59 kinds in both PPT and PPTX. We left out maps, which may use online data.
 - [x] Axes: category, date, value and series axes with everything they have
 - [x] Titles, legend and its entries, data table, manual layouts, walls and floor, 3-D view, up and down bars, all kinds of lines
+- [x] [Leader lines with the default stroke](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-odrawxml/80e97775-804a-4f7e-90a1-8e87e1734d83)
+  use only the visibility flag in the 2012 extension, checked against the Excel chart in `tdf81396.xlsx`.
 - [x] `c14`: styles 101–148, the color of inverted bars. `c15`: ranges of labels, series that were filtered out, leader lines, sizes of
   labels, text from cells. `c16r3`: errors as empty cells
 - [x] Extension lists that are not known here, with the parts they refer to

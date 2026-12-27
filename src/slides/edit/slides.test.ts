@@ -147,4 +147,6 @@ test('a show has slides under a name, changed one by one, and loses those that a
   expect(setShow(one, undefined, { slides: ['258', '257', '256'] }, show!.id).ops).toEqual([{ path: ['customShows', 0, 'slides'], at: 1, remove: 0, insert: ['257'] }]);
   expect(after(one, deleteSlides(one, selectSlides(2))).customShows![0]!.slides).toEqual(['256']);
   expect(after(one, removeShow(one, undefined, show!.id)).customShows).toEqual([]);
+  const chosen = { ...one, show: { loop: true, slides: { show: show!.id } } };
+  expect(after(chosen, removeShow(chosen, undefined, show!.id)).show).toEqual({ loop: true });
 });

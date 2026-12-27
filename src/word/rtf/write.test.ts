@@ -64,6 +64,7 @@ test('formatting of paragraphs', () => {
     { align: 'center' }, { align: 'end', rtl: true }, { indentStart: 36, indentFirst: -18, indentEnd: 5 }, { spaceBefore: 6, spaceAfter: 12, lineSpacing: { multiple: 1.5 } }, { lineSpacing: { exactly: 14 } }, { lineSpacing: { atLeast: 14 } }, { spaceBefore: 'auto' },
     { keepLines: true, keepWithNext: true, pageBreakBefore: true, widowControl: false }, { borderTop: line, borderBetween: line, shading: { fill: { rgb: 'EEEEEE' } } }, { tabs: [{ at: 72, align: 'center', leader: 'dot' }, { at: 100, align: 'start' }] }, { outlineLevel: 2 }, { contextualSpacing: true },
     { frame: { width: 100 } as never, frameDirection: 'up' },
+    { frame: { width: 100 }, suppressOverlap: true }, { suppressOverlap: false },
     { frame: { width: 100, x: { relativeTo: 'page', offset: 20 }, y: { relativeTo: 'paragraph', offset: 10 }, wrap: 'around', dropCap: 'drop', lines: 3 } as unknown as NonNullable<ParagraphProps['frame' & keyof ParagraphProps]> },
   ] as readonly ParagraphProps[];
   for (const props of all) expect((bodyAgain(paragraph('a', props), paragraph('b'))[0] as Paragraph).props, JSON.stringify(props)).toEqual(props);
@@ -166,6 +167,23 @@ test('notes, bookmarks and fields', () => {
   expect(contentAgain(...content)).toEqual(content);
 });
 
+test('adjacent custom note marks stay separate from one another and the following text', () => {
+  for (const [first, second] of [['*', '†'], ['[1]', '[2]'], ['[††]', '😀2']] as const) {
+    const content = [run('before'), of({ type: 'footnote', mark: first, content: text(paragraph('one')) }),
+      of({ type: 'endnote', mark: second, content: text(paragraph('two')) }), run('after')];
+    expect(contentAgain(...content)).toEqual(content);
+  }
+});
+
+test('an empty custom note mark leaves the preceding text in the body', () => {
+  for (const type of ['footnote', 'endnote']) {
+    const note = (mark: string) => of({ type, content: text(paragraph('note')), mark });
+    const saved = contentAgain(run('Before;'), note(''), run('after'));
+    expect(saved).toEqual([run('Before;'), note('\u2060'), run('after')]);
+    expect(contentAgain(...saved)).toEqual(saved);
+  }
+});
+
 test('a form field with all that it says', () => {
   const form = { type: 'text', name: 'T', enabled: true, default: 'x', maxLength: 5, format: 'UPPERCASE', extra: '<w:helpText w:type="text" w:val="h &quot;1&quot;"/><w:statusText w:type="text" w:val="s"/>' }, start = of({ type: 'fieldStart', instruction: 'FORMTEXT', form });
   expect(contentAgain(start, run('x'), of({ type: 'fieldEnd' }))[0]).toEqual(start);
@@ -233,6 +251,18 @@ test('properties and settings', () => {
   const properties = { title: 'T é', author: 'Ann', keywords: 'k', created: '2020-02-03T04:05:00Z', custom: { a: 'text', n: 5, yes: true } } as const, document = createDocument('a'), result = again({ ...document, properties, settings: { ...document.settings, evenAndOddHeaders: true, defaultTabSize: 20 } });
   expect(result.properties).toMatchObject(properties);
   expect(result.settings).toMatchObject({ evenAndOddHeaders: true, defaultTabSize: 20 });
+});
+
+test('document variables keep tabs and line endings, including a Windows line ending', () => {
+  const document = createDocument('text'), variables = { Lines: 'one\r\ntwo\tthree', Other: 'a\rb\nc\vd' };
+  const file = write({ ...document, settings: { ...document.settings, variables } });
+  expect(textIn(file)).toContain('{one\\par two\\tab three}');
+  expect(read(file).settings.variables).toEqual(variables);
+});
+
+test('document variable names and values keep zero-width characters and direction marks', () => {
+  const document = createDocument('text'), variables = { 'a\u200bb': 'x\u200cy\u200dz\u200e1\u200f' };
+  expect(again({ ...document, settings: { ...document.settings, variables } }).settings.variables).toEqual(variables);
 });
 
 test('protection, with what its password is checked by', () => {

@@ -35,6 +35,13 @@ export function readFormula(text: string, { names, sheets }: Pick<Workbook, 'nam
 export { toLocal } from '../formula/locales/index.ts';
 export type { FormulaError };
 
+// Only the outermost call counts when Excel filters a list or removes its subtotal rows.
+export function isSubtotal(formula: string | undefined): boolean {
+  if (!formula || !/^\s*SUBTOTAL\(/i.test(formula)) return false;
+  const parsed = tryParse(formula);
+  return parsed?.type === 'call' && parsed.name?.toUpperCase() === 'SUBTOTAL' && parsed.args.length >= 2;
+}
+
 // With the brackets and quotes that are missing at its end.
 function closed(formula: string): string {
   if (tryParse(formula)) return formula;

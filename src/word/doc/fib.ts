@@ -21,7 +21,7 @@ export type Story = (typeof STORIES)[number];
 export interface Fib {
   readonly version: number;                // nFib. Word 97 and later: 0xc1 and up
   readonly isWord97: boolean;
-  readonly isWord2: boolean;
+  readonly isWord2: boolean;               // Word 1 and 2 for Windows share the old tables and text encoding
   readonly language: number;
   readonly isComplex: boolean;             // Word 6: saved quickly, so that the text is in pieces
   readonly table: '0Table' | '1Table';
@@ -34,18 +34,18 @@ export interface Fib {
 }
 
 export const VERSION_2000 = 0xd9, VERSION_2002 = 0x101, NOBODY = 'Unknown'; // the first of all authors of changes
-const WORD_2 = 0xa5db, WORD_6 = [0xa5dc, 0xa697, 0xa698, 0xa699], WORD_97 = 0xa5ec, LAST_OF_WORD_2 = 37, LONGS_AT = 0x40, LEAST_PARTS = 0x5d;
+const WORD_1 = 0xa59b, WORD_2 = 0xa5db, WORD_6 = [0xa5dc, 0xa697, 0xa698, 0xa699], WORD_97 = 0xa5ec, LAST_OF_WORD_2 = 37, LONGS_AT = 0x40, LEAST_PARTS = 0x5d;
 
 export function readFib(stream: Uint8Array): Fib {
   if (stream.length < 0x200) throw new DocumentError('damaged', 'The document is cut off');
   const file = new Reader(stream);
-  const id = file.u16(), nFib = file.u16();
-  if (id !== WORD_97 && !WORD_6.includes(id) && id !== WORD_2) throw new DocumentError('unsupported', 'This is not a Word document');
+  const id = file.u16(), nFib = file.u16(), isWord2 = id === WORD_1 || id === WORD_2;
+  if (id !== WORD_97 && !WORD_6.includes(id) && !isWord2) throw new DocumentError('unsupported', 'This is not a Word document');
   const isWord97 = nFib >= 0x6a && id === WORD_97;
   const language = file.seek(6).u16(), flags = file.seek(10).u16();
   const textStart = file.seek(24).u32(), textEnd = file.u32();
   const common = {
-    isWord97, isWord2: id === WORD_2, language, isComplex: (flags & 4) !== 0,
+    isWord97, isWord2, language, isComplex: (flags & 4) !== 0,
     table: flags & 0x200 ? '1Table' : '0Table', isWide: (flags & 0x1000) !== 0, textStart, textEnd,
   } as const;
   const parts = new Map<Part, readonly [number, number]>();
@@ -66,11 +66,12 @@ export function readFib(stream: Uint8Array): Fib {
     return { ...common, version, lengths: lengthsOf(counts.slice(3)), parts };
   }
   const counts = file.seek(0x34).list(8, 4, (reader) => reader.i32());
-  if (id === WORD_2) {
-    // Six bytes for each part, not eight.
+  if (isWord2) {
+    // Six bytes for each part. Word 1 has two fewer printer entries before the document settings.
     for (const [name, index] of Object.entries(PARTS) as [Part, number][]) {
       if (index > LAST_OF_WORD_2) continue;
-      const offset = file.seek(0x58 + index * 6).u32(), length = file.u16();
+      const slot = id === WORD_1 && index >= PARTS.settings ? index - 2 : index;
+      const offset = file.seek(0x58 + slot * 6).u32(), length = file.u16();
       if (length) parts.set(name, [offset, length]);
     }
     return { ...common, version: nFib, lengths: lengthsOf(counts), parts };

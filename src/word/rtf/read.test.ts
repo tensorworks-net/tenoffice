@@ -37,6 +37,10 @@ test('names in a document of two-byte characters, which are not in the code page
   expect([Object.keys(document.fonts ?? {})[0], Object.values(document.styles).some(({ name }) => name === '頁首'), document.properties.author, labels(document)[0]]).toEqual(['@新細明體', true, '王', '前1、']);
 });
 
+test('document variables accept punctuation written as control words', () => {
+  expect(read('{\\*\\docvar{Note}{\\ldblquote one\\emdash two\\rdblquote}}').settings.variables).toEqual({ Note: '“one—two”' });
+});
+
 test('text in the code pages of its fonts', () => {
   expect(first("caf\\'e9 {\\f1\\'cf\\'f0}{\\f2\\'82\\'a0\\'83\\\\}{\\f4\\'f9}").content.map(({ text }) => text).join('')).toBe('café Прあソש');
 });
@@ -178,6 +182,13 @@ test('a table whose last row is not ended', () => {
   expect(cellsOf(tableIn('\\trowd\\cellx1000\\cellx2000\\intbl a\\cell b\\cell'))).toEqual([['a', 'b']]);
 });
 
+test('extra cells in a damaged row become paragraphs of the last declared cell', () => {
+  const row = '\\trowd\\cellx1000\\cellx3000\\pard\\intbl ';
+  const table = tableIn(row + 'a\\cell b\\cell c\\cell d\\cell\\row ' + row + 'e\\cell f\\cell\\row\\pard x');
+  expect(cellsOf(table)).toEqual([['a', 'b/c/d'], ['e', 'f']]);
+  expect(table.columns).toEqual([50, 100]);
+});
+
 test('rows with their height, place, margins and widths, and who changed them', () => {
   const table = tableIn('\\trowd\\trgaph100\\trleft400\\trrh-300\\trqc\\trkeep\\trpaddl60\\trpaddfl3\\trspdl20\\trspdfl3\\trspdr20\\trspdfr3\\trspdt20\\trspdft3\\trspdb20\\trspdfb3\\trftsWidth2\\trwWidth2500\\clpadt80\\clpadft3\\clftsWidth3\\clwWidth1000\\cltxbtlr\\cellx1400\\pard\\intbl a\\cell\\row'), [row] = table.rows;
   expect(table.props).toMatchObject({ width: { percent: 0.5 }, align: 'center', cellMargins: { start: 3 } });
@@ -216,6 +227,47 @@ test('sections with their pages, columns and headers', () => {
   expect(headersOf('{\\header old\\par}{\\headerl left\\par}{\\headerr right\\par}')).toEqual([2, ['right'], ['left']]);
   expect(document.section).toMatchObject({ width: 792, height: 612, landscape: true });
   expect(two!.props.section).toBeUndefined();
+});
+
+test('a footer inside an unclosed header takes its text too', () => { // forcepoint-105.rtf
+  const { section, headers, body } = read('{\\header Top\\par{\\footer Bottom\\par}End\\par}Body');
+  expect(section.headers).toBeUndefined();
+  expect(texts(headers[section.footers!.default!]!)).toEqual(['Top', 'Bottom', 'End']);
+  expect(texts(body)).toEqual(['Body']);
+});
+
+test('a second header or footer word in the same group still lets the section end', () => {
+  const document = read('{\\header a\\footer b}First\\sect\\sectd{\\header top}Second');
+  const [one, two] = sectionsOf(document);
+  expect(texts(document.headers[one!.footers!.default!]!)).toEqual(['ab']);
+  expect(texts(document.headers[two!.headers!.default!]!)).toEqual(['top']);
+  expect(texts(document.body)).toEqual(['First', 'Second']);
+});
+
+test('a footer ending in an unfinished row turns its tables into paragraphs', () => { // Word 2021
+  const row = '\\trowd\\cellx1000\\cellx2000\\pard\\intbl A\\cell B\\cell\\row\\pard After\\par';
+  const parts = (end: string) => {
+    const { section, headers } = read('{\\footer ' + row + '\\trowd\\cellx1000\\pard\\intbl C\\cell' + end + '}Body');
+    return headers[section.footers!.default!]!;
+  };
+  expect(texts(parts(''))).toEqual(['A', 'B', '', 'After', 'C']);
+  expect(parts('\\row').blocks.map((block) => block.type)).toEqual(['table', 'paragraph', 'table', 'paragraph']);
+  expect(parts('\\pard End\\par').blocks.map((block) => block.type)).toEqual(['table', 'paragraph', 'paragraph', 'paragraph']);
+});
+
+test('a label outside an old list is not part of the text', () => {
+  expect(texts(read('A{\\pntxta after}{\\pntxtb before}B').body)).toEqual(['AB']);
+});
+
+test('incomplete columns keep valid widths and Word supplies the first missing width', () => { // forcepoint-105.rtf
+  const columns = (words: string) => read('\\sectd\\cols3' + words + ' a').section.columns!.widths;
+  expect(columns('\\colno1\\colno2')).toBeUndefined();
+  expect(columns('\\colno1\\colsr20\\colno3\\colw31681')).toEqual([
+    { width: 468, gap: 1 }, { width: 468, gap: 0 }, { width: 31681 / 20, gap: 0 },
+  ]);
+  expect(columns('\\colw1800\\colw0\\colno2\\colw100\\colw31682\\colsr32767\\colno3\\colw60')).toEqual([
+    { width: 90, gap: 0 }, { width: 5, gap: 0 }, { width: 3, gap: 0 },
+  ]);
 });
 
 // ---- what is in the text ----
@@ -272,6 +324,12 @@ test('a picture that is cut by more than it has', () => {
   expect(drawing).toEqual({ type: 'picture', id: '1', frame: { x: 0, y: 0, width: 5, height: 2 }, image: { type: 'image', media: 'image1.png' } });
 });
 
+test('orphaned shape property names and values stay out of the text', () => { // forcepoint-105.rtf
+  expect(texts(read('A{\\sp{\\sn shapePath}{\\sv 4}}{\\sp{\\sn fFilled}{\\sv 0}}B').body)).toEqual(['AB']);
+  expect(texts(read('A{\\sp{\\sn fLayoutInCell}{^sv 1}}B').body)).toEqual(['A^sv 1B']);
+  expect(texts(read('A\\sn B\\sv C').body)).toEqual(['ABC']);
+});
+
 test('a shape with text and a place', () => {
   const { drawing, anchor } = embedIn<InlineDrawing>('{\\shp{\\*\\shpinst\\shpleft200\\shptop400\\shpright2200\\shpbottom1400\\shpbxcolumn\\shpbypara\\shpwr2\\shpwrk1{\\sp{\\sn shapeType}{\\sv 2}}{\\sp{\\sn fillColor}{\\sv 255}}{\\shptxt\\pard in\\par}}{\\shprslt{\\*\\do\\dobxcolumn}}}a', 'drawing');
   expect(drawing).toMatchObject({ type: 'shape', geometry: { preset: 'roundRect' }, frame: { width: 100, height: 50 }, fill: { type: 'solid', color: { rgb: 'FF0000' } } });
@@ -281,6 +339,12 @@ test('a shape with text and a place', () => {
 
 test('a drawing of Word 6', () => {
   expect(embedIn<InlineDrawing>('{\\*\\do\\dobxcolumn\\dobypara\\dprect\\dpx100\\dpy100\\dpxsize1000\\dpysize500\\dpfillfgcr255\\dpfillfgcg0\\dpfillfgcb0\\dpfillpat1\\dplinew15}a', 'drawing').drawing).toMatchObject({ type: 'shape', frame: { width: 50, height: 25 } });
+});
+
+test('a polygon may be given on its own or as a closed polyline', () => {
+  const polygon = (lead: string) => embedIn<InlineDrawing>('{\\do\\dobxpage\\dobypage' + lead + '\\dppolygon\\dppolycount3\\dpfillfgcr200\\dpfillfgcg125\\dpfillfgcb80\\dpfillpat1\\dpptx0\\dppty0\\dpptx500\\dppty500\\dpptx0\\dppty500\\dpx360\\dpy720\\dpxsize500\\dpysize500}a', 'drawing').drawing;
+  expect(polygon('')).toEqual(polygon('\\dppolyline'));
+  expect(polygon('')).toMatchObject({ type: 'shape', frame: { width: 25, height: 25 }, fill: { type: 'solid', color: { rgb: 'C87D50' } } });
 });
 
 test('a formula', () => {
@@ -468,6 +532,11 @@ test('the place of a frame is the last that is said', () => {
   expect(['\\posxl\\posx70\\phmrg', '\\phmrg\\posx70\\posxc', '\\posx70'].map(x)).toEqual([{ relativeTo: 'margin', offset: 3.5 }, { relativeTo: 'margin', align: 'center' }, { relativeTo: 'column', offset: 3.5 }]);
 });
 
+test('a frame may overlap unless its control word has a nonzero value', () => {
+  const document = read('\\pard\\absw2000\\absnoovrlp1 a\\par\\pard\\absw2000\\absnoovrlp0 b\\par\\pard\\absw2000\\absnoovrlp c\\par');
+  expect(paragraphs(document.body).map(({ props }) => props.suppressOverlap)).toEqual([true, false, false]);
+});
+
 test('a frame of which all is 0, left and in the line is none', () => {
   const frame = (words: string): unknown => paragraphs(read(`\\pard${words} a\\par`).body)[0]!.props.frame;
   for (const none of ['\\pvmrg\\posxl\\absw0\\absh0\\phcol \\posyil\\dxfrtext0', '\\posxl', '\\wrapdefault', '\\dxfrtext240']) expect(frame(none), none).toBeUndefined();
@@ -484,10 +553,27 @@ test('a destination that has no group of its own does not take the rest of the d
   expect(texts(read('a\\*\\nobodyknows b\\par c\\par').body)).toEqual(['ab', 'c']);
 });
 
-test('cells that all end where they begin are as wide as those that say nothing', () => {
+test('Word gives a cell that ends at or before its start 495 twips, then measures the next from there', () => {
   const columns = (row: string): unknown => (read(`${row}\\pard\\intbl 1\\cell 2\\cell\\row\\pard x\\par`).body.blocks[0] as Table).columns;
-  for (const row of ['\\trowd\\cellx \\cellx ', '\\trowd\\trgaph100\\cellx0\\cellx0']) expect(columns(row)).toEqual([72, 72]);
-  expect(columns('\\trowd\\cellx500\\cellx500')).toEqual([25, 0.05]); // but not beside another
+  expect(columns('\\trowd\\trgaph100\\cellx0\\cellx0')).toEqual([24.75, 24.75]);
+  expect(columns('\\trowd\\cellx0\\cellx6480')).toEqual([24.75, 299.25]);
+  expect(columns('\\trowd\\cellx500\\cellx500')).toEqual([25, 24.75]);
+  expect(columns('\\trowd\\cellx \\cellx ')).toEqual([18, 24.75]);
+});
+
+test('an out-of-range cell edge in a damaged row does not squeeze all the other columns away', () => {
+  const row = (edge: string) => tableIn('\\trowd\\cellx500' + edge + '\\pard\\intbl a\\cell b\\cell\\row\\pard x');
+  expect(row('\\cellx4294967295').columns).toEqual([25, 24.75]);
+  expect(row('\\clftsWidth3\\clwWidth1400\\cellx4294967295').rows[0]!.cells[1]!.props.width).toBe(70);
+  const damaged = row('\\clftsWidth3\\clwWidth4294967295\\cellx4294967295');
+  expect(damaged.columns).toEqual([25, 24.75]);
+  expect(damaged.rows[0]!.cells[1]!.props.width).toBe(1);
+  expect(row('\\cellx31680').columns).toEqual([25, 1559]);
+});
+
+test('the next edge is measured from the repaired one even when the cell asks for another width', () => {
+  const row = tableIn('\\trowd\\cellx500\\clftsWidth3\\clwWidth1000\\cellx0\\cellx2000\\pard\\intbl a\\cell b\\cell c\\cell\\row\\pard x');
+  expect(row.rows[0]!.cells.map(({ props }) => props.width)).toEqual([25, 50, 50.25]);
 });
 
 test('in text of complex scripts, words with an a are about the other scripts', () => {

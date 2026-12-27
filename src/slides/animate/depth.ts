@@ -278,7 +278,7 @@ const wheel = ({ isForward }: Side): Passage => (share, before, after, size) => 
   return inside(size, [...night(size), hung(before, turn), hung(after, turn - apart)]);
 };
 
-const isUpright = ({ dir }: Options): boolean => dir !== 'horz';
+const isUpright = ({ dir }: Options): boolean => dir === 'vert';
 const isInverse = (options: Options, name: 'invX' | 'invY'): boolean => options[name] === '1' || options[name] === 'true';
 const paged = (options: Options): Side => ({ isUpright: true, isForward: !isInverse(options, 'invX') });
 const isSaid = (value: string | undefined): boolean => value === '1' || value === 'true';
@@ -288,7 +288,7 @@ export const IN_DEPTH: Passages = {
   prism: (options) => (isSaid(options['isContent']) && !isSaid(options['isInverted']) ? card(sideOf(options)) : cube(sideOf(options), isSaid(options['isInverted']))),
   flip: (options) => card(sideOf(options)), switch: (options) => exchange(sideOf(options)), gallery: (options) => passing(sideOf(options), 0.6), conveyor: (options) => passing(sideOf(options), 0),
   doors: (options) => doors(isUpright(options)), window: (options) => shutters(isUpright(options)), ferris: (options) => wheel(sideOf(options)),
-  glitter: (options) => glitter(wayOf(options), options['pattern'] === 'diamond' ? DIAMOND : HEXAGON), honeycomb: () => honeycomb, vortex: () => vortex, shred, ripple: () => ripple,
+  glitter: (options) => glitter(wayOf(options), options['pattern'] === 'hexagon' ? HEXAGON : DIAMOND), honeycomb: () => honeycomb, vortex: () => vortex, shred, ripple: () => ripple,
   // 2013
   fallOver: () => fall, drape: (options) => drape(paged(options)), curtains: () => curtains, wind: (options) => wind(paged(options)), fracture: () => fracture, crush: () => crush,
   peelOff: (options) => peel(!isInverse(options, 'invX')), pageCurlSingle: (options) => curl(paged(options)), pageCurlDouble: (options) => leaf(paged(options)),

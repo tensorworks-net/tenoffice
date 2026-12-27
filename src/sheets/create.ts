@@ -20,7 +20,7 @@ import { isRichText, plainText } from '../core/text/text.ts';
 import { BUILT_IN_STYLES, NORMAL_STYLE } from './built-in.ts';
 import { chartSource } from './chart-source.ts';
 import { SheetComposer, type CellContent, type NewColumn, type NewTable, type RowContent, type TableToBe } from './content.ts';
-import { quoted } from './csv/fields.ts';
+import { listOf } from './validation-list.ts';
 import { internFormat, NORMAL } from './format.ts';
 import { EMPTY_GRID, type CellRange, type Grid } from './grid.ts';
 import { RangeIndex } from './layout/ranges.ts';
@@ -317,10 +317,7 @@ function conditionOf(
 }
 
 // The choices of a list that are written out: a formula for a validation of the type 'list'.
-export function listOf(items: readonly string[]): string {
-  const list = items.map((item) => quoted(item, ',')).join(',');
-  return `"${list.replaceAll('"', '""')}"`;
-}
+export { listOf };
 
 const LONGEST_LIST = 255;
 

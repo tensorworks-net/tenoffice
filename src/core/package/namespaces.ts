@@ -101,6 +101,7 @@ export const namespaces: Readonly<Record<string, string>> = {
   wpg: MS + 'word/2010/wordprocessingGroup',
   wpi: MS + 'word/2010/wordprocessingInk',
   wps: MS + 'word/2010/wordprocessingShape',
+  x12ac: MS + 'spreadsheetml/2011/1/ac',
   x14: MS + 'spreadsheetml/2009/9/main',
   x14ac: MS + 'spreadsheetml/2009/9/ac',
   x15: MS + 'spreadsheetml/2010/11/main',

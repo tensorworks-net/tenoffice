@@ -1,9 +1,10 @@
 // The parts beside the text: what is in the model comes back from the file, and what is only in the file is kept.
 import { expect, test } from 'vitest';
-import type { Package } from '../../core/package/opc.ts';
-import { paragraph, richText, run, type Paragraph } from '../../core/text/text.ts';
+import { Package } from '../../core/package/opc.ts';
+import { paragraph, plainText, richText, run, type Paragraph } from '../../core/text/text.ts';
 import { createDocument, LETTER } from '../create.ts';
 import type { Bibliography, ListDefinition, SectionProps, Settings, Style, WordDocument } from '../model.ts';
+import { allSections } from '../sections.ts';
 import { MAIN } from './parts.ts';
 import { drawingsOf } from './read.ts';
 import { documentOf, fileOf, partOf, readPackage, written } from './testing.ts';
@@ -100,6 +101,18 @@ test('sections with all there is to them, and their headers', () => {
   expect([document.headers[above!.default!], document.headers[above!.first!], document.headers[below!.even!]]).toEqual([headers.a, headers.b, headers.c]);
 });
 
+test('a header or footer moved out of a subfolder cannot replace the document or another part', () => {
+  const section = (header: string, footer: string) => ({ ...LETTER, headers: { default: header }, footers: { default: footer } });
+  const source = createDocument([
+    paragraph('One', { section: section('document', 'Styles') }), paragraph('Two', { section: section('Lead', 'lead') }), paragraph('Three'),
+  ], { headers: { document: richText('First'), Styles: richText('Below'), Lead: richText('Second'), lead: richText('New') } });
+  const back = readPackage(written(source));
+  expect(plainText(back.body)).toBe('One\nTwo\nThree');
+  const text = (id?: string) => id === undefined ? undefined : plainText(back.headers[id]!);
+  expect(allSections(back).map(({ headers, footers }) => [text(headers?.default), text(footers?.default)]))
+    .toEqual([['First', 'Below'], ['Second', 'New'], [undefined, undefined]]);
+});
+
 test('letters closer together on a grid, whichever way a file writes a negative number', () => {
   const spaceOf = (value: string) => documentOf(`<w:p/><w:sectPr><w:docGrid w:type="linesAndChars" w:linePitch="360" w:charSpace="${value}"/></w:sectPr>`).section.grid;
   expect([spaceOf('-2048'), spaceOf('4294965248'), spaceOf('2048')].map((grid) => grid!.characterSpace)).toEqual([-0.5, -0.5, 0.5]);
@@ -149,6 +162,17 @@ test('settings', () => {
   expect(again({ settings }).settings).toEqual(settings);
 });
 
+test('the legacy Word 97–2003 UI flag becomes a standard compatibility setting unless a mode is already specified', () => {
+  const mode = (value: string): string => `<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${value}"/>`;
+  for (const [flag, given, expected] of [['', '', '11'], [' w:val="0"', '', '15'], ['', mode('14'), '14'], [' w:val="0"', mode('14'), '14']] as const) {
+    const settings = `<w:settings><w:compat><w:useFELayout/>${given}</w:compat><w:uiCompat97To2003${flag}/></w:settings>`;
+    const doc = documentOf(P, { settings }), xml = partOf(doc, '/word/settings.xml');
+    expect(doc.settings.compatibility).toEqual({ useFELayout: true, compatibilityMode: expected });
+    expect(xml).not.toContain('uiCompat97To2003');
+    expect(xml).toContain(mode(expected));
+  }
+});
+
 test('a file without settings gets none', () => {
   expect(partOf(documentOf(P), '/word/settings.xml')).toBe('');
   expect(partOf(documentOf(P, { settings: '<w:settings><w:defaultTabStop w:val="480"/></w:settings>' }), '/word/settings.xml')).toContain('"480"');
@@ -175,6 +199,28 @@ test('fonts in the file are scrambled there, and plain in the document', () => {
 test('parts that nothing here knows of stay, with what they lead to', () => {
   const document = documentOf(P, { customXml: '<data/>', glossaryDocument: '<w:glossaryDocument/>' });
   expect(written(document).names).toEqual(expect.arrayContaining(['/word/customXml.xml', '/word/glossaryDocument.xml']));
+});
+
+test('custom XML in the usual places of the document and styles keeps its relationships on saving', () => {
+  const source = fileOf('<w:p><w:r><w:t>body</w:t></w:r></w:p>'), file = new Package(), main = '/other/main.xml', props = '/word/Styles.xml';
+  file.set(main, source.type(MAIN), source.data(MAIN)!);
+  file.relate('', 'officeDocument', main);
+  file.set(MAIN, 'application/xml', '<data>kept</data>');
+  file.relate(main, 'customXml', MAIN);
+  file.set(props, 'application/vnd.openxmlformats-officedocument.customXmlProperties+xml', '<ds:datastoreItem xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"/>');
+  file.relate(MAIN, 'customXmlProps', props);
+  file.relate(props, 'backToDocument', main, { uri: 'https://example.org/backToDocument' });
+  const save = (file: Package) => Package.read(written(readPackage(file)).write()), once = save(file);
+  for (const saved of [once, save(once)]) {
+    const data = saved.related(MAIN, 'customXml')!;
+    expect(data).not.toBe(MAIN);
+    expect(saved.data(data)).toEqual(file.data(MAIN));
+    const properties = saved.related(data, 'customXmlProps')!;
+    expect(saved.data(properties)).toEqual(file.data(props));
+    expect(saved.related(properties, 'backToDocument')).toBe(MAIN);
+    expect(saved.xml(props)?.name).toBe('w:styles');
+    expect(plainText(readPackage(saved).body)).toBe('body');
+  }
 });
 
 test('the sources of citations, and their style', () => {

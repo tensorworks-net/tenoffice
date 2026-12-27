@@ -15,7 +15,7 @@ import {
 } from './selection.ts';
 import { compareValues } from './sort.ts';
 import { tableAt, tablesOf } from './table-cells.ts';
-import { showRows, unfiltered } from './visible.ts';
+import { filterData, hasCriteria, showRows, unfiltered } from './visible.ts';
 
 export interface FilterHere {
   readonly path: Path;
@@ -72,7 +72,7 @@ export function filterColumn(
 // Shows all rows, but leaves the buttons.
 export function clearFilter(workbook: Workbook, selection: SheetSelection, context: EditContext = {}): SheetCommand {
   const here = filterAt(workbook, selection);
-  return here ? applyFilter(workbook, selection, here, {}, context) : nothing(selection);
+  return here && hasCriteria(here.filter) ? applyFilter(workbook, selection, here, {}, context) : nothing(selection);
 }
 
 // Judges all rows again, as values may have changed. Rows that were added below belong to the list now.
@@ -87,7 +87,8 @@ export function applyFilter(
 ): SheetCommand {
   const { index, sheet } = selected(workbook, selection);
   const range = here.path.includes('tables') ? here.range : withRowsBelow(workbook, index, here.range, context);
-  const judged = judgedIn(workbook, index, range, context);
+  const data = filterData(sheet, here.filter, range);
+  const judged = judgedIn(workbook, index, data, context);
   const known = Object.fromEntries(Object.entries(columns).map(([offset, column]) => {
     const own = judged(range.left + Number(offset));
     if (column.type === 'top') {
@@ -96,11 +97,16 @@ export function applyFilter(
     }
     return [offset, column.type === 'dynamic' ? { ...column, ...dynamicLimits(column.kind, own) } : column];
   }));
+  // Clearing criteria leaves the dropdowns exactly where they were, including those a slicer hides.
+  for (const [offset, { hiddenButton }] of Object.entries(here.filter.columns ?? {})) {
+    if (hiddenButton !== undefined && !known[offset]) known[offset] = { type: 'none', hiddenButton };
+  }
   const { columns: _, ...rest } = here.filter;
   const filter: AutoFilter = { ...rest, range: rangeName(range), ...(Object.keys(known).length && { columns: known }) };
+  if (!hasCriteria(filter) && !hasCriteria(here.filter)) return { ops: [{ path: here.path, set: filter }], selection };
   return chain(workbook, selection,
     () => ({ ops: [{ path: here.path, set: filter }], selection }),
-    (book) => ({ ops: showRows(index, sheet, range, rowTest(book, index, range, filter, context)), selection }));
+    (book) => ({ ops: showRows(index, sheet, data, rowTest(book, index, data, filter, context)), selection }));
 }
 
 function withRowsBelow(workbook: Workbook, index: number, range: CellRange, context: EditContext): CellRange {
@@ -186,7 +192,7 @@ export function filterChoices(
 ): FilterChoices | undefined {
   const { index, sheet } = selected(workbook, selection), here = filterAt(workbook, selection);
   if (!here || column < here.range.left || column > here.range.right) return undefined;
-  const { range, filter } = here, { date1904 = false } = workbook.calculation;
+  const { filter } = here, range = filterData(sheet, filter, here.range), { date1904 = false } = workbook.calculation;
   const isShown = rowTest(workbook, index, range, filter, context, column), cells = cellsIn(workbook, index, range, context);
   const own = filter.columns?.[column - range.left];
   const chosen = own ? testOf(own, judgedIn(workbook, index, range, context)(column)) : () => true;

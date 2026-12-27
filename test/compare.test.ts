@@ -2,11 +2,12 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { likeness, type Pixels, strangeness } from '../tools/compare/pictures.ts';
 import type { CorpusDocument } from '../tools/corpus/index.ts';
 import { type Result, scoreOf, verdictOf } from '../tools/compare/measure.ts';
 import { wordsOfPdf } from '../tools/compare/pdf-words.ts';
+import { referenceName } from '../tools/compare/reference.ts';
 import { keep, previous, summary } from '../tools/compare/report.ts';
 import { varied } from '../tools/compare/sample.ts';
 import { wordsOf } from '../tools/compare/scene-words.ts';
@@ -15,6 +16,15 @@ import { toPdf } from '../src/core/paint/pdf.ts';
 import type { Page } from '../src/core/paint/scene.ts';
 import { canvas, fonts } from '../tools/environment.ts';
 import { hasLabFonts } from '../tools/lab-fonts.ts';
+
+test('a filename in the document is the one the reference program opened', () => {
+  try {
+    vi.stubEnv('AGAINST', 'office');
+    expect(referenceName('1f656711', 'rtf')).toBe('1f656711.rtf');
+    vi.stubEnv('AGAINST', undefined);
+    expect(referenceName('1f656711', 'rtf')).toBe('doc.rtf');
+  } finally { vi.unstubAllEnvs(); }
+});
 
 // Words of 30 points, ten to a line of 12 points, fifty lines to a page, in no order that repeats itself.
 const PROSE = 'the quick brown fox jumps over the lazy dog and the cat sat on the mat while the rain in Spain fell mainly on the plain'.split(' ');

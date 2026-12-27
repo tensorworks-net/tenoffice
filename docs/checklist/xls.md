@@ -45,6 +45,8 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 - [x] Cells, looks and column widths of BIFF2 to 4, where a cell has its look with it or by a number `[r]`
 - [x] BIFF2: the looks of rows and of columns (record 0x20), heights that Excel has chosen itself. Its first XF is one of those in use, and not what cells without a record look like `[r]`
 - [x] Rows and columns: height, width, hidden, outline levels, collapsed, format, default sizes, the standard width
+- [x] `ColInfo` ending in 256 specifies the default for new columns as well (MS-XLS §2.5.44, `Col256U`).
+  This differs from ending at IV. Reading and writing preserve the distinction, including for sheets whose columns set the row height.
 - [x] Phonetic text of strings and cells: the readings, their places, alignment and font; the default of a sheet (`PhoneticInfo`) is put back
 - [x] Merged cells, in as many records as it takes
 - [x] Errors of newer versions (`#SPILL!`, `#CALC!`, …) are written as `#VALUE!`
@@ -61,7 +63,7 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 - [x] The same in BIFF2 to 4, where tokens between two marks are of another sheet, and hidden names stand for the cells of a link `[r]`
 - [x] Names that are cells in the wider sheets of today, such as `TAX2024`: with a line in front as Excel does it, more of them if that name is taken; names in other workbooks and
   programs with `_xlbgnm.`, which is taken off again in writing. Of two with one name in one place the first, for formulas find no other
-- [~] References to tables: as the ranges they are, which is what Excel writes too
+- [~] References to tables become cell ranges. Excel recognizes the row of totals by its relative references. Outside the table the ranges stay absolute (`xls/wanted.test.ts`)
 - [x] A formula that cannot be written leaves its value, and a warning: with rows beyond the end, more than 30 arguments, functions as values
 - [-] MDX metadata (2.2.4)
 
@@ -95,6 +97,9 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 - [~] Threaded comments become one note with all answers, with a warning
 - [x] Pictures behind a sheet. `[-]` As JPEG, which the format cannot say, with a warning
 - [x] Scenarios, custom views, watched cells, web publishing, query tables: kept
+- [x] Excel's paired `Pls` printer settings also occur inside custom views (`pfs.xls`). The record checker still
+  requires both view markers. Query and pivot refresh records can follow the sheet's code name or window and
+  query extensions can follow phonetic settings. Kept with their tables when saving again.
 - [x] Pivot tables (`SxView`, `Sxvd`, `SXVI`, `SXVDEx`, `SxIvd`, `SXPI`, `SXDI`, `SXLI`, `SXEx`, `QsiSXTag`, `SXViewEx9`; versions, style, captions, compact fields and filters of `SXAddl`): as xlsx has them. What was changed, and what comes from xlsx, xlsb or the model, is written anew; the rest is put back as it was. A table or a name as the source is written as Excel does it (`DConName`); LibreOffice shows the cells of such a pivot table but drops the table itself, from files of Excel too
 - [x] Their data (`SXStreamID`, `SXVS`, `DConRef`, `DConName`, `DConBin`; `SXDB`, `SXFDB`, its items, the rows `SXDBB`): with groups (`SXRng`, `SxIsxoper`), calculated fields and items (`SxFmla`, `SxName`, `SXPair`), also in files with a password
 - [r] Pivot tables of Excel 95 (`_SX_DB`), which are written as those of Excel 97
@@ -134,8 +139,12 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 - [-] Rounded corners of the whole chart: the specification does not say where they are, and no file of the corpus has them
 - [~] Kinds that are newer (waterfall, tree map, funnel, …): written as the nearest old one, with a warning
 
-## Not run again since the last changes
+## Corpus checks on 2026-12-26
 
-- [ ] The whole corpus after signatures of macros, slicers and pivot tables were last changed. Of `test/xls-strict.corpus.ts --ours --every 4 --from 0…3`
-  only the first quarter was: 1,731 of 1,737 good, 7 refused, none crashed. Open are the others, `test/xls.corpus.ts --format xls --shard 1/4…4/4 --twice`,
-  the same with `--format xlsb`, and `test/xls.fuzz.ts` with seed 77
+- [~] `test/xls-strict.corpus.ts --ours` on server1 checked 7,605 rewritten workbooks. 7,600 passed, 33 additional
+  inputs were refused and none crashed. The five remaining warnings also occur in the originals. Three older files
+  (`mpsgoali98.xls` and both `Response_Disposition` examples) have queries without `QsiSXTag` and `DBQueryExt`.
+  `xls_pivot.xls` lacks `SXViewEx9` and the raw worksheet in `ofz20904-1.xls` has a scenario without `ScenMan`.
+- [x] `test/xls.fuzz.ts --seed 77 --seconds 210` on server2 tried 7,320 damaged workbooks, with 28 refusals,
+  1,041 warnings, one slow read and no failures.
+- [ ] Run `test/xls.corpus.ts --format xls --shard 1/4…4/4 --twice` again and the same with `--format xlsb`.

@@ -52,7 +52,7 @@ interface Room {
 interface Trial {
   readonly name: string;
   readonly does: (book: Workbook, room: Room) => readonly Op[];
-  readonly looks: (book: Workbook, room: Room) => unknown; // at what came of it, without what a format may choose: ids, orders
+  readonly looks: (book: Workbook, room: Room, formats: readonly WorkbookFormat[]) => unknown; // at what came of it, without what a format may choose: ids, orders
   readonly said: RegExp;                   // in a warning, if a format cannot hold it
 }
 
@@ -304,11 +304,11 @@ const TRIALS: readonly Trial[] = [
       (now) => edit.setTotal(now, edit.select(lists, 'G4'), { function: 'average' }),
       typed(lists, { J1: '=SUM(Kept_table[Price])' }),
     ]),
-    looks: ({ sheets }, { lists }) => ({
+    looks: ({ sheets }, { lists }, formats) => ({
       table: sheets[lists]?.tables?.filter(({ name }) => name === 'Kept_table').map(({ range, columns, totals = false, style }) =>
         ({ range, totals, columns: columns.map(({ name, formula, totalsFunction }) => ({ name, formula: formula && byCells(formula, 2), totalsFunction })), style: style?.name, stripes: style?.rowStripes })),
       // Formulas that name the table may have become ones that name its cells.
-      cells: Object.fromEntries(Object.entries(said(sheets[lists], 'F1:J4')).map(([at, value]) => [at, typeof value !== 'string' ? value : byCells(value, Number(at.slice(1)))])),
+      cells: Object.fromEntries(Object.entries(said(sheets[lists], 'F1:J4')).map(([at, value]) => [at, typeof value !== 'string' ? value : byCells(value, Number(at.slice(1)), formats.includes('xls'))])),
     }),
   }, {
     name: 'chart', said: /chart/i,
@@ -340,8 +340,10 @@ const TRIALS: readonly Trial[] = [
 const OWN: readonly string[] = ['add, hide and color sheets', ...TRIALS.slice(TRIALS.findIndex(({ name }) => name === 'sort')).map(({ name }) => name)];
 
 // A formula with the cells of our table in place of their names.
-const byCells = (formula: string, row: number): string => formula.replace(/(?:Kept_table\[\[#This Row\],\[Price\]\]|\[@Price\])/g, `$G${row}`)
-  .replaceAll('Kept_table[Price]', '$G$2:$G$3').replaceAll('Kept_table[Column1]', '$H$2:$H$3');
+const byCells = (formula: string, row: number, xls = false): string => formula.replace(/(?:Kept_table\[\[#This Row\],\[Price\]\]|\[@Price\])/g, `$G${row}`)
+  // Excel 97–2003 recognizes totals by their relative ranges. The reference in J1 stays absolute.
+  .replaceAll('Kept_table[Price]', xls && row === 4 ? 'G2:G3' : '$G$2:$G$3')
+  .replaceAll('Kept_table[Column1]', xls && row === 4 ? 'H2:H3' : '$H$2:$H$3');
 
 // Of something only what was asked for.
 function only(asked: object, of: object): unknown {
@@ -448,12 +450,12 @@ async function check(file: string, format: string, start: Workbook | undefined):
   let untouched: Workbook | undefined;
   for (const message of new Set(warnings)) add(heard, `${ways.join(' → ')}  ${message.replace(/\d+/g, '#').slice(0, 160)}`, file, message.slice(0, 160));
   for (const { name, looks, said: word } of done) {
-    const found = [...differences(plain(book, looks(book, room)), plain(again, looks(again, room)))];
+    const found = [...differences(plain(book, looks(book, room, ways)), plain(again, looks(again, room, ways)))];
     if (!found.length) continue;
     // What of the file's own cells does not survive saving without any command is not up to this one.
     if (name.startsWith('insert')) {
       untouched ??= (await saved(start, ways)).book;
-      if (differences(looks(start, room), looks(untouched, room)).next().done !== true) {
+      if (differences(looks(start, room, ways), looks(untouched, room, ways)).next().done !== true) {
         for (const { place, expected, result } of found) add(before, `${ways.join(' → ')}  ${general(place)}`, file, `${place}: ${brief(expected)} → ${brief(result)}`);
         continue;
       }

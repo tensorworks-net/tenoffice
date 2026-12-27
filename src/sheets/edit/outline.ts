@@ -7,25 +7,27 @@ import { MAX_COLUMNS, type CellRange } from '../grid.ts';
 import { plainValue } from '../layout/environment.ts';
 import { outlineGroups, type OutlineGroup } from '../layout/headings.ts';
 import type { Scalar, Sheet, Workbook } from '../model.ts';
-import { columnName, intersection } from '../refs.ts';
+import { columnName, intersection, parseRange, rangeName } from '../refs.ts';
 import { changedFormat } from './formats.ts';
+import { isSubtotal } from './formulas.ts';
 import { changeLines, infoAt, limitOf, linesIn, seenAs, type Axis, type Lines } from './lines.ts';
 import { hasMerges } from './merges.ts';
 import {
   cellWith, isIn, isOneCell, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext, type SheetCommand,
   type SheetSelection,
 } from './selection.ts';
-import { deleteLines, insertPieces } from './structure.ts';
+import { deletePieces, insertPieces } from './structure.ts';
 import { tablesOf } from './table-cells.ts';
+import { hasCriteria, isFiltered } from './visible.ts';
 
 const DEEPEST = 7;
 
-// One level deeper, or less deep. A group that is folded away is unfolded when it goes.
+// One level deeper, or less deep. Ungrouping, unlike clearing the outline, leaves folded rows hidden.
 export function groupLines(workbook: Workbook, selection: SheetSelection, axis: Axis, by: 1 | -1 = 1): SheetCommand {
   const { index, sheet, ranges } = selected(workbook, selection);
-  const ops = changeLines(index, sheet.grid, axis, linesIn(axis, ranges), ({ level = 0, hidden }) => {
+  const ops = changeLines(index, sheet.grid, axis, linesIn(axis, ranges), ({ level = 0 }) => {
     const next = Math.min(DEEPEST, Math.max(0, level + by));
-    return { level: next || null, ...(by < 0 && level === 1 && hidden && { hidden: seenAs(sheet, axis) }) };
+    return { level: next || null };
   });
   return chain(
     workbook, selection, () => ({ ops, selection }),
@@ -142,19 +144,25 @@ export function addSubtotals(workbook: Workbook, selection: SheetSelection, opti
   const first = range.top + (header ? 1 : 0);
   const own = base.sheets[index]!, isTotal = totalRow(own, range), values = valuesOf(base, start.ops.length ? { } : options);
   const valueAt = (row: number): Scalar | undefined => values.value(index, row, by) ?? plainValue(own.grid.cell(row, by)?.value);
-  const groups: { from: number; to: number; name: string }[] = [];
+  const filter = own.filter && parseRange(own.filter.range), filtered = own.filter && hasCriteria(own.filter), hidden = isFiltered(own);
+  const all: { from: number; to: number; name: string; visible: boolean }[] = [];
   for (let row = first; row <= range.bottom; row++) {
     if (isTotal(row)) continue;
     const value = valueAt(row), name = value === undefined ? '' : typeof value === 'object' ? value.error : String(value);
-    const last = groups.at(-1);
-    if (last && last.to === row - 1 && sameText(last.name, name)) last.to = row;
-    else groups.push({ from: row, to: row, name });
+    const last = all.at(-1);
+    if (last && last.to === row - 1 && sameText(last.name, name)) {
+      last.to = row;
+      last.visible ||= !hidden(row);
+    } else all.push({ from: row, to: row, name, visible: !hidden(row) });
   }
-  if (!groups.length) return nothing(selection);
+  if (!all.length) return nothing(selection);
+  // Filtered groups still keep all their detail rows in the formula. A wholly hidden group gets no total of its own.
+  const groups = filtered ? all.filter(({ visible }) => visible) : all;
   // Behind each group a row, and one more at the end.
   const end = range.bottom + 1, bottom = end + groups.length, pieces = groups.map(({ to }): Lines => [to + 1, to + 1]);
-  if (groups.at(-1)!.to + 1 < end) pieces.push([end, end]);
-  else pieces[pieces.length - 1] = [end, end + 1];
+  const lastTotal = groups.at(-1)?.to === range.bottom;
+  if (lastTotal) pieces[pieces.length - 1] = [end, end + 1];
+  else pieces.push([end, end]);
   const room = insertPieces(base, index, 'rows', pieces);
   if (!room) return nothing(selection);
   const formula = (column: number, from: number, to: number): string =>
@@ -170,9 +178,15 @@ export function addSubtotals(workbook: Workbook, selection: SheetSelection, opti
     (book) => {
       const now = book.sheets[index]!;
       const cells = groups.flatMap(({ from, to, name }, i) => rowOf(now, to + i + 1, label(name), from + i, to + i));
-      return { ops: putCells(index, now, [...cells, ...rowOf(now, bottom, total, first, bottom - 1)]), selection };
+      const grand = rowOf(now, bottom, total, first, bottom - (lastTotal ? 2 : 1));
+      const ops = putCells(index, now, [...cells, ...grand]);
+      if (filter && now.filter && filter.bottom === range.bottom && intersection(filter, range)) {
+        ops.push(...setProps(book, ['sheets', index, 'filter'], { range: rangeName({ ...filter, bottom }) }));
+      }
+      return { ops, selection };
     },
     (book) => {
+      if (filtered) return nothing(selection);
       // What a group has goes one level deeper, twice the first time, for the groups are in that of the grand total.
       const now = book.sheets[index]!, news = new Set(groups.map(({ to }, i) => to + i + 1)), totals = new Set<number>();
       for (let row = first, before = 0; row <= range.bottom; row++) {
@@ -197,8 +211,6 @@ export function addSubtotals(workbook: Workbook, selection: SheetSelection, opti
 }
 
 const levelOf = ({ grid }: Sheet, row: number): number => grid.row(row)?.level ?? 0;
-const rows = (index: number, top: number, count: number): SheetSelection =>
-  select(index, { top, bottom: top + count - 1, left: 0, right: MAX_COLUMNS - 1 });
 const bolder = (sheet: Sheet, row: number, column: number) =>
   internFormat(changedFormat(formatOf(sheet, row, column), { font: { bold: true } }) ?? {});
 
@@ -213,11 +225,11 @@ function linesFrom<T>(first: number, last: number, valueOf: (line: number) => T)
   return result;
 }
 
-// A row of subtotals is one that has a formula with SUBTOTAL of cells of the same column.
+// A subtotal anywhere in the selected part of the row counts.
 function totalRow({ grid }: Sheet, range: CellRange): (row: number) => boolean {
   const found = new Set<number>();
   grid.eachFormula((row, column, { formula }) => {
-    if (formula && isIn(range, row, column) && /^SUBTOTAL\(\d+,\s*([A-Z]+)\d+:\1\d+\)$/i.test(formula)) found.add(row);
+    if (isIn(range, row, column) && isSubtotal(formula)) found.add(row);
   });
   return (row) => found.has(row);
 }
@@ -227,9 +239,14 @@ export function removeSubtotals(workbook: Workbook, selection: SheetSelection): 
   for (let row = range!.top; row <= Math.min(range!.bottom, sheet.grid.used?.bottom ?? -1); row++) {
     if (isTotal(row)) gone.push({ top: row, bottom: row, left: 0, right: MAX_COLUMNS - 1 });
   }
-  if (!gone.length) return nothing(selection);
-  const left = select(index, { ...range!, bottom: Math.max(range!.top, range!.bottom - gone.length) });
+  const deleted = deletePieces(workbook, index, 'rows', linesIn('rows', gone));
+  if (!deleted) return nothing(selection);
+  const bottom = Math.max(range!.top, range!.bottom - gone.length), left = select(index, { ...range!, bottom });
+  // In filter mode Excel removes the total rows but keeps the outline and visibility of the others.
+  if (gone.length === range!.bottom - range!.top + 1 || (sheet.filter && hasCriteria(sheet.filter))) return { ops: deleted, selection: left };
+  // A single cell tells Clear Outline to remove every group on the sheet. Limit it to the surviving rows.
+  const rows = select(index, { top: range!.top, bottom, left: 0, right: MAX_COLUMNS - 1 });
   const { ops } = chain(workbook, left,
-    (book) => deleteLines(book, select(index, gone), 'rows'), (book) => clearOutline(book, left, ['rows']));
+    () => ({ ops: deleted, selection: left }), (book) => clearOutline(book, rows, ['rows']));
   return { ops, selection: left };
 }

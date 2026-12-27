@@ -111,14 +111,17 @@ export type DateUnit = 'days' | 'weekdays' | 'months' | 'years';
 export function later(date: number, count: number, unit: DateUnit, date1904 = false, isEnd = false): number {
   if (unit === 'days') return date + count;
   if (unit === 'weekdays') {
-    const step = count < 0 ? -1 : 1;
-    let left = Math.abs(count), result = date;
+    if (!count) return date;
+    // Leave one to five days at the end so even a series starting on a weekend ends on a weekday.
+    const step = count < 0 ? -1 : 1, days = Math.ceil(Math.abs(count)), weeks = Math.floor((days - 1) / 5);
+    const start = weekday(date, date1904);
+    let left = (days - 1) % 5 + 1, offset = 0;
     while (left > 0) {
-      result += step;
-      const day = weekday(result, date1904);
+      offset += step;
+      const day = (start + offset + 7) % 7;
       if (day !== 0 && day !== 6) left--;
     }
-    return result;
+    return date + step * 7 * weeks + offset;
   }
   const { year, month, day } = fromSerial(date, date1904);
   const months = year * 12 + month - 1 + count * (unit === 'years' ? 12 : 1);

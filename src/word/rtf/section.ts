@@ -30,7 +30,7 @@ type Raw = Mutable<RawSection>;
 export const RTF_PAGE = {
   width: 612, height: 792, marginTop: 72, marginBottom: 72, marginLeft: 72, marginRight: 72, headerDistance: 36, footerDistance: 36,
 } as const satisfies SectionProps;
-const COLUMN_GAP = 36, MOST_COLUMNS = 45;
+const COLUMN_GAP = 36, MOST_COLUMNS = 45, LAST_COLUMN_MEASURE = 31681; // twips, inclusive in Word 2021
 
 // ---- parts of a property ----
 
@@ -45,6 +45,10 @@ const grid = (change: (value: number) => NonNullable<SectionProps['grid']>): Rea
 const column = (key: 'width' | 'gap'): ReadWord<RawSection> => (props, value = 0) => {
   const at = (props.column ?? 1) - 1, widths = [...(props.widths ?? [])];
   if (at < 0 || at >= MOST_COLUMNS) return;
+  if (value < 1 || value > LAST_COLUMN_MEASURE) {
+    if (key === 'width') return;
+    value = 0;
+  }
   while (widths.length <= at) widths.push({});
   widths[at] = { ...widths[at], [key]: value / 20 };
   props.widths = widths;
@@ -187,11 +191,17 @@ export const SECTION_WORDS: ReadonlyMap<string, ReadWord<RawSection>> = wordsOf(
 export function sectionOf(raw: RawSection, headers: PageVariants, footers: PageVariants, context: ReadContext): SectionProps {
   const { column: _, numberX: _1, numberY: _2, widths, count = 1, gap = COLUMN_GAP, separator, firstPage, restart, changedBy, changedAt, was, pageNumbers, lineNumbers, borders, grid: lattice, landscape, gutter, direction, ...rest } = raw;
   const number = restart ? { ...pageNumbers, start: firstPage ?? 1 } : pageNumbers;
-  const differ = widths && widths.length >= count && count > 1 && widths.every(({ width }) => width !== undefined);
+  // Word 2021 fills in the first width with the usual 6½ inches. Use that for later missing ones too,
+  // where Word writes -1, to avoid breaking the text a letter at a time.
+  const size = Math.min(MOST_COLUMNS, count);
+  const differ = widths && size > 1 && Array.from({ length: size }, (_, i) => {
+    const { width = 468, gap = 0 } = widths[i] ?? {};
+    return { width, gap };
+  });
   return {
     ...rest,
     ...((count > 1 || separator) && {
-      columns: { count: Math.min(MOST_COLUMNS, count), gap, ...(separator && { separator }), ...(differ && { widths: widths.slice(0, count).map(({ width = 0, gap = 0 }) => ({ width, gap })) }) },
+      columns: { count: size, gap, ...(separator && { separator }), ...(differ && { widths: differ }) },
     }),
     ...(gutter && { gutter }),
     ...(direction && direction !== 'horizontal' && { direction }),

@@ -9,7 +9,7 @@ import { geometryOf, onPaper, type SheetGeometry } from '../geometry.ts';
 import { type HeadingSizes, headingSizes } from '../headings.ts';
 import { measureRows } from '../heights.ts';
 import type { Axis } from '../axis.ts';
-import { EDGES, paperOf, PIXEL, printed, SCREEN } from '../sizes.ts';
+import { DOT, EDGES, paperOf, PIXEL, printed, SCREEN } from '../sizes.ts';
 import { type Area, fittingScale, type PageCells, pagesOfArea, type Room } from './breaks.ts';
 import { printsEmptyPages, SheetContents } from './contents.ts';
 import { isEndless, type PageSize, pageSize, printAreas, printTitles, withEnd } from './setup.ts';
@@ -96,7 +96,8 @@ function planOf(workbook: Workbook, index: number, isFitted: boolean, environmen
   const again = { width: titles.columns ? lengthOf(geometry.columns, titles.columns) : 0, height: titles.rows ? lengthOf(geometry.rows, titles.rows) : 0 };
   const fittedInto = (scale: number): Room => {
     const { width, height } = roomAt(scale);
-    return { width: width - again.width * scale, height: height - again.height * scale };
+    // Excel needs one more dot below the rows to choose a scale than to print at that same fixed scale.
+    return { width: width - again.width * scale, height: height - again.height * scale - DOT };
   };
   return { areas: areas.map((area) => ({ ...area, titles: {} })), roomAt: fittedInto, laidOut };
 }
@@ -143,7 +144,11 @@ export class PrintedRows {
   measure(top: number, bottom: number): void {
     const { rows } = this.geometry;
     this.#measure(top, bottom);
-    if (rows !== this.#screen.rows) for (let row = top; row <= bottom; row++) rows.resize(row, printed(this.#screen.rows.size(row), this.#paper.rows, this.#paper.printer));
+    const screen = this.#screen.rows;
+    if (rows === screen) return;
+    for (let row = screen.visible(top); row !== undefined && row <= bottom; row = screen.visible(row + 1)) {
+      rows.resize(row, printed(screen.size(row), this.#paper.rows, this.#paper.printer));
+    }
   }
 
   // Measures from one row on until a place on the paper is reached, and the drawings that begin above it end.

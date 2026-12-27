@@ -180,8 +180,15 @@ const leaderLines = (show: string, lines: string): Field<DataLabels> => ({
     if (shown && !(isYes(attribute(shown, 'val')) ?? true)) into.leaderLines = false;
     else if (shown || element) into.leaderLines = element ? looked().read(element, context) ?? {} : {};
   },
-  write: ({ leaderLines: value }, context) =>
-    (value === undefined ? [] : value ? [xml(show, { val: true }), looked().write(value, lines, context)] : [xml(show, { val: false })]),
+  write({ leaderLines: value }, context) {
+    if (value === undefined) return [];
+    const flag = xml(show, { val: !!value });
+    if (!value) return [flag];
+    // With the default stroke Excel emits just the flag. An empty c15:leaderLines
+    // would add a second child to the single-element extension (tdf#81396).
+    const style = looked().write(value, lines, context);
+    return style?.children.length ? [flag, style] : [flag];
+  },
 });
 
 // `pies`: only there the standard has leader lines; elsewhere they are in an extension.

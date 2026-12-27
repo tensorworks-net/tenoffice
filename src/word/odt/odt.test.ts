@@ -300,6 +300,19 @@ test('a document whose settings are broken is read all the same', async () => {
   expect(warnings).toHaveLength(1);
 });
 
+test('a damaged embedded chart leaves its package and the surrounding text intact', async () => {
+  const drawing = { type: 'chart', id: '1', frame: { x: 0, y: 0, width: 300, height: 200 }, chart: { plots: [{ id: 'a', type: 'pie' }], axes: [], series: [] } };
+  const files = readZip(await odt.write!(withBody([paragraph([text('before'), embed({ type: 'drawing', drawing }), text('after')])])));
+  const cut = new TextEncoder().encode('<office:document-content><chart:chart chart:class="');
+  const broken = (part: string) => writeZip([...files].map(([name, entry]) => ({ name, data: name === part ? cut : entry.read() })));
+  const warnings: unknown[] = [], document = await odt.read!(broken('Object 1/content.xml'), { onWarning: (warning) => warnings.push(warning) });
+  expect(warnings).toMatchObject([{ where: 'Object 1/content.xml' }]);
+  expect(plainText(document.body, () => '')).toBe('beforeafter');
+  expect(embedsIn(paragraphs(document)[0])).toMatchObject([{ drawing: { type: 'object', program: 'opendocument.chart' } }]);
+  expect(readZip(await odt.write!(document)).get('Object 1/content.xml')!.read()).toEqual(cut);
+  await expect(odt.read!(broken('content.xml'))).rejects.toThrow();
+});
+
 test('a section whose header is not in the document has none', async () => { // what a stranger may do to a shared document
   const document = { ...createDocument('x'), headers: { a: richText([paragraph('first')]) } };
   const back = await odt.read!(await odt.write!({ ...document, section: { ...document.section, headers: { default: 'a', even: 'gone' } } }));
@@ -496,6 +509,18 @@ test('a hidden section hides its tables, too', async () => {
   const tables = ({ body }: WordDocument) => body.blocks.filter((block) => block.type === 'table') as unknown as Table[];
   expect(tables(document)[0]!.rows[0]!.props.hidden).toBe(true);
   expect(tables(await again(document))).toEqual(tables(document));
+});
+
+test('a table needs at least one cell, which may itself be empty', async () => {
+  const document = await flat('<text:p>Before</text:p><table:table><table:table-row/></table:table>'
+    + '<text:p>Between</text:p><table:table><table:table-column/><table:table-row><table:table-cell/></table:table-row></table:table><text:p>After</text:p>');
+  for (const { body } of [document, await again(document)]) {
+    expect(body.blocks.map((block) => block.type)).toEqual(['paragraph', 'paragraph', 'table', 'paragraph']);
+    const table = body.blocks[2] as Table;
+    expect(table.rows).toHaveLength(1);
+    expect(table.rows[0]!.cells).toHaveLength(1);
+    expect(plainText(table.rows[0]!.cells[0]!.content)).toBe('');
+  }
 });
 
 test('fields that are there without what they show show what the document says', async () => {

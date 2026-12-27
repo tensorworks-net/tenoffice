@@ -5,9 +5,10 @@ import { entryOf } from '../../core/entries.ts';
 import { joined } from '../../core/text/joined.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
 import { formatAt, NORMAL, resolveFormat } from '../format.ts';
-import { MAX_COLUMNS } from '../grid.ts';
+import { type CellRange, MAX_COLUMNS } from '../grid.ts';
 import { toR1C1 } from '../formula/rewrite.ts';
 import type { CellFont, CellFormat, Workbook } from '../model.ts';
+import { parseRange } from '../refs.ts';
 import { ALIGN, BESIDE, BLACK, COLOR_BASE, TWIPS, USUAL_WIDTH } from './common.ts';
 import { encodeText } from './text.ts';
 
@@ -68,6 +69,8 @@ export function writeSlk(workbook: Workbook, index = workbook.activeSheet ?? 0):
     return `;P${numberIn(codes, number)};FG0${horizontal}${letters && `;S${letters}`}`;
   });
   const plain = look({}), rows = [...(sheet?.grid.rows() ?? [])], columns = [...(sheet?.grid.columns() ?? [])];
+  // In each column the last array that began there. Excel refuses a file with ordinary values inside an array.
+  const arrays: (CellRange | undefined)[] = [];
   let last = -1;
   for (const [row, column, cell] of sheet?.grid.cells() ?? []) {
     const place = (): string => {
@@ -85,8 +88,19 @@ export function writeSlk(workbook: Workbook, index = workbook.activeSheet ?? 0):
         : typeof text === 'string'
           ? `;K"${encodeText(text)}"`
           : `;K${typeof text === 'object' ? text.error : typeof text === 'boolean' ? String(text).toUpperCase() : text}`;
-    const source =
-      formula === undefined ? '' : `;${array === undefined ? 'E' : 'M'}${encodeText(toR1C1(formula, { row, column }))}`;
+    let source = '';
+    if (formula !== undefined) {
+      const range = array && parseRange(array);
+      if (range) {
+        arrays.length = Math.max(arrays.length, range.right + 1);
+        arrays.fill(range, range.left, range.right + 1);
+        source = `;R${range.bottom + 1};C${range.right + 1}`;
+      }
+      source += `;${array === undefined ? 'E' : 'M'}${encodeText(toR1C1(formula, { row, column }))}`;
+    } else {
+      const range = arrays[column];
+      if (range && row <= range.bottom && shown) source = `;I;R${range.top + 1};C${range.left + 1}`;
+    }
     if (shown || source) cells.push(`C${place()}${shown}${source}`);
   }
   // The format has no way to say something of many rows or columns at once, but for widths

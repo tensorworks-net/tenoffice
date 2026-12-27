@@ -66,8 +66,9 @@ export function readData(source: XmlElement, context: ReadContext): FileData | u
 
 const text = (element: XmlElement | undefined): string => element?.children.filter((node) => typeof node === 'string').join('') ?? '';
 
-// Office does not open a file in which a word is among numbers. In its place Excel has a 0, for that is where it draws it; errors may be there.
-const isWord = (value: DataValue): boolean => typeof value === 'string' && !value.startsWith('#');
+// Excel 2021 puts 0 in the numeric cache for text and every cell error except #N/A. The workbook keeps the
+// original values. PowerPoint refuses even #DIV/0! in c:numCache and c:numLit. A label like "#Sales" is text.
+const isWord = (value: DataValue): boolean => typeof value === 'string' && value !== '#N/A';
 export const numbered = (values: readonly DataValue[]): readonly DataValue[] => (values.some(isWord) ? values.map((value) => (isWord(value) ? 0 : value)) : values);
 
 const points = (values: readonly DataValue[], formats?: ChartData['formats']): XmlNode[] =>

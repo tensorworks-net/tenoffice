@@ -17,6 +17,16 @@ test.each([
   ['SUM(A1#)', 'SUM(_xlfn.ANCHORARRAY(A1))'],
   ['@A1:A9+1', '_xlfn.SINGLE(A1:A9)+1'],
   ['@INDEX(A1:A9,2)', '_xlfn.SINGLE(INDEX(A1:A9,2))'],
+  ['NETWORKDAYS(@#REF!,A38)', 'NETWORKDAYS(_xlfn.SINGLE(#REF!),A38)'],
+  ['@#REF!:C1', '_xlfn.SINGLE(#REF!:C1)'],
+  ['@A1:#REF!', '_xlfn.SINGLE(A1:#REF!)'],
+  ['#REF!#', '_xlfn.ANCHORARRAY(#REF!)'],
+  ['@0+@TRUE+@"a"', '_xlfn.SINGLE(0)+_xlfn.SINGLE(TRUE)+_xlfn.SINGLE("a")'],
+  ['@-A1:A3+@{1,2}', '_xlfn.SINGLE(-A1:A3)+_xlfn.SINGLE({1,2})'],
+  ['@A1:INDEX(B:B,2)*2', '_xlfn.SINGLE(A1:INDEX(B:B,2))*2'],
+  ['@A1:B9 B2:C3', '_xlfn.SINGLE(A1:B9 B2:C3)'],
+  ['@A1#', '_xlfn.SINGLE(_xlfn.ANCHORARRAY(A1))'],
+  ['A1 #', '_xlfn.ANCHORARRAY(A1 )'],
   ['"_xlfn.X"&A1', '"_xlfn.X"&A1'],
   ['BYROW(A1:C3,SUM)', '_xlfn.BYROW(A1:C3,_xleta.SUM)'],
   ['REDUCE(0,Rate,MAX)', '_xlfn.REDUCE(0,Rate,_xleta.MAX)'],
@@ -30,19 +40,32 @@ test.each([
   expect(readFormula(file)).toBe(model);
 });
 
+test('Calc Analysis methods in XLSX become Excel ToolPak calls without changing strings or names', () => {
+  const prefix = 'com.sun.star.sheet.addin.Analysis.get';
+  const formula = readFormula(prefix + 'Eomonth(' + prefix.toUpperCase() + 'Edate(A1,2),1)');
+  expect(formula).toBe('EOMONTH(EDATE(A1,2),1)');
+  expect(writeFormula(formula)).toBe(formula);
+  for (const source of ['"' + prefix + 'Eomonth(A1,1)"', prefix + 'Eomonth', prefix + 'Sum(1,2)', prefix + 'Custom(A1)'])
+    expect(readFormula(source)).toBe(source);
+});
+
 test('columns of the same row are named in full', () => {
   expect(writeFormula('[@Price]*T[@[Tax rate]]+SUM([Price])', { table: 'Sales' })).toBe(
     'Sales[[#This Row],[Price]]*T[[#This Row],[Tax rate]]+SUM([Price])',
   );
 });
 
-test.each([
-  ['@A1:INDEX(B:B,2)*2', '_xlfn.SINGLE(A1:INDEX(B:B,2))*2'],
-  ['@A1:B9 B2:C3', '_xlfn.SINGLE(A1:B9 B2:C3)'],
-  ['@A1#', '_xlfn.SINGLE(_xlfn.ANCHORARRAY(A1))'],
-  ['@-A1:A3+@{1,2}', '_xlfn.SINGLE(-A1:A3)+_xlfn.SINGLE({1,2})'],
-  ['A1 #', '_xlfn.ANCHORARRAY(A1 )'],
-])('%s has all of it in the function that a file has for it', (model, file) => expect(writeFormula(model)).toBe(file));
+test('brackets go around more than the operator alone would take', () => {
+  expect(readFormula('_xlfn.SINGLE(A1+B1)')).toBe('@(A1+B1)');
+  expect(readFormula('_xlfn.ANCHORARRAY(A1:INDEX(B:B,2))')).toBe('(A1:INDEX(B:B,2))#');
+});
+
+test('an intersection, range end or spill outside SINGLE stays outside it', () => {
+  expect(readFormula('_xlfn.SINGLE(A1:A3) B2:C3')).toBe('(@A1:A3) B2:C3');
+  expect(readFormula('_xlfn.SINGLE(#REF!):C3')).toBe('(@#REF!):C3');
+  expect(readFormula('_xlfn.ANCHORARRAY(_xlfn.SINGLE(A1))')).toBe('(@A1)#');
+  expect(readFormula('_xlfn.SINGLE(A1) + B1')).toBe('@A1 + B1');
+});
 
 test('an equals sign in front, as some programs write, is not part of the formula', () => {
   expect(readFormula('=A1')).toBe('A1');

@@ -27,7 +27,7 @@ export function writeChartStream(
   if (sheet) writeTab(records, sheet, palette);
   headerPictures?.writeSheet(records, page.headerFooter?.pictures ?? {});
   writeInfo(records);
-  writePage(records, page);
+  writePage(records, sheet && page.landscape === undefined ? { ...page, landscape: true } : page);
   records.value(RECORD.PrintSize, PAGE_FULL);
   writeHeaderFooter(records, page);
   if (sheet) writeProtection(records, sheet);

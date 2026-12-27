@@ -77,7 +77,10 @@ export class Characters {
       const bytes = main.subarray(offset, offset + (end - start) * size);
       return size === 2 ? decodeText(bytes, 1200) : dialect.rawText ? asBytes(bytes) : decodeText(bytes, 1252);
     });
-    this.text = decoded.join('');
+    // XML cannot represent these noncharacters. Keep a place for each so formatting and anchors still line up.
+    const text = decoded.join('');
+    this.text = text.replace(/[\ufffe\uffff]/g, '\ufffd');
+    if (this.text !== text) warn('Replaced noncharacters in the document text with U+FFFD');
     this.#characters = this.#readPages(fib, 'characters');
     this.#paragraphs = this.#readPages(fib, 'paragraphs');
   }
@@ -150,7 +153,7 @@ export class Characters {
     const total = Object.values(fib.lengths).reduce((sum, length) => sum + length, 0) + 1;
     const pieces: Piece[] = [];
     if (clx && (fib.isWord97 || fib.isComplex)) {
-      const { groups, table } = this.#readClx(clx);
+      const { groups, table } = this.#readClx(clx, fib.isWord2);
       const { positions, entries } = readPlc(table, 8);
       let room = main.length;              // a file that repeats itself has no more characters than bytes
       entries.forEach((entry, i) => {
@@ -172,12 +175,12 @@ export class Characters {
   }
 
   // Lists of modifications for the pieces, and the pieces.
-  #readClx(clx: Uint8Array): { readonly groups: readonly (readonly Prl[])[]; readonly table: Uint8Array | undefined } {
+  #readClx(clx: Uint8Array, short: boolean): { readonly groups: readonly (readonly Prl[])[]; readonly table: Uint8Array | undefined } {
     const reader = new Reader(clx), groups: (readonly Prl[])[] = [];
     while (reader.left > 4) {
       const kind = reader.u8();
       if (kind === 2) {
-        const length = reader.u32();
+        const length = short ? reader.u16() : reader.u32();
         return { groups, table: reader.bytes(Math.min(length, reader.left)) };
       }
       if (kind !== 1) break;

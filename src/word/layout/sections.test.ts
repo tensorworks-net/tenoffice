@@ -126,11 +126,22 @@ test('in a grid that characters snap to those of East Asia have a unit each, and
   expect(piecesOf('\u4e2dabcd efghij klmnopqr', section)).toEqual(['1.25 \u4e2d +2.5', '12.5 abcd efghij +0', '5 klmnopqr +0']);
 });
 
-test('sections side by side with columns of their own, one of them starting in the next column', () => {
+test('a continuous section below another with the same number of columns', () => {
   const two = { ...SECTION, columns: { count: 2, gap: 20 } };
   const document = wordDocument([paragraph('a', { section: two }), paragraph('b')],
     { section: { columns: { count: 2, gap: 20 }, start: 'continuous' } });
   expect(bodiesOf(lay(document))).toEqual([['10,10 a', '10,20 b']]);
+});
+
+test('a next-column section can use a spare column only on the same paper with the same column count', () => {
+  const two = { ...SECTION, columns: { count: 2, gap: 20 } };
+  const pages = (change: Partial<SectionProps>) => bodiesOf(lay(wordDocument([paragraph('a', { section: two }), paragraph('b')],
+    { section: { ...two, start: 'nextColumn', ...change } })));
+  expect(pages({ columns: { count: 2, gap: 10 }, rtl: true })).toEqual([['10,10 a', '70,10 b']]);
+  const apart = [['10,10 a'], ['10,10 b']];
+  expect(pages({ columns: { count: 3, gap: 10 } })).toEqual(apart);
+  expect(pages({ width: SECTION.width + 10 })).toEqual(apart);
+  expect(pages({ height: SECTION.height + 10 })).toEqual(apart);
 });
 
 test('boxes that share a text: what does not fit into the first is in the second', () => {

@@ -4,12 +4,12 @@ import { carryOver } from '../../core/edit/carry-over.ts';
 import { Presence } from '../../core/edit/presence.ts';
 import { compare, rangesBetween } from '../../core/edit/versions.ts';
 import { formatOf, internFormat } from '../format.ts';
-import type { GridEdit } from '../grid.ts';
+import { gridOf, type GridEdit } from '../grid.ts';
 import type { Sheet, SheetDrawing, Workbook } from '../model.ts';
 import { parseCell } from '../refs.ts';
 import { shiftReferences, type SheetEdit } from '../shift.ts';
-import { editWorkbook, isSheetSelection, SharedWorkbook, type SheetSelection } from './index.ts';
-import { cellsOf, sheet, workbook, type Cells } from './testing.ts';
+import { editWorkbook, isSheetSelection, moveLines, SharedWorkbook, type SheetSelection } from './index.ts';
+import { at, cellsOf, sheet, workbook, type Cells } from './testing.ts';
 
 const people = (book: Workbook, count = 2) => Array.from({ length: count }, (_, i) => new SharedWorkbook(book, i + 1));
 function sync(...copies: SharedWorkbook[]): Workbook {
@@ -30,6 +30,19 @@ const structural = (book: Workbook, change: Extract<SheetEdit, { insert: unknown
   [edit(change as GridEdit, index), ...shiftReferences(book, book.sheets[index]!.id, change)];
 
 describe('cells', () => {
+  test('undo keeps an explicitly visible empty row between two absent ones', () => {
+    const grid = gridOf({ rows: [[1, 1, {}]] }), book = workbook([sheet('S', {}, { grid, defaults: { zeroHeight: true } })]);
+    for (const op of [edit({ at: 0, count: 3, rows: { height: 25 } }), edit({ at: 0, count: 3, delete: 'rows' })]) {
+      const [ann, bob] = people(book);
+      ann!.commit([op]);
+      sync(ann!, bob!);
+      ann!.toggle([[ann!.client, 1, 1]], true);
+      const back = sync(ann!, bob!).sheets[0]!.grid;
+      expect([back.row(0), back.row(1)?.hidden, back.row(2)]).toEqual([undefined, false, undefined]);
+      expect(back.rowInfos).toEqual(grid.rowInfos);
+    }
+  });
+
   test('a value lands in its cell whoever inserts rows and columns before it', () => {
     const [ann, bob] = people(workbook([sheet('S', { B2: 'x' })]));
     ann!.commit([edit({ insert: 'rows', at: 0, count: 2 }), edit({ insert: 'columns', at: 1, count: 1 })]);
@@ -132,6 +145,69 @@ test('the properties of rows merge, and new rows in a stretch get them', () => {
 });
 
 describe('references', () => {
+  test('a group of sparklines that loses its last columns moves together and can be undone', () => {
+    const lines = ['B', 'C', 'D', 'XFC', 'XFD'].map((column) => ({ cell: column + '3', source: 'S!' + column + '1:' + column + '2' }));
+    const book = workbook([sheet('S', {}, { sparklines: [{ type: 'line', lines, colors: {} }] })]);
+    const [ann, bob] = people(book), ops = structural(book, { insert: 'columns', at: 1, count: 2 });
+    const made = ann!.commit(ops);
+    expect(plain(sync(ann!, bob!))).toEqual(plain(applyAll(book, ops)));
+    expect(ann!.document.sheets[0]!.sparklines![0]!.lines.map(({ cell }) => cell)).toEqual(['D3', 'E3', 'F3']);
+    ann!.toggle([[ann!.client, 1, made.changes.length]], true);
+    expect(plain(sync(ann!, bob!))).toEqual(plain(book));
+  });
+
+  // In Excel 2021, cutting E and inserting it before D makes A1:XFC1 a whole row, even after E is gone.
+  test('a range pushed to the edge while moving a column stays there', () => {
+    const book = workbook([sheet('S', { E1: 5, A2: '=SUM(A1:XFC1)', A3: '=SUM(B1:XFD1)', A4: '=XFD1' })], {
+      names: [{ name: '_xlnm.Print_Area', formula: 'S!$A$1:$XFC$1', sheet: 'S' }],
+    });
+    const [ann, bob] = people(book), { ops } = moveLines(book, at('E:E'), 'columns', 3);
+    const alone = applyAll(book, ops);
+    expect(alone.names[0]!.formula).toBe('S!$A$1:$XFD$1');
+    expect(cells(alone)).toEqual({ D1: 5, A2: '=SUM(A1:XFD1)', A3: '=SUM(B1:XFD1)', A4: '=#REF!' });
+    const made = ann!.commit(ops);
+    expect(plain(sync(ann!, bob!))).toEqual(plain(alone));
+    expect(plain(applyAll(book, made.ops))).toEqual(plain(alone));
+    ann!.toggle([[ann!.client, 1, made.changes.length]], true);
+    expect(plain(sync(ann!, bob!))).toEqual(plain(book));
+  });
+
+  test('deleting a row leaves the end of an open range at the last row', () => {
+    const book = workbook([sheet('S'), sheet('T', {
+      B1: '=SUM(S!B2:B1048576)', B2: '=SUM(S!B1048576:B1048576)', B3: '=S!B1048576', B4: '=SUM(S!B1048576:B2)',
+    })]);
+    const [ann, bob] = people(book), ops = structural(book, { delete: 'rows', at: 3, count: 1 });
+    const alone = applyAll(book, ops);
+    expect(cells(alone, 1)).toEqual({
+      B1: '=SUM(S!B2:B1048576)', B2: '=SUM(S!B1048575:B1048576)', B3: '=S!B1048575', B4: '=SUM(S!B1048576:B2)',
+    });
+    ann!.commit(ops);
+    expect(plain(sync(ann!, bob!))).toEqual(plain(alone));
+  });
+
+  test('an end at the edge does not make another reference in the same formula forget a deleted row', () => {
+    const [ann, bob] = people(workbook([sheet('S', { A1: '=SUM(B1:XFD1)+B2' })]));
+    ann!.commit(structural(ann!.document, { delete: 'rows', at: 1, count: 1 }));
+    sync(ann!, bob!);
+    bob!.commit(structural(bob!.document, { delete: 'columns', at: 3, count: 1 }));
+    expect(cells(sync(ann!, bob!))).toEqual({ A1: '=SUM(B1:XFD1)+#REF!' });
+    ann!.toggle([[ann!.client, 1, 1]], true);
+    expect(cells(sync(ann!, bob!))).toEqual({ A1: '=SUM(B1:XFD1)+B2' });
+  });
+
+  test('what became a whole row by growing or losing a column stays whole at either end', () => {
+    const book = workbook([sheet('S', {}, { conditions: [{ ranges: 'A1:XFC1', priority: 1, rule: { type: 'duplicates' } }] }),
+      sheet('T', { A1: '=SUM(S!A1:XFC1)', A2: '=SUM(S!XFD1:B1)' })]);
+    for (const change of [{ insert: 'columns', at: 1, count: 1 }, { delete: 'columns', at: 0, count: 1 }] as const) {
+      const me = new SharedWorkbook(book, 1);
+      me.commit(structural(book, change));
+      const first = structural(me.document, { insert: 'columns', at: 0, count: 1 });
+      const alone = applyAll(me.document, first);
+      me.commit(first);
+      expect(plain(me.document)).toEqual(plain(alone));
+    }
+  });
+
   test('follow rows that others insert', () => {
     const [ann, bob] = people(workbook([sheet('S', { A1: '=A5+$B$5' })]));
     ann!.commit(structural(ann!.document, { insert: 'rows', at: 2, count: 1 }));

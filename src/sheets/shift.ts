@@ -96,6 +96,18 @@ const shiftFilter: Shifter<AutoFilter> = (filter, shift) => {
   return { ...rest, range, ...(columns && { columns: Object.fromEntries(kept) }), ...(sorted && { sort: sorted }) };
 };
 
+// Moving rows inside a filtered list leaves the filter and its sort covering all the data, even when the
+// last row moves up. A table's filter follows the range of its table instead.
+const shiftSheetFilter: Shifter<AutoFilter> = (filter, shift) => {
+  const { edit } = shift;
+  if (shift.isHere && 'move' in edit && edit.to.sheet === undefined) {
+    const { move, to } = edit, area = parseRange(filter.range);
+    if (area && move.left <= area.left && move.right >= area.right && to.column === move.left &&
+      move.top > area.top && move.bottom <= area.bottom && to.row > area.top && to.row + move.bottom - move.top <= area.bottom) return filter;
+  }
+  return shiftFilter(filter, shift);
+};
+
 // The row of headings, which a table or filter cannot do without, or that of totals.
 const rowStays = (row: number, { left, right }: CellRange, shift: Shift): boolean =>
   shift.range(rangeName({ top: row, bottom: row, left, right })) !== undefined;
@@ -306,7 +318,7 @@ const REFERENCES: Readonly<Record<string, AnyShifter>> = {
     rule: shiftRule(value.rule, formula),
   })),
   'sheets/*/validations/*': conditional<Validation>((value, formula) => ({ ...value, formulas: value.formulas.map(formula) })),
-  'sheets/*/filter': shiftFilter,
+  'sheets/*/filter': shiftSheetFilter,
   'sheets/*/sort': shiftSort,
   'sheets/*/tables/*': shiftTable,
   'sheets/*/links/*': shiftLink,

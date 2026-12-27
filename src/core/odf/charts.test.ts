@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Chart, LabelFit, View3D } from '../chart/model.ts';
+import { written as chartML } from '../chart/testing.ts';
 import { OFFICE_THEME } from '../drawing/office-theme.ts';
 import { namespaces } from '../package/namespaces.ts';
 import { parseXml, serialize, xml } from '../package/xml.ts';
@@ -226,6 +227,17 @@ test('the series of a ring are circles, or LibreOffice draws nothing', () => {
 test('on a logarithmic scale all stands on its lowest line', () => {
   const { axes } = chartWith({ styles: style('y', 'chart:logarithmic="true"'), axes: '<chart:axis chart:dimension="x" chart:name="primary-x"/><chart:axis chart:dimension="y" chart:name="primary-y" chart:style-name="y"/>' });
   expect(axes.map(({ type, crossesAt }) => [type, crossesAt])).toEqual([['category', 'min'], ['value', undefined]]);
+});
+
+test('a floor with only a stroke color stays borderless in Excel unless a stroke is enabled', () => {
+  const make = (stroke: string) => chartWith({
+    styles: style('p', 'chart:three-dimensional="true"') + style('f', '', `<style:graphic-properties ${stroke} svg:stroke-color="#b3b3b3" draw:fill-color="#cccccc"/>`),
+    area: 'chart:style-name="p"', axes: '<chart:floor chart:style-name="f"/>',
+  });
+  const chart = make('');
+  expect(chartML({ chart, media: {} }).xml).toMatch(/<c:floor>.*?<a:ln><a:noFill\/><\/a:ln>.*?<\/c:floor>/);
+  expect(again(chart).floor?.line?.fill).toEqual({ type: 'none' });
+  expect(make('draw:stroke="solid"').floor?.line?.fill).toEqual({ type: 'solid', color: { rgb: 'B3B3B3' } });
 });
 
 test('a line in three dimensions is a fifth as deep as the chart is wide, bars are as deep as wide', () => {

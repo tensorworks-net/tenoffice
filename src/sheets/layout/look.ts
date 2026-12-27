@@ -14,6 +14,7 @@ import { type FillPaint, fillPaintOf } from './fills.ts';
 import { memoize } from './memo.ts';
 import { type CellRules, cellRulesOf, type Room } from './cell-rules.ts';
 import { inDots } from './print/in-dots.ts';
+import { inPixels } from './in-pixels.ts';
 import { type Digit, digitIn, type LineSize, normalFont, type Paper, printedRoom, SCREEN, fontOf } from './sizes.ts';
 import type { TextLine } from './line.ts';
 
@@ -70,7 +71,8 @@ const makeLooks = memoize((
 ): Looks => {
   const colors: ColorContext = { theme: theme.colors, ...(palette.length && { palette }) };
   const font = normalFont({ styles, theme }), space = pixels(Math.round(fonts.width(' ', font) / pixels(1)));
-  const letters = printer === undefined ? fonts : inDots(fonts, printer), step = rules.indentStep(styles[NORMAL]?.format.font, space);
+  const letters = printer !== undefined ? inDots(fonts, printer) : rules.measuresAgain === 'elsewhere' ? inPixels(fonts) : fonts;
+  const step = rules.indentStep(styles[NORMAL]?.format.font, space);
   const looks = new Map<CellFormat, Look>(), normal = styleFormat(styles);
   const paints = new Map<string, Paint>();
   const line = (font: Font, text?: string): LineSize => {

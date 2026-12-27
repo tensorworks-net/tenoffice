@@ -19,7 +19,8 @@ const { outputFiles } = await build({
 const scripts = new Map(outputFiles.map(({ path, contents }) => [path, contents]));
 const server = createServer(({ url = '/' }, response) => {
   const script = scripts.get(url);
-  if (script) response.setHeader('content-type', 'text/javascript').end(script);
+  // The first keys in an equation should work while the code that handles them is still on the way.
+  if (script) setTimeout(() => { response.setHeader('content-type', 'text/javascript').end(script); }, url.startsWith('/writing-') ? 600 : 0);
   else response.setHeader('content-type', 'text/html').end('<!doctype html><meta charset=utf-8><body><script type=module src=/app.js></script>');
 }).listen(0, '127.0.0.1');
 await new Promise((done) => server.once('listening', done));
@@ -111,6 +112,7 @@ try {
   await keyboard.type('a/2 +b');
   await press('ArrowRight');
   await keyboard.type(' ends');
+  await page.waitForFunction(`app.words().endsWith(' ends')`, undefined, { timeout: 5000 }).catch(() => {});
   await check('an equation is written in at once, and left at its end', 'some text\nand more below a/2+b ends', 'words()');
   await press('Control+a', 'Control+c', 'End', 'Control+v');
   await keyboard.type('!');
@@ -124,6 +126,7 @@ try {
   await keyboard.type('!');
   await page.waitForFunction(`app.words().endsWith('!')`, undefined, { timeout: 5000 }).catch(() => {});
   await check('a picture that it only has the address of is fetched, and what is typed waits for it', ['https://x.org/boat.gif?a=1&b=2'], 'asked()');
+  await check('typing continues after the pasted text and picture', 'some text\nand more belowa boat\n!', 'words()');
   await check('and is in the document', ['Picture 45 30'], `drawings().map((drawing) => drawing.replace(/^\\w+/, 'Picture'))`);
 } finally {
   await browser.close();

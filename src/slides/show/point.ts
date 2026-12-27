@@ -91,7 +91,7 @@ export function click(presentation: Presentation, state: ShowState, spot: ShowSp
   // Animations wait for clicks all the same.
   if (!stays) return next(presentation, state, now);
   const after = presentation.show?.type === 'kiosk' ? state : next(presentation, state, now);
-  return after.slide === state.slide ? after : state;
+  return after.seed === state.seed ? after : state; // another visit to the same slide counts as leaving it
 }
 
 const PLACES: Readonly<Record<string, ShowPlace>> = { nextslide: 'next', previousslide: 'previous', firstslide: 'first', lastslide: 'last', lastslideviewed: 'viewed', endshow: 'end' };

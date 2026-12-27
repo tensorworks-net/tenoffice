@@ -11,6 +11,7 @@ import { bytes, concat, recordAt, utf16, writeContainer, writeRecord } from '../
 import { languageId } from '../../core/text/languages.ts';
 import type { Background, NotesMaster, Presentation, Slide } from '../model.ts';
 import { defaultNotesMaster } from '../blank.ts';
+import { firstNumber } from '../limits.ts';
 import { livingTiming } from '../timing.ts';
 import { withBoxIds } from '../pptx/diagrams.ts';
 import { backgroundOf, sheetOf, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
@@ -27,7 +28,7 @@ import { colorsOn, writePageShapes, writeTags, type WriteDeck } from './write-sh
 import { Fonts } from './write-style.ts';
 import { writeComments } from './comments.ts';
 import { T, TEXT, units } from './names.ts';
-import { GUIDES_OF, writeCustomShows, writeGuides, writeShow } from './settings.ts';
+import { GUIDES_OF, namedShows, writeCustomShows, writeGuides, writeShow } from './settings.ts';
 import { writeShowInfo } from './transition.ts';
 
 const FIRST_SLIDE = 256, LAST_SLIDE = 0x7fffffff;
@@ -75,7 +76,9 @@ class Bullets {
 export async function write(given: Presentation, options: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   const { password, onWarning: warn = () => {} } = options, settled = withOfficeLines(await settleDiagrams(given, options), writtenFonts), presentation = { ...settled, media: await drawnMedia(settled.media, writtenFonts) };
   for (const message of lossesOf(presentation)) warn({ message });
-  const { media, slides, customShows = [], guides = [], notesGuides = [] } = presentation, parts = new Parts(), numbers = numberSlides(slides), positions = new Map(slides.map(({ id }, i) => [id, i + 1]));
+  const { media, slides, guides = [], notesGuides = [] } = presentation, parts = new Parts(), numbers = numberSlides(slides), positions = new Map(slides.map(({ id }, i) => [id, i + 1]));
+  const customShows = namedShows(presentation.customShows ?? [], presentation.show?.slides);
+  if (customShows.some(({ name }, i) => name !== presentation.customShows![i]!.name)) warn({ message: 'Custom shows are renamed to keep them distinct and the selected name within 31 characters' });
   const missed = new Set<string>(), lost = (type: string): void => {
     if (!missed.has(type)) warn({ message: `Pictures of the type ${type} are left out for programs older than PowerPoint 2007` });
     missed.add(type);
@@ -178,7 +181,7 @@ function writeDocumentAtom({ width, height, notesWidth = 540, notesHeight = 720,
   const ON_SCREEN = 0, CUSTOM = 6, isScreen = width === 720 && height === 540;
   return writeRecord(T.DocumentAtom, bytes(
     'u4 u4 u4 u4 u4 u4 u4 u4 u2 u2 u1 u1 u1 u1', units(width), units(height), units(notesWidth), units(notesHeight), 1, 2, notesMaster, handoutMaster,
-    firstSlideNumber, isScreen ? ON_SCREEN : CUSTOM, 0, hideTitleFooters ? 1 : 0, rtl ? 1 : 0, 1,
+    firstNumber(firstSlideNumber), isScreen ? ON_SCREEN : CUSTOM, 0, hideTitleFooters ? 1 : 0, rtl ? 1 : 0, 1,
   ), { version: 1 });
 }
 

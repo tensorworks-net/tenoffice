@@ -9,6 +9,11 @@ test('choices', () => check({
   'AND(A1:A4)': true, 'AND(1,"x")': true, 'OR("",FALSE)': false, 'AND(FALSE,"x",1/0)': '#DIV/0!', 'AND(1,"true")': true, 'AND("x")': '#VALUE!', 'AND(A3)': '#VALUE!', 'OR(FALSE,0,1)': true, 'XOR(TRUE,TRUE,TRUE)': true, 'NOT(0)': true, 'TRUE()': true,
 }, { A1: 2, A2: 3, A3: 'x', A4: true }));
 
+test('SWITCH treats empty cells as zero on either side', () => check({
+  'SWITCH(A1,"",1,0,2,3)': 2, 'SWITCH(FALSE,A1,1)': '#N/A', 'SWITCH("",A1,1)': '#N/A',
+  'SWITCH(A1,B1,1)': 1, 'SWITCH(0,A1,1)': 1,
+}));
+
 test('only the part that is chosen is calculated', () => check({ 'IF(TRUE,1,1/0)': 1, 'CHOOSE(1,1,1/0)': 1, 'IFERROR(1,1/0)': 1, 'SWITCH(1,1,2,1/0,3)': 2, 'IFS(TRUE,1,1/0,2)': 1 }));
 
 test('what a value is', () => check({

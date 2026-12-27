@@ -104,6 +104,14 @@ def seen_in(path):
         return seen
     except Exception as error: return {f'{type(error).__name__}: {error}': ''}
 
+# Like the DOCX and PPTX validators, --json reports all findings by package, including inherited ones.
+if '--json' in sys.argv:
+    each = {}
+    for argument in (name for name in sys.argv[1:] if name != '--json'):
+        for path in [argument] if os.path.isfile(argument) else [os.path.join(argument, name) for name in sorted(os.listdir(argument))]:
+            each[os.path.basename(path)] = seen_in(path)
+    sys.exit(print(json.dumps(each)))
+
 originals = {document['sha256'][:8]: LAB + 'corpus/' + document['path'] for document in json.load(open(LAB + 'corpus/index.json'))['documents']}
 found, example, files, before = collections.Counter(), {}, 0, collections.Counter()
 for argument in sys.argv[1:]:

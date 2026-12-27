@@ -4,9 +4,12 @@ import type { CellError } from '../../model.ts';
 import { toNumber } from '../coerce.ts';
 import { solveFor } from '../numeric/quantile.ts';
 import { normalShare } from '../numeric/special.ts';
+import { raised } from '../operators.ts';
 import { roundTo } from '../shown.ts';
-import { arrayNumbers, type Functions, fn, integer, list, logical, matrix, number, omittable, optional, present, text, variadic, toolPak } from '../signature.ts';
-import { DIV0, isError, type Matrix, NA, NUM, VALUE } from '../values.ts';
+import {
+  arrayNumbers, factors, floored, type Functions, fn, integer, list, logical, matrix, number, optional, type Param, present, text, variadic, toolPak,
+} from '../signature.ts';
+import { DIV0, isError, Matrix, NA, NUM, VALUE } from '../values.ts';
 
 type Answer = number | CellError;
 const MOST_PERIODS = 1_000_000;            // that are gone through one by one
@@ -21,19 +24,37 @@ const futureValue = (rate: number, periods: number, payment = 0, present = 0, ea
   -(present * growth(rate, periods) + payment * (early ? 1 + rate : 1) * annuity(rate, periods));
 const presentValue = (rate: number, periods: number, payment = 0, future = 0, early = 0): Answer =>
   (rate === -1 ? DIV0 : -(future + payment * (early ? 1 + rate : 1) * annuity(rate, periods)) / growth(rate, periods));
-const paymentOf = (rate: number, periods: number, present: number, future = 0, early = 0): Answer =>
-  (periods === 0 || rate <= -1 ? NUM : -(present * growth(rate, periods) + future) / ((early ? 1 + rate : 1) * annuity(rate, periods)));
+// Excel discounts from the end. When the rate is negative this can overflow.
+const noDiscount = (rate: number, periods: number): boolean =>
+  rate <= -1 || (rate < 0 && -periods * Math.log1p(rate) > 1024 * Math.LN2);
+
+function paymentOf(rate: number, periods: number, present: number, future = 0, early = 0): Answer {
+  if (periods === 0 || noDiscount(rate, periods)) return NUM;
+  const due = early ? 1 + rate : 1;
+  return rate * periods > 0
+    ? (present + future * growth(rate, -periods)) / (due * annuity(rate, -periods))
+    : -(present * growth(rate, periods) + future) / (due * annuity(rate, periods));
+}
 
 function interest(rate: number, period: number, periods: number, present: number, future = 0, early = 0): Answer {
   if (period < 1 || period >= periods + 1) return NUM;
+  if (early && period === 1) return 0;
   const payment = paymentOf(rate, periods, present, future, early);
   if (typeof payment !== 'number') return payment;
-  if (early && period === 1) return 0;
+  if (rate > 0 && !isSmall(rate)) return payment - principalPart(rate, period, periods, present, future, early);
   return (futureValue(rate, period - 1, payment, present, early) * rate) / (early ? 1 + rate : 1);
 }
+// The principal part grows at the loan rate with each payment. Subtracting the interest from the payment
+// would lose it entirely in the early periods of a long loan.
+function principalPart(rate: number, period: number, periods: number, present: number, future: number, early: number): number {
+  const share = rate > 0 ? growth(rate, period - 1 - periods) / annuity(rate, -periods)
+    : -growth(rate, period - 1) / annuity(rate, periods);
+  return ((present + future) * share) / (early ? 1 + rate : 1);
+}
 function principal(rate: number, period: number, periods: number, present: number, future = 0, early = 0): Answer {
-  const payment = paymentOf(rate, periods, present, future, early), part = interest(rate, period, periods, present, future, early);
-  return typeof payment !== 'number' ? payment : typeof part !== 'number' ? part : payment - part;
+  if (period < 1 || period >= periods + 1 || noDiscount(rate, periods)) return NUM;
+  if (early && period === 1) return paymentOf(rate, periods, present, future, early);
+  return principalPart(rate, period, periods, present, future, early);
 }
 const cumulated = (share: typeof interest) => fn([number, number, number, number, number, number], (rate, periods, present, from, to, early) => {
   if (rate <= 0 || periods <= 0 || present <= 0 || from < 1 || to < from || to > periods || to - from > MOST_PERIODS || (early !== 0 && early !== 1)) return NUM;
@@ -41,6 +62,37 @@ const cumulated = (share: typeof interest) => fn([number, number, number, number
   for (let period = Math.ceil(from); period <= to; period++) total += share(rate, period, periods, present, 0, early) as number;
   return total;
 });
+
+// RATE uses the secant through two trial rates a tenth of a percentage point apart. Intermediate rates
+// can fall below -1. Starting again with other guesses would give answers where Excel gives #NUM!.
+function loanRate(periods: number, payment: number, present: number, future = 0, early = 0, guess = 0.1): Answer {
+  if (guess <= -1) return VALUE;
+  if (periods === 0) return NUM;
+  const balance = (rate: number): number => future - futureValue(rate, periods, payment, present, early);
+  // Consecutive guesses can coincide far from a root after a very large trial rate.
+  const answer = (rate: number, tolerance: number, residual = Math.abs(balance(rate))): Answer => {
+    if (rate <= -1 + tolerance) return NUM;
+    const scale = Math.max(1, Math.abs(present * growth(rate, periods)), Math.abs(future));
+    return Number.isFinite(scale) && residual <= tolerance * scale ? rate : NUM;
+  };
+  let previous = guess, rate = guess - 0.001, before = balance(previous);
+  for (let step = 0; step < 200; step++) {
+    const here = balance(rate);
+    if (here === before || !Number.isFinite(here)) return NUM;
+    const next = previous - (before / (before - here)) * (previous - rate);
+    if (Math.abs(next - rate) < 1e-7) {
+      // On a long loan a small change in rate can still leave a substantial balance. Excel keeps
+      // refining a viable rate until the balance is small too, or the rate no longer changes.
+      const residual = Math.abs(balance(next)), result = answer(next, 1e-7, residual);
+      if (isError(result) || residual <= 1e-7 || next === rate) return result;
+    }
+    previous = rate;
+    rate = next;
+    before = here;
+  }
+  // On the last attempt Excel allows a larger step, unless the rate is itself that close to -1.
+  return Math.abs(rate - previous) < 1e-4 ? answer(rate, 1e-4) : NUM;
+}
 
 // Where a function of a rate is 0. Newton's method from the guess; if that leads nowhere, it is looked for between -1 and
 // some large rate, nearest to the guess first.
@@ -67,20 +119,30 @@ function findRate(value: (rate: number) => number, guess = 0.1): Answer {
 
 const presentOf = (rate: number, flows: readonly number[]): number => flows.reduceRight((total, flow) => (total + flow) / (1 + rate), 0);
 
-function datedFlows(flows: Matrix, dates: Matrix): { readonly flows: number[]; readonly years: number[] } | CellError {
-  const amounts: number[] = [], days: number[] = [];
-  for (const flow of flows.values) {
-    if (isError(flow)) return flow;
-    if (typeof flow !== 'number' && flow !== null) return VALUE;
-    amounts.push(flow ?? 0);
-  }
-  for (const date of dates.values) {
-    const day = toNumber(date ?? null);    // dates can be text here
-    if (isError(day)) return day;
-    days.push(Math.floor(day));
-  }
+// Excel reads a lone amount or date as a number before it compares the lengths of the two lists.
+const cashList: Param<Matrix> = { ...matrix, convert: (result, at) => {
+  const values = matrix.convert(result, at);
+  if (isError(values) || values.size !== 1 || result instanceof Matrix) return values;
+  const value = values.at(0, 0);
+  const amount = typeof value === 'boolean' ? VALUE : toNumber(value, at.book.date1904);
+  return isError(amount) ? amount : Matrix.row([amount]);
+} };
+
+function datedFlows(flows: Matrix, dates: Matrix, forRate: boolean): { readonly flows: number[]; readonly years: number[] } | CellError {
   if (flows.size !== dates.size) return NUM;
-  if (days[0]! < 0 || days.some((day, i) => day < days[0]! && amounts[i] !== 0)) return NUM; // nothing may come before the first
+  const amounts: number[] = [], days: number[] = [];
+  // Only XIRR accepts numbers or dates written as text inside a list.
+  for (const [values, numbers] of [[flows, amounts], [dates, days]] as const) {
+    for (const value of values.values) {
+      if (isError(value)) return value;
+      if (!forRate && typeof value !== 'number') return numbers.length === 0 ? VALUE : NUM;
+      const n = typeof value === 'boolean' ? VALUE : toNumber(value);
+      if (isError(n)) return n;
+      numbers.push(numbers === days ? Math.floor(n) : n);
+    }
+    if (!forRate && !values.isFull) return NUM;
+  }
+  if (days[0]! < 0 || days.some((day, i) => day < days[0]! && (!forRate || amounts[i] !== 0))) return NUM;
   return { flows: amounts, years: days.map((day) => (day - days[0]!) / 365) };
 }
 const datedValue = (rate: number, { flows, years }: { readonly flows: readonly number[]; readonly years: readonly number[] }): number =>
@@ -89,7 +151,7 @@ const datedValue = (rate: number, { flows, years }: { readonly flows: readonly n
 // ---- depreciation ----
 
 function fixedDeclining(cost: number, salvage: number, life: number, period: number, months = 12): Answer {
-  if (cost < 0 || salvage < 0 || life <= 0 || period < 1 || months < 1 || months > 12 || period > life + (months < 12 ? 1 : 0)) return NUM;
+  if (cost < 0 || salvage < 0 || life <= 0 || life >= 2 ** 31 || period < 1 || months < 1 || months > 12 || period > life + (months < 12 ? 1 : 0)) return NUM;
   if (cost === 0) return 0;
   const rate = roundTo(1 - (salvage / cost) ** (1 / life), 3);
   const first = (cost * rate * months) / 12;
@@ -106,6 +168,7 @@ function doubleDeclining(cost: number, salvage: number, life: number, period: nu
 // Declining, until depreciating what is left in equal parts gives more.
 function variableDeclining(cost: number, salvage: number, life: number, from: number, to: number, factor = 2, keep = false): Answer {
   if (cost < 0 || salvage < 0 || life <= 0 || from < 0 || to < from || from > life || to > life || to > MOST_PERIODS || factor < 0) return NUM;
+  if (cost < salvage) return keep || from >= 1 ? 0 : (cost - salvage) * Math.min(1, to - from);
   let total = 0, left = cost, straight = false;
   for (let period = 0; period < Math.ceil(to); period++) {
     const even = (left - salvage) / (life - period);
@@ -176,27 +239,24 @@ export const functions: Functions = {
   IPMT: fn([number, number, number, number, optional(number), optional(number)], interest),
   PPMT: fn([number, number, number, number, optional(number), optional(number)], principal),
   NPER: fn([number, number, number, optional(number), optional(number)], (rate, payment, present, future = 0, early = 0) => {
-    if (rate === 0) return payment === 0 ? NUM : -(present + future) / payment;
+    if (rate === 0) return payment === 0 ? DIV0 : -(present + future) / payment;
     const each = (payment * (early ? 1 + rate : 1)) / rate;
     const share = (each - future) / (each + present);
     return share > 0 && rate > -1 ? Math.log(share) / Math.log1p(rate) : NUM;
   }),
-  RATE: fn([number, number, number, optional(number), optional(number), optional(number)], (periods, payment, present, future = 0, early = 0, guess = 0.1) => {
-    if (guess <= -1) return VALUE;
-    if (periods <= 0) return NUM;
-    return findRate((rate) => -futureValue(rate, periods, payment, present, early) + future, guess);
-  }),
+  RATE: fn([number, number, number, optional(number), optional(number), optional(number)], loanRate),
   CUMIPMT_ADD: cumulated(interest),
   CUMPRINC_ADD: cumulated(principal),
   ISPMT: fn([number, number, number, number], (rate, period, periods, present) => (periods === 0 ? DIV0 : present * rate * (period / periods - 1))),
 
   NPV: variadic([number], arrayNumbers, (rate, ...lists) => (rate === -1 ? DIV0 : presentOf(rate, lists.flat()))),
-  IRR: fn([arrayNumbers, optional(number)], (flows, guess = 0.1) => {
+  IRR: fn([list, optional(number)], (flows, guess = 0.1) => {
     if (guess <= -1) return VALUE;
     if (!flows.some((flow) => flow > 0) || !flows.some((flow) => flow < 0)) return NUM;
     return findRate((rate) => presentOf(rate, flows) * (1 + rate), guess);
   }),
   MIRR: fn([present({ ...list, takes: 'array' }), number, number], (flows, borrowing, investing) => {
+    if (investing === -1 || (borrowing === -1 && flows.some((flow, i) => i > 0 && flow < 0))) return DIV0;
     // What is paid as of the first period, what is received as of the last.
     let paid = 0, got = 0;
     flows.forEach((flow, i) => {
@@ -266,27 +326,29 @@ export const functions: Functions = {
   ...toolPak({
     CUMIPMT: cumulated(interest),
     CUMPRINC: cumulated(principal),
-    XNPV: fn([number, matrix, matrix], (rate, flows, dates) => {
-      const dated = datedFlows(flows, dates);
-      if (isError(dated)) return dated;
-      return rate <= 0 || flows.values.some((flow) => typeof flow !== 'number') ? NUM : datedValue(rate, dated);
+    XNPV: fn([number, cashList, cashList], (rate, flows, dates) => {
+      if (rate <= 0) return NUM;
+      const dated = datedFlows(flows, dates, false);
+      return isError(dated) ? dated : datedValue(rate, dated);
     }),
-    XIRR: fn([matrix, matrix, optional(number)], (flows, dates, guess) => {
-      const dated = datedFlows(flows, dates);
+    XIRR: fn([cashList, cashList, optional(number)], (flows, dates, guess = 0.1) => {
+      if (guess <= -1) return NUM;
+      const dated = datedFlows(flows, dates, true);
       if (isError(dated)) return dated;
       if (dated.flows.length < 2) return NA;
       if (!dated.flows.some((flow) => flow > 0) || !dated.flows.some((flow) => flow < 0)) return NUM;
-      return findRate((rate) => (rate <= -1 ? NaN : datedValue(rate, dated)), guess);
+      const rate = findRate((rate) => (rate <= -1 ? NaN : datedValue(rate, dated)), guess);
+      return guess < 0 && typeof rate === 'number' && rate > 0 ? NUM : rate;
     }),
-    FVSCHEDULE: fn([number, arrayNumbers], (present, rates) => rates.reduce((value, rate) => value * (1 + rate), present)),
+    FVSCHEDULE: fn([number, factors], (present, rates) => rates.reduce((value, rate) => value * (1 + rate), present)),
     EFFECT: fn([number, integer], effective),
     NOMINAL: fn([number, integer], nominal),
-    DOLLARDE: fn([number, integer], (price, parts) => {
+    DOLLARDE: fn([number, floored], (price, parts) => {
       if (parts < 1) return parts < 0 ? NUM : DIV0;
       const whole = Math.trunc(price);
       return whole + ((price - whole) * 10 ** Math.ceil(Math.log10(parts))) / parts;
     }),
-    DOLLARFR: fn([number, integer], (price, parts) => {
+    DOLLARFR: fn([number, floored], (price, parts) => {
       if (parts < 1) return parts < 0 ? NUM : DIV0;
       const whole = Math.trunc(price);
       return whole + ((price - whole) * parts) / 10 ** Math.ceil(Math.log10(parts));
@@ -295,8 +357,8 @@ export const functions: Functions = {
 };
 
 function effective(rate: number, periods: number): Answer {
-  return rate <= 0 || periods < 1 ? NUM : Math.expm1(periods * Math.log1p(rate / periods));
+  return rate <= 0 || periods < 1 ? NUM : raised(1 + rate / periods, periods) - 1;
 }
 function nominal(rate: number, periods: number): Answer {
-  return rate <= 0 || periods < 1 ? NUM : periods * Math.expm1(Math.log1p(rate) / periods);
+  return rate <= 0 || periods < 1 ? NUM : periods * ((1 + rate) ** (1 / periods) - 1);
 }

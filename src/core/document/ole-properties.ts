@@ -61,6 +61,13 @@ export function readOleProperties(summary: Uint8Array | undefined, documentSumma
 export const readMacroSignature = (documentSummary: Uint8Array | undefined): Uint8Array | undefined =>
   readSets(documentSummary).get(DOCUMENT_SET)?.blob(MACRO_SIGNATURE);
 
+// MS-OSHARED §2.3.3.1.21. PowerPoint 97 can leave the destinations of links here alone.
+export function readHyperlinkData(documentSummary: Uint8Array | undefined): Uint8Array | undefined {
+  const set = readSets(documentSummary).get(CUSTOM_SET);
+  if (set) for (const [id, name] of set.names()) if (name === '_PID_HLINKS') return set.blob(id);
+  return undefined;
+}
+
 function readSets(data: Uint8Array | undefined): Map<string, PropertySet> {
   const sets = new Map<string, PropertySet>();
   if (!data || data.length < 48) return sets;

@@ -20,6 +20,10 @@ it('decodes East Asian characters of two bytes, and Western ones between them', 
   expect(decode(units(0xb4b4, 0xbda8, 0x1093, 0x41, 0x1094), 1, undefined)).toBe('创建“A”');
   expect(decode(units(0xb4b4), 0, undefined)).toBe('创');
 });
+it('does not turn a damaged wide character into a field, a page break or a null', () => {
+  const decode = fontDecoder([font('Times New Roman', 0)], true);
+  expect(decode(units(0x1093, 0x1013, 0x100c, 0x1000, 0x1094, 9, 0x41), 0, undefined)).toBe('“\ufffd\ufffd\ufffd”\tA');
+});
 it('reads names that are still bytes, in the character set of the font', () => {
   const korean = units(0xb9, 0xd9, 0xc5, 0xc1, 0xc3, 0xbc), names = [korean, 'Gulim', '바탕', 'Café'];
   const fonts = Object.fromEntries(names.map((name, i) => [name, { charset: i < 3 ? '81' : '00' }]));

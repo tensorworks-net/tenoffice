@@ -60,3 +60,20 @@ test('deleted records are left out', () => {
 test('the driver says the code page', () => {
   expect(readDbf(table([['A', 'C', 1]], [' \xe9'], 0xc9)).sheets[0]!.grid.cell(1, 0)?.value).toBe('й');
 });
+
+test('FoxPro timestamps and date fields agree on either side of Excel’s fictitious leap day', () => {
+  const data = table([['WHEN', 'T', 8], ['DAY', 'D', 8]], ['         19000228', '         19000301']);
+  const view = new DataView(data.buffer), start = view.getUint16(8, true);
+  for (let row = 0; row < 2; row++) {
+    view.setInt32(start + 1 + row * 17, 2415079 + row, true);
+    view.setInt32(start + 5 + row * 17, 43_200_000, true);
+  }
+  const { grid } = readDbf(data).sheets[0]!;
+  expect([1, 2].map((row) => [grid.cell(row, 0)?.value, grid.cell(row, 1)?.value])).toEqual([[59.5, 59], [61.5, 61]]);
+});
+
+test('a field that does not fit in a record cannot read into the next one', () => {
+  const data = table([['A', 'C', 1]], [' x', ' y']);
+  data[48] = 3;
+  expect(() => readDbf(data)).toThrow('record');
+});

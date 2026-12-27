@@ -47,6 +47,8 @@ as many in 121, LibreOffice in 118.
 ## Document
 
 - [x] Properties: title, author, subject, keywords, dates and so on, properties of one's own with their types, variables, template
+- [x] Tabs and line endings in document variables. Word 2021 reads `\tab` and `\par`, though it misreads its own
+  `\'0d\'0a` as the letters "da". A Windows line ending survives opening and saving `tdf169298.rtf`.
 - [-] Counts of words and pages, minutes of editing, `\hlinkbase`, `\linkval`: counts are worked out where they are needed
 - [x] Page, margins, gutter, facing and mirrored pages, notes (place, numbers, separators), hyphenation, default tabs, view and zoom, line breaking rules
 - [x] Compatibility options, all those that Word also has in DOCX. Old files say with them how they are to be laid out
@@ -58,6 +60,10 @@ as many in 121, LibreOffice in 118.
 ## Sections, headers
 
 - [x] Kinds of breaks, columns of equal and different widths, line numbers, page numbers, vertical alignment, page borders, direction, line and character grid, notes of a section
+- [~] Incomplete column definitions keep valid widths. Word accepts widths from 1 to 31681 twips, with 9360 twips
+  for a missing first width. We use that for later missing widths too, where Word saves -1 and may hide the text.
+- [x] A footer begun inside an unclosed header takes the text of both. When it ends inside a row, its tables become
+  paragraphs, including an empty paragraph after each complete row (Word 2021, `forcepoint-105.rtf`).
 - [x] What a group says of a section ends with it, as for characters and paragraphs
 - [x] The number of the page at a place of its own (`\pgnx`, `\pgny`, in 206 of 2150 files): a frame in the header, as Word makes it
 - [x] A file that ends with `\sect` has no other section after it: the one that ends there is the last, with its headers (350387.rtf)
@@ -70,15 +76,19 @@ as many in 121, LibreOffice in 118.
 - [x] Alignment, indents in points and characters, spacing in points, lines and automatic, line spacing, tabs with leaders, absolute tabs (`\ptablnone` …)
 - [x] Keeping together, widows, outline levels, shading and patterns, borders of all kinds, also between paragraphs and beside them
 - [x] Frames with place, size and wrapping, drop caps, East Asian rules, direction. A paragraph without the frame that its style has
+- [x] Frames that cannot overlap (`\absnoovrlp1`), also on saving. Either of two frames can require this.
 - [-] Direction of text in frames (`\frmtx…`), `\sbys`, `\collapsed`, subdocuments, wrapping close to text boxes (`\txbxtw…`): the model has no place for them
 
 ## Tables
 
 - [x] Rows, cells, tables in cells, merged across and down, by `\clmgf`/`\clmrg` and by width alone
+- [x] A damaged row with more cells than edges keeps the surplus paragraphs in the last declared cell, as in Word 2021.
 - [x] Widths, height, alignment, padding, space between cells, borders also diagonal ones, shading, direction and alignment of text, repeated headings, rows that may break
 - [x] Table styles with conditional formatting, and which parts of it are used
 - [x] Tables beside text, with their distances; tables where rows have different edges
-- [~] Rows whose cells all have no width (`\cellx0` twice): an inch for each, so that they can be read. What Word does is not known
+- [x] A cell ending at or before the last edge takes 495 twips by default. The first edge without a number or far beyond
+  22 inches takes 360 twips. Both measured in Word 2021. A damaged edge in the header of `forcepoint-105.rtf` no longer
+  pushes the body to 20 pages. It has two as in Word, though the text and placement still differ.
 - [-] Shading of rows (`\trcbpat`): the model has it for tables and cells only, and Word says it for each cell as well
 
 ## Characters

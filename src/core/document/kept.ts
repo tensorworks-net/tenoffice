@@ -64,8 +64,36 @@ export class Keeper {
 const PREVIEWS: ReadonlySet<string> = new Set(['image/jpeg', 'image/x-emf', 'image/x-wmf']);
 const asPreview = (part: KeptPart): KeptPart | undefined => (PREVIEWS.has(part.type.toLowerCase()) ? part : isJpeg(part.data) ? { ...part, type: 'image/jpeg' } : undefined);
 
-// Puts the kept parts back. `place` says where a part of the file that was read is now, or undefined if it is gone.
-export function writeKeptParts(parts: Readonly<Record<string, KeptPart>>, to: Package, place: (part: string) => string | undefined): void {
+// A private part can refer back to the main document. Give it a name distinct from every OPC path, for the
+// ordinary path of the main document might belong to a different part in the file we read.
+export const MAIN_TARGET = 'officeDocument';
+export function documentKeeper(file: Package, source: string, modeled: (part: string) => boolean): Keeper {
+  const main = source.toLowerCase(), isMain = (part: string): boolean => part.toLowerCase() === main;
+  return new Keeper(file, (part) => isMain(part) || modeled(part), (part) => isMain(part) ? MAIN_TARGET : undefined);
+}
+
+// A file with its main document elsewhere can use its usual name for an unrelated part. Leave those parts in
+// their own folders, under free names, and remember where references to the old names should go. OPC ignores case.
+export function separateKeptParts(parts: Readonly<Record<string, KeptPart>>, reserved: (part: string, type: string) => boolean): {
+  parts: Record<string, KeptPart>; place: (name: string) => string | undefined;
+} {
+  const names = new Map(Object.keys(parts).map((name) => [name.toLowerCase(), name]));
+  let next = 0;
+  const kept = Object.fromEntries(Object.entries(parts).map(([name, part]) => {
+    if (!reserved(name, part.type) && !/^\/docProps\/(core|app|custom)\.xml$/i.test(name)) return [name, part];
+    const cut = name.lastIndexOf('/') + 1;
+    let other: string;
+    do other = `${name.slice(0, cut)}kept${++next}-${name.slice(cut)}`; while (names.has(other.toLowerCase()));
+    names.set(name.toLowerCase(), other);
+    return [other, part];
+  }));
+  return { parts: kept, place: (name) => names.get(name.toLowerCase()) };
+}
+
+// Puts the kept parts back. `place` finds a target, `owner` the modeled part that refers to it.
+export function writeKeptParts(
+  parts: Readonly<Record<string, KeptPart>>, to: Package, place: (part: string) => string | undefined, owner = place,
+): void {
   const known = Object.entries(parts).flatMap(([name, part]) => {
     const shown = part.from?.type === 'thumbnail' ? asPreview(part) : part;
     return shown ? [[name, shown] as const] : [];
@@ -76,7 +104,7 @@ export function writeKeptParts(parts: Readonly<Record<string, KeptPart>>, to: Pa
       const now = external ? target : place(target);
       if (now !== undefined) to.relate(name, type, now, { id, ...(external && { external }), ...(uri && { uri }) });
     }
-    const source = from && (from.source && place(from.source));
+    const source = from && (from.source && owner(from.source));
     if (from && source !== undefined) {
       const free = !to.relationship(source, from.id);
       to.relate(source, from.type, name, { ...(free && { id: from.id }), ...(from.uri && { uri: from.uri }) });

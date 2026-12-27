@@ -142,7 +142,11 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   renameTable: (book, on, dice) => named(book, `Table_${dice(5)}`, (name) => edit.renameTable(book, on, name)),
   convertToRange: (book, on) => edit.convertToRange(book, on),
   addName: (book, on, dice) => named(book, `name_${dice(4)}`, (name) => edit.addName(book, on, { name })),
-  changeName: (book, on, dice) => named(book, `other_${dice(4)}`, (name) => oneOf(book.names, dice, (item) => edit.changeName(book, on, item, { name }))),
+  changeName: (book, on, dice) => {
+    const name = `other_${dice(4)}`;
+    return oneOf(book.names, dice, (item, old) =>
+      edit.nameProblem(book, name, old.sheet === undefined ? {} : { scope: old.sheet }) ? NONE : edit.changeName(book, on, item, { name }));
+  },
   removeName: (book, on, dice) => oneOf(book.names, dice, (item) => edit.removeName(book, on, item)),
   namesFromEdges: (book, on, _, context) => edit.namesFromEdges(book, on, { top: true, left: true }, context),
   addCondition: (book, on, dice) => edit.addCondition(
@@ -204,7 +208,8 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 
 export function* problems(book: Workbook): Generator<string> {
   yield* edit.validate(book);
-  for (const { name, formula } of book.names) if (!tryParse(formula)) yield `${name} is ${formula}`;
+  // As with a sheet, a rename doesn't make an unreadable formula a new problem.
+  for (const { name, formula } of book.names) if (!tryParse(formula)) yield `${name}: defined name is ${formula}`;
   for (const [i, sheet] of book.sheets.entries()) {
     const { name, grid, merges = [] } = sheet;
     for (const { path, text, kind } of textsIn(sheet, ['sheets', i])) {

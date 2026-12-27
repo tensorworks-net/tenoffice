@@ -6,7 +6,7 @@ import { copyFormula } from '../formula/rewrite.ts';
 import type { CellRange } from '../grid.ts';
 import type { Sheet, Workbook } from '../model.ts';
 import { bounds, contains, intersection, parseRange, parseRanges, rangeName, rangesName, without } from '../refs.ts';
-import { cutOut, meeting } from './ranges.ts';
+import { cutOut, joined, meeting } from './ranges.ts';
 import { textsIn } from './texts.ts';
 
 // Items of a list that become others, several or none. Neighbors go together, and the last ones first, so that each is
@@ -55,14 +55,24 @@ export type Conditional = 'conditions' | 'validations';
 // are written for the one that is first then.
 export function cutConditions(
   index: number, sheet: Sheet, key: Conditional, holes: readonly CellRange[], only: (item: number) => boolean = () => true,
+  extend?: (item: number) => readonly CellRange[] | undefined,
 ): Op[] {
   const list: readonly { readonly ranges: string }[] = sheet[key] ?? [], ops: Op[] = [];
+  if (!list.length) return ops;
+  // A filtered column may have both a rule and a hole on every other row. Find the pairs in one pass.
+  const old = list.map(({ ranges }, i) => only(i) ? parseRanges(ranges) : []);
+  const hits = meeting(old.flat(), holes);
+  let start = hits.length;
   for (let i = list.length - 1; i >= 0; i--) {
-    if (!only(i)) continue;
-    const old = parseRanges(list[i]!.ranges);
-    if (!meeting(old, holes).some((found) => found.length)) continue;
-    const left = cutOut(old, holes);
-    if (left.length) append(ops, setRanges(index, sheet, key, i, left));
+    const ranges = old[i]!, more = extend?.(i);
+    start -= ranges.length;
+    if (!more?.length && !ranges.some((_, k) => hits[start + k]!.length)) continue;
+    const left = ranges.flatMap((range, k) => {
+      const found = hits[start + k]!;
+      return found.length ? cutOut([range], found.map((at) => holes[at]!)) : [range];
+    });
+    if (more?.length) append(ops, setRanges(index, sheet, key, i, joined([...left, ...more])));
+    else if (left.length) append(ops, setRanges(index, sheet, key, i, left));
     else ops.push({ path: ['sheets', index, key], at: i, remove: 1, insert: [] });
   }
   return ops;

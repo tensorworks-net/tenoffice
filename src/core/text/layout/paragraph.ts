@@ -317,7 +317,7 @@ class ParagraphLayouter {
       // In a justified line a word that is alone beside something stands at the end of its room, as if the space before it had been
       // stretched (word-floats.docx F14).
       const isLast = index > 0 && !parts.justified && room > 0 && this.mode === 'word' && this.stretchOf(ends) !== undefined;
-      const shift = isLast ? room : this.shiftOf(room, parts.justified);
+      const shift = isLast ? room : this.shiftOf(room, parts.justified, ends);
       // it stays beside its text
       if (!index) for (const { x, end: labelEnd, part } of label) groups.push([at(part, physical(x + shift, labelEnd + shift))]);
       const widths = parts.list.reduce((sum, part) => sum + part.fragment.width + (part.lead ?? 0), 0);
@@ -349,10 +349,12 @@ class ParagraphLayouter {
     return ends && last && this.paragraph.compatibility?.trailingSpaces === 'count' ? Math.max(end, last.x + last.width) : end;
   }
 
-  private shiftOf(room: number, justified: boolean): number {
+  private shiftOf(room: number, justified: boolean, ends: Line['ends']): number {
     const { align = 'start', rtl, wrap } = this.paragraph;
     if (justified || (room < 0 && wrap !== false)) return 0;
     if (align === 'center') return room / 2;
+    // PowerPoint centers a line it cannot stretch at a manual break, and a lone letter on a distributed line.
+    if (this.mode === 'slides' && (ends === 'line' || align === 'distribute') && this.stretchOf(ends)) return room / 2;
     const end = align === 'end' || align === (rtl ? 'left' : 'right');
     return end ? room : 0;
   }
@@ -363,7 +365,7 @@ class ParagraphLayouter {
     const { baseLevel } = this.analysis;
     let { placed } = filled, trailing = placed.length;        // from `trailing` on there are only spaces
     while (trailing > 0 && isBlank(placed[trailing - 1]!)) trailing--;
-    const squeezed = filled.end > limit ? filled.squeezed : undefined, stretch = squeezed ? 'spaces' : this.stretchOf(ends);
+    const squeezed = filled.end > limit ? filled.squeezed : undefined, stretch = squeezed ? 'spaces' : this.stretchOf(ends, placed);
     if (stretch && trailing && this.stretchesLetters(placed[trailing - 1]!, stretch)) {
       const count = placed.length;
       placed = this.withLastLetterAlone(placed, trailing - 1);
@@ -375,7 +377,7 @@ class ParagraphLayouter {
     for (let i = 0; i < placed.length; ) {
       const { piece: { item, start }, tab } = placed[i]!, hangs = i >= trailing;
       let stop = i + 1, width = placed[i]!.width;
-      while (stop < placed.length && placed[stop]!.piece.item === item && stop >= trailing === hangs && stop !== spread?.last
+      while (stop < placed.length && placed[stop]!.piece.item === item && stop >= trailing === hangs && stop !== spread?.last && stop !== spread?.from
         && !standsAlone(placed[stop - 1]!, placed[stop]!)) width += placed[stop++]!.width;
       const end = placed[stop - 1]!.piece.end;
       const extra = spread && i >= spread.from && i !== spread.last && !hangs
@@ -430,9 +432,19 @@ class ParagraphLayouter {
   // ---- justification ----
 
   // Whether a line that ends like this is stretched to the full width, and at which places.
-  private stretchOf(ends: Line['ends']): 'spaces' | 'letters' | undefined {
-    const { align, compatibility, grid } = this.paragraph;
+  private stretchOf(ends: Line['ends'], placed?: readonly Placed[]): 'spaces' | 'letters' | undefined {
+    const { align, compatibility, grid, wrap } = this.paragraph;
     if (grid?.characters) return undefined;                  // letters stay in their units
+    if (this.mode === 'slides') {
+      if (wrap === false || (ends === 'paragraph' && align !== 'distribute')) return undefined;
+      // Thai distribution stretches Thai letters on lines without spaces. Ordinary distribution keeps them together.
+      if (align === 'distribute' || align === 'thaiDistribute') {
+        const line = placed?.length ? this.analysis.text.slice(placed[0]!.piece.start, placed.at(-1)!.piece.end).trim() : '';
+        if (/\p{Script=Thai}/u.test(line)) return align === 'thaiDistribute' && !countSpaces(line) ? 'letters' : 'spaces';
+        return align === 'distribute' ? 'letters' : 'spaces';
+      }
+      return align?.startsWith('justify') ? 'spaces' : undefined;
+    }
     if (align === 'distribute') return 'letters';
     if (ends === 'paragraph' || (ends && !compatibility?.expandBrokenLines)) return undefined;
     return align === 'thaiDistribute' ? 'letters' : align?.startsWith('justify') ? 'spaces' : undefined;
@@ -459,6 +471,7 @@ class ParagraphLayouter {
     if (room === 0 || (room < 0 && !squeezed)) return undefined;
     let from = 0, places = 0;
     for (let i = 0; i < trailing; i++) if (placed[i]!.piece.item.kind === 'tab') from = i + 1;
+    if (this.mode === 'slides') while (from < trailing && isBlank(placed[from]!)) from++;
     const last = trailing && this.stretchesLetters(placed[trailing - 1]!, stretch) ? trailing - 1 : -1;
     for (let i = from; i < trailing; i++) {
       const { piece } = placed[i]!;

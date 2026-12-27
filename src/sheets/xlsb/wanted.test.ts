@@ -66,6 +66,17 @@ test('the names in the formula of a calculated field say 1', async () => {
   expect(found.filter(([type]) => type === 255).map(([, data]) => data)).toEqual(['010000000100', '020000000100']);
 });
 
+test('the whole-day flag of a pivot date filter occupies one byte', async () => {
+  const filter = { type: 'dateBetween', values: [46023, 46053] } as const;
+  const workbook = await calculate(createWorkbook({ sheets: [
+    { name: 'S', rows: [['Day', 'Count'], [new Date(2026, 0, 10), 1], [new Date(2026, 1, 5), 2]] },
+    { name: 'P', pivots: [{ at: 'A3', source: 'S!A1:B3', rows: [{ field: 'Day', filters: [filter] }], values: ['Count'] }] },
+  ] }));
+  expect(await recordOf(workbook, 2079, '/xl/pivotTables/pivotTable1.bin')).toBe('01');
+  const back = await xlsb.read!(await xlsb.write!(workbook));
+  expect(back.sheets[1]!.pivots![0]!.fields).toMatchObject({ Day: { filters: [filter] } });
+});
+
 test('every font has a name and a size: those of the usual one, if it does not say', async () => {
   const styles = { Own: { format: { font: { color: { rgb: 'C00000' } } }, custom: true } };
   const fonts = (await recordsOf(book({ rows: [[{ value: 1, format: { style: 'Own' } }]] }, { styles }), '/xl/styles.bin')).filter(([type]) => type === 43);

@@ -2,6 +2,7 @@
 import type { Warning } from '../../core/document/document.ts';
 import { attribute, child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Validation } from '../model.ts';
+import { asFormula, listItems, listOf, literalList } from '../validation-list.ts';
 import { COMPARISONS } from './conditions.ts';
 import { flag, plain, readFields, refs, text, textElement, unescape, unless, words, writeFields, type Fields } from './fields.ts';
 import { readFormula, writeFormula } from './formula.ts';
@@ -48,9 +49,18 @@ export function readValidations(sheet: XmlElement, extension: XmlElement | undef
     };
   };
   return [
-    ...[...elements(child(sheet, 'x:dataValidations'), 'x:dataValidation')].map((element) =>
-      read(element, refs.read(attribute(element, 'sqref') ?? ''), [child(element, 'x:formula1'), child(element, 'x:formula2')]),
-    ),
+    ...[...elements(child(sheet, 'x:dataValidations'), 'x:dataValidation')].map((element) => {
+      const alternate = child(element, 'mc:AlternateContent');
+      const source = child(alternate, 'mc:Fallback') ?? element;
+      const validation = read(element, refs.read(attribute(element, 'sqref') ?? ''), [child(source, 'x:formula1'), child(source, 'x:formula2')]);
+      if (validation.type === 'list') {
+        for (const choice of elements(alternate, 'mc:Choice')) {
+          const list = child(choice, 'x12ac:list');
+          if (list) return { ...validation, formulas: [listOf(listItems(unescape(textContent(list))))] };
+        }
+      }
+      return validation;
+    }),
     ...[...elements(child(extension, 'x14:dataValidations'), 'x14:dataValidation')].map((element) =>
       read(element, refs.read(textContent(child(element, 'xm:sqref')).trim()), [
         child(element, 'x14:formula1', 'xm:f'),
@@ -58,6 +68,17 @@ export function readValidations(sheet: XmlElement, extension: XmlElement | undef
       ]),
     ),
   ].filter(({ ranges }) => ranges);
+}
+
+// Excel stores the CSV spelling separately when a choice has a comma. Older
+// readers get a single string in which all commas count as separators.
+function firstFormula(type: Validation['type'], formula: string): XmlElement {
+  const list = type === 'list' && literalList(formula);
+  if (!list || !list.csv) return textElement('x:formula1', formula);
+  return xml('mc:AlternateContent', null,
+    xml('mc:Choice', { Requires: 'x12ac' }, textElement('x12ac:list', list.csv)),
+    xml('mc:Fallback', null, textElement('x:formula1', asFormula(list.items.join(',')))),
+  );
 }
 
 // Excel since 2010 takes formulas about other sheets here as well, so the extension is not needed for writing.
@@ -90,7 +111,7 @@ export function writeValidations(
           ...(prompt && writeFields(cut(prompt, validation), PROMPT)),
           sqref: refs.write(ranges),
         },
-        first !== undefined && textElement('x:formula1', first),
+        first !== undefined && firstFormula(type, first),
         second !== undefined && textElement('x:formula2', second),
       );
     }),

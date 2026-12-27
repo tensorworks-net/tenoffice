@@ -5,12 +5,36 @@
 import { BASE, type Id } from '../../core/edit/sequence.ts';
 import { withControlFormulas } from '../control-formulas.ts';
 import { referencesIn } from '../formula/references.ts';
-import type { Area, Place } from '../refs.ts';
+import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
+import type { Workbook } from '../model.ts';
+import { columnName, type Area, type Place } from '../refs.ts';
 import { canonical, isFixed, isRanges, originOf, rangeArea, shown, shownArea, type Kind, type Structure, type Where } from './canonical.ts';
 import { onTheWay, read } from './carried.ts';
+import type { Axis } from './lines.ts';
 import { MARK, pack, REFERENCE, unpack, type Coordinate, type Corner, type Marked } from './marks.ts';
+import { textsIn } from './texts.ts';
 
-// What a canonical text is instead, so that it is shown as `now`. No row or column that it knows is forgotten.
+const EDGES = { rows: new RegExp(MAX_ROWS + '|#REF!'), columns: new RegExp(columnName(MAX_COLUMNS - 1) + '|#REF!', 'i') };
+
+// Which references might reach the end of the sheet or have been pushed past it. The comparison itself is more
+// expensive, so spare a large workbook with no such references another pass through the formulas.
+export function reachesEdge(book: Workbook, index: number, axis: Axis): boolean {
+  const edge = EDGES[axis], whole = axis === 'rows' ? /[A-Z]:[A-Z]/i : /\d:\d/;
+  for (const { text, kind } of textsIn(book, [])) {
+    if (edge.test(text) || (isRanges(kind) && whole.test(text))) return true;
+  }
+  for (const [i, { grid }] of book.sheets.entries()) {
+    if (i !== index && !grid.leadsElsewhere) continue;
+    let found = false;
+    grid.eachFormula((_, __, { formula, table }) => {
+      found ||= edge.test(formula ?? '') || !!table && (edge.test(table.rowInput ?? '') || edge.test(table.columnInput ?? ''));
+    });
+    if (found) return true;
+  }
+  return false;
+}
+
+// What a canonical text is instead, so that it is shown as `now`. Remember the references that can come back.
 export function meanwhile(was: string, now: string, kind: Kind, where: Where, structure: Structure): string {
   if (kind === 'control') {
     const known: string[] = [];
@@ -32,9 +56,14 @@ export function meanwhile(was: string, now: string, kind: Kind, where: Where, st
     else if (!area || !place || !target) result += pack(part);
     else {
       const { rows, columns } = structure.axes(sheet!);
+      // At the edge the old end may still be there. Use the new last line even then, without rewriting other
+      // references (a #REF! in the same formula may yet come back).
       const corner = (own: Corner, from: Place, to: Place): Corner => ({
-        ...own, ...(from.row !== to.row && rows && { row: orElse(own.row, rows.idAt(to.row)) }),
-        ...(from.column !== to.column && columns && { column: orElse(own.column, columns.idAt(to.column)) }),
+        ...own,
+        ...(from.row !== to.row && rows && { row: orElse(own.row, rows.idAt(to.row), to.row === MAX_ROWS - 1) }),
+        ...(from.column !== to.column && columns && {
+          column: orElse(own.column, columns.idAt(to.column), to.column === MAX_COLUMNS - 1),
+        }),
       });
       result += pack({ ...part, area: {
         ...area, from: corner(area.from, place.from, target.from),
@@ -46,8 +75,8 @@ export function meanwhile(was: string, now: string, kind: Kind, where: Where, st
 }
 
 const MOST = 16;                           // numbers, two for each row: the first that is there counts
-const orElse = (own: Coordinate, id: Id): Coordinate =>
-  (typeof own === 'string' ? id : [...(typeof own === 'number' ? [BASE, own] : own).slice(0, MOST - id.length), ...id]);
+const orElse = (own: Coordinate, id: Id, isEdge: boolean): Coordinate =>
+  (isEdge || typeof own === 'string' ? id : [...(typeof own === 'number' ? [BASE, own] : own).slice(0, MOST - id.length), ...id]);
 
 // What is only text in a canonical text, and its references.
 function* partsOf(text: string, kind: Kind, structure: Structure): Generator<string | Marked> {

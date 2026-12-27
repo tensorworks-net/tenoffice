@@ -14,7 +14,7 @@ export type Clearing = 'contents' | 'formats' | 'comments' | 'links' | 'validati
 // Nothing happens if only a part of an array formula or a pivot table would go.
 export function clear(workbook: Workbook, selection: SheetSelection, what: Clearing = 'contents'): SheetCommand {
   const { index, sheet, ranges } = seen(workbook, selection), all = what === 'all';
-  if ((all || what === 'contents') && cutsWhole(sheet, ranges)) return nothing(selection);
+  if (!ranges.length || ((all || what === 'contents') && cutsWhole(sheet, ranges))) return nothing(selection);
   const ops: Op[] = [];
   if (all) {
     for (const { id, range } of sheet.tables ?? []) if (isWithin(range, ranges)) append(ops, moveSlicers(applyAll(workbook, ops), id));

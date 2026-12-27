@@ -382,6 +382,32 @@ test('what gives several values in a formula that is for arrays, and what only t
   expect(cases.map(([formula], i) => [formula, ...bench.range(`E${i * 3 + 10}`, `G${i * 3 + 10}`)[0]!.filter((_, column) => column !== 1)])).toEqual(cases);
 });
 
+test('arrays of references give errors as values but can still be summed', async () => {
+  const bench = await Bench.of({ Sheet1: {
+    A1: 10, A2: 11, A3: 12, B1: 0, B2: 1, B3: 2,
+    C1: { formula: 'OFFSET(A1,B1:B3,0)', dynamic: true }, D1: { formula: 'INDIRECT({"A1";"bad"})', array: 'D1:D2' },
+    E1: { formula: 'SUM(OFFSET(A1,B1:B3,0))', dynamic: true }, E2: { formula: 'SUM(OFFSET(A1,B1:B3,0)+0)', dynamic: true },
+    E3: { formula: 'COUNT(OFFSET(A1,B1:B3,0))', dynamic: true },
+    F1: '=OFFSET(A1,{0;1;2},0)', F2: '=SUMPRODUCT(OFFSET(A1,B1:B3,0))',
+    F3: { formula: 'SUMPRODUCT(OFFSET(A1,{0;-1},0))', dynamic: true },
+  } });
+  expect(bench.range('C1', 'C3')).toEqual([['#VALUE!'], ['#VALUE!'], ['#VALUE!']]);
+  expect(bench.range('D1', 'D2')).toEqual([['#VALUE!'], ['#REF!']]);
+  expect(bench.range('E1', 'E3')).toEqual([[33], ['#VALUE!'], [0]]);
+  expect(bench.range('F1', 'F3')).toEqual([[10], [0], ['#REF!']]);
+});
+
+test('ToolPak functions distinguish a range from the values it holds', async () => {
+  const bench = await Bench.of({ Sheet1: {
+    A1: 10, A2: 11, A3: 12, B2: '=HEX2DEC(A1:A3)', B3: '=HEX2DEC(A2:A2)',
+    C1: { formula: 'HEX2DEC(A1:A3)', dynamic: true }, D1: { formula: 'HEX2DEC(+A1:A3)', dynamic: true },
+    E1: { formula: 'ISEVEN(A1:A3)', array: 'E1:E3' }, F1: { formula: 'HEX2DEC({10;11;12})', array: 'F1:F3' },
+  } });
+  expect(bench.range('B2', 'B3')).toEqual([['#VALUE!'], [17]]);
+  expect(bench.at('C1')).toBe('#VALUE!');
+  expect(bench.range('D1', 'F3')).toEqual([[16, '#VALUE!', 16], [17, '#VALUE!', 17], [18, '#VALUE!', 18]]);
+});
+
 test('an error given by itself counts before those in ranges and arrays, but for the functions of the ToolPak', async () => {
   // as Excel 2021 has them; A1 is #N/A
   const cases: [string, string][] = [

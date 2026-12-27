@@ -35,8 +35,9 @@ for (const { path, password } of documents) {
   try {
     let data: Uint8Array = readFileSync(join(LAB, 'corpus', path));
     if (ours) {
-      const { source: _, ...workbook } = (await openDocument(data, path, password)).document as Workbook & { source?: unknown };
-      data = await xls.write!((anew ? workbook : (await openDocument(data, path, password)).document) as Workbook);
+      const book = (await openDocument(data, path, password)).document as Workbook & { source?: unknown };
+      const { source: _, ...workbook } = book;
+      data = await xls.write!(anew ? workbook : book);
     }
     if (!isCfb(data) || !readStream(readCfb(data), 'Workbook') || (!ours && !program(data).includes(by))) continue;
     counts.files++;

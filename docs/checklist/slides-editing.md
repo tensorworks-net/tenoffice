@@ -226,8 +226,7 @@ hand to the canvas. The browser draws every 17 ms.
 
 ## Open, for whoever goes on
 
-- [ ] `src/sheets/input/input.fuzz.test.ts` ran out of memory (2 GB) with `FUZZ=120 SEED=9000` on December 26, while `sheets/formula/graph.ts` was being rebuilt. The first ten seeds from
-  9000, 9010, 9020 and 9030 pass; 9040 to 9119 were not run again, so whether it is the length of the run or a seed is not known
+- [x] `src/sheets/input/input.fuzz.test.ts` with `FUZZ=120 SEED=9000` passes at 2 GB. At seed 9115 a fill handle on hidden rows used to fill to the end of the sheet
 - [ ] Letting go of 2,000 shapes takes half a second: `commit` in `core/edit/replica.ts`, a fifth of it `unescapeKey` in `change.ts`
 - [ ] Copying that had to wait (`#copyInTurn` in `core/text/edit/input/editor-input.ts`) was tried in all three browsers by `test/slides-input.browser.ts`. `input`, `word-input`, `sheets-input` and `slides-day` were run before it, and not after
 - [ ] SmartArt with most use in real files that cannot be chosen yet: hList7, vList4, vList3 (with pictures), hierarchy4

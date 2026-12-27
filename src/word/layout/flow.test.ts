@@ -105,8 +105,8 @@ test('a page break ends the page in the middle of a paragraph', () => {
 test('nothing but the mark after a page break: it stays on the page, or goes along if the document says so', () => {
   const blocks = [paragraph(`one${PAGE_BREAK}`), paragraph('two')];
   expect(texts(blocks)).toEqual([['one'], ['two']]);
-  expect(texts(blocks, { settings: { compatibility: { compatibilityMode: '15',
-    splitPgBreakAndParaMark: true } } })).toEqual([['one'], ['', 'two']]);
+  const asked = (compatibilityMode: string) => texts(blocks, { settings: { compatibility: { compatibilityMode, splitPgBreakAndParaMark: true } } });
+  expect([asked('14'), asked('15')]).toEqual([[['one'], ['', 'two']], [['one'], ['two']]]); // Word 2013 does not look at that any more
 });
 
 test('columns are filled one after the other', () => {
@@ -146,6 +146,13 @@ test('automatic space is not put between the items of a list', () => {
 test('a page break for which there is no room does not make a page', () => {
   expect(textsOf(lay(wordDocument([paragraph(lines(10)), paragraph('\fa', { spaceBefore: 5 })]))).map((page) =>
     page.at(-1))).toEqual(['', 'a']);
+});
+
+test('a page break on a full page that has the mark of its paragraph makes a page', () => {
+  const pages = (mode: string, compatibility = {}) => textsOf(lay(wordDocument([paragraph(lines(10)), paragraph('\f'), paragraph('a')],
+    { settings: { compatibility: { compatibilityMode: mode, ...compatibility } } }))).map((page) => page.length);
+  expect([pages('14'), pages('15')]).toEqual([[10, 1, 1], [10, 1, 1]]);
+  expect([pages('14', { splitPgBreakAndParaMark: true }), pages('15', { splitPgBreakAndParaMark: true })]).toEqual([[11, 2], [10, 1, 1]]);
 });
 
 test('words are divided if the document wants it and it is known where', () => {

@@ -80,7 +80,7 @@ function inPane(
   if (active) {
     const validation = validationAt(sheet, active.row, active.column), merge = mergeAt(sheet, active.row, active.column);
     const box = merge ? rangeRect(geometry, merge) : cellRect(geometry, active.row, active.column);
-    if (validation && hasList(validation) && holds(listButtonRect(box, rtl), sx, sy)) return { type: 'list', ...active, validation };
+    if (box.width && box.height && validation && hasList(validation) && holds(listButtonRect(box, rtl), sx, sy)) return { type: 'list', ...active, validation };
   }
   const [only] = selection;
   const single = selection.length === 1 && only ? visibleParts(window, only).filter((part) => part.pane === pane.name) : [];
@@ -90,6 +90,7 @@ function inPane(
 
   const drawing = drawingAt(workbook, index, geometry, sx, sy, environment, near);
   if (drawing) return drawing;
+  if (!geometry.rows.total || !geometry.columns.total) return undefined;
   if (single.some(({ rect }) => holds(rect, x, y, tolerance / 2) && !holds(rect, x, y, -tolerance / 2))) return { type: 'selectionEdge' };
   return inCell(workbook, index, pane, geometry, sx, sy, environment);
 }
@@ -171,7 +172,11 @@ function inMargins(sheet: Sheet, window: SheetWindow, x: number, y: number, tole
   return headingHit(axis, kind, along, tolerance / zoom);
 }
 
-function headingHit(axis: Axis, kind: Kind, along: number, near: number): SheetHit {
+function headingHit(axis: Axis, kind: Kind, along: number, near: number): SheetHit | undefined {
+  // The blank space beyond the sheet is not the edge of its last row. If everything is hidden,
+  // the first row or column can still be pulled out from the origin.
+  if (along > axis.total + near) return undefined;
+  if (!axis.total) return { type: 'headingEdge', kind, index: 0 };
   const index = axis.at(along);
   const before = along - axis.start(index), after = axis.end(index) - along, reach = Math.min(near, axis.size(index) / 3);
   if (after <= reach) return { type: 'headingEdge', kind, index };

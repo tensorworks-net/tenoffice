@@ -12,6 +12,9 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 - [x] Passwords: reading, with standard and agile encryption, and writing with agile (`core/package/crypto`)
 - [x] Macros (`vbaProject.bin`) kept in xlsm and xltm, left out of xlsx and xltx
 - [x] Properties, theme, custom XML, ribbon changes, printer settings, connections, query tables, the data model: kept
+- [x] Custom XML at the usual path of a workbook, worksheet or theme gets a free name in the same folder when saved.
+  The parts and their relationships survived two xlsx saves and a round trip through xlsb in generated files.
+  For 249 corpus files (`test/sheets.corpus.ts --below 0.5 --every 40`), the bytes written matched those before this change and `test/xlsx.validate.py` found no new schema or reference errors.
 - [-] Calculation chain, revisions of shared workbooks, signatures: left out, for any change makes them wrong
 - [x] Alternate content: the best choice this library knows is read
 
@@ -43,6 +46,8 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 - [x] Formulas: normal, shared (each cell gets its own), array, dynamic array (`metadata.xml`), what-if tables
 - [x] Prefixes of newer functions (`_xlfn.`, `_xlws.`, `_xlpm.`), `#` and `@` for spilled and single values, `[@Column]`, functions passed by name (`_xleta.`). Functions
   that this library does not know keep their prefix
+- [x] The scope of `@` includes ranges and intersections with deleted references. `NETWORKDAYS(@#REF!,A38)`
+  survives editing, saving and reopening. Excel 2021 writes the argument as `_xlfn.SINGLE(#REF!)`.
 - [~] Trimmed ranges (`A1:.A9`) are read, and written, as the `TRIMRANGE` that they stand for
 - [x] Errors of newer functions (`#SPILL!`, `#CALC!`, `#FIELD!`, …), which stand beside the cell as rich values. Written as `#VALUE!` with that mark, which is made if the file had none, or as themselves in cells without a formula
 - [-] Errors that no version of Excel knows become `#VALUE!`
@@ -72,15 +77,21 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 - [x] Merged cells, hyperlinks with tips and texts, background pictures, tab colors
 - [x] Conditional formats: all rules of 2007 and 2010, data bars with axes, borders and negative colors, own sets of icons, priorities and stopping
 - [x] Validations, also those in the extension for lists on other sheets
+- [~] An `x12ac:list` with a quoted comma keeps all three choices in
+  [tdf#104310](https://bugs.documentfoundation.org/show_bug.cgi?id=104310). On an equivalent generated workbook,
+  Excel 2021 with the US list separator split the comma on save and produced four choices.
 - [x] Filters: values, dates, custom, top, dynamic, color, icon; sorting, also by color, icon and own lists
 - [x] Filters and sorting of 2010 (`x14:iconFilter`, `x14:customFilters`, `x14:filter`, `x14:sortCondition`) in their alternate content, written with what older versions can show
 - [x] Tables: columns with formulas and totals, styles, filters; query tables kept
 - [x] Notes with author, rich text, box and visibility; threaded comments with replies, people, dates and whether they are resolved. The note that older versions show is written along
 - [x] Drawings with all anchors, through `core/drawing`; charts, through `core/chart`; form controls with their VML, whose places are brought in line with the DrawingML (files saved on a screen of another resolution have others there)
 - [x] Controls and pictures of objects that are only in the VML, as Excel 2007 wrote them, also in groups (`old-controls.ts`): they are drawings with their settings, and go back into the VML; OLE objects kept
+- [x] Moving controls and saving notes keep the namespace declarations on the VML root. Excel 2021 opened
+  generated XLSX and XLSB files with a checkbox moved to C5 and a note in A1. All 249 sampled spreadsheets
+  reopened with no new schema or reference errors. All 55 converted anchors matched the DrawingML positions.
 - [~] Form controls that Excel 2010 and later have grouped with others in the DrawingML: kept with their settings, but the model does not say these, so they are not shown
 - [x] Slicers and timelines of tables and pivot tables (`slicers.ts`, `slicers-write.ts`): read into `SheetDrawing.slicer` and written from it, new ones too, also from and to xlsb. `test/slicers.corpus.ts` finds no difference in the 31 of the corpus' 26 workbooks
-- [~] New slicers and timelines: the parts keep to the schemas in the text of MS-XLSX, but Excel has not opened one yet
+- [x] Excel 2021 opened, saved and reopened new table slicers, pivot slicers and timelines in both xlsx and xlsb. It kept the selections, hidden rows and pivot totals in the filtered and unfiltered examples
 - [~] Slicers in a group of drawings are taken out of it and written as drawings of their own (`withoutSlicers`)
 - [~] Slicers of cubes: kept and shown. The corpus has none, so only made-up ones are tested
 - [x] Sparklines
@@ -113,10 +124,14 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 
 - [x] A warning where formulas without a result are written as csv, tsv, html, dif or dbf, which have only results
 - [x] CSV and TSV: encoding, delimiter, quotes as Excel understands them, `sep=`, types as if typed or as text, numbers of other countries; writing as shown or in full
+- [x] A first line like `sep=^` is quoted so it survives as data, even if a number format or a delimiter between two fields produced it
 - [x] CSV, TSV and HTML: the sheet is called like the file; `read` and `write` take what these formats leave open (delimiter, encoding, locale, which sheet)
 - [x] Random workbooks through 2003's XML, SLK, DIF, HTML and CSV: every value of the workbook is in the first file where it was (`lostValue` in `testing.ts`), and what is read once is the same after writing it again (`create.fuzz.test.ts`; `--as` of `test/sheets.corpus.ts` does both with the corpus)
 - [x] SYLK: values, formulas, number formats, alignment, bold, italic, borders, fonts with colors of the usual palette, the default font, widths and heights, formats of rows and columns, names. A file with the name of one but without its `ID` is read as text, as by Excel
-- [x] DIF: values and their types
+- [x] SYLK arrays keep their range and mark each saved result with `I` and the original cell's coordinates. Excel 2021 opened the four results in `C2:D3` as one array. Literal escapes in text survive a round trip
+- [x] For both SYLK and tab-delimited files with an `.slk` extension Excel 2021 uses the file basename for the sheet tab, including internal dots. A tab-delimited header beginning with `ID` remains data
+- [x] DIF preserves types and quoted lines that look like records. Large sheets omit trailing blank cells. Excel 2021 read a sparse sheet through `IV4097` and Calc also preserved blank rows
+- [x] FoxPro timestamps before March 1900 agree with date fields. Fields extending into another record are rejected
 - [x] dBASE III to 7, FoxPro (reading): all types of fields but memos, which are in another file; code pages; deleted records are left out
 - [x] HTML: tables with spans, tables in tables, text around them, styles, links, pictures, what Excel, Calc and Google Sheets add for each other, texts that look like numbers or have more spaces than one; MHT archives of several sheets
 - [x] HTML: workbooks of the corpus written as HTML, read, written and read again (`test/sheets.corpus.ts --as html`, for there are none in HTML): the same values and looks. The font and the side that are usual are not said of a cell
@@ -127,7 +142,7 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 ## Where to go on
 
 - [ ] The corpus (xlsx, xlsm, xltx, xltm) once more as a whole: the last complete run was at 04:40 UTC on 2026-12-26 (9,925 files up to 500 KB in six parts, 427 larger ones). After it came `ca`, columns that say only a usual width (`readColumns` in `xlsx/view.ts`), and the changes of others to `grid.ts`, `chunks.ts`, `shift.ts`, `create.ts`; these have the unit tests, random workbooks and a short sample. `./dev small node test/sheets.corpus.ts --below 0.5 --shard 1/6` … `6/6`, `./dev long node test/sheets.corpus.ts --above 0.5 --log`
-- [ ] The text formats have been compared value by value (`--as`) with samples only: of 9,925 files, SLK 1,629, DIF 1,629, CSV 1,086, 2003 1,086, HTML 1,047. Not tried: `--as tsv`, `--as dbf` (which is only read)
+- [ ] The text formats have been compared value by value (`--as`) with samples only. Of 9,925 files, SLK 1,629, DIF 1,629, CSV 1,086, 2003 1,086, HTML 1,047. In another sample (`--formats xlsx,xlsm,xls --below 0.2 --every 40`) all 404 came back the same in SLK and DIF. CSV and TSV preserved values as text, with 25 differences each after a second save with guessed types. DBF is read only and has generated tests
 - [ ] "100,000 rows with ten columns open in about a second": measured only on servers with a load of 11 to 22, where reading took 1.8 to 2.3 s of processor time (`test/sheets.speed.ts`)
 - [ ] Icon filters of 2010 and custom filters of x14 are applied, but no file of the corpus has any whose result could be compared
 - [ ] `gnumeric/samples/excel12/countif.xlsx` keeps its columns 2 to 256 now, but has not been drawn by LibreOffice again (`./dev node tools/compare/converted.ts xlsx:xlsx --only 09e509e70e4b --page 1 --keep`)

@@ -1,8 +1,8 @@
 // Functions that take arrays apart and put them together. Their results spill.
 import type { CellError } from '../../model.ts';
 import { compare, keyText, toLogical } from '../coerce.ts';
-import { any, type Functions, fn, fnAt, integer, logical, matrix, omittable, optional, present, raw, toMatrix, variadic, variadicAt } from '../signature.ts';
-import { CALC, errorNumber, isError, Matrix, NA, NUM, Reference, roomFor, VALUE, type Value } from '../values.ts';
+import { any, type Functions, fn, fnAt, integer, logical, matrix, omittable, optional, present, raw, toMatrix, values, variadic, variadicAt } from '../signature.ts';
+import { CALC, errorNumber, isError, Matrix, NA, NUM, Reference, roomFor, VALUE, type Value, zip } from '../values.ts';
 
 // Numbers, then text, FALSE, TRUE, errors by their numbers, and empty cells last, whichever way it goes.
 const rankOf = (value: Value): number => (value === null ? 3 : isError(value) ? 2 : 1);
@@ -28,6 +28,36 @@ function sortedRows(values: Matrix, keys: readonly { readonly at: (row: number) 
 }
 
 const turned = (values: Matrix, turn: boolean): Matrix => (turn ? values.transposed() : values);
+
+function unique(data: Matrix, direction: Value | Matrix = false, single: Value | Matrix = false): Matrix | CellError {
+  if (direction instanceof Matrix || single instanceof Matrix) {
+    // With an array of flags Excel uses the source only at the first valid pair, leaving zero at later pairs.
+    const asMatrix = (value: Value | Matrix): Matrix => value instanceof Matrix ? value : Matrix.row([value]);
+    let used = false;
+    return zip([asMatrix(direction), asMatrix(single)], ([a, b]) => {
+      const byColumn = toLogical(a!), once = toLogical(b!);
+      if (isError(byColumn)) return byColumn;
+      if (isError(once)) return once;
+      if (used) return 0;
+      used = true;
+      const result = unique(data, byColumn, once);
+      return isError(result) ? result : result.at(0, 0);
+    });
+  }
+  const byColumn = toLogical(direction), once = toLogical(single);
+  if (isError(byColumn)) return byColumn;
+  if (isError(once)) return once;
+  const source = turned(data, byColumn);
+  const seen = new Map<string, { row: number; count: number }>();
+  for (let row = 0; row < Math.min(source.rows, source.height + 2); row++) { // of the empty rows behind, two say as much as all
+    const key = source.row(row).map(keyText).join('\0');
+    const known = seen.get(key);
+    if (known) known.count++;
+    else seen.set(key, { row, count: 1 });
+  }
+  const rows = [...seen.values()].filter(({ count }) => !once || count === 1).map(({ row }) => row);
+  return rows.length ? turned(pickRows(source, rows), byColumn) : CALC;
+}
 
 // The numbers of rows or columns. Beyond what is stored one is enough to see that it is none.
 const indexesOf = (list: Matrix): readonly Value[] => (list.isFull ? list.values : [...list.values, list.rest]);
@@ -74,6 +104,9 @@ const wrapped = (byRow: boolean) => fn([matrix, integer, omittable(any)], (value
   return turned(lines, !byRow);
 });
 
+// TAKE(array,,columns) leaves the row argument empty, but TAKE(array) has too few arguments.
+const rowCount = { ...omittable(integer), optional: false };
+
 export const functions: Functions = {
   FILTER: fn([present(matrix), present(matrix), omittable({ ...matrix, errors: true })], (values, include, otherwise) => {
     const byColumn = include.rows === 1 && include.columns === values.columns && !(include.columns === 1 && values.rows === 1);
@@ -91,8 +124,12 @@ export const functions: Functions = {
   }),
   SORT: fn([matrix, omittable(matrix), omittable(matrix), omittable(logical)], (values, by = Matrix.row([1]), orders = Matrix.row([1]), byColumn = false) => {
     const source = turned(values.stored(), byColumn);
+    // Excel takes a row or a column of keys. One order applies to every key, otherwise
+    // each key needs its own order. Even repeated keys count towards the width.
+    if (by.size > source.columns || (by.rows > 1 && by.columns > 1) || (orders.rows > 1 && orders.columns > 1) ||
+        (orders.size !== 1 && orders.size !== by.size)) return VALUE;
     const [indexes, ways] = [indexesOf(by), indexesOf(orders)];
-    const keys = indexes.map((value, i) => ({ index: Math.trunc(Number(value)) - 1, order: Number(ways[Math.min(i, ways.length - 1)]) }));
+    const keys = indexes.map((value, i) => ({ index: Math.trunc(Number(value)) - 1, order: Number(ways[orders.size === 1 ? 0 : i]) }));
     if (keys.some(({ index, order }) => !(index >= 0 && index < source.columns) || Math.abs(order) !== 1)) return VALUE;
     return turned(sortedRows(source, keys.map(({ index, order }) => ({ at: (row) => source.at(row, index), descending: order < 0 }))), byColumn);
   }),
@@ -110,21 +147,10 @@ export const functions: Functions = {
     }
     return turned(sortedRows(source, keys), byColumn);
   }),
-  UNIQUE: fn([matrix, omittable(logical), omittable(logical)], (values, byColumn = false, once = false) => {
-    const source = turned(values, byColumn);
-    const seen = new Map<string, { row: number; count: number }>();
-    for (let row = 0; row < Math.min(source.rows, source.height + 2); row++) { // of the empty rows behind, two say as much as all
-      const key = source.row(row).map(keyText).join('\0');
-      const known = seen.get(key);
-      if (known) known.count++;
-      else seen.set(key, { row, count: 1 });
-    }
-    const rows = [...seen.values()].filter(({ count }) => !once || count === 1).map(({ row }) => row);
-    return rows.length ? turned(pickRows(source, rows), byColumn) : CALC;
-  }),
+  UNIQUE: fn([matrix, omittable(values), omittable(values)], unique),
 
-  TAKE: fn([matrix, omittable(integer), omittable(integer)], (values, rows, columns) => (rows === 0 || columns === 0 ? CALC : cut(values, rows, columns, true))),
-  DROP: fn([matrix, omittable(integer), omittable(integer)], (values, rows, columns) => cut(values, rows, columns, false)),
+  TAKE: fn([matrix, rowCount, omittable(integer)], (values, rows, columns) => (rows === 0 || columns === 0 ? CALC : cut(values, rows, columns, true))),
+  DROP: fn([matrix, rowCount, omittable(integer)], (values, rows, columns) => cut(values, rows, columns, false)),
   EXPAND: fn([matrix, omittable(integer), omittable(integer), omittable(any)], (values, rows = values.rows, columns = values.columns, padding = { error: '#N/A' }) =>
     (rows < values.rows || columns < values.columns ? VALUE
       : Matrix.build(rows, columns, (row, column) => (row < values.rows && column < values.columns ? values.at(row, column) : padding)))),

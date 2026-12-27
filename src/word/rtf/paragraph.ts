@@ -124,7 +124,6 @@ const frame: Codec<RawParagraph> = {
     dropcapli: inFrame((frame, value) => { frame.lines = value; frame.dropCap ??= 'drop'; }),
     dropcapt: inFrame((frame, value) => { frame.dropCap = value === 2 ? 'margin' : 'drop'; }),
     abslock: inFrame((frame, value) => { if (value !== 0) frame.locked = true; }),
-    absnoovrlp: () => {},
   },
   write({ frame: now }) {
     if (!now) return '';
@@ -191,6 +190,8 @@ const CODECS: readonly Codec<RawParagraph>[] = [
   shades,
   tabs,
   frame,
+  { words: { absnoovrlp: (props, value = 0) => { props.suppressOverlap = value !== 0; } },
+    write: ({ suppressOverlap }) => (suppressOverlap === undefined ? '' : '\\absnoovrlp' + Number(suppressOverlap)) },
   oneOf<RawParagraph, 'frameDirection'>('frameDirection', {
     frmtxlrtb: 'horizontal', frmtxtbrl: 'down', frmtxbtlr: 'up', frmtxlrtbv: 'horizontalRotated', frmtxtbrlv: 'eastAsian',
   }),

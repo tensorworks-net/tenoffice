@@ -37,7 +37,12 @@ they should be against what Word 365 wrote after opening them, 372 pairs of whic
 - [x] Flat OPC (one XML file with all parts), read and written
 - [x] Word 2003 XML (`w:wordDocument`), read. `[-]` written: Word itself offers it only for old programs
 - [x] Files with a password are opened and saved with it
-- [x] Parts nothing here knows of are kept with everything they lead to: custom XML, glossary, macros, key maps, web extensions, people
+- [x] Custom XML, glossary, macros, key maps, web extensions and people are kept with the parts they refer to.
+- [x] When the main document is elsewhere, custom XML at `/word/document.xml` or `/word/Styles.xml` gets a free
+  name and keeps its relationships. Checked through two saves of 32 generated packages, including changes of case.
+- [x] A private part can refer back to the main document and to the custom XML separately. In two generated files
+  both links kept their targets and IDs through two saves. All four outputs passed `test/docx.validate.py`,
+  and Word opened each with the original body and custom XML.
 - [x] Damaged parts beside the text are read as far as they are whole, with a warning; if the text itself is damaged there is an error. For styles and
   relationships Word was seen to do the same; what it does with comments, notes and headers is not known
 - [x] Files that break the rules are read as Word reads them: unknown elements passed over but not what is in them, breaks and text outside of runs, properties
@@ -84,12 +89,16 @@ Time of the processor on a server that was busy with other work, so rather less 
 
 ## Text (§17.3)
 
+- [x] Closing markers following the last paragraph inside a content control no longer cause a second
+  paragraph on save. Word 2021 confirmed the counts, text and bookmarks in the body and a table cell.
 - [x] Paragraphs with all of `w:pPr`: indents (also in characters), spacing (also in lines), tabs, borders, shading, frames and drop caps, outline level…
-- [~] A frame without `w:vAnchor` goes by the paragraph here. Whether Word means that is open. For it: [MS-OI29500] 2.1.43 says "text". For the
-  margin: the binary format, where 0 is the margin, and 58 files with Word's own style Envelope Address, `w:hAnchor="page" w:xAlign="center" w:yAlign="bottom"`
-  without `w:vAnchor`, which Word is remembered to describe as "Bottom, Relative to: Margin" (not looked up). Word writes all three values as well (page in 83 files, margin in 18,
-  text in 210), so what it leaves out says nothing. To be looked at in a PDF of Word's: `tdf75573_page1frame.docx`, `MedianLetter_TP10192744.dotx`,
-  `623902.docx`, `VendorRatingPolicy_TP10187010.dotx`
+- [x] `w:suppressOverlap` keeps frames apart. A paragraph can clear the setting and still inherit its frame. Word 2021 starts a new frame where the setting changes.
+- [x] A frame without `w:vAnchor` takes its alignment or vertical offset from the margin, despite [MS-OI29500] 2.1.43.
+  In 28 tests of vertical position in Word 2021 the frames with the anchor omitted were at the same height as those with
+  `w:vAnchor="margin"`, including the bottom alignment of Envelope Address. A zero or absent offset without alignment
+  places the frame at the paragraph, even with a page anchor. Word stores distances with one twip added,
+  writing `1` for a position of zero and `-359` for −18 points.
+- [~] A frame offset of −1 twip in the model saves as −2 twips because the stored zero means alignment.
 - [-] `w:tblGridChange`, what the columns were before a tracked change, is lost (2 of 300 files)
 - [x] Runs with all of `w:rPr`: fonts by script, hint, sizes, colors with theme and tint, underlines, highlight, borders, East Asian layout, languages…
 - [x] Automatic space that a paragraph only switches off: it has the points of its style (`docx/spacing.ts`)
@@ -120,10 +129,15 @@ Time of the processor on a server that was busy with other work, so rather less 
 - [x] Tracked changes of the properties of runs, paragraphs, sections, tables, rows and cells, and of numbering
 - [x] Comments with initials, answers, resolved state, UTC dates and lasting ids; comments without a range
 - [x] Footnotes and endnotes with marks of their own, and the separators where they are not the usual ones
+- [x] An unmatched note ID keeps an empty note at that number, even if the notes part is missing. Checked against Word 2021 Open and Repair
+  on generated documents matching [tdf#153255](https://bugs.documentfoundation.org/show_bug.cgi?id=153255). Normal open in Word rejected the broken references.
+- [x] Footnote and endnote IDs match by decimal value. Duplicate definitions are consumed in order and an omitted ID matches zero.
 - [x] A note within a note, a comment or a text box, which other formats have and Word does not: what it says stands in brackets where it was
 
 ## Tables (§17.4)
 
+- [~] A row with more than 63 cells wraps onto additional rows when writing DOC or DOCX. This kept all the text
+  of `forcepoint92.doc` in reading order. Splitting a row changes layout and may affect vertical merges or table styles.
 - [x] Properties of tables, rows and cells, grid, exceptions by row, merges (also the old `w:hMerge`), floating tables, titles
 - [x] Content controls around rows and cells
 - [x] Tables in tables; every cell ends with a paragraph, as Word demands
@@ -141,9 +155,12 @@ Time of the processor on a server that was busy with other work, so rather less 
 ## Sections and settings (§17.6, §17.15)
 
 - [x] All of `w:sectPr`; headers and footers, those that are the same as before stay so
+- [x] Headers and footers from subfolders keep their own parts on saving, even when named like the document, styles or each other apart from case. Checked with a three-section file in Word 2021.
 - [x] Settings that change how a document looks or behaves; all others are kept as they are. A file without settings gets none
 - [x] What comes from doc, rtf and odt has the flag (`w:useFELayout`) that Word gives its own documents
 - [x] Compatibility settings and flags, protection (with its password, kept), document variables
+- [x] The older `uiCompat97To2003` setting becomes compatibility mode 11 when enabled and 15 when disabled.
+  An explicit mode takes precedence. Checked with Word 2021 on generated files.
 - [x] Theme, color map, font table, embedded fonts, which are scrambled in the file and plain in the document
 
 ## Styles and lists (§17.7, §17.9)

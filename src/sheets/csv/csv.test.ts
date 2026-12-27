@@ -22,6 +22,14 @@ test('text after a closing quote belongs to the field, and a quote inside one is
   expect(values(readCsv('"a"b,5" pipe'))).toEqual([[0, 0, 'ab'], [0, 1, '5" pipe']]);
 });
 
+test('Excel closes a quoted field at the first single quote even when malformed text follows', () => {
+  const file = '"Oak" pine "elm",next,"Oak"" pine ""elm"\n"r"s, "r",next,"r""s, ""r"';
+  expect(values(readCsv(file))).toEqual([
+    [0, 0, 'Oak pine "elm"'], [0, 1, 'next'], [0, 2, 'Oak" pine "elm'],
+    [1, 0, 'rs'], [1, 1, ' "r"'], [1, 2, 'next'], [1, 3, 'r"s, "r'],
+  ]);
+});
+
 test('a quote that never closes takes the rest', () => {
   expect(values(readCsv('a,"b\nc,d'))).toEqual([[0, 0, 'a'], [0, 1, 'b\nc,d']]);
 });
@@ -35,6 +43,20 @@ test('the delimiter is the one that splits all lines alike', () => {
 
 test('Excel’s first line says the delimiter', () => {
   expect(values(readCsv('sep=#\r\na#b'))).toEqual([[0, 0, 'a'], [0, 1, 'b']]);
+});
+
+test('text in the first cell cannot accidentally declare a delimiter', () => {
+  for (const rows of [[['Sep=^'], ['a^b']], [['sep='], ['c', 'd']]]) {
+    const first = createWorkbook({ sheets: [{ name: 'S', rows }] });
+    expect(values(readCsv(writeCsv(first)))).toEqual(values(first));
+  }
+});
+
+test('a number format or the delimiter itself can make a first line look like a directive', () => {
+  const first = createWorkbook({ sheets: [{ name: 'S', rows: [[{ value: 1, format: { number: '"sep=^"' } }]] }] });
+  expect(values(readCsv(writeCsv(first)))).toEqual([[0, 0, 'sep=^']]);
+  const second = createWorkbook({ sheets: [{ name: 'S', rows: [['sep', 'x']] }] });
+  expect(values(readCsv(writeCsv(second, { delimiter: '=' }), { delimiter: '=' }))).toEqual(values(second));
 });
 
 test('fields mean what they would if they were typed', () => {

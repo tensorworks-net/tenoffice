@@ -57,6 +57,41 @@ const cells = (sheet: Sheet): (readonly [number, number, Cell])[] =>
 const rows = (sheet: Sheet): (readonly [number, number, RowInfo])[] =>
   [...sheet.grid.rows()].map(([at, count, info]) => [at, count, info]);
 
+test('the usual workbook path can hold custom XML when the workbook is elsewhere', async () => {
+  const main = '/xl/workbook.xml', moved = '/xl/other/workbook.xml', sheet = '/xl/worksheets/sheet1.xml';
+  const book = await read({ more(file) {
+    file.set(moved, file.type(main), file.data(main)!);
+    file.delete(main);
+    file.unrelate('', 'rId1');
+    file.relate('', 'officeDocument', moved);
+    file.relate(moved, 'worksheet', sheet);
+    file.set(main, 'application/xml', '<custom/>');
+    file.relate(moved, 'customXml', main);
+  } });
+  const saved = Package.read(await xlsx.write!(book)), root = saved.related('', 'officeDocument')!;
+  expect(saved.xml(root)?.name).toBe('x:workbook');
+  expect(saved.xml(saved.related(root, 'worksheet')!)?.name).toBe('x:worksheet');
+  expect(saved.xml(saved.related(root, 'customXml')!)?.name).toBe('custom');
+});
+
+test('private references distinguish a sheet from the custom XML at its usual path', async () => {
+  const main = '/xl/workbook.xml', sheet = '/xl/other/sheet1.xml', custom = '/xl/worksheets/sheet1.xml', index = '/customXml/index.xml';
+  const book = await read({ more(file) {
+    file.set(sheet, file.type(custom), file.data(custom)!);
+    file.unrelate(main, 'rId1');
+    file.relate(main, 'worksheet', sheet, { id: 'rId1' });
+    file.set(custom, 'application/xml', '<custom/>');
+    file.set(index, 'application/xml', '<index/>');
+    file.relate(main, 'customXml', index);
+    const uri = 'https://example.org/relationships/ref';
+    file.relate(index, 'ref', sheet, { uri, id: 'rId1' });
+    file.relate(index, 'ref', custom, { uri, id: 'rId2' });
+  } });
+  const saved = Package.read(await xlsx.write!(book));
+  expect(saved.relationship(index, 'rId1')?.target).toBe(saved.related(main, 'worksheet'));
+  expect(saved.xml(saved.relationship(index, 'rId2')!.target)?.name).toBe('custom');
+});
+
 test('cells of every type', async () => {
   const {
     sheets: [sheet],
@@ -101,7 +136,7 @@ test('in a sheet that hides its rows, those that the file has show', async () =>
     sheet:
       '<sheetFormatPr defaultRowHeight="15" zeroHeight="1"/><sheetData><row r="2"/><row r="3"><c r="A3"><v>1</v></c></row><row r="5" hidden="1"/></sheetData>',
   });
-  expect([...sheet!.grid.rows()]).toEqual([[1, 2, {}], [4, 1, { hidden: true }]]);
+  expect([...sheet!.grid.rows()]).toEqual([[1, 2, { hidden: false }], [4, 1, { hidden: true }]]);
 });
 
 test('a cell that comes again without anything in it leaves what is there', async () => {
@@ -504,6 +539,52 @@ test('the shapes on a chart stay when the next sheet has a drawing, and controls
       [false, true],
     ]),
   );
+});
+
+test('empty items of a named array become #N/A without changing strings or omitted function arguments', async () => {
+  const values = ['{1,,3}', '{, 2;3,}', '{"a,,b",,3}', 'IF(TRUE,,1)', '{1,,3;4,5}'];
+  const book = { ...createWorkbook(), names: values.map((formula, i) => ({ name: 'Sample_' + i, formula })) };
+  const result = await again(book);
+  expect(result.names.map((name) => name.formula)).toEqual([
+    '{1,#N/A,3}', '{#N/A, 2;3,#N/A}', '{"a,,b",#N/A,3}', 'IF(TRUE,,1)', '{1,,3;4,5}',
+  ]);
+});
+
+test('the Japanese era survives the extended number format and its language-free fallback', async () => {
+  const code = '[$-ja-JP-x-gannen]ggge"年"m"月"d"日";@';
+  const book = withGrid((grid) => grid.cell(0, 0, { value: 45440, format: { number: code } }));
+  const styles = await partOf(book, '/xl/styles.xml');
+  expect(styles).toMatch(/<styleSheet [^>]*mc:Ignorable="x16r2"/);
+  expect(styles).toContain('xmlns:x16r2="http://schemas.microsoft.com/office/spreadsheetml/2015/02/main"');
+  expect(styles).toContain('formatCode="[$]ggge');
+  expect(styles).toContain('x16r2:formatCode16="[$-ja-JP-x-gannen]ggge');
+  expect((await again(book)).sheets[0]!.grid.cell(0, 0)?.format?.number).toEqual(code);
+});
+
+test('an era used only in a differential format also declares the extension on the stylesheet', async () => {
+  const book = createWorkbook(), number = '[$-ja-JP-x-gannen]ggge';
+  expect(await partOf(book, '/xl/styles.xml')).not.toContain('x16r2');
+  const styles = await partOf({ ...book, differentials: [{ number }] }, '/xl/styles.xml');
+  expect(styles).toMatch(/<styleSheet [^>]*mc:Ignorable="x16r2"/);
+  expect(styles.match(/mc:Ignorable=/g)).toHaveLength(1);
+  expect(styles).toMatch(/<dxf><numFmt [^>]*x16r2:formatCode16=/);
+});
+
+test('x12ac validation lists preserve a comma within a choice and offer a fallback for older readers', async () => {
+  const validation = (cell: string, uri: string) => `<dataValidation type="list" sqref="${cell}">
+    <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="${uri}">
+      <mc:Choice Requires="v"><v:list>1,"2,3",4</v:list></mc:Choice>
+      <mc:Fallback><formula1>"1,2,3,4"</formula1></mc:Fallback>
+    </mc:AlternateContent></dataValidation>`;
+  const uri = 'http://schemas.microsoft.com/office/spreadsheetml/2011/1/ac';
+  const book = await read({ sheet: `<sheetData/><dataValidations count="2">${validation('A1', uri)}${validation('B1', 'urn:other')}</dataValidations>` });
+  const lists = book.sheets[0]!.validations;
+  expect(lists?.map((rule) => rule.formulas[0])).toEqual(['"1,""2,3"",4"', '"1,2,3,4"']);
+  const sheet = await partOf(book, '/xl/worksheets/sheet1.xml');
+  expect(sheet).toContain(`xmlns:x12ac="${uri}"`);
+  expect(sheet).toContain('<mc:Choice Requires="x12ac"><x12ac:list>1,"2,3",4</x12ac:list></mc:Choice>');
+  expect(sheet).toContain('<mc:Fallback><formula1>"1,2,3,4"</formula1></mc:Fallback>');
+  expect((await again(book)).sheets[0]!.validations).toEqual(lists);
 });
 
 test('texts that Excel has no room for are cut, and that is told', async () => {

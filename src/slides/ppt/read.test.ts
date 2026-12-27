@@ -1,9 +1,10 @@
 // Presentations as PowerPoint 97 to 2003 left them. They are made by the writer, and then what it adds for PowerPoint 2007
 // and later is taken away: its records get a number that nobody knows.
 import { expect, test } from 'vitest';
+import { DOCUMENT_SUMMARY, writeOleProperties } from '../../core/document/ole-properties.ts';
 import type { Drawing, Placeholder, Shape, TableFrame } from '../../core/drawing/model.ts';
 import { PATTERN, PICTURE } from '../../core/ole/art/index.ts';
-import { bytes, concat, findRecord, isContainer, records, writeContainer, writeRecord, type OleRecord } from '../../core/ole/records.ts';
+import { bytes, concat, findRecord, isContainer, records, utf16, writeContainer, writeRecord, type OleRecord } from '../../core/ole/records.ts';
 import { Reader } from '../../core/image/reader.ts';
 import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
@@ -203,6 +204,33 @@ test('a mark for the date is that of today although the slides show none', () =>
 
 // Every layout that adds something to its master has a master of its own in the old records.
 const line: Drawing = { type: 'shape', id: '90', frame: { x: 0, y: 0, width: 100, height: 10 }, geometry: { preset: 'rect' } };
+
+test('a slide link with only a display name gets its destination from the Office hyperlink table', async () => {
+  const first = withShapes([{ ...line, link: { anchor: '310', tooltip: 'Return' } }]).slides[0]!;
+  const storage = readCfb(await write({ ...blank, slides: [first, { ...blank.slides[0]!, id: '310' }] }));
+  const main = readStream(storage, MAIN)!, document = findRecord(records(main), T.Document)!;
+  const links = findRecord(records(document), T.ExObjList)!, link = findRecord(records(links), T.ExHyperlink)!;
+  const location = findRecord(records(link), T.String, 3)!;
+  main.set(bytes('u2', UNKNOWN), location.at + 2); // leave only the display name 'Slide 2'
+
+  const wide = (s: string) => concat([bytes('u4', 31, s.length + 1), utf16(s, true), new Uint8Array(s.length % 2 ? 0 : 2)]);
+  const entry = (where: string, target = '', info = 7) => concat([bytes('u4', 3, 7, 3, 6, 3, 0, 3, info), wide(target), wide(where)]);
+  const readLink = (...entries: Uint8Array[]) => {
+    const data = concat([bytes('u4', entries.length * 6), ...entries]);
+    const more = writeOleProperties({ custom: { _PID_HLINKS: 'x'.repeat(data.length - 1) } })[1]![1];
+    more.set(bytes('u4', 65), more.length - data.length - 8); // VT_BLOB of the same size as the string
+    more.set(data, more.length - data.length);
+    const streams = [...storage.entries].map(([name, value]) => [name, name === MAIN ? main : name === DOCUMENT_SUMMARY ? more : value] as const);
+    return read(writeCfb({ entries: streams })).slides[0]!.shapes[0]!.link;
+  };
+  expect(readLink(entry('310,2,Slide 2'))).toEqual({ anchor: '310', tooltip: 'Return' });
+  expect(readLink(entry('310,2,Slide 2'), entry('310,2,Slide 2'))?.anchor).toBe('310');
+  expect(readLink(entry('310,2,Slide 2', '', 0x20007))).toBeUndefined(); // marked for removal
+  expect(readLink(entry('999,2,Slide 2'))).toBeUndefined(); // removed slide
+  expect(readLink(entry('310,2,Slide 2', 'another.ppt'))).toBeUndefined();
+  expect(readLink(entry('310,2,Slide 2'), entry('256,1,Slide 2'))).toBeUndefined();
+  expect(readLink(bytes('u4', 3, 7))).toBeUndefined();
+});
 
 test('a layout with colors of its own keeps them, for its slides too', async () => {
   const [id = ''] = Object.keys(blank.layouts), layout = blank.layouts[id]!, theme = Object.values(blank.themes)[0]!, dark = { rgb: '003768' };

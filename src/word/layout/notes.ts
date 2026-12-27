@@ -1,10 +1,10 @@
 // The footnotes at the bottom of a page. A line and the notes it refers to have to be on the same page, so before a line
 // goes in, its notes ask here for room. The last of them may be broken and go on on the next page.
 //
-// In Word all footnotes of a page are in one place, in the columns of the section with the first of them, and the text of
+// Since Word 2013 all footnotes of a page are in one place, in the columns of the section with the first of them, and the text of
 // every column ends above them (word-footnotes-in-columns.docx). So where text is in several columns, what a note takes in
-// the last of them moves lines of the first: `aboveNotes` lays such text out again until text and notes agree. Writer has
-// the notes of each column below it, and an area for each.
+// the last of them moves lines of the first: `aboveNotes` lays such text out again until text and notes agree. Older modes
+// and Writer have the notes of each column below it, and an area for each.
 import type { Note } from '../model.ts';
 import { TOLERANCE } from './breaks.ts';
 import type { Context, Vertical } from './context.ts';

@@ -1,9 +1,9 @@
 // Reads SYLK, a line after the other. Where a record names no row or column, that of the last one counts.
-import type { ReadOptions } from '../../core/document/document.ts';
+import type { OpenOptions } from '../../core/document/files.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { decodeFile } from '../../core/package/encoding.ts';
-import { createWorkbook } from '../create.ts';
+import { createWorkbook, namedByFile, sheetName } from '../create.ts';
 import { readCsv } from '../csv/index.ts';
 import { internFormat, mergeFormat, NORMAL } from '../format.ts';
 import { fromR1C1, toR1C1 } from '../formula/rewrite.ts';
@@ -16,17 +16,18 @@ import { decodeText } from './text.ts';
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 type Fields = readonly (readonly [letter: string, value: string])[];
 
-export function readSlk(data: Uint8Array | string, options: ReadOptions = {}): Workbook {
+export function readSlk(data: Uint8Array | string, options: OpenOptions = {}): Workbook {
   const text = typeof data === 'string' ? data : decodeFile(data).text;
-  // As Excel does with a text that only has the name of one.
-  if (!/^\s*ID\b/.test(text)) return readCsv(text, { ...options, delimiter: '\t' });
+  const { name } = namedByFile(options);
+  // Excel opens a tab-delimited table here too. Its first column can be called ID.
+  if (!/^\s*ID *(?=;|[\r\n]|$)/.test(text)) return readCsv(text, { ...options, name, delimiter: '\t' });
   const reader = new Reader();
   for (const line of text.split(/\r\n?|\n/)) {
     const record = /^[A-Z]+/.exec(line)?.[0];
     if (record === 'E') break;
     if (record) reader.record(record, fieldsOf(line));
   }
-  return reader.workbook();
+  return reader.workbook(name);
 }
 
 // A record's fields: a letter and what is behind it.
@@ -157,7 +158,7 @@ class Reader {
       this.#cellAt(this.#row, this.#column).format = shared ?? PLAIN;
   }
 
-  workbook(): Workbook {
+  workbook(name = 'Sheet1'): Workbook {
     const grid = this.#grid, ofColumns = new Map(this.#ofColumns);
     for (const [row, { format, ...size }] of [...this.#ofRows].sort(([a], [b]) => a - b)) {
       const isWorthSaying = format && (format !== PLAIN || ofColumns.size); // a plain row, in columns that are not
@@ -182,7 +183,7 @@ class Reader {
     const workbook = createWorkbook({
       sheets: [
         {
-          name: 'Sheet1',
+          name: sheetName(name),
           grid: grid.build(),
           ...(Object.keys(this.#defaults).length && { defaults: this.#defaults }),
           ...(this.#isProtected && { protection: { allowed: [] } }),
@@ -212,7 +213,7 @@ class Reader {
 }
 
 function readValue(text: string): CellValue | undefined {
-  if (text[0] === '"') return text.slice(1, text.endsWith('"') && text.length > 1 ? -1 : undefined).replaceAll('\x1b :', '\n');
+  if (text[0] === '"') return text.slice(1, text.endsWith('"') && text.length > 1 ? -1 : undefined);
   if (/^(?:TRUE|FALSE)$/i.test(text)) return text.toUpperCase() === 'TRUE';
   if (text[0] === '#') return { error: text as ErrorCode };
   const number = Number(text);

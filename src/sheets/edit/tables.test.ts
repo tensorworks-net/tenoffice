@@ -7,6 +7,7 @@ import { filterColumn } from './filter.ts';
 import { addName, changeName, nameFormula, nameProblem, namesFromEdges, removeName } from './names.ts';
 import type { SheetCommand } from './selection.ts';
 import { deleteLines } from './structure.ts';
+import { followTables } from './table-cells.ts';
 import {
   convertToRange, createTable, renameTable, resizeTable, setTableStyle, setTotal, toggleHeader, toggleTotals,
 } from './tables.ts';
@@ -40,6 +41,12 @@ describe('making a table', () => {
     expect(cellsOf(result)).toEqual({ A1: 'Column1', B1: 'Column2', A2: 1, B2: 2, A3: 3, A4: '=A2' });
     expect(result.tables![0]!.range).toBe('A1:B3');
     expect(edit.selection.ranges).toBe('A1:B3');
+  });
+  test('a header with a text format keeps its name when checked again', () => {
+    const plain = workbook([sheet('S', { A1: { value: 'Item', format: { number: '0;0;0;" "@ " "' } }, A2: 3 })]);
+    const made = after(plain, createTable(plain, at('A1:A2'), { header: true }));
+    expect(made.sheets[0]!.tables![0]!.columns[0]!.name).toBe(' Item  ');
+    expect(followTables(made, 0)).toEqual([]);
   });
   test('headers are text, and none is there twice', () => {
     const plain = workbook([sheet('S', { A1: 2024, B1: 'x', C1: 'X', A2: 1 })]);

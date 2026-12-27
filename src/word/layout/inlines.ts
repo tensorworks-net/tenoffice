@@ -4,6 +4,7 @@ import type { Rgba } from '../../core/color.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { EquationsSet } from '../../core/math/in-text.ts';
 import { equationLetters } from '../../core/math/letters.ts';
+import type { PageEnvironment } from '../../core/paint/pages.ts';
 import { rectPath, solid, type PathData } from '../../core/paint/scene.ts';
 import type { LayoutInline, TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps, Revision, TabStop } from '../../core/text/properties.ts';
@@ -22,6 +23,7 @@ export type Markup = 'all' | 'simple' | 'final' | 'original';
 export interface InlineContext {
   readonly markup: Markup;
   readonly fieldCodes: boolean;
+  readonly environment: Pick<PageEnvironment, 'now' | 'fileName'>;
   readonly inCell?: boolean;               // of a table, where breaks of pages and columns are nothing: they do not even end a line
   style(props: CharacterProps, paragraph: number): { readonly style: TextStyle; readonly hidden: boolean };
   readonly ownNumber?: string;             // of the note this text is in
@@ -79,7 +81,7 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
         continue;
       }
       if (embed.type === 'fieldStart') {
-        const shown = hidden ? undefined : fieldText(embed, context, facts, numbers?.get(place));
+        const shown = hidden ? undefined : fieldText(embed, context, facts, numbers?.get(place), style.language);
         open.push({ replaced: shown?.replaces === true, link: linkIn(embed) ?? leads });
         if (shown?.replaces) covered++;
         if (shown?.depends && RANK[shown.depends] > RANK[depends]) depends = shown.depends;
@@ -141,17 +143,19 @@ function oldLook({ instruction, form }: FieldStart, after: readonly Inline[]): C
   return first?.text === undefined ? undefined : first.props;
 }
 
-function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts, number: string | undefined): FieldText | undefined {
+function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts, number: string | undefined, language?: string): FieldText | undefined {
   if (context.fieldCodes) return { text: `{ ${field.instruction.trim()} }`, replaces: true };
   if (field.form && field.form.type !== 'text') return { text: chosen(field.form), replaces: true };
   if (number !== undefined) return { text: number, replaces: true };
-  const depends = entryOf(PAGED, fieldName(field.instruction));
+  const name = fieldName(field.instruction), depends = entryOf(PAGED, name);
   if (!depends || facts.endless || (depends === 'text' && !facts.styled)) return undefined;
-  const text = pageField(field.instruction, facts);
+  // In a header or footer Word updates PAGE and NUMPAGES even when locked.
+  const locked = field.locked && !(facts.styled && (name === 'PAGE' || name === 'NUMPAGES'));
+  const text = locked ? undefined : pageField(name, field.instruction, facts, context.environment, language);
   return { text: text ?? '', replaces: text !== undefined, depends };
 }
 const PAGED: Readonly<Record<string, Dependence>> = { PAGE: 'page', SECTION: 'page', NUMPAGES: 'totals', SECTIONPAGES: 'totals',
-  STYLEREF: 'text' };
+  STYLEREF: 'text', FILENAME: 'page', DATE: 'nothing', TIME: 'nothing' };
 const RANK: Readonly<Record<Dependence, number>> = { nothing: 0, page: 1, totals: 2, text: 3 };
 
 export const chosen = ({ selected, default: initial, entries = [] }: FormField): string => entries[selected ?? (typeof initial === 'number' ? initial : 0)] ?? '';

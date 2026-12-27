@@ -8,10 +8,11 @@ import {
 import { EFFECTS } from '../edit/effects/index.ts';
 import type { Picture, Shape } from '../../core/drawing/model.ts';
 import { slideAt } from '../animate/index.ts';
+import { pptx } from '../pptx/index.ts';
 import type { TimeNode } from '../model.ts';
 import { frameOf, sheetOf } from '../resolve/index.ts';
 import {
-  back, blank, click, currentSlide, goTo, isSettled, next, paintNext, paintShow, pause, playing, playingBeside, point, pointAt, progressOf, rehearse, restsFor, resume, startShow, tick, withFilms, type ShowState,
+  back, blank, click, currentSlide, follow, goTo, isSettled, next, paintNext, paintShow, pause, playing, playingBeside, point, pointAt, progressOf, rehearse, restsFor, resume, startShow, tick, withFilms, type ShowState,
 } from './index.ts';
 import { momentOf } from './state.ts';
 
@@ -60,6 +61,37 @@ test('a custom show has its own order, and comes back', () => {
   for (let i = 0; i < 3; i++) { state = next(all, state, 2 + i); way.push(at(all, state)); }
   expect(way).toEqual(['c', 'b', 'a', 'b']);
   expect(at(all, startShow(all, 0, { slides: { show: '0' } }))).toBe('c');
+});
+
+test('a saved custom show can visit the same slide twice and resume there after a link', async () => {
+  const plain = deck([{ title: 'A' }, { title: 'B', hidden: true }, { title: 'C' }, { title: 'D' }]);
+  const show = (id: string, order: number[]) => ({ id, name: `Show ${id}`, slides: order.map((i) => plain.slides[i]!.id) });
+  const customShows = [show('7', [0, 2, 0, 1, 3]), show('8', [2])];
+  const all = await pptx.read!(await pptx.write!({ ...plain, customShows, show: { slides: { show: '7' } } }));
+  expect(all.customShows).toEqual(customShows);
+  const first = startShow(all, 0), middle = next(all, first, 1), again = next(all, middle, 2), last = next(all, again, 3);
+  expect([first, middle, again, last, next(all, last, 4)].map((state) => at(all, state))).toEqual(['a', 'c', 'a', 'd', undefined]);
+  expect(at(all, back(all, back(all, last, 4), 5))).toBe('c');
+  const hidden = follow(all, again, { anchor: all.slides[1]!.id }, 3);
+  expect(at(all, hidden)).toBe('b');
+  expect(at(all, next(all, goTo(all, hidden, 'viewed', 4), 5))).toBe('d');
+  const away = follow(all, again, { action: 'ppaction://customshow?id=8&return=true' }, 3);
+  const returned = next(all, away, 4);
+  expect([away, returned, next(all, returned, 5)].map((state) => at(all, state))).toEqual(['c', 'a', 'd']);
+});
+
+test('adjacent repetitions each get their own time and respect disabled clicks', () => {
+  const transition = { type: 'none', after: 1, onClick: false } as const;
+  const plain = deck([{ title: 'A', transition }, { title: 'B', transition }]);
+  const [a, b] = plain.slides.map(({ id }) => id);
+  const all = { ...plain, customShows: [{ id: '1', name: 'Again', slides: [a!, a!, b!, a!] }], show: { slides: { show: '1' } } };
+  const first = startShow(all, 0);
+  expect([...rehearse(all, first, environment)].length).toBeGreaterThan(0);
+  expect(click(all, first, undefined, 0.5)).toBe(first);
+  expect([0, 1, 2, 3, 4].map((time) => at(all, tick(all, first, time)))).toEqual(['a', 'a', 'b', 'a', undefined]);
+  const last = goTo(all, first, 'last', 1);
+  expect(at(all, goTo(all, last, 'previous', 2))).toBe('b');
+  expect(at(all, goTo(all, last, 'next', 2))).toBeUndefined();
 });
 
 test('slides go on by themselves when their time is over, once everything on them has played', () => {

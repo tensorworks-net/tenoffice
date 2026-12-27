@@ -5,8 +5,11 @@ import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
 import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/text/properties.ts';
 import type { Block, Inline, Paragraph, RichText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
+import { docx } from '../docx/index.ts';
 import type { BookmarkStart, ListLevel, WordDocument } from '../model.ts';
+import { resolveParagraph } from '../resolve/index.ts';
 import { readPermissions } from './anchored.ts';
+import { Characters, WORD_97 } from './characters.ts';
 import { MACROS, VBA } from './fib.ts';
 import { doc } from './index.ts';
 import { open } from './open.ts';
@@ -21,9 +24,29 @@ it('writes text of any language, with tabs and breaks', () => {
   const lines = ['A\tb\vc', 'Ünïcödé — 日本語 😀', '', 'x'.repeat(3000)];
   expect(words(trip(lines).body)).toEqual(lines);
 });
+it('keeps text positions across noncharacters in a damaged DOC when converting to DOCX', async () => {
+  const line = paragraph([run('A\ufffe\uffff😀'), run('B', { bold: true })]);
+  const warnings: string[] = [];
+  const document = read(write(createDocument(text(line))), { onWarning: ({ message }) => warnings.push(message) });
+  const saved = await docx.read!(await docx.write!(document));
+  for (const { body } of [document, saved]) {
+    expect(words(body)).toEqual(['A\ufffd\ufffd😀B']);
+    expect(body.blocks[0]).toMatchObject({ content: [{ text: 'A\ufffd\ufffd😀' }, { text: 'B', props: { bold: true } }] });
+  }
+  expect(warnings).toHaveLength(1);
+});
 it('writes the same document the same way', () => {
   const document = createDocument(text('One', 'Two'));
   expect(write(document)).toEqual(write(document));
+});
+it('repeats the last paragraph and mark formatting after the headers, where Word reads it', () => {
+  const last = { ...paragraph('Last', { pageBreakBefore: true, indentStart: 30 }), mark: { italic: true } };
+  const { fib, streams } = open(write(createDocument(text('First', last), { header: 'Head' })), {});
+  const chars = new Characters(streams, fib, WORD_97, () => {}), mark = fib.lengths.main - 1, end = chars.text.length - 1;
+  expect(end).toBeGreaterThan(mark);
+  expect(chars.paragraph(end)).toEqual(chars.paragraph(mark));
+  const look = (at: number) => chars.runs(at, at + 1).next().value?.prls;
+  expect(look(end)).toEqual(look(mark));
 });
 it('writes formatting of characters and paragraphs', () => {
   const look: CharacterProps = { bold: true, italic: false, size: 13.5, color: { rgb: '336699' }, underline: 'wave', font: { latin: 'Arial' }, script: 'super' };
@@ -379,6 +402,16 @@ it('takes the frame of a paragraph for all of it, and an empty one for none, wha
   const at = { x: { relativeTo: 'page', offset: 10 }, y: { relativeTo: 'page', offset: 20 } }, styles = { ...createDocument().styles, Boxed: { type: 'paragraph', name: 'Boxed', custom: true, paragraph: { frame: { ...at, width: 90, marginX: 7, wrap: 'around' } } } } as const;
   const { body } = trip([paragraph('a', { style: 'Boxed' }), paragraph('b', { style: 'Boxed', frame: {} }), paragraph('c', { style: 'Boxed', frame: { ...at, wrap: 'notBeside' } })], { styles } as never);
   expect(body.blocks.map((block) => (block as Paragraph).props.frame)).toEqual([undefined, {}, { ...at, wrap: 'notBeside' }]);
+});
+it('keeps frames apart in documents and templates unless the paragraph overrides its style', () => {
+  const apart = { frame: { width: 90 }, suppressOverlap: true };
+  const styles = { ...createDocument().styles, Boxed: { type: 'paragraph', name: 'Boxed', custom: true, paragraph: apart } } as const;
+  const document = createDocument(text(paragraph('a', apart), paragraph('b', { style: 'Boxed' }), paragraph('c', { style: 'Boxed', suppressOverlap: false })), { styles });
+  for (const template of [false, true]) {
+    const back = read(write(document, template));
+    expect(back.body.blocks.map((block) => resolveParagraph(back, (block as Paragraph).props).props))
+      .toMatchObject([apart, apart, { ...apart, suppressOverlap: false }]);
+  }
 });
 it('writes styles that are based on each other so that one is based on none', () => {
   const style = (name: string, basedOn: string): object => ({ type: 'paragraph', name, custom: true, basedOn }), { styles } = trip(['a'], { styles: { ...createDocument().styles, One: style('One', 'Two'), Two: style('Two', 'One') } as never });

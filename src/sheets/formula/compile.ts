@@ -15,7 +15,7 @@ import { isForeignFunction } from './functions/index.ts';
 import { ARITHMETIC, arithmetic, combine, COMPARISONS, crossing, each } from './operators.ts';
 import { type At, type Definition, dereference, fewestArguments, mostArguments, paramAt, type Scope } from './signature.ts';
 import { tableArea } from './table-area.ts';
-import { type Area, contains, intersect, isError, isTooMuch, Lambda, Matrix, NAME, NULL, NUM, REF, Reference, type Result, span, VALUE, type Value } from './values.ts';
+import { type Area, contains, intersect, isCell, isError, isTooMuch, Lambda, Matrix, NAME, NULL, NUM, REF, Reference, type Result, span, VALUE, type Value } from './values.ts';
 
 // All of an area but one cell.
 const around = (area: Area, row: number, column: number): Area[] =>
@@ -119,7 +119,7 @@ class Compiler {
   }
 
   // The result as one value, or as a matrix.
-  value(node: Node, array: boolean): Run {
+  value(node: Node, array: boolean, refusesRanges = false): Run {
     if (node.type === 'area' && !node.to && !node.sheet) { // by far the most common
       const locate = this.#place(node.from), from = this.#fromBase(node.from);
       this.precedents.push((sheet, row, column) => [locate(sheet, row, column)]);
@@ -130,6 +130,11 @@ class Compiler {
     if (!array) this.crosses(node);
     const all = this.compile(node, array), run = !array && isIf(node) ? firstValue(all) : all;
     if (node.type === 'number' || node.type === 'text' || node.type === 'logical' || node.type === 'array' || node.type === 'missing') return run;
+    if (refusesRanges) return (at) => {
+      const result = run(at);
+      if (!(result instanceof Reference)) return result;
+      return result.areas.length === 1 && isCell(result.areas[0]!) ? dereference(result, at) : VALUE;
+    };
     return array
       ? (at) => { const result = run(at); return result instanceof Reference ? dereference(result, at) : result; }
       : (at) => { const result = run(at); return result instanceof Reference ? crossing(result, at) : result; };
@@ -394,13 +399,14 @@ class Compiler {
     if (name === 'LAMBDA') return this.#lambda(node.args, array);
     if (name === 'ANCHORARRAY' && node.args.length === 1) return this.#postfix('#', node.args[0]!, array); // as files write A1#
     if (name === 'SINGLE' && node.args.length === 1) return this.#unary('@', node.args[0]!, array);
+    // A local may share the name of a built-in. Recompile this call once that function loads.
+    this.functions.add(name);
     if (!builtin && this.#locals.some((local) => sameText(local, name))) {
       const local = this.#name(name), apply = this.#apply(local, node.args, array);
       if (!this.#context.findFunction(name)) return apply;
       const own = this.#call(node, array, true); // LAMBDA(sqrt,SQRT(sqrt))
       return (at) => (local(at) instanceof Lambda ? apply(at) : own(at));
     }
-    this.functions.add(name);
     const definition = this.#context.findFunction(name);
     if (!definition && this.#context.directory.findName(name, this.#sheet)) return this.#apply(this.#name(name), node.args, array);
     this.foreign ||= isForeignFunction(name);
@@ -415,9 +421,9 @@ class Compiler {
     const { reaches } = definition, places: (readonly Locate[])[] = [];
     const params = node.args.map((_, i) => paramAt(definition, i));
     const args = node.args.map((arg, i) => {
-      const { takes, place } = params[i]!, count = this.precedents.length;
+      const { takes, place, refusesRanges } = params[i]!, count = this.precedents.length;
       if (place && arg.type === 'area') return this.#area(arg, false);
-      const run = takes === 'value' ? this.value(arg, array) : this.compile(arg, array || takes === 'array');
+      const run = takes === 'value' ? this.value(arg, array, refusesRanges) : this.compile(arg, array || takes === 'array');
       if (reaches) places[i] = this.precedents.slice(count);
       if (takes !== 'value' || !ONCE.has(name) || isForAll(arg)) return run;
       if (i === 2 && arg.type === 'array' && name !== 'INDEX') return array ? run : firstValue(run); // SUMPRODUCT(VLOOKUP(1,A1:C9,{2,3}))

@@ -16,10 +16,17 @@ type Type = Note['type'];
 
 const SEPARATORS: Readonly<Record<string, keyof NoteSeparator>> = { separator: 'first', continuationSeparator: 'continued', continuationNotice: 'notice' };
 
+// Word matches signed decimal IDs by value. An absent or malformed ID refers to zero.
+function noteKey(id: string): string {
+  if (!/^[+-]?\d+$/.test(id)) return '0';
+  const digits = id.replace(/^[+-]?0*/, '');
+  return digits ? (id.startsWith('-') ? '-' + digits : digits) : '0';
+}
+
 export class NoteReader {
   readonly separators: NoteSeparator = {};
   readonly #reader: TextReader | undefined;
-  readonly #notes = new Map<string, XmlElement>();
+  readonly #notes = new Map<string, XmlElement[]>();
 
   constructor(root: XmlElement | undefined, type: Type, context: ReadContext, shared: Shared) {
     if (!root) return;
@@ -28,13 +35,20 @@ export class NoteReader {
     for (const element of elements(root, `w:${type}`)) {
       const { 'w:id': id = '', 'w:type': kind = 'normal' } = element.attributes, separator = entryOf(SEPARATORS, kind);
       if (separator) separators[separator] = this.#reader.text(element);
-      else this.#notes.set(id, element);
+      const key = noteKey(id), list = this.#notes.get(key);
+      if (list) list.push(element);
+      else this.#notes.set(key, [element]);
     }
+    // Even a separator can have a reference. Each definition is used just once, in XML order.
+    for (const list of this.#notes.values()) list.reverse();
   }
 
-  note(id: string): RichText | undefined {
-    const element = this.#notes.get(id);
-    return element && this.#reader!.text(element);
+  note(id: string): RichText {
+    const element = this.#notes.get(noteKey(id))?.pop();
+    if (element) return this.#reader!.text(element);
+    // Word 2021's Open and Repair fills an unmatched reference with two empty paragraphs.
+    // Dropping it renumbers every later note. A different unused ID may belong to another note.
+    return { blocks: [paragraph(), paragraph()] };
   }
 }
 

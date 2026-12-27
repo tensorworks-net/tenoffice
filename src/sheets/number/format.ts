@@ -261,6 +261,8 @@ function formatFraction(value: number, section: Section, shaped: (text: string) 
   let [numerator, denominator] = fixed
     ? [Math.round(rest * Number(fixed.text)), Number(fixed.text)]
     : nearFraction(rest, 10 ** Math.min(under.length, 9) - 1);
+  // With a fixed denominator Excel has 16 bits for the numerator. Otherwise the integral part must fit below INT_MAX.
+  if (fixed ? numerator > 32_767 : rest >= 2_147_483_647) return OVERFLOW;
   let whole = wholes.length ? Math.floor(size) : 0;
   if (wholes.length && numerator >= denominator) [whole, numerator] = [whole + 1, 0];
 
@@ -268,7 +270,8 @@ function formatFraction(value: number, section: Section, shaped: (text: string) 
     has = (places: readonly number[], text: string): boolean => places.some((i) => parts[i]!.text === text);
   const isEmpty = numerator === 0 && wholes.length > 0 && !has(over, '0'); // nothing over
   const showsWhole = whole > 0 || (!numerator && (isEmpty || has(wholes, '0') || has(wholes, '?')));
-  putWhole(texts, showsWhole ? String(whole) : '', parts, wholes);
+  const digits = whole < 1e15 ? String(whole) : toDecimal(whole, 0, 0).whole;
+  putWhole(texts, showsWhole ? digits : '', parts, wholes);
   putWhole(texts, String(numerator), parts, over);
   if (!fixed) {
     const text = String(denominator),

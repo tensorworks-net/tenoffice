@@ -13,13 +13,14 @@ import { DELETED } from '../../core/ole/chart/titles.ts';
 import { DocumentError } from '../../core/error.ts';
 import { createWorkbook } from '../create.ts';
 import type { KeptPart } from '../../core/document/document.ts';
-import { GridBuilder } from '../grid.ts';
+import { GridBuilder, MAX_COLUMNS } from '../grid.ts';
 import type { CellFont, ConditionalFormat, Sheet, Workbook } from '../model.ts';
 import { strictXls } from '../../../test/strict/xls.ts';
 import { xls } from './index.ts';
 import { xlsb } from '../xlsb/index.ts';
 import { xlsm, xlsx } from '../xlsx/index.ts';
-import { keptRecords, renumberFont, withFont } from './kept.ts';
+import { keptRecords, Qsif, Qsir, renumberFont, withFont } from './kept.ts';
+import { RecordKeeper } from './read/kept.ts';
 import { codeNameOf, codeNameXml, MACROS, macrosOf, macroSignatureOf } from './macros.ts';
 import { RECORD, Records, RecordWriter } from '../../core/ole/biff/records.ts';
 import { UNICODE } from '../../core/ole/biff/text.ts';
@@ -80,6 +81,22 @@ test('formulas', async () => {
     names,
   }))).sheets[0]!;
   expect(formulas.map((_, i) => grid.cell(i, 5)?.formula)).toEqual(formulas);
+});
+
+test('a missing function keeps its arguments and its reference error in binary workbooks', async () => {
+  const formulas = ['#REF!(SUM(A1:A2))', '#REF!(A1,1,2)', 'IFERROR(#REF!(A1),"none")'];
+  const source = book((grid) => formulas.forEach((formula, row) => grid.cell(row, 1, { formula })));
+  for (const format of [xls, xlsb]) {
+    const bytes = await format.write!(source);
+    const { grid } = (await format.read!(bytes)).sheets[0]!;
+    expect(formulas.map((_, row) => grid.cell(row, 1)?.formula)).toEqual(formulas);
+    if (format === xls) {
+      expect(strictXls(bytes)).toEqual([]);
+      // Excel 2021 writes a PtgRefErr as the first argument of a user-defined function.
+      const stream = readStream(readCfb(bytes), 'Workbook')!;
+      expect(Buffer.from(stream).includes(Buffer.from('2a00000000250000010000c000c0191000004202ff00', 'hex'))).toBe(true);
+    }
+  }
 });
 
 test('a formula without a result has none after saving either', async () => {
@@ -216,6 +233,30 @@ test('more than three rules for the same cells', async () => {
   expect((await sheetAgain(...parts)).conditions).toEqual(conditions);
 });
 
+test('a column format through IV differs from one that also sets the default for new columns', async () => {
+  for (const end of [256, MAX_COLUMNS]) {
+    const sheet = await sheetAgain((grid) => grid.columns(4, end - 4, { format: { font: { size: 20 } } }));
+    expect(sheet.grid.column(255)?.format?.font?.size).toBe(20);
+    expect(sheet.grid.column(MAX_COLUMNS - 1)?.format?.font?.size).toBe(end === MAX_COLUMNS ? 20 : undefined);
+  }
+});
+
+test('only in xls does the font of a single column set the height even of rows not in the file', async () => {
+  const workbook = book((grid) => {
+    grid.columns(2, 1, { format: { font: { size: 20 } } });
+    grid.rows(1, 1, {});
+    grid.cell(2, 0, { value: 1 });
+  });
+  expect((await again(workbook)).sheets[0]!.defaults?.heightFromColumns).toBe(true);
+  for (const format of [xlsx, xlsb]) {
+    const sheet = (await format.read!(await format.write!(workbook))).sheets[0]!;
+    expect(sheet.defaults?.heightFromColumns).toBeUndefined();
+    expect(sheet.grid.row(0)).toBeUndefined();
+    expect(sheet.grid.row(1)).toEqual({ hidden: false });
+    expect(sheet.grid.row(2)).toBeUndefined(); // the cell already establishes its presence
+  }
+});
+
 test('rows know of thick borders, which take room in Excel', async () => {
   const fill = (grid: GridBuilder): void => { grid.rows(1, 1, { thickTop: true }); grid.rows(2, 2, { thickBottom: true, height: 20 }); grid.rows(4, 1, { thickTop: true, thickBottom: true }); };
   expect([...(await again(book(fill))).sheets[0]!.grid.rows()]).toEqual([[1, 1, { thickTop: true }], [2, 2, { thickBottom: true, height: 20 }], [4, 1, { thickTop: true, thickBottom: true }]]);
@@ -223,7 +264,7 @@ test('rows know of thick borders, which take room in Excel', async () => {
 
 test('in a sheet that hides its rows, those that the file has show', async () => {
   const { sheets: [sheet] } = await again(book((grid) => grid.rows(1, 2, {}), { defaults: { rowHeight: 15, zeroHeight: true } }));
-  expect([...sheet!.grid.rows()]).toEqual([[1, 2, {}]]);
+  expect([...sheet!.grid.rows()]).toEqual([[1, 2, { hidden: false }]]);
 });
 
 test('what Excel demands and the model does not', async () => {
@@ -624,6 +665,35 @@ test('how a sheet sums up others is kept, also without a pivot table', async () 
   const workbook = book(() => {}), part = `sheet ${workbook.sheets[0]!.id}/consolidation`;
   const { kept } = await again({ ...workbook, kept: { format: 'xls', parts: { [part]: keptRecords(out.out.copy()) } } });
   expect(Object.entries(kept!.parts).find(([name]) => name.endsWith('/consolidation'))?.[1].data).toEqual(out.out.copy());
+});
+
+test('a late QsiSXTag belongs to its query or pivot even after other sheet records', () => {
+  const input = new RecordWriter(), query = new RecordWriter(), pivot = new RecordWriter();
+  for (const writer of [input, pivot]) writer.value(RECORD.SxView, 7);
+  input.value(RECORD.Window2, 0);
+  for (const writer of [input, pivot]) {
+    writer.record(RECORD.QsiSXTag, (out) => out.u16(RECORD.QsiSXTag).u16(0).u16(1));
+    writer.value(RECORD.SXViewEx9, 1);
+  }
+  for (const writer of [input, query]) writer.value(RECORD.Qsi, 1);
+  input.value(RECORD.CodeName, 0);
+  for (const writer of [input, query]) {
+    writer.record(RECORD.QsiSXTag, (out) => out.u16(RECORD.QsiSXTag).zeros(4));
+    writer.value(RECORD.DBQueryExt, 2);
+  }
+  const rows = (writer: RecordWriter) => { writer.value(Qsir, 1); writer.value(Qsif, 2); };
+  rows(input);
+  input.value(RECORD.PhoneticInfo, 0);
+  for (const writer of [input, query]) {
+    for (const kind of [5, 6, 6, 5]) writer.record(RECORD.SXAddl, (out) => out.u16(RECORD.SXAddl).u16(0).u8(kind).u8(0));
+  }
+  rows(query);
+  for (const writer of [input, query]) writer.value(RECORD.Qsi, 3);
+  const records = new Records(input.out.copy()), keeper = new RecordKeeper('sheet');
+  while (records.move()) keeper.take(records);
+  expect(keeper.get('pivots')).toEqual(pivot.out.copy());
+  expect(keeper.get('queries')).toEqual(query.out.copy());
+  expect(keeper.get('phonetics')).toHaveLength(6);
 });
 
 test('sheets of another workbook that were not found the last time', async () => {

@@ -5,6 +5,7 @@ import { parseXml, elements, type XmlElement } from '../../core/package/xml.ts';
 import { readZip, writeZip } from '../../core/package/zip.ts';
 import { richText } from '../../core/text/text.ts';
 import { createWorkbook } from '../create.ts';
+import { Calculation } from '../formula/calculation.ts';
 import { GridBuilder } from '../grid.ts';
 import type { Cell, RowInfo, Sheet, Workbook } from '../model.ts';
 import { fods, ods } from './index.ts';
@@ -63,6 +64,34 @@ test('values, formulas and formats are the same after writing', async () => {
   });
   const { sheets: [sheet] } = await again(workbook);
   expect(cells(sheet)).toEqual(cells(workbook.sheets[0]));
+});
+
+test('Calc comparisons of array results recalculate even when saved with stale answers', async () => {
+  const workbook = await read({ table: `<table:table-row>
+    <table:table-cell table:formula="of:=COM.MICROSOFT.SEQUENCE(2;1;3;1)" table:number-matrix-rows-spanned="2" table:number-matrix-columns-spanned="1" office:value-type="float" office:value="99"/>
+    <table:table-cell table:formula="of:=([.A1]=3)AND([.A2]=4)" office:value-type="boolean" office:boolean-value="false"/>
+    </table:table-row><table:table-row>
+    <table:table-cell office:value-type="float" office:value="100"/>
+    <table:table-cell table:formula="of:=ISERROR(1/0)AND([.A1]=99)" office:value-type="boolean" office:boolean-value="true"/>
+    </table:table-row>` });
+  for (const book of [workbook, await again(workbook)]) {
+    const calc = new Calculation(book, { all: true });
+    await calc.finish();
+    expect([calc.value(0, 0, 0), calc.value(0, 1, 0)]).toEqual([3, 4]);
+    expect([calc.value(0, 0, 1), calc.value(0, 1, 1)]).toEqual([true, false]);
+  }
+});
+
+test('optional LAMBDA parameters can still be omitted after saving', async () => {
+  const workbook = await read({ table: `<table:table-row>
+    <table:table-cell table:formula="of:=COM.MICROSOFT.LAMBDA(_xlop.x;IF(COM.MICROSOFT.ISOMITTED(_xlpm.x);12;5))()"/>
+    </table:table-row>` });
+  for (const book of [workbook, await again(workbook)]) {
+    expect(book.sheets[0]!.grid.cell(0, 0)?.formula).toBe('LAMBDA([x],IF(ISOMITTED(x),12,5))()');
+    const calc = new Calculation(book, { all: true });
+    await calc.finish();
+    expect(calc.value(0, 0, 0)).toBe(12);
+  }
 });
 
 test('a sheet that is read in pieces is the same as one that is read at once', async () => {
@@ -127,6 +156,18 @@ test('merged cells, with what is under them', async () => {
   const { sheets: [sheet] } = await again(withGrid((grid) => { grid.cell(0, 0, { value: 'a' }); grid.cell(3, 1, { value: 'under' }); }, { merges: ['A1:C1', 'A3:B4'] }));
   expect(sheet!.merges).toEqual(['A1:C1', 'A3:B4']);
   expect(cells(sheet).map(([row, column, { value }]) => [row, column, value])).toEqual([[0, 0, 'a'], [3, 1, 'under']]);
+});
+
+test('adjacent vertical merges each have a separate starting cell, even with identical values', async () => {
+  const merges = ['A1:A2', 'B1:B2', 'C1:C2', 'D1:D2'];
+  const book = withGrid((grid) => {
+    grid.cell(0, 0, { value: 'same' });
+    grid.cell(0, 1, { value: 'same' });
+  }, { merges });
+  const anchors = find(await xmlOf(book), 'table:table-cell').filter(({ attributes }) => attributes['table:number-rows-spanned'] === '2');
+  expect(anchors).toHaveLength(4);
+  for (const cell of anchors) expect(cell.attributes['table:number-columns-repeated']).toBeUndefined();
+  expect((await again(book)).sheets[0]!.merges).toEqual(merges);
 });
 
 test('the lines around merged cells, which Excel has at each edge and ODF at the first cell', async () => {

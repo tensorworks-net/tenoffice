@@ -7,6 +7,7 @@ export const NONE: Readonly<Record<string, never>> = Object.freeze({});
 
 // Behind the last paragraph of a text, or of a content control that ends with it, these begin no other (0310-docx.docx).
 const ENDS: ReadonlySet<string> = new Set(['controlEnd', 'bookmarkEnd', 'commentEnd', 'permissionEnd', 'moveFromEnd', 'moveToEnd']);
+export const lastContent = (blocks: readonly Block[]): number => blocks.findLastIndex(({ type }) => !ENDS.has(type));
 
 export class Flow {
   readonly #blocks: Block[] = [];
@@ -15,6 +16,16 @@ export class Flow {
 
   constructor(waiting: readonly Inline[] = []) {
     this.#waiting = [...waiting];
+  }
+
+  // When a table starts inside a paragraph, Word takes its preceding runs into the first cell (tdf#111550).
+  cell(waiting: readonly Inline[]): Flow {
+    const cell = new Flow(waiting);
+    if (this.#content?.length) {
+      cell.#content = this.#content;
+      this.#content = undefined;
+    }
+    return cell;
   }
 
   begin(): void {
@@ -61,7 +72,7 @@ export class Flow {
   // A whole text: it ends with a paragraph, which has the markers after it.
   finish(): RichText {
     if (this.#content) this.end(NONE);
-    const blocks = this.#blocks, last = blocks.findLastIndex(({ type }) => !ENDS.has(type));
+    const blocks = this.#blocks, last = lastContent(blocks);
     if (!isParagraph(blocks[last])) blocks.push(paragraph(this.take(), NONE));
     else if (this.#waiting.length) {
       const block = blocks[last] as Paragraph;

@@ -114,7 +114,9 @@ export function writeChart(given: Chart, directory: string, from: WriteContext):
 }
 
 function writeWorkbook({ workbook }: Chart, context: WriteContext, prefix: 'c' | 'cx', cells: string | undefined): XmlElement | undefined {
-  const id = cells ?? relateOwn(workbook?.media, context, 'package') ?? relateUrl(workbook?.url, context, 'oleObject');
+  // Word rejects charts that link to a zero-byte workbook (tdf#143269). The cached data still draws the chart.
+  const media = workbook?.media, embedded = media !== undefined && context.media.get(media)?.data.length ? media : undefined;
+  const id = cells ?? relateOwn(embedded, context, 'package') ?? relateUrl(workbook?.url, context, 'oleObject');
   if (id === undefined) return undefined;
   const autoUpdate = workbook?.autoUpdate ?? false;
   return prefix === 'c' ? xml('c:externalData', { 'r:id': id }, xml('c:autoUpdate', { val: autoUpdate })) : xml('cx:externalData', { 'r:id': id, 'cx:autoUpdate': autoUpdate });

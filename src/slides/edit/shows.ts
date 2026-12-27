@@ -27,5 +27,7 @@ export function setShow<S>(document: Presentation, selection: S, { name, slides 
 export function removeShow<S>(document: Presentation, selection: S, id: string): Edit<S> {
   const draft = new Draft(document);
   draft.remove(['customShows'], placeOf(document, id));
+  const selectionOfShow = document.show?.slides;
+  if (selectionOfShow && 'show' in selectionOfShow && selectionOfShow.show === id) draft.set(['show', 'slides'], undefined);
   return { ops: draft.ops, selection };
 }

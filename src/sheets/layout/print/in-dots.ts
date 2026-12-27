@@ -1,6 +1,7 @@
 import type { Fonts } from '../../../core/fonts/fonts.ts';
 import type { Font } from '../../../core/paint/scene.ts';
 import { DOT } from '../sizes.ts';
+import { withWidths } from '../in-pixels.ts';
 
 // Letters that stand for themselves, one after the other. Others are joined or put on top of each other by the font.
 const SINGLE = /^[\u0020-\u024f\u0370-\u0482\u048a-\u052f\u1e00-\u1fff\u2010-\u2027\u2030-\u205e\u20a0-\u20bf\u2100-\u22ff]*$/;
@@ -27,11 +28,5 @@ export function inDots(fonts: Fonts, scale: number): Fonts {
     }
     return dots * dot;
   };
-  return new Proxy(fonts, {
-    get(target, key) {
-      if (key === 'width') return width;
-      const value: unknown = Reflect.get(target, key, target);
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
+  return withWidths(fonts, width);
 }

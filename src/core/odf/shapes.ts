@@ -378,7 +378,7 @@ function readObject(element: XmlElement, base: Base, look: Pick<Shape, 'fill' | 
   const href = element.attributes['xlink:href'], file = element.name === 'draw:object' ? input.file.object(href, element) : undefined;
   const formula = element.name === 'draw:object' ? readFormulaBox(element, input) : undefined;
   if (formula) return { ...formula, ...base };
-  if (file) {
+  if (file?.xml('content.xml')) {
     if (file.kind.startsWith('chart') || file.section('content.xml', 'office:body')?.children.some((node) => typeof node === 'object' && 'name' in node && node.name === 'office:chart')) {
       return { type: 'chart', ...base, chart: readChart(file, input) };
     }

@@ -75,11 +75,14 @@ function written(value: Scalar, { code }: Look, { decimals, ...options }: LineOp
 
 export const plainLine = (text: string, look: Look, looks: Looks): TextLine => makeLine(text, { text }, look, looks);
 
+// Excel prints a reversed byte order mark as a space. Keep the original text in the workbook.
+export const cellLetters = (text: string): string => text.includes('\ufffe') ? text.replaceAll('\ufffe', ' ') : text;
+
 function makeLine(value: Scalar, shown: FormattedValue, look: Look, looks: Looks): TextLine {
   const { fonts } = looks, kind = typeof value === 'string' ? 'text' : typeof value === 'number' ? 'number' : 'other';
   const paint = shown.color && looks.style({ color: shown.color }).fill;
   const about = { shown, kind, ...(paint && { paint }) } as const;
-  const text = kind === 'text' ? withoutBreaks(shown.text) : shown.text;
+  const text = kind === 'text' ? withoutBreaks(cellLetters(shown.text)) : shown.text;
   if (kind === 'text' && !SIMPLE.test(text)) {
     const layout = layoutParagraph(paragraphOf(text, paint ? { ...look, text: { ...look.text, fill: paint } } : look), { fonts, width: 0 });
     return { ...about, width: layout.lines[0]!.width, pieces: [], layout };

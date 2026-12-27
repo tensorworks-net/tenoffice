@@ -8,7 +8,7 @@ import { characterChange, characterToSay, completeResolved, completeRun, paragra
 import { INFO_WORDS, typeOfValue } from './header.ts';
 import { NO_LEVEL } from './lists.ts';
 import type { Numbers } from './numbers.ts';
-import { escapeName, escapeRtf } from './output.ts';
+import { escapeName, escapeRtf, escapeVariable } from './output.ts';
 import { conditionWord } from './styles.ts';
 import { writeCharacter } from './character.ts';
 import { writeParagraph } from './paragraph.ts';
@@ -159,5 +159,6 @@ export function writeInfo(properties: DocumentProperties, variables: Readonly<Re
   const info = [...texts, ...times, ...(properties.revision ? [`{\\version${properties.revision}}`] : [])].join('');
   const custom = Object.entries(properties.custom ?? {}).map(([name, value]) =>
     `{\\propname ${escapeRtf(name)}}\\proptype${typeOfValue(value)}{\\staticval ${escapeRtf(typeof value === 'boolean' ? String(Number(value)) : String(value))}}`).join('');
-  return `${info && `{\\info${info}}\n`}${custom && `{\\*\\userprops${custom}}\n`}${properties.template ? `{\\*\\template ${escapeRtf(properties.template)}}` : ''}${Object.entries(variables).map(([name, value]) => `{\\*\\docvar{${escapeRtf(name)}}{${escapeRtf(value)}}}`).join('')}`;
+  const data = Object.entries(variables).map(([name, value]) => `{\\*\\docvar{${escapeVariable(name)}}{${escapeVariable(value)}}}`).join('');
+  return `${info && `{\\info${info}}\n`}${custom && `{\\*\\userprops${custom}}\n`}${properties.template ? `{\\*\\template ${escapeRtf(properties.template)}}` : ''}${data}`;
 }

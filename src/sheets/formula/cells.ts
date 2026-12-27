@@ -4,37 +4,49 @@ import type { Lines } from './lines.ts';
 import { REF, type Value } from './values.ts';
 
 const SHIFT = 6, SIZE = 1 << SHIFT, MASK = SIZE - 1;
+const PAGE_SHIFT = SHIFT + 7, PAGE_MASK = (1 << PAGE_SHIFT) - 1;
+type Block<T> = (T | undefined)[];
+type Page<T> = (Block<T> | undefined)[];
+type Column<T> = (Page<T> | undefined)[];
+
+// A page has room for 128 blocks. A value in the last row of each column needs two short lists per column
+// instead of a list of all 16,384 blocks above it.
+function at<T>(column: Column<T>, row: number, block?: Block<T>): Block<T> {
+  const page = column[row >> PAGE_SHIFT] ??= [];
+  return page[(row & PAGE_MASK) >> SHIFT] ??= block ?? new Array<T | undefined>(SIZE);
+}
 
 // Something for each cell, or for some. Columns are lists of blocks, so that going through a range is walking arrays, a
 // million numbers take no more than eight megabytes, and empty stretches nothing.
 export class Blocks<T> {
-  readonly #columns: ((T | undefined)[] | undefined)[][] = [];
+  readonly #columns: Column<T>[] = [];
 
   get(row: number, column: number): T | undefined {
-    return this.#columns[column]?.[row >> SHIFT]?.[row & MASK];
+    return this.#columns[column]?.[row >> PAGE_SHIFT]?.[(row & PAGE_MASK) >> SHIFT]?.[row & MASK];
   }
 
   set(row: number, column: number, value: T | undefined): void {
     while (this.#columns.length <= column) this.#columns.push([]);
-    const blocks = this.#columns[column]!, index = row >> SHIFT;
-    while (blocks.length <= index) blocks.push(undefined);
-    (blocks[index] ??= new Array<T | undefined>(SIZE))[row & MASK] = value;
+    at(this.#columns[column]!, row)[row & MASK] = value;
   }
 
   // What there is in a range, column by column, until `visit` says to stop.
   each(top: number, left: number, bottom: number, right: number, visit: (value: T, row: number, column: number) => boolean | void): void {
     const lastColumn = Math.min(right, this.#columns.length - 1);
     for (let column = left; column <= lastColumn; column++) {
-      const blocks = this.#columns[column]!;
-      const lastBlock = Math.min(bottom >> SHIFT, blocks.length - 1);
-      for (let index = top >> SHIFT; index <= lastBlock; index++) {
-        const block = blocks[index];
-        if (!block) continue;
-        const base = index << SHIFT;
-        const end = Math.min(MASK, bottom - base);
-        for (let i = Math.max(0, top - base); i <= end; i++) {
-          const value = block[i];
-          if (value !== undefined && visit(value, base + i, column) === true) return;
+      const pages = this.#columns[column]!, last = Math.min(bottom >> PAGE_SHIFT, pages.length - 1);
+      for (let p = top >> PAGE_SHIFT; p <= last; p++) {
+        const page = pages[p];
+        if (!page) continue;
+        const start = p << PAGE_SHIFT, lastBlock = Math.min((bottom - start) >> SHIFT, page.length - 1);
+        for (let index = Math.max(0, (top - start) >> SHIFT); index <= lastBlock; index++) {
+          const block = page[index];
+          if (!block) continue;
+          const base = start + (index << SHIFT), end = Math.min(MASK, bottom - base);
+          for (let i = Math.max(0, top - base); i <= end; i++) {
+            const value = block[i];
+            if (value !== undefined && visit(value, base + i, column) === true) return;
+          }
         }
       }
     }
@@ -54,28 +66,33 @@ export class Blocks<T> {
 
   // All there is, row by row.
   *[Symbol.iterator](): Generator<T> {
-    const height = this.#columns.reduce((most, blocks) => Math.max(most, blocks.length), 0);
-    for (let index = 0; index < height; index++) {
-      const across = this.#columns.flatMap((blocks) => blocks[index] ? [blocks[index]!] : []);
-      if (across.length) for (let i = 0; i < SIZE; i++) for (const block of across) if (block[i] !== undefined) yield block[i]!;
+    const height = this.#columns.reduce((most, column) => Math.max(most, column.length), 0);
+    for (let p = 0; p < height; p++) {
+      const pages: Page<T>[] = [];
+      for (const column of this.#columns) if (column[p]) pages.push(column[p]!);
+      const length = pages.reduce((most, page) => Math.max(most, page.length), 0);
+      for (let index = 0; index < length; index++) {
+        const across: Block<T>[] = [];
+        for (const page of pages) if (page[index]) across.push(page[index]!);
+        if (across.length) for (let i = 0; i < SIZE; i++) for (const block of across) if (block[i] !== undefined) yield block[i]!;
+      }
     }
   }
 }
 
-type Column<T> = ((T | undefined)[] | undefined)[];
-
-function movedRows<T>(blocks: Column<T>, stretches: readonly (readonly [first: number, end: number, by: number])[]): Column<T> {
-  const moved: Column<T> = [], height = blocks.length << SHIFT;
-  const at = (index: number, block?: (T | undefined)[]): (T | undefined)[] => {
-    while (moved.length <= index) moved.push(undefined);
-    return (moved[index] ??= block ?? new Array<T | undefined>(SIZE));
-  };
+function movedRows<T>(column: Column<T>, stretches: readonly (readonly [first: number, end: number, by: number])[]): Column<T> {
+  const moved: Column<T> = [], height = column.length << PAGE_SHIFT;
   for (const [first, end, by] of stretches) {
     for (let row = first, last = Math.min(end, height); row < last;) {
-      const block = blocks[row >> SHIFT], until = Math.min(last, (row | MASK) + 1);
-      if (block && !(by & MASK) && until - row === SIZE) at((row + by) >> SHIFT, block);
+      const page = column[row >> PAGE_SHIFT];
+      if (!page) {
+        row = (row | PAGE_MASK) + 1;
+        continue;
+      }
+      const block = page[(row & PAGE_MASK) >> SHIFT], until = Math.min(last, (row | MASK) + 1);
+      if (block && !(by & MASK) && until - row === SIZE) at(moved, row + by, block);
       else if (block) while (row < until) {
-        const target = at((row + by) >> SHIFT), stop = Math.min(until, ((row + by) | MASK) + 1 - by);
+        const target = at(moved, row + by), stop = Math.min(until, ((row + by) | MASK) + 1 - by);
         for (; row < stop; row++) {
           const value = block[row & MASK];
           if (value !== undefined) target[(row + by) & MASK] = value;

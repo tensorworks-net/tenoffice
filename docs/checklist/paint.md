@@ -150,13 +150,14 @@ a photo of two million pixels on each in 1 s, 18 MB, with 80 MB for it, for phot
   area on average, with fonts and with shapes. The one above 2 % has borders thinner than a pixel, which are a whole pixel in a PNG as on the screen
 - [~] Small capitals that a font does not have are drawn by the browser, but are left as small letters where they are shapes
 - [x] Emoji are pictures in both, for their fonts are large and not known to all programs
-- [x] One larger than any canvas is made in strips
+- [x] PNG and JPEG exports larger than a canvas are assembled in tiles in both directions. A 20,000-pixel-wide
+  PNG keeps the pixels on both sides of a tile boundary in Chromium, Firefox and WebKit. WebP needs a single canvas.
 
 ## On the screen: how it feels
 
-Not begun. What is there: `showPage` gives each page in sight one canvas for all of it, drawn on the page's own thread, and `paintNext` keeps what does not change.
-By its limit of 16.7 million pixels (`MOST_PIXELS` in `show.ts`) a page of A4 at 400 % with 3 pixels to the point, which would take 128 million,
-is drawn smaller and so must be blurred, and takes 64 MB. This is worked out, not measured, and the first place to look.
+`showPage` gives each visible page a canvas on the main thread. `paintNext` keeps what stays the same.
+At high zoom, `scaleWithin` in `canvas/layer.ts` limits the backing store to 16,777,216 pixels, or 64 MiB of RGBA,
+with at most 16,384 pixels on each side. A page shown larger than that loses sharpness.
 
 - [ ] A measure for all applications: the 20 heaviest documents of each kind (full of text, large pictures, maps, EMF, gradients, shadows, transparency, 200
   shapes), scrolled with the wheel and by touch, zoomed from 50 to 400 % and back, in Chromium with the processor slowed 4 times, in Firefox and in
@@ -164,10 +165,13 @@ is drawn smaller and so must be blurred, and takes 64 MB. This is worked out, no
   shows `test/show.browser.ts`, for slides in the editor `test/slides-speed.browser.ts`; for scrolling and zooming pages of Word there is none
 - [ ] What it takes: tiles painted ahead, a coarse picture at once and the sharp one after it, painting in a worker with `OffscreenCanvas` where there is one,
   layers for what changes (caret, selection) and what does not, pictures decoded once at the size they are shown
-- [ ] Small devices: iOS allows a canvas of some 16.7 million pixels and little memory for all of them, and contexts are lost in the background: nothing
-  may go blank for good. 400 % on a phone with 3 pixels to the point
-- [ ] Typing: from the key to the pixels in less than 16 ms on the slowed processor on a full page, at most half of it for painting; which part of the page is
-  painted again. `test/typing.browser.ts` measures long documents, on a processor that is not slowed
+- [~] In a 390 × 844 browser window with device scale 3, Letter and A4 at scale 4 and long pages turned both ways
+  stayed within both limits and showed their contents in all three browsers. Each repainted the latest page after clearing
+  the canvas and simulating `contextrestored`. Real memory pressure and iOS hardware remain untested.
+- [~] From a key to the pixels in less than 16 ms on a slowed processor, at most half of it for painting.
+  `test/typing.browser.ts "long, middle" --keys 30 --slow 4` measures page 488 of 976 in Chromium. On server2
+  the first median was 47 ms at fourfold slowdown and 13 ms at normal speed. After reusing section counts and starting
+  background layout after the visible pages, the medians were 35 and 8 ms. Server load affects these times.
 - [ ] Looks: letters as sharp as the browser's own at 100, 110, 125 and 150 %; hairlines and borders of cells that neither blur nor vanish; a dark mode for
   pages as an option (colors turned as Word does, pictures left alone)
 

@@ -70,6 +70,13 @@ describe('validations', () => {
     expect(isValid(cells, at('A1'), 'Y', { calculation })).toBe(true);
     expect(isValid(cells, at('A1'), 'z', { calculation })).toBe(false);
   });
+  test('a comma or quote within one validation choice survives listOf', () => {
+    const items = ['1', '2,3', 'a "quote"', ' b ', 'c\nd'];
+    const typed = after(book, setValidation(book, at('A1'), { type: 'list', formulas: [listOf(items)] }));
+    expect(validChoices(typed, at('A1'))).toEqual(items);
+    expect(isValid(typed, at('A1'), '2,3')).toBe(true);
+    expect(isValid(typed, at('A1'), '2')).toBe(false);
+  });
   test('what is valid', () => {
     const whole = after(
       book,

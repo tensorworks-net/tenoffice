@@ -1,6 +1,6 @@
 # Where it stands
 
-Paused on 2026-12-26 to stay within the week's budget. This says what works, what is open and what to do next. The details are in
+Updated 2026-12-27. This says what works, what is open and what to do next. The details are in
 `docs/checklist/*.md` (`[ ]` open, `[~]` partly), the rules for working with several agents in `docs/agents.md`, the tools in
 `docs/development.md`.
 
@@ -8,22 +8,34 @@ Paused on 2026-12-26 to stay within the week's budget. This says what works, wha
 
 Word documents, spreadsheets and presentations are read, laid out, drawn, edited (alone and together) and written, without dependencies.
 
-| | read and write | alike to LibreOffice, 0 to 100 (2026-12-26, 100 documents each, final code) |
+| | read and write | alike to LibreOffice, 0 to 100 (2026-12-26, 100 documents each, before the latest fixes) |
 | --- | --- | --- |
 | Word | docx, doc, odt, rtf, html, Markdown, text, EPUB; Pages is read | docx 84, doc 87, odt 85, rtf 78 |
 | Sheets | xlsx, xlsb, xls, ods, csv, SYLK, DIF, dBase, Excel 2003 XML, html; Numbers is read | xlsx 84, xls 77, ods 89 |
 | Slides | pptx, ppt, odp; Keynote is recognized, not read (a plan is in `checklist/iwork.md`) | pptx 78, ppt 80, odp 92; pptx against PowerPoint's own thumbnails 0.85 of at most 0.92 |
 | all | PDF, SVG and pictures out; printing; old and new passwords in | |
 
-**Against Office 2021 itself**, whose PDFs of real documents are on server1 (`tools/compare/run.ts <word|sheets|slides> --office`, 0 to 100, 2026-12-26):
+**Against Office 2021 itself**, whose PDFs of real documents are on server1 (`tools/compare/run.ts <word|sheets|slides> --office`, 0 to 100, 2026-12-27)
 
 | | documents | score | by format |
 | --- | --- | --- | --- |
-| Word | 200 | 92.4 | docx 95, doc 93, rtf 90 |
-| Sheets | 241 | 89.5 | xlsx 92, xlsb 89, xls 87; 97 % have the right number of pages |
-| Slides | 116 | 96.2 | pptx 97, ppt 95; all have the right number of pages |
+| Word | 200 | 94.9 | docx 97, doc 95, rtf 93. All have the right number of pages |
+| Sheets | 241 | 90.9 | xlsx 93, xlsb 92, xls 89. All have the right number of pages |
+| Slides | 116 | 96.6 | pptx 97, ppt 96. All have the right number of pages |
 
-Of the last 102 spreadsheets, which nobody had looked at before they were measured, the score was 86.6: that is what to expect of new ones.
+All 557 scored documents had the expected page count and dimensions. The comparison flagged
+2 Word documents, 16 spreadsheets and one presentation. In `PPTX_Group.pptx`, PowerPoint drew
+two rotated labels as outlines in its PDF, which kept the text comparison from finding them.
+In `Presentation%20Schedu#A7C79.xls`, the Office PDF uses 0.96 pt letters. The usual extractor
+missed many of them. An independent extraction with `pdftotext -raw` matched all 18,364 non-space
+characters in the TenOffice scene. The score still includes that discrepancy.
+
+The Office comparison now uses the Windows font inventory with lab substitutes. The fourth page
+of `forcepoint-3.rtf` now has the right dimensions. `tdf91687.doc` scored 59.6, down from 62.7.
+Its outlined watermark still differs from Word's. The full comparison preceded the last formula
+changes. `forcepoint-105.rtf` and `string_bom.xlsb` were measured again after their display fixes.
+Eight additional spreadsheets vary with time or random numbers and are excluded.
+The last 102 spreadsheets scored 86.6 before anyone examined them. Current scores include cases used to guide fixes.
 
 Of the 975 documents of the first table none crashed. One holds no presentation, and two took longer than the comparison allows but come to an end:
 `attack_text_s_count.ods` (12 s to a PDF, made to be slow) and `OpenDocument-v1.1.odt` (15 s, the whole standard).
@@ -44,50 +56,115 @@ What they still show otherwise:
 - .ppt in PowerPoint: text has no glow (`neon`). Letter spacing, capitals and highlighting are lost, for they stand in a part whose checksum we do not know.
 - PowerPoint does not draw PICT pictures (`pictures.ppt`), and without a window no table styles of a presentation's own, so those were not compared picture by picture. With a window it does draw the one that we
   write: `n-own-red.pptx` was opened on 2026-12-26 and its table is orange, as meant. A plain grid in a PDF or picture that PowerPoint made unseen is therefore no fault of the file.
-- Not as in PowerPoint yet: text spread over the line, the corners of outlines of bodies, letters filled with a picture.
+- Open in PowerPoint comparisons are justification on mixed Thai and Latin lines, corners of outlines and letters filled with a picture.
 - Word documents: 1,051 features one by one in .docx, .doc, .rtf and .odt, and 1,318 documents after random edits: Word 2021 opens all of them. In .docx 964 features are what was meant;
   of the other 87 most are kinds of controls that Word does not count and descriptions that it reads but does not report.
 - An East Asian font that is missing: PowerPoint 2021 goes by the letters in .pptx (simplified Chinese gets Microsoft YaHei, traditional JhengHei, Japanese Yu Gothic, Korean Malgun Gothic) and by the
   language in .ppt (SimSun, PMingLiU, MS PGothic, Gulim). Ours takes what is alike, so such a line may stand up to 4 pt off (1 of 116 documents).
 - .odt from Word: engraved letters, shadows, kerning and some borders are lost on reading. Hebrew that is typed outside of marked text gets no mark yet, and Word goes by marks.
 
+Further checks on 2026-12-27
+
+- Word 2021 opened generated DOC, DOT, DOCX and RTF files with two frames and kept both settings for
+  suppressing overlap. Flat DOCX also passed a TenOffice round trip.
+- Word 2021 retained the body, headers, footers and linked sections after a DOCX round trip with a header named
+  `document.xml` in another folder. Saving a DOC with headers, footers or notes also preserves the formatting
+  on its final paragraph. A missing page break there had turned 12 pages into 11.
+- A bookmark ending after the last paragraph of a content control no longer adds a blank paragraph on save.
+  Word 2021 opened, saved and reopened four generated examples in the body and in table cells. Of 145 sampled
+  DOCX files, 142 round-tripped unchanged and three required passwords.
+- Excel 2021 opened, saved and reopened 22 generated XLSX and XLSB workbooks with slicers or timeline tests.
+  A date filter had been written with four bytes for a one-byte flag in XLSB, making Excel reject four cases.
+- In 12 generated XLS files Excel 2021 kept the hidden filter buttons separate from the filter criteria.
+  With no active criteria, rows hidden by hand stayed hidden. Excel and TenOffice agreed on the formula references
+  in 51,589 examples of moving ranges, counting 104 equivalent spellings of whole rows or columns.
+- PowerPoint 2021 opened 388 of 388 generated files in three sets after fixes, up from 307. It also opened 12 more
+  chart files and 59 chart kinds in both PPT and PPTX. This checks opening and chart structure. Transition playback
+  and map charts still need separate tests.
+- Of 59 further PPTX files that exercise limits on IDs, sections, guides and page sizes, 32 opened in PowerPoint
+  before the fixes and 31 kept every slide. All 59 now open, save and reopen with all slides in order.
+  Links to repeated slide IDs go to the first occurrence. A link to a missing slide still has no destination.
+- PowerPoint 2021 saved and reopened seven decks with custom shows. Repeated slides now play in order
+  in TenOffice, checked with 1,944 combinations of slide order and visibility. In ten more files PowerPoint
+  kept distinct themes with the same filename in different folders and the custom XML parts.
+- When the main document is in another folder, a custom XML part can occupy its usual path. Word and
+  PowerPoint opened generated files after two TenOffice saves. Package checks confirmed that private links
+  back to the main document still reached it. Excel reopened 21 generated workbooks with all 33 custom XML
+  payloads, and TenOffice kept private links to a worksheet distinct from links to the custom XML.
+- The Excel editing run at seed 41 covered 844 workbooks. Four were refused, 23 left out, eight repaired. The remaining
+  817 went through 9,474 commands with no crashes, wrong results or failures to save and reopen as XLSX.
+  The earlier run had one crash and 18 wrong results. In a second sample at seed 83, 457 files yielded 5,200 commands
+  with no failures. Two files were refused, 12 left out and two repaired. Explicit empty rows now carry `hidden: false`
+  so undo can restore them.
+- Spreadsheet input and undo passed 720 seeds from 9000, including 9115 and 9244. When every row was hidden, a drag
+  could fill over a million cells, and moving the pointer could measure a million hidden rows. Spreadsheet input and
+  clipboard tests passed in Chromium, Firefox and WebKit. A further 900 seeds from 7,402,270 passed with one
+  and two editors. All three browsers completed the typing and editing benchmark on a million cells.
+
 Random sessions on 2026-12-26: 613,688 good ones over 24 files, 11,000 damaged files (one crash, corrected), 10,000 merges, random edits of 598 real files.
 
-The last complete run of the suite, on 2026-12-26: all 8,298 tests passed; no type errors. Every push since the repo is on GitHub had such a run, but in that of `c5db60c3` a
-process was killed on the busy server and two tests did not run; they passed in the next.
+Further checks on 2026-12-26
+
+- Excel 2021 agreed with the spill flags and saved results of 60 formulas entered before their function modules had loaded.
+  The date and bond fixes agree with 7,849 distinct ACCRINT formulas from Excel.
+- The sheet-edge move at seed 3400374 passes alone and in 400 editing sessions in both modes. Pasting a whole row near the
+  bottom of a sheet used to exhaust a 2 GB heap. The original workbook now passes under 512 MB, and the last 60 files of
+  the sample passed 664 edits with saving and reopening. The whole sample has yet to run again with the memory fix.
+- Inserting a row above a million formulas took 720 ms of processor time on server2, the median of three runs of
+  `test/formulas.speed.ts 'a row above a million formulas'`. That is still a long pause.
+- Word 2021 places frames with no `w:vAnchor` relative to the margin. The printed FILENAME field in `913180.rtf` now
+  leaves all 6,897 words on the right line. A deleted cell-end paragraph in `TC-table-rowDND.docx` uses the default spacing.
+- The media and Word input checks passed in Chromium, Firefox and WebKit. Of 955 OpenDocument presentations and templates,
+  all 954 readable ones kept slide order, comments and replies after editing. PowerPoint itself ignored comments in the generated .odp.
+- Two editors reconnected after network loss and server restarts in Chromium, Firefox and WebKit. All three recovered the
+  Word document, spreadsheet and presentation in `test/together.browser.ts`.
+
+On 2026-12-27 all 8,666 tests in 674 files passed on server2 with two workers and a 6 GB job limit.
+Type checking and building declarations also passed.
+
+The [historical compatibility suite](interop.md) includes 8,893 paths and tests 19 specific error responses.
+The 8,874 readable inputs completed 14,142 save-and-reopen cycles.
+Its 349 specific cases passed 871 checks across import, saving and conversion. The generated 102 DOCX, 133 XLSX
+and 113 PPTX packages passed independent validation. All 76 historical documents with Office 2021 PDF measurements
+matched the page count and size. The 13 runner tests passed separately.
+
+On the Calc-only diagnostic, 286 of 520 workbooks returned a successful B3 aggregate at every stage.
+The remaining 234 include differences in Excel and Calc behavior, unsupported formulas and calculation errors.
+For example, Excel rejected multi-cell arguments to BIN2DEC in an array formula where Calc returned numbers.
+The release suite checks that result against generated Excel 2021 examples.
 
 ## Known faults
 
-- Of 20,000 random formulas 112 give something else than Excel 2021 (seed 101; 203 before the last corrections, and 8 of the difference are now counted as a known way of Excel). 979 more use functions that Excel
-  2021 does not have. Open: `ACCRINT` at the ends of months, dates around February 1900. Of what programs saved in real workbooks 16 results are newly different, all in files of LibreOffice; those looked at follow Excel's `#NUM!`.
+- Of 60,000 random formulas tested against Excel 2021 (seeds 21, 77 and 101), 56,334 agree and 3,494 differences have known causes.
+  The other differences fell from 290 to 172. Of these, 96 could be reproduced by treating functions missing from Excel 2021
+  as unavailable. On another 8,500 formulas (seed 617), 7,993 agree and 489 differences have known causes. The remaining
+  differences fell from 38 to 18. Of those, 14 involve unavailable functions and four involve the last digits of numbers in text.
   `RATE` and `XIRR` find a rate in some cases where Excel gives up with `#NUM!`: that is meant.
 - Excel opens .xlsx, .xlsb, .xls and .ods with any formula that we write, also with those that it cannot read and those that have the name of an old
   macro function (asked with 1,391 special ones and 5,000 random ones a format). Of the 5,000 it calculates 66 (.xls), 42 (.xlsb) and 140 (.ods)
   otherwise than we do, more than half of those in .ods because it does not accept them. Every function that Excel has is written into .ods under a name that
   both Excel and LibreOffice read (asked for 430 of them). An array that nobody has calculated has zeros in .ods: Excel drops it, or ends, without values.
-- A range that is pushed to the edge of the sheet is not settled: `FUZZ=1 SEED=3400374`, `src/sheets/edit/commands.fuzz.test.ts`. `UserSView` records come in another order in `pfs.xls`.
 - A shared document, 50 people writing: the slowest letters take 200 to 600 ms to the others, not 100.
+- Of 7,605 rewritten .xls files, 7,600 passed the record checker. Five still lack records that were absent in the
+  inputs as well (`checklist/xls.md`). Another 33 were refused. No crashes.
 
-- docx: whether a frame without `w:vAnchor` goes by the text (Microsoft's notes) or the margin (the binary format) is not settled.
 - Pages: pictures on covers and drawings on later pages are placed by estimate (`checklist/iwork.md`). Neither it nor Numbers and EPUB
   are in `tools/fuzz.ts` and `test/hostile` yet.
 
-- Word layout, the worst: `forcepoint-105.rtf` (23 pages for 2), `forcepoint-3.rtf`, `913180.rtf` (a FILENAME field), `0330-doc.doc` (autofit). Two changes wait on the branch
-  `open/word-page-bottom` for their measurement: drawings that hang into the bottom margin, and a page break on a full page (`0527-doc.doc` goes from 22 to 89).
-- Sheets, the worst: `kluwer.xls` (Korean font), `jp.xls`, `xls_cov_drawings.xlsb`, `xls_cov_features.xlsb`, `cell-justify-distributed.xls`, `0189-xlsx.xlsx`, `7_gradebook_xls.xls` (16 pages for 22). The letters of columns count for the height of rows in Excel: a first try helps one
-  workbook and harms seven, so it waits on the branch `open/sheets-column-letters`. Documents for paper that the printer of that Windows computer does not have (A3: `0334-xls.xls`) say nothing, nor do functions newer than Excel 2021 (`BYCOL_BYROW.xlsx`).
+- Word layout still differs in `forcepoint-3.rtf` (23.5), `tdf91687.doc` (62.7) and `forcepoint-105.rtf` (70.4, up from 13.9).
+  DejaVu Serif was present on the server and missing on the Office host. The first two files are sensitive to that difference.
+- Sheets still differ in `jp.xls` and `cell-justify-distributed.xls`. Column fonts,
+  including the XLS last-column marker, now contribute to row heights. `kluwer.xls` rose from 26.1 to 77.1 and prints
+  39 pages. The Office host had no A3 paper for `0334-xls.xls` and Excel 2021 lacks the functions in `BYCOL_BYROW.xlsx`.
+  On the meeting schedule printed at 10 %, the reference PDF text extractor drops parts of words visible on the page.
 
 - Lost between formats of sheets: in .ods pivot tables of other programs become plain cells (31 files), titles that repeat in print, filters with more than two values; LAMBDA in .xlsb, LET and LAMBDA in .xls;
   queries between .xlsx and .xlsb. All 1,284 single edits (seeds 3 to 6) open in Excel. Of the edited workbooks with the seeds 7005 to 7036 two were refused; the causes are corrected, but those two whole files were not opened again.
-- `isForSeveral` is only right once the category of a function is loaded.
 
 ## Not measured since the last change
 
-- Inserting a row above a million formulas (23 s before; formulas are moved in place now).
-- Typing on a slow processor or a phone, zooming, memory of canvases: nothing of the round "how it feels" has begun (`checklist/paint.md`).
+- Zooming and memory on a physical phone. Typing in long documents on a slowed processor is still above the target (`checklist/paint.md`).
 - The conversions that are not among the 28 pairs drawn on 2026-12-26, and those to odp and of sheets since their corrections (`checklist/converted.md`).
-- `test/media.browser.ts` in Firefox, on a quiet server.
-- The xls corpus by the strict rules (three quarters of it).
 
 ## Next, in this order
 

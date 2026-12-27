@@ -7,7 +7,7 @@ import type { Drawing } from '../../core/drawing/model.ts';
 import { invertMatrix, type Rect } from '../../core/paint/scene.ts';
 import { equal } from '../../core/equal.ts';
 import { caretAt, openingOf, type Line, type ParagraphLayout } from '../../core/text/layout.ts';
-import type { FrameProps } from '../model.ts';
+import type { Anchor, FrameProps } from '../model.ts';
 import { anchoredSize, followsText, needsLine, pageAround, placeAnchored, placeBeside, turnedSurroundings, type Positions, type Surroundings } from './anchors.ts';
 import { breakableAt, breaksBefore, breaksHere, firstLine, frameAround, isDivided, keepsWithNext, onlyMark, reachesUp, restIsEmpty, TOLERANCE } from './breaks.ts';
 import { withDrawingsOnPage } from './cell-drawings.ts';
@@ -340,10 +340,11 @@ class Flow {
   }
 
   // Whether a drawing that text goes around and that is placed by its paragraph would end below the text's room, if only in the margin
-  // of the page. Then the paragraph goes to the next page or column with it (word-floats.docx F20, word-floats2.docx G11, G12, G17).
+  // of the page. Then the paragraph goes to the next page or column with it (word-floats.docx F20, word-floats2.docx G11, G12, G17),
+  // but not before Word 2013 (asked of Word 2021 with 460 documents).
   #floatsHangOver(): boolean {
     const { floats } = this.#marks.at(-1)!, { height, isCell, breaks } = this.#room;
-    return !isCell && breaks === true && this.#floats.slice(floats).some(({ drawing, y, height: own }) =>
+    return !isCell && breaks === true && !this.#room.context.drawingsHangOver && this.#floats.slice(floats).some(({ drawing, y, height: own }) =>
       drawing !== undefined && drawing.anchor!.wrap !== 'none' && followsText(drawing.anchor!.y) && y + own > height + TOLERANCE);
   }
 
@@ -383,7 +384,9 @@ class Flow {
       if (placed === 'again') return 'again';
       if (placed) laid = this.#lines(format, text, offset, textTop, space);
       if (this.#occupied && (this.#lowest() > this.#room.height + TOLERANCE || (!offset && this.#floatsHangOver()))) { count = laid.first; break; }
-      const end = this.#room.isParted && !following && !format.automaticAfter ? this.#cellEnd(format.after, 0) : 0;
+      // In a split row Word keeps the space below the last paragraph on each page, even in the middle of a cell.
+      const end = this.#room.isParted && (!following || context.document.settings.textRules !== 'writer') && !format.automaticAfter
+        ? this.#cellEnd(format.after, 0) : 0;
       ({ count, stop } = this.#fit(index, format, laid, offset > opening, textTop, below + end));
       // Those of lines that do not go in go on with them. If none does, it may be because of those of the first (word-floats2.docx G12).
       const next = laid.layout.lines[Math.max(count, laid.first + 1)]?.start;
@@ -422,9 +425,10 @@ class Flow {
     return this.#room.context.addsSpacing ? after + before : Math.max(after, before);
   }
 
-  // The space above the lines from `offset` on. Where a paragraph begins with breaks its own is behind them.
+  // Where a paragraph begins with breaks its own space is behind them. A drawing anchored before a break
+  // makes the paragraph begin on the first page, even if the first word is on the next (0527-doc.doc).
   #gapAt(index: number, format: ParagraphFormat, offset: number, opening: number, line: () => Line): number {
-    if (!opening) return offset ? 0 : this.#gap(format, line);
+    if (!opening || format.floats.some((float) => float.offset < opening)) return offset ? 0 : this.#gap(format, line);
     if (!offset) {
       const gap = this.#gap(format, line);
       return gap - this.#ownSpace(gap);
@@ -494,20 +498,25 @@ class Flow {
     return { layout, first: 0, origin: 0 };
   }
 
-  // How many lines go in, up to which one, and what else ends them here. A line with nothing but a page break needs no
-  // room, nor does the mark of a section break right after a table: no page is made for them.
-  #fit(index: number, format: ParagraphFormat, { layout: { lines }, first, origin }: Lines, continued: boolean, textTop: number,
+  // How many lines go in, up to which one, and what else ends them here.
+  #fit(index: number, format: ParagraphFormat, { layout, first, origin }: Lines, continued: boolean, textTop: number,
     below: number): { count: number; stop?: Stop } {
-    const { notes, height, breaks, context } = this.#room, marks: number[] = [];
+    const { notes, height, breaks, context, obstacles, x, y, width } = this.#room, marks: number[] = [], { lines } = layout;
     let count = first;
     for (; count < lines.length; count++) {
       const line = lines[count]!, ended = count === lines.length - 1 ? below : 0, referred = notes ? this.#notesOn(index, format, line) : [];
-      const bottom = textTop + line.top - origin + line.height + ended - (referred.length ? 0 : this.#hangs(line, ended));
+      const top = textTop + line.top - origin, bottom = top + line.height + ended - (referred.length ? 0 : this.#hangs(line, ended));
       marks.push(notes?.count ?? 0);
-      const ending = breaks && breaksHere(line), afterTable = lines.length === 1 && this.#blocks.at(-1)?.type === 'table'
+      const ending = breaks === true && breaksHere(line), afterTable = lines.length === 1 && this.#blocks.at(-1)?.type === 'table'
         && format.props.section !== undefined;
-      const forced = count === first && (!this.#occupied || ((ending || afterTable) && onlyMark(line)));
+      // A break alone needs no room, but with the mark of its paragraph it does (asked of Word 2021 with 288 documents).
+      const isAlone = afterTable || (ending && !restIsEmpty(layout, count + 1, context.breakTakesMark));
+      const forced = count === first && (!this.#occupied || (isAlone && onlyMark(line)));
       if (bottom > height + TOLERANCE && !forced) break;
+      // Until Word 2010 the space below must fit too if something the text goes around reaches between
+      // the last line and the bottom of the page, even when anchored earlier (testWORD_numbered_list.doc).
+      if (!forced && breaks && context.drawingsHangOver && count === lines.length - 1 && bottom + format.after > height + TOLERANCE
+        && obstacles.near(x, width, y + top, height - top)) break;
       if (notes && !notes.take(referred, bottom, forced, count < 2 && index > this.#from.block && this.#keepsWithNext(index - 1))) break;
       if (ending) return { count: count + 1, stop: line.ends as Stop };
     }
@@ -544,7 +553,10 @@ class Flow {
       const surroundings = seen ? turnedSurroundings(inText, seen) : inText;
       // Without pages there is other text beside it than its document was made for, which it would cover.
       const covers = facts.endless === true && anchor.wrap === 'none' && !anchor.behind && !isHollow(drawing.drawing);
-      const box = placeAnchored(anchor, anchoredSize(anchor, own, surroundings), surroundings, context.countsMargins ? drawing.margin : overhangOf(drawing));
+      // In a cell a wrapped drawing must reach its requested position for #lowest to tell if the paragraph fits.
+      const mayLeave = context.drawingsLeavePaper && (this.#room.isCell ? anchor.wrap !== 'none' && !context.drawingsHangOver : anchor.wrap === 'none');
+      const found = placeAnchored(anchor, anchoredSize(anchor, own, surroundings), surroundings, context.countsMargins ? drawing.margin : overhangOf(drawing), mayLeave);
+      const box = turn ? found : this.#movedUp(found, anchor, () => this.#textAt(lines, at, textTop));
       return { offset: at, drawing, covers, box: back ? turnedRect(back, box) : box,
         ...(covers && { line: this.#textAt(lines, at, textTop) }) };
     });
@@ -563,6 +575,14 @@ class Flow {
       around = true;
     }
     return around;
+  }
+
+  // It is not that far down if there is room for it between the line of its anchor and the end of the text.
+  #movedUp(box: Rect, anchor: Anchor, line: () => Rect): Rect {
+    const { y, height, isCell, breaks, context } = this.#room, end = y + height - box.height;
+    if (!context.drawingsMoveUp || isCell || !breaks || anchor.wrap === 'none' || !followsText(anchor.y) || box.y <= end) return box;
+    const { y: top, height: own } = line();
+    return top + own <= end + TOLERANCE ? { ...box, y: end } : box;
   }
 
   // Keeps text away from something. The text above it on the page may have to move too: then all begins again, with
@@ -620,13 +640,23 @@ class Flow {
       layStory({ context, facts, x: 0, y: 0, width: roomWidth, height: Infinity, spaceAbove: true, framed: true, ...(vertical && { vertical }) }, this.#story,
       { block: index }, index + count);
     // Along the lines, which where they run down or up are as long as it is high.
-    const long = turn ? surroundings.margin.height : width, wide = (turn ? wanted?.points : frame.width) ?? Math.min(long, widest(inside(long).fragment));
+    // A Word frame with no width fits one paragraph, but fills the column when several share it.
+    const long = turn ? surroundings.margin.height : width;
+    const fitText = count === 1 || turn || frame.dropCap || facts.endless || context.document.settings.textRules === 'writer';
+    const wide = (turn ? wanted?.points : frame.width) ?? (fitText ? Math.min(long, widest(inside(long).fragment)) : long);
     const along = this.#room.enough && !turn ? Math.min(wide, width) : wide, { fragment } = inside(along + 0.01);
     const own = turn ? frame.width ?? fragment.height : along, height = turn ? along : wanted?.rule === 'exactly' ? wanted.points : Math.max(fragment.height, wanted?.points ?? 0);
     const marginX = frame.marginX ?? 0, marginY = frame.marginY ?? 0;
     const positions: Positions = frame.dropCap === 'margin' ? { x: { relativeTo: 'column', offset: -own - marginX } }
       : frame.dropCap ? {} : frame;
-    const wants = placeBeside(positions, { width: own, height }, surroundings, { left: marginX, right: marginX }), box = facts.endless && !frame.dropCap ? this.#room.obstacles.clearOfEarlier(wants) : wants;
+    let box = placeBeside(positions, { width: own, height }, surroundings, { left: marginX, right: marginX });
+    if (facts.endless && !frame.dropCap) box = this.#room.obstacles.clearOfEarlier(box);
+    else if (!frame.dropCap) {
+      const around = grown(box, { left: marginX, right: marginX, top: marginY, bottom: marginY });
+      const across = frame.x?.relativeTo === 'page' ? surroundings.page : frame.x?.relativeTo === 'margin' ? surroundings.margin : surroundings.column;
+      const clear = this.#room.obstacles.besideOthers(around, format.props, across, frame.x?.align === 'right', !frame.suppressOverlap);
+      box = { ...box, x: clear.x + marginX, y: clear.y + marginY };
+    }
     this.#float({ ...box, block: index - this.#from.block, offset: 0, z: 0, ...(turn ? { turn, content: fragment } : { content: { ...fragment, height } }) });
     for (let i = 0; i < count; i++) {
       if (i) this.#marks.push(this.#marks.at(-1)!);
@@ -639,6 +669,7 @@ class Flow {
     const kept = frame.dropCap ? { ...box, width: own + marginX, height: Math.max(height - DROP_CAP_SLACK, 1) }
       : grown(box, { top: marginY, right: marginX + over, bottom: marginY, left: marginX + over });
     return this.#avoid({ owner: format.props, box: kept, wrap: frame.wrap === 'notBeside' ? 'topAndBottom' : 'square',
+      ...(frame.suppressOverlap && { keepsFramesOff: true }),
       ...(!frame.dropCap && { leastBeside: context.leastBesideFrames }) }) ?? count;
   }
 

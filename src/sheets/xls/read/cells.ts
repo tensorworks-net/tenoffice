@@ -2,7 +2,7 @@
 // lie there, without a reader for each record.
 import { isEmpty } from '../../../core/text/text.ts';
 import { internFormat } from '../../format.ts';
-import type { GridBuilder } from '../../grid.ts';
+import { type GridBuilder, MAX_COLUMNS } from '../../grid.ts';
 import type { Cell, CellFormat, CellValue, ColumnInfo, DataTable, RowInfo } from '../../model.ts';
 import { cellName, rangeName } from '../../refs.ts';
 import { Reader } from '../../../core/ole/biff/bytes.ts';
@@ -305,7 +305,9 @@ export class CellReader {
 
   #column({ view, at, end }: Records): void {
     if (end - at < 10) return;
-    const first = view.getUint16(at, true), last = Math.min(view.getUint16(at + 2, true), 255);
+    // Col256U: 256 includes the default for columns beyond IV, also after deleting a column.
+    const first = view.getUint16(at, true), through = view.getUint16(at + 2, true);
+    const last = through === 256 ? MAX_COLUMNS - 1 : Math.min(through, 255);
     const flags = view.getUint16(at + 8, true), format = this.#formatOf(view.getUint16(at + 6, true));
     const info: ColumnInfo = {
       ...widthInfo(view.getUint16(at + 4, true), (flags & 2) !== 0), ...(flags & 1 && { hidden: true }),

@@ -14,6 +14,9 @@ import type { Word } from './words.ts';
 export const MOST_PAGES = 200;             // it has the text of no more
 // Against whom: said to the processes that do the work, too. Absent: LibreOffice.
 export const against = (): 'word' | 'office' | undefined => (['word', 'office'] as const).find((name) => name === process.env.AGAINST);
+// Fields in a header can show the input filename. Office opened the files named by tools/office/samples.ts.
+export const referenceName = (sha256: string | undefined, format: string): string =>
+  `${against() === 'office' && sha256 ? sha256 : 'doc'}.${format}`;
 // `among`: where such renderings are, if they are not those of the corpus.
 const usual = (): string => join(LAB, against() ? `reference-${against()}` : 'reference');
 export const referenceOf = (sha256: string, among = usual()): string => join(among, sha256);

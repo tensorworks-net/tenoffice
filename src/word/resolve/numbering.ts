@@ -3,6 +3,7 @@
 import { entryOf } from '../../core/entries.ts';
 import { isMarker } from '../../core/text/edit/markers.ts';
 import { isParagraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
+import { gridCells } from '../layout/grid.ts';
 import { sectionOf, type ListDefinition, type ListLevel, type Table, type TableRow, type WordDocument } from '../model.ts';
 import { formatNumber } from './number-format.ts';
 import { AutoNumbers, numberFields, placeOf, type NumberField, type Place } from './number-fields.ts';
@@ -127,7 +128,10 @@ export class LabelCounter {
         if (label) (paragraphs ??= new Map()).set(index, label);
         if (inside) (fields ??= new Map()).set(index, inside);
       } else if (block.type === 'table') {
-        const cells = (block as Table).rows.map((row) => row.cells.map((cell) => {
+        const table = block as Table;
+        const cells = table.rows.map((row, r) => row.cells.map((cell, c) => {
+          // Only the top cell of a vertical merge counts. An orphan continuation is still visible.
+          if (cell.props.merge === 'continue' && !gridCells(table)[r]![c]!.rows) return undefined;
           const labels = this.number(cell.content);
           return labels === NONE ? undefined : labels;
         }));

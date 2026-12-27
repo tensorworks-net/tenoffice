@@ -1,5 +1,6 @@
 // The shapes of a slide, a master or a page of notes, with their text, their links and what they show.
 import type { ArtHost, ArtProps, ArtShape } from '../../core/ole/art/index.ts';
+import { SHADE_CENTER, SHADE_SHAPE, SHADE_TITLE } from '../../core/ole/art/fill.ts';
 import type { Warning } from '../../core/document/document.ts';
 import { ArtPictures, openMetro, readBackground as readBackgroundShape, readDrawings, readLook, readShapes, type ArtDrawing } from '../../core/ole/art/index.ts';
 import { fitChart, readChartObject } from '../../core/ole/chart/object.ts';
@@ -113,7 +114,16 @@ function readPageBackground(shape: ArtShape, host: ArtHost): Background | undefi
   const read = known ? readBackground(known.root, known.context) : undefined;
   if (read) return read;
   const { fill } = readLook(shape, host);
-  return fill && fill.type !== 'none' ? { fill } : undefined;
+  if (!fill || fill.type === 'none') return undefined;
+  if (fill.type !== 'gradient' || !followsTitle(shape.props)) return { fill };
+  return { fill: shape.props.fillType === SHADE_TITLE ? { ...fill, path: 'rect' } : fill, followsTitle: true };
+}
+
+// PowerPoint 2021 also reads a gradient exactly from the middle of a slide as one from its title.
+// A point even one fixed-point unit away stays where it is. DrawingML beside the records takes precedence.
+export function followsTitle({ fillType, fillToLeft, fillToTop, fillToRight, fillToBottom }: ArtProps): boolean {
+  return fillType === SHADE_TITLE || ((fillType === SHADE_CENTER || fillType === SHADE_SHAPE) &&
+    fillToLeft === 0.5 && fillToTop === 0.5 && fillToRight === 0.5 && fillToBottom === 0.5);
 }
 
 function omit<T extends object, K extends keyof T>(value: T, ...names: readonly K[]): Omit<T, K> {

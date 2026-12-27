@@ -38,6 +38,26 @@ describe('what a document says about its fonts', () => {
       .toEqual(['Carlito', 'Carlito', 'Carlito', 'Gelasio', 'Liberation Serif', all.resolve('Verdana')]);
     expect(fontsFor({ media: {}, slides: [] }, all).resolve('Nobody')).toBe('Carlito');
   });
+  test('PowerPoint takes Calibri for missing Bitstream Vera in a theme and Cambria for a Roman face outside it', () => {
+    const here = fileFonts(['DejaVu Sans', 'DejaVu Serif', 'Carlito', 'Caladea'].flatMap((family) => readFonts(tinyFont({ family }))));
+    const sans = 'Bitstream Vera Sans', serif = 'Bitstream Vera Serif', said = documentWith({ [sans]: { family: 'roman' }, [serif]: { family: 'roman' } });
+    const slides = { ...said, slides: [] }, themed = { ...slides, themes: { main: { major: { latin: sans }, minor: { latin: sans } } } };
+    const own = fontsFor(themed, here);
+    expect([sans, serif].map(own.resolve.bind(own))).toEqual(['Carlito', 'Caladea']);
+    expect(own.width('Hello', at(sans))).toBe(here.width('Hello', at('Calibri')));
+    expect(fontsFor(slides, here).resolve(sans)).toBe('Caladea'); // changing the theme without changing the font table
+    expect(fontsFor(said, here).resolve(sans)).toBe('DejaVu Sans');
+    expect(fontsFor({ media: {}, slides: [] }, here).resolve(sans)).toBe('Carlito');
+    expect(fontsFor(themed, fileFonts(readFonts(tinyFont({ family: sans })))).resolve(sans)).toBe(sans);
+  });
+  test('PowerPoint 2021 uses Microsoft YaHei for missing LiSu, keeping SimSun when explicitly requested', () => {
+    const here = fileFonts(['Noto Serif CJK SC', 'Noto Sans CJK SC'].flatMap((family) => readFonts(tinyFont({ family }))));
+    const said = documentWith({ 隶书: { charset: '86', family: 'modern', pitch: 'fixed' }, 宋体: { charset: '86' } });
+    const own = fontsFor({ ...said, slides: [] }, here);
+    expect(['隶书', 'LiSu', '宋体'].map(own.resolve.bind(own))).toEqual(['Noto Sans CJK SC', 'Noto Sans CJK SC', 'Noto Serif CJK SC']);
+    expect(own.metrics(at('隶书')).ascent).toBe(here.metrics(at('Microsoft YaHei')).ascent);
+    expect(fontsFor(said, here).resolve('隶书')).toBe('Noto Serif CJK SC');
+  });
   test('in a document of Word Cambria for a roman one that nobody knows and Calibri for others, but first what the file itself names', () => { // asked of Word 2021
     const here = fileFonts(['Caladea', 'Carlito', 'Selawik', 'Liberation Sans', 'Liberation Serif', 'Liberation Mono', 'DejaVu Sans'].flatMap((family, i) => readFonts(tinyFont({ family, wider: 10 * i }))));
     const said = { ...documentWith({ Nobody: { family: 'roman' }, Typed: { family: 'modern', pitch: 'fixed' }, Slim: { panose: '02020603050405020304' }, 'Gill Sans': { alternative: 'Segoe UI', family: 'swiss' },

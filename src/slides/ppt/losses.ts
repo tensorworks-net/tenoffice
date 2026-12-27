@@ -2,15 +2,22 @@
 import type { Drawing } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { Presentation, Slide, Transition } from '../model.ts';
-import { isKnownTransition } from './transition.ts';
+import { FIRST_NUMBER_WARNING, firstNumber } from '../limits.ts';
+import { advanceTime, allowedWheel, isKnownTransition } from './transition.ts';
 
 const drawings = (list: readonly Drawing[]): Drawing[] => list.flatMap((drawing) => [drawing, ...(drawing.type === 'group' ? drawings(drawing.children) : [])]);
 const isNewer = (transition: Transition | undefined): boolean => transition !== undefined && !isKnownTransition(transition);
 
 const LOSSES: readonly (readonly [message: string, has: (presentation: Presentation, all: readonly Drawing[]) => boolean])[] = [
   ['The sections of the presentation are left out', ({ sections = [] }) => sections.length > 0],
+  [FIRST_NUMBER_WARNING, ({ firstSlideNumber = 1 }) => firstNumber(firstSlideNumber) !== firstSlideNumber],
+  ['The kiosk restart delay becomes five minutes', ({ show }) => show?.type === 'kiosk' && show.restartAfter !== undefined && show.restartAfter !== 0 && show.restartAfter !== 300],
+  ['Slide ranges are limited to 1 through 32767', ({ show }) => !!show?.slides && 'from' in show.slides && [show.slides.from, show.slides.to].some((i) => i < 1 || i > 32767)],
   ['The guides of masters and layouts are left out', ({ masters, layouts }) => [...Object.values(masters), ...Object.values(layouts)].some(({ guides }) => guides?.length)],
   ['Transitions that are newer than the format become fades', ({ slides }) => slides.some(({ transition }) => isNewer(transition))],
+  ['Wheel transitions with unsupported numbers of spokes get four', ({ slides }) => slides.some(({ transition }) => transition && !allowedWheel(transition))],
+  ['Slide advance times are limited to 0 through 2147483647 milliseconds', ({ slides }) => slides.some(({ transition }) =>
+    transition?.after !== undefined && advanceTime(transition.after) !== Math.round(transition.after * 1000))],
   ['Slides that do not show the animations of their master will show them', ({ slides, masters, layouts }) =>
     slides.some(({ showMasterAnimations, layout }) => showMasterAnimations === false && entryOf(masters, entryOf(layouts, layout)?.master ?? '')?.timing !== undefined)],
   ['Transitions are slow, medium or fast: other durations are left out', ({ slides }) => slides.some(({ transition }) => transition?.duration !== undefined)],

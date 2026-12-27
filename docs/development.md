@@ -23,6 +23,8 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   All 47,579 are on server1, server2 has those up to 500 KB, which are 94 % of them. For a sample take
   `./dev small node test/<name>.corpus.ts --every 20`, which goes where fewer are waiting; for the largest files, or for
   all of them, `./dev long`, which is always server1.
+- **Before a release**, run `./dev node test/interop.corpus.ts --strict --schemas` on server1. The [historical compatibility suite](interop.md)
+  checks LibreOffice and OpenOffice examples and records the source of each test. It runs separately from Vitest.
 - **What is lost** (`test/losses.corpus.ts`): `docx,xlsx,pptx,odt` for what files no longer hold after opening and saving, parts and
   XML, and words; `docx --as odt` for what a document no longer says in another format, and whether `onWarning` said so.
   `./dev small node test/losses.corpus.ts docx --sample 300`.
@@ -58,7 +60,9 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   Excel lays sheets out on the papers that its printer has. The one used here had no A4, so `tools/compare/ours.ts` (`onItsPapers`) does with our pages what Excel
   did with its own; with another printer that must be asked again.
 - `tools/office/lines.ts` makes workbooks in all fonts, `tools/office/rows.ps1` lets Excel measure and print them, and `lines.ts read` turns that into the tables of
-  `src/sheets/layout/excel-lines.ts`.
+  `src/sheets/layout/excel-lines.ts`. On Windows, `tools/office/letters.ps1 -CheckWrap` checks line breaks at 100% display scaling.
+  `tools/office/sheets.ps1` checks repeated subtotals under a filter and which formatted rows extend the print area.
+  Both use a new, unsaved workbook. The print check needs a default printer.
 - **What Excel calculates**: `test/office/formulas.json` has formulas with Excel's answers, and `test/formulas-excel.test.ts` holds us to them. For new
   ones: `test/formulas-random.corpus.ts --ask <dir>` writes workbooks, `tools/office/calculate.ps1` has Excel calculate them, `--answers <dir>`
   (same `--each`, with `--errors`) compares, `--record` keeps what agrees. Count with a seed that nobody has corrected anything by. `calculate.ps1`

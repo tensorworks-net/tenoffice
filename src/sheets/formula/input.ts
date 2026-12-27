@@ -67,7 +67,7 @@ function readFraction(text: string): NumberInput | undefined {
   return { value: parts[1] === '-' ? -value : value, format: parts[4]!.length > 1 ? '# ??/??' : '# ?/?' };
 }
 
-const TIME = /(?:^|\s)(\d{1,4})(?::(\d{1,2}))?(?::(\d{1,2})(?:\.(\d*))?)?(?: +([ap]m?))?$/i;
+const TIME = /(?:^|\s)(\d{1,4})(?::(\d{1,4}))?(?::(\d{1,4})(?:\.(\d*))?)?(?: +([ap]m?))?$/i;
 
 function readDateTime(text: string, date1904: boolean): NumberInput | undefined {
   const time = text.match(TIME);
@@ -85,11 +85,14 @@ function readDateTime(text: string, date1904: boolean): NumberInput | undefined 
 
 function readTime([, hours, minutes = '0', seconds = '0', fraction = '', half]: RegExpMatchArray): number | undefined {
   let hour = Number(hours);
+  // Excel allows one elapsed field (e.g. 0:240 or 1:02:90), except on a 12-hour clock.
+  if ([hours!, minutes, seconds].some((part) => part.length > 2 && Number(part) < 100)) return undefined;
+  const elapsed = Number(hour >= 24) + Number(Number(minutes) >= 60) + Number(Number(seconds) >= 60);
+  if (elapsed > (half ? 0 : 1)) return undefined;
   if (half) {
-    if (hour > 12 || hour === 0 && !half) return undefined;
+    if (hour > 12) return undefined;
     hour = (hour % 12) + (/^p/i.test(half) ? 12 : 0);
   }
-  if (Number(minutes) > 59 || Number(seconds) > 60) return undefined;
   return (hour * 3600 + Number(minutes) * 60 + Number(`${seconds}.${fraction || 0}`)) / 86_400;
 }
 

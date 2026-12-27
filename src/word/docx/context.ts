@@ -4,7 +4,7 @@ import { resolveColor, toHex, type Color } from '../../core/color.ts';
 import { keepXml, MediaReader, MediaWriter, type ReadContext as DrawingReader, type WriteContext as DrawingWriter } from '../../core/drawing/ooxml/context.ts';
 import { ShapeNumbers } from '../../core/drawing/ooxml/ids.ts';
 import type { DocumentProperties, ReadOptions } from '../../core/document/document.ts';
-import { Keeper, restore } from '../../core/document/kept.ts';
+import { documentKeeper, type Keeper, MAIN_TARGET, restore } from '../../core/document/kept.ts';
 import { maxOf } from '../../core/lists.ts';
 import { isOffice } from '../../core/package/namespaces.ts';
 import type { Package } from '../../core/package/opc.ts';
@@ -14,6 +14,7 @@ import type { WordDocument } from '../model.ts';
 import { styleSheet } from '../resolve/styles.ts';
 import { Stores } from './bindings.ts';
 import { NONE } from './flow.ts';
+import { isFixedPart } from './parts.ts';
 import { spacesBelow, StyleSpaces, type Spaces, type SpacesBelow } from './spacing.ts';
 import { integer } from './values.ts';
 
@@ -53,7 +54,8 @@ export function readContext(file: Package, source: string, read: ReadonlySet<str
     if (!same) byProps.set(key, props);
     return (same ?? props) as P;
   };
-  const media = new MediaReader(file), keeper = new Keeper(file, (part) => read.has(part.toLowerCase()) || Object.values(media.media).some(({ name }) => name === part));
+  const media = new MediaReader(file), keeper = documentKeeper(file, source,
+    (part) => read.has(part.toLowerCase()) || Object.values(media.media).some(({ name }) => name === part));
   return {
     package: file,
     source,
@@ -82,8 +84,7 @@ export function readContext(file: Package, source: string, read: ReadonlySet<str
   };
 }
 
-// `kept`: the parts that are put back as they were.
-export function writeContext(file: Package, source: string, document: WordDocument, kept: ReadonlySet<string>, drawings: Pick<DrawingWriter, 'charts' | 'diagram'>): WriteContext {
+export function writeContext(file: Package, source: string, document: WordDocument, keptAt: WriteContext['place'], drawings: Pick<DrawingWriter, 'charts' | 'diagram'>): WriteContext {
   const media = new MediaWriter(file, document.media, '/word');
   const colors = { theme: document.theme.colors, ...(document.settings.colorMap && { map: document.settings.colorMap }) };
   const { type, linePitch } = document.section.grid ?? {};
@@ -94,7 +95,7 @@ export function writeContext(file: Package, source: string, document: WordDocume
     source,
     media,
     ...drawings,
-    place: (part) => (part === source || kept.has(part) ? part : media.place(part)),
+    place: (part) => keptAt(part) ?? (part === source || part === MAIN_TARGET ? source : media.place(part)),
     rgb: (color) => toHex(resolveColor(color, colors)),
     nextId: () => ++id,
     stories: new Map(),
@@ -150,9 +151,10 @@ export function relateStory(type: 'header' | 'footer', id: string | undefined, c
   const key = `${type}:${id}`;
   let part = context.stories.get(key);
   if (part === undefined) {
-    const used = new Set(context.stories.values());
+    // A part from a subfolder can have the same name as the document or a part still to be written.
+    const used = new Set([...context.stories.values()].map((name) => name.toLowerCase()));
     part = /^[\w-]+$/.test(id) ? `/word/${id}.xml` : `/word/${type}1.xml`;
-    for (let i = 1; used.has(part) || context.package.has(part); i++) part = `/word/${type}${i}.xml`;
+    for (let i = 1; isFixedPart(part) || used.has(part.toLowerCase()) || context.package.has(part); i++) part = `/word/${type}${i}.xml`;
     context.stories.set(key, part);
   }
   return context.package.relate(context.source, type, part);

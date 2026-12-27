@@ -63,6 +63,23 @@ function inForce(element: XmlElement, name: string): XmlElement[] {
   return [...elements(child(element, 'mc:Fallback') ?? child(element, 'mc:Choice'), name)];
 }
 
+// Excel puts the Japanese era tag in formatCode16. Its older formatCode
+// has only [$], which cannot distinguish the era or show 元 in year one.
+function formatCode(element: XmlElement | undefined): string | undefined {
+  const extended = attribute(element, 'x16r2:formatCode16');
+  return extended && /\[\$-ja-JP-x-gannen\]/i.test(extended) ? extended : attribute(element, 'formatCode');
+}
+
+// The stylesheet declares the extension once. An inline x14:dxf is in the worksheet instead.
+function numberFormat(numFmtId: number, code: string, inline = false): XmlElement {
+  const extended = escapeInline(code), legacy = extended.replace(/\[\$-ja-JP-x-gannen\]/gi, '[$]');
+  return xml('x:numFmt', {
+    numFmtId, formatCode: legacy,
+    'mc:Ignorable': inline && legacy !== extended ? 'x16r2' : undefined,
+    'x16r2:formatCode16': legacy !== extended ? extended : undefined,
+  });
+}
+
 // `hasBox` says which formats have a box to tick.
 export function readStyles(
   root: XmlElement | undefined,
@@ -70,8 +87,10 @@ export function readStyles(
 ): StyleSheet {
   const all = (list: string, name: string): XmlElement[] => [...elements(child(root, list))].flatMap((element) => inForce(element, name));
   const codes = new Map<number, string>();
-  for (const { attributes } of all('x:numFmts', 'x:numFmt'))
-    if (attributes['formatCode'] !== undefined) codes.set(Number(attributes['numFmtId']), unescape(attributes['formatCode']));
+  for (const format of all('x:numFmts', 'x:numFmt')) {
+    const code = formatCode(format);
+    if (code !== undefined) codes.set(Number(attribute(format, 'numFmtId')), unescape(code));
+  }
   // The one object for all that are the same, from the start: thousands of formats have them.
   const fonts = all('x:fonts', 'x:font').map((element) => internFormat({ font: readFont(element) }).font!),
     fills = all('x:fills', 'x:fill').map((element) => internFormat(defined({ fill: readFill(element) }) as CellFormat).fill);
@@ -184,7 +203,7 @@ function appliesOf(look: XmlElement): { applies?: Part[] } {
 // What a condition, a table style or a filter changes.
 export function readDifferential(dxf: XmlElement): CellFormat {
   const font = child(dxf, 'x:font'),
-    code = attribute(child(dxf, 'x:numFmt'), 'formatCode'),
+    code = formatCode(child(dxf, 'x:numFmt')),
     align = child(dxf, 'x:alignment'),
     borders = child(dxf, 'x:border');
   return internFormat(
@@ -209,7 +228,7 @@ export function writeDifferential(
   return xml(
     name, null,
     font && writeFont(font),
-    code !== undefined && xml('x:numFmt', { numFmtId: idOf(code), formatCode: escapeInline(code) }),
+    code !== undefined && numberFormat(idOf(code), code, name === 'x14:dxf'),
     fill && writeFill(fill, true),
     align && writeAlign(align, true),
     borders && writeBorders(borders, true),
@@ -362,14 +381,13 @@ export class StyleWriter {
       this.boxes.add('differential');
       return { ...element, children: [...element.children, markBox('differential')] };
     });
+    const formats = [...this.#codes].map(([code, numFmtId]) => numberFormat(numFmtId, code));
+    const extended = formats.some((format) => attribute(format, 'x16r2:formatCode16') !== undefined);
     return mergeExtra(
       sorted(
         xml(
-          'x:styleSheet', null,
-          list(
-            'x:numFmts',
-            [...this.#codes].map(([code, numFmtId]) => xml('x:numFmt', { numFmtId, formatCode: escapeInline(code) })),
-          ),
+          'x:styleSheet', extended ? { 'mc:Ignorable': 'x16r2' } : null,
+          list('x:numFmts', formats),
           list(
             'x:fonts',
             this.#fonts.list.map((font) => writeFont(font)),

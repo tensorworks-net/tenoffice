@@ -23,6 +23,7 @@ import { follow, iterate, type Steps } from './circles.ts';
 import { compile, type Context } from './compile.ts';
 import { Directory } from './directory.ts';
 import { eachCell, Formulas } from './formulas.ts';
+import { inputsOf } from './functions/index.ts';
 import { eachUser, type Formula, Needs, precedentsOf } from './graph.ts';
 import { type CellAddress, LastResults, type Moves, textOf } from './moves.ts';
 import { crossing } from './operators.ts';
@@ -275,6 +276,8 @@ export class Calculation implements Book, Context, WhatIfHost {
   sheetIndex(name: string): number | undefined {
     return this.directory.sheetIndex(name);
   }
+  // Spill detection needs the signature without queuing the implementation for calculation.
+  readonly functionInputs: typeof inputsOf = inputsOf;
   findFunction(name: string): Definition | undefined {
     return this.#programs.find(name);
   }

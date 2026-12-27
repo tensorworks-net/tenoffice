@@ -157,6 +157,44 @@ test('a frame, and the text beside it', () => {
   expect(places(paragraph('fr', { frame }), paragraph('one two three four'))).toEqual([['10,10 one two three', '10,20 four', '80,10 fr']]);
 });
 
+test('automatic frame width fits one paragraph but spans the column for several', () => { // 0412-docx.docx
+  const frame = { x: { relativeTo: 'margin', align: 'right' } } as const;
+  const widths = (count: number) => lay(wordDocument(Array.from({ length: count }, () => paragraph('one', { frame })))).pages[0]!
+    .bands[0]!.columns[0]!.floats.map(({ width }) => width);
+  expect(widths(1)).toEqual([15]);
+  expect(widths(2)).toEqual([100]);
+});
+
+test('frames that may not overlap go beside or below', () => { // forcepoint-105.rtf
+  const at = (width: number, suppressOverlap = true, second = suppressOverlap) => {
+    const frame = { width, x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'page', offset: 10 }, marginX: 3 } as const;
+    const page = lay(wordDocument([paragraph('one', { frame, suppressOverlap }), paragraph('a'), paragraph('two', { frame, suppressOverlap: second }), paragraph('b')])).pages[0]!;
+    return page.bands[0]!.columns[0]!.floats.map(({ x, y, width }) => [x, y, width]);
+  };
+  expect(at(100)).toEqual([[0, 0, 100], [0, 10, 100]]);
+  expect(at(30)).toEqual([[0, 0, 30], [36, 0, 30]]);
+  expect(at(30, false, true)).toEqual(at(30, true, false));
+  expect(at(30, false)).toEqual([[0, 0, 30], [0, 0, 30]]);
+});
+
+test('changing whether a frame can overlap starts another one', () => {
+  const frame = { width: 90, x: { relativeTo: 'margin', align: 'center' } } as const;
+  const count = (suppressOverlap: boolean) => lay(wordDocument([paragraph('one', { frame, suppressOverlap: true }), paragraph('two', { frame, suppressOverlap })]))
+    .pages[0]!.bands[0]!.columns[0]!.floats.length;
+  expect([count(true), count(false)]).toEqual([1, 2]);
+});
+
+test('a frame beside another may enter the page margin only when positioned on the page', () => {
+  const at = (relativeTo: 'page' | 'margin') => {
+    const frame = { x: { relativeTo, align: 'center' }, y: { relativeTo: 'page', offset: 10 } } as const;
+    const page = lay(wordDocument([paragraph('one', { frame: { ...frame, width: 100 }, suppressOverlap: true }), paragraph('a'),
+      paragraph('x', { frame: { ...frame, width: 6 }, suppressOverlap: true }), paragraph('b')])).pages[0]!;
+    return page.bands[0]!.columns[0]!.floats.map(({ x, y }) => [x, y]);
+  };
+  expect(at('page')).toEqual([[0, 0], [100, 0]]);
+  expect(at('margin')).toEqual([[0, 0], [47, 10]]);
+});
+
 test('beside a frame text wants an inch until Word 2010, and since then no more than elsewhere', () => { // measured: 71 is too little in the modes 11, 12 and 14, 73 enough
   const beside = (gap: number, mode: string) => bodiesOf(lay(wordDocument([paragraph('fr', { frame: { width: 100 - gap, x: { relativeTo: 'column', offset: 0 }, wrap: 'around' } }), paragraph('one')],
     { settings: { compatibility: { compatibilityMode: mode } } })))[0]![0];
@@ -213,6 +251,18 @@ test('a cell reaches as far down as what its text goes around', () => {
 test('a row goes to the next page if what floats in it does not fit', () => {
   const row = inCell(paragraph([embedded(drawing(20, 35, {})), run('x')]));
   expect(places(...Array.from({ length: 8 }, () => paragraph('l')), row).map((page) => page.length)).toEqual([8, 1]);
+});
+
+test('since Word 2013 a wrapped drawing in a cell takes its paragraph with it over the page', () => { // tdf172156.docx
+  const pages = (compatibilityMode: string, height: number) => {
+    const cell = inCell(paragraph('before'), paragraph([embedded(drawing(20, height, { y: AT('paragraph', 5) })), run('anchor')]),
+      paragraph('a'), paragraph('b'), paragraph('c'));
+    const blocks = [...Array.from({ length: 6 }, () => paragraph('above')), cell];
+    return bodiesOf(lay(wordDocument(blocks, { settings: { compatibility: { compatibilityMode } } }))).map((page) => page.length);
+  };
+  expect(pages('15', 25)).toEqual([10, 1]);
+  expect(pages('15', 26)).toEqual([7, 4]);
+  expect(pages('14', 26)).toEqual([10, 1]);
 });
 
 test.each<[string, Partial<Anchor>, [number, number]]>([
@@ -321,6 +371,12 @@ test('what floats from the end of a paragraph after a page break goes to the nex
   expect(layout.pages.map(({ bands }) => bands[0]!.columns[0]!.floats.length)).toEqual([0, 1]);
 });
 
+test('a drawing anchored before a page break keeps the space above the paragraph with it', () => { // 0527-doc.doc
+  const shape = embedded(drawing(10, 10, { wrap: 'none' })), split = run('\f'), text = run('next');
+  const next = (before: boolean) => places(paragraph('first'), paragraph(before ? [shape, split, text] : [split, shape, text], { spaceBefore: 14 }))[1];
+  expect([next(true), next(false)]).toEqual([['10,10 next'], ['10,24 next']]);
+});
+
 test('in a cell, what floats from a paragraph is beside that, not at the top', () => {
   const cell = richText([paragraph('a'), paragraph([embedded(drawing(20, 10, {})), run('b')])]);
   const table = { type: 'table', block: true, columns: [100], props: { layout: 'fixed', cellMargins: { start: 0, end: 0 } },
@@ -339,6 +395,27 @@ test('a paragraph goes to the next page with a drawing that would hang into the 
     bodiesOf(lay(wordDocument([...above, paragraph([embedded(drawing(20, height, anchor)), run('x')])]))).map((page) => page.length);
   expect([texts(20), texts(21), texts(200)]).toEqual([[9], [8, 1], [8, 1]]);
   expect([texts(21, { wrap: 'none' }), texts(21, { y: AT('page', 90) })]).toEqual([[9], [9]]); // over the text, and placed on the page
+});
+
+test('a drawing may hang into the margin before Word 2013, and is moved up to the end of the text since then', () => {
+  const above = Array.from({ length: 7 }, (_, i) => paragraph(`${i}`)), place = (mode: string, height: number, anchor: Partial<Anchor>) =>
+    lay(wordDocument([...above, paragraph([embedded(drawing(20, height, anchor)), run('x')])], { settings: { compatibility: { compatibilityMode: mode } } })).pages
+      .flatMap(({ bands }, page) => bands[0]!.columns[0]!.floats.map(({ y }) => `${page}: ${y + 10}`)).join();
+  const low = { y: AT('paragraph', 15) };
+  expect([place('14', 20, low), place('15', 20, low)]).toEqual(['0: 95', '0: 90']); // the text is from 10 to 110, the paragraph at 80
+  expect([place('14', 25, low), place('15', 25, low)]).toEqual(['0: 95', '1: 25']);
+  expect([place('14', 60, low), place('14', 60, { ...low, wrap: 'none' })]).toEqual(['0: 60', '0: 95']); // the paper ends at 120
+});
+
+test('beside a drawing the space below a paragraph has to fit too until Word 2010', () => { // testWORD_numbered_list.doc
+  const above = Array.from({ length: 8 }, () => paragraph('a'));
+  const page = (mode: string, spaceAfter: number, y = 0, wrap: Anchor['wrap'] = 'square') => {
+    const shape = embedded(drawing(20, 5, { y: AT('paragraph', y), wrap }));
+    return lay(wordDocument([...above, paragraph([shape, run('x')], { spaceAfter }), paragraph('b')],
+      { settings: { compatibility: { compatibilityMode: mode } } })).pages[0]!.bands[0]!.columns[0]!.floats.length;
+  };
+  expect([page('14', 10), page('14', 11), page('15', 11)]).toEqual([1, 0, 1]);
+  expect([page('14', 11, 25), page('14', 11, 0, 'none')]).toEqual([1, 1]);
 });
 
 test('a drawing that may not cover others goes beside them, at the same height', () => { // word-stops-drawings.docx DR2, word-floats2.docx G3

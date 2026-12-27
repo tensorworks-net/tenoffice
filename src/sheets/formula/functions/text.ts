@@ -1,6 +1,7 @@
 // Text functions. Characters are counted as Excel does, in UTF-16.
 import type { CellError } from '../../model.ts';
-import { formatValue, isDateCode, parseNumberCode } from '../../number/index.ts';
+import { parseNumberCode, sectionFor } from '../../number/code.ts';
+import { formatValue } from '../../number/format.ts';
 import { constantText } from '../print.ts';
 import { LONGEST_NUMBER, toNumber, toText } from '../coerce.ts';
 import { readNumber } from '../input.ts';
@@ -190,7 +191,8 @@ function split(source: string, delimiters: Matrix | undefined, ignoreCase: boole
 const exact = (value: Value): string => (typeof value === 'string' ? constantText(value) : String(toText(value === null ? '' : isError(value) ? value.error : value)));
 const concise = (value: Value): string => (isError(value) ? value.error : String(toText(value)));
 
-const proper = (source: string): string => source.replace(/(\p{L})(\p{L}*)/gu, (_, first: string, rest: string) => upper(first) + lower(rest));
+const proper = (source: string): string => source.replaceAll('İ', 'i').replace(/(\p{L})(\p{L}*)/gu,
+  (_, first: string, rest: string) => upper(first) + lower(rest));
 
 function code(source: string): number | CellError {
   if (source === '') return VALUE;
@@ -273,11 +275,13 @@ export const functions: Functions = {
     const { date1904 } = at.book;
     const number = typeof value === 'string' ? readNumber(value, date1904)?.value ?? value : value ?? 0;
     if (format === '') return '';
-    if (parseNumberCode(format).sections.some(({ refused }) => refused)) return VALUE;
+    const code = parseNumberCode(format);
+    if (code.sections.some(({ refused }) => refused)) return VALUE;
     const shown = formatValue(number, format, { date1904 });
     if (typeof number === 'number' && shown.text.length > LONGEST_NUMBER) return VALUE;
     if (!shown.overflow) return shown.text;
-    return isDateCode(format) ? VALUE : formatValue(number).text; // it has only sections for other numbers: [<10]
+    // General is the fallback only if no section applies, as in [<10]0 for 12.
+    return typeof number === 'number' && sectionFor(code, number) ? VALUE : formatValue(number).text;
   }),
   FIXED: fn([number, omittable(integer), optional(logical)], (value, digits = 2, plain = false) => {
     const shown = digits > 127 ? '' : fixed(value, digits, plain);

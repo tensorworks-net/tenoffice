@@ -2,9 +2,9 @@
 import type { CellError } from '../../model.ts';
 import { crossing, power } from '../operators.ts';
 import { roundTo, scaled } from '../shown.ts';
-import { type At, eachValue, fn, type Functions, integer, logical, matrix, number, numbers, omittable, optional, type Param, raw, range, rawArray, reference, scalar, text, toMatrix, toolPak, totals, variadic, variadicAt, present, severalCells } from '../signature.ts';
+import { type At, eachValue, factors, fn, type Functions, floored, integer, logical, matrix, number, numbers, omittable, optional, type Param, raw, rawArray, reference, scalar, text, toMatrix, toolPak, totals, variadic, variadicAt, present, severalCells } from '../signature.ts';
 import { orNothing, toNumber } from '../coerce.ts';
-import { areaSize, DIV0, hasCells, isError, Matrix, NA, NUM, Reference, type Result, VALUE, type Value, CALC } from '../values.ts';
+import { areaSize, DIV0, isError, Matrix, NA, NUM, Reference, type Result, VALUE, type Value, CALC } from '../values.ts';
 import { eliminate, inverse, matrixOf, multiply, numbersOf } from './linear.ts';
 import * as series from './series.ts';
 import { pairsOf } from './statistics.ts';
@@ -57,7 +57,7 @@ function factorial(n: number): number | CellError {
 const hasPower = (x: number): boolean => Number.isFinite(Math.exp(Math.abs(x)));
 
 export function combinations(n: number, k: number): number | CellError {
-  if (n < 0 || k < 0 || k > n) return NUM;
+  if (n < 0 || n > series.MOST_TRIALS || k < 0 || k > n) return NUM;
   const count = Math.min(k, n - k);
   let result = 1;
   for (let i = 1; i <= count; i++) {
@@ -219,18 +219,6 @@ function visible(args: readonly Result[], at: At, leave: Leaving): Visible {
 const summarize = (code: number, { list, count, failure }: Visible): number | CellError =>
   (failure && code !== 2 && code !== 3 ? failure : SUMMARIES[code - 1]!(list, count));
 
-// Nothing but numbers may be among these, and empty cells if there are several.
-const factorsOf: Param<number[]> = {
-  ...range,
-  convert: (result, at) => {
-    if (!hasCells(result)) return numbers.convert(result, at);
-    const all = toMatrix(result, at);
-    if (isError(all)) return all;
-    const wrong = all.values.find((value) => typeof value !== 'number' && (value !== null || all.size === 1));
-    return wrong === undefined ? all.values.filter((value) => value !== null) as number[] : isError(wrong) ? wrong : VALUE;
-  },
-};
-
 export const functions: Functions = {
   ABS: real(Math.abs),
   SIGN: real(Math.sign),
@@ -238,9 +226,11 @@ export const functions: Functions = {
   EXP: real(Math.exp),
   LN: real((x) => (x > 0 ? Math.log(x) : NUM)),
   LOG10: real((x) => (x > 0 ? Math.log10(x) : NUM)),
-  LOG: fn([number, optional(number)], (x, root = 10) => {
-    if (x <= 0 || root <= 0) return NUM;
-    return root === 1 ? DIV0 : root === 10 ? Math.log10(x) : root === 2 ? Math.log2(x) : Math.log(x) / Math.log(root);
+  LOG: fn([number, optional(number)], (x, root) => {
+    if (x <= 0) return NUM;
+    // Omitting the base uses LOG10. An explicit base divides two logarithms, even for 10.
+    if (root === undefined) return Math.log10(x);
+    return root <= 0 ? NUM : root === 1 ? DIV0 : Math.log(x) / Math.log(root);
   }),
   POWER: fn([number, number], power),
   PI: fn([], () => Math.PI),
@@ -256,7 +246,7 @@ export const functions: Functions = {
   ASIN: real(Math.asin),
   ACOS: real(Math.acos),
   ATAN: real(Math.atan),
-  ACOT: real((x) => Math.PI / 2 - Math.atan(x)),
+  ACOT: real((x) => Math.atan2(1, x)),
   ATAN2: fn([number, number], (x, y) => (x === 0 && y === 0 ? DIV0 : Math.atan2(y, x))),
   SINH: real((x) => (hasPower(x) ? Math.sinh(x) : NaN)),
   COSH: real((x) => (hasPower(x) ? Math.cosh(x) : NaN)),
@@ -279,7 +269,8 @@ export const functions: Functions = {
     if (y === 0) return DIV0;
     if (Math.abs(x / y) >= 1_125_900_000_000) return NUM;
     const rest = x % y;
-    return rest !== 0 && rest < 0 !== y < 0 ? rest + y : rest;
+    if (rest === 0 || rest < 0 === y < 0) return rest;
+    return rest + y === y ? 0 : rest + y;
   }),
   EVEN: real(awayToEven),
   ODD: real(awayToOdd),
@@ -294,8 +285,11 @@ export const functions: Functions = {
   'FLOOR.PRECISE': fn([number, omittable(number)], (x, unit) => floorMath(x, unit)),
 
   FACT: fn([number], (x) => (x < 0 ? NUM : factorial(Math.trunc(x)))), // -0.04 is too small, before it is cut to 0
-  COMBIN: fn([integer, integer], combinations),
-  COMBINA: fn([integer, integer], (n, k) => (n === 0 && k === 0 ? 1 : n < 0 || k < 0 || (n === 0 && k > 0) ? NUM : combinations(n + k - 1, k))),
+  COMBIN: fn([floored, floored], combinations),
+  COMBINA: fn([integer, number], (n, count) => {
+    const k = Math.trunc(count);
+    return n === 0 && k === 0 ? 1 : count < 0 ? NUM : combinations(n + k - 1, k);
+  }),
   ROMAN: fn([integer, optional(scalar)], roman),
   ARABIC: fn([text], arabic),
   BASE: fn([number, integer, omittable(number)], base),
@@ -305,7 +299,7 @@ export const functions: Functions = {
   SUM: variadic([], totals, (...all) => orNothing(all.reduce((total, { sum }) => total + sum, 0), all.findLast(({ count }) => count)?.last ?? 0)),
   PRODUCT: variadic([], { ...numbers, convert: (result, at) => (result === undefined ? [] : numbers.convert(result, at)) }, (...lists) => series.product(lists.flat())),
   SUMSQ: variadic([], numbers, (...lists) => lists.flat().reduce((total, value) => total + value * value, 0)),
-  SUMPRODUCT: variadic([], matrix, (...matrices) => productSum(matrices)),
+  SUMPRODUCT: variadic([], severalCells, (...matrices) => productSum(matrices)),
   SUMX2MY2: pairs((x, y) => x * x - y * y),
   SUMX2PY2: pairs((x, y) => x * x + y * y),
   SUMXMY2: pairs((x, y) => (x - y) ** 2),
@@ -323,13 +317,13 @@ export const functions: Functions = {
     const byRank = BY_RANK[code - 14];
     const found = visible(byRank ? args.slice(0, 1) : args, at, leave);
     if (!byRank) return args.find(isError) ?? (args.every((arg) => arg instanceof Reference) ? summarize(code, found) : VALUE);
-    if (found.failure) return found.failure;
-    if (args.length < 2) return VALUE;
+    if (args.length < 2 || args[0] === undefined) return VALUE;
+    if (isError(args[0])) return args[0];
     const [, which] = args, ranks = which instanceof Reference && !at.array ? new Matrix(1, 1, [crossing(which, at)]) : toMatrix(which, at);
     if (isError(ranks)) return ranks;
     const answers = ranks.map((rank) => {
       const k = toNumber(rank, at.book.date1904);
-      return typeof k === 'number' ? byRank(found.list, k) : VALUE;
+      return typeof k === 'number' ? found.failure ?? byRank(found.list, k) : VALUE;
     });
     return answers.size === 1 ? answers.at(0, 0) : answers;
   }, { position: true }),
@@ -374,27 +368,35 @@ export const functions: Functions = {
       for (let i = n; i > 1 && Number.isFinite(result); i -= 2) result *= i;
       return result;
     }),
-    MULTINOMIAL: variadic([], wholes, (...lists) => {
+    MULTINOMIAL: variadic([wholes], optional(wholes), (...lists) => {
       let result = 1, total = 0;
-      if (series.sum(lists.flatMap((list) => list ?? [])) > 170) return NUM; // it goes by factorials
-      for (const n of lists.flatMap((list) => list ?? [])) {
+      const values = lists.flatMap((list) => list ?? []);
+      if (!values.length) return VALUE;
+      if (series.sum(values) > 170) return NUM; // it goes by factorials
+      for (const n of values) {
         const ways = combinations((total += n), n);
         if (typeof ways !== 'number') return ways;
         result *= ways;
       }
       return result;
     }),
-    GCD: variadic([], wholes, (...lists) => {
+    GCD: variadic([wholes], optional(wholes), (...lists) => {
       const list = lists.flatMap((one) => one ?? []);
       return list.length ? list.reduce(gcd, 0) : VALUE;
     }),
-    LCM: variadic([], wholes, (...lists) => {
+    LCM: variadic([wholes], optional(wholes), (...lists) => {
       const list = lists.flatMap((one) => one ?? []);
       const least = list.includes(0) ? 0 : list.reduce((a, b) => (a / gcd(a, b)) * b, 1);
       return !list.length ? VALUE : least > 2 ** 53 ? NUM : least;
     }),
-    SERIESSUM: fn([number, number, number, factorsOf], (x, start, step, factors) =>
-      (x === 0 && start === 0 ? NUM : factors.reduce((total, factor, i) => total + factor * x ** (start + i * step), 0))),
+    SERIESSUM: fn([number, number, number, { ...factors, takes: 'range' }], (x, start, step, factors) => {
+      if (x === 0 && start === 0) return NUM;
+      return factors.reduce((total, factor, i) => {
+        const exponent = start + i * step;
+        // Excel leaves out just the terms for which a negative base has no real power.
+        return x < 0 && !Number.isInteger(exponent) ? total : total + factor * x ** exponent;
+      }, 0);
+    }),
     RANDBETWEEN: fn([number, number], randomBetween, { volatile: true }),
   }),
 };

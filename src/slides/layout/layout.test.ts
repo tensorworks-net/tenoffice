@@ -59,6 +59,13 @@ test('a background may be shaded from the title, wherever that stands', () => {
   const title = box('2', { placeholder: { type: 'title' } }), middle = { x: 480, y: 270, width: 0, height: 0 }, close = ({ x, y, width, height }: typeof middle) => ({ x: expect.closeTo(x), y: expect.closeTo(y), width: expect.closeTo(width), height: expect.closeTo(height) });
   expect([focus(true, title), focus(false, title), focus(true, box('2'))]).toEqual([close(title.frame!), close(middle), close(middle)]);
   expect(focus(true, { ...title, frame: { x: 0, y: 0, width: 10, height: 10 } })).toEqual(close({ x: 0, y: 0, width: 10, height: 10 }));
+  const printed = (frame: NonNullable<Shape['frame']>) => {
+    const [slide] = pages({ ...blank, slides: [{ id: '256', layout: layoutNamed('Blank'), shapes: [{ ...title, frame }], background: { fill, followsTitle: true } }] }, environment);
+    const item = slide!.scene[0];
+    return item?.type === 'path' && item.fill?.type === 'box' ? item.fill.focus : undefined;
+  };
+  expect(printed({ x: 400, y: 200, width: 240, height: 90 })).toEqual(close({ x: 960 * 400 / 720, y: 240, width: 0, height: 0 }));
+  expect(printed({ x: 0, y: 0, width: 960, height: 540 })).toEqual(close(middle));
 });
 
 test('only what changed is painted again', () => {
@@ -145,6 +152,20 @@ test('text is measured, shrunk to fit, or the shape grown', () => { // letters a
   expect(fit.scale).toBeLessThan(1);
   expect(measureText(small, sheetWith(small), environment, fit).height).toBeLessThanOrEqual(height * 0.8 + 0.5);
   expect(fitShape(small, sheetWith(small), environment).height).toBeCloseTo(height, 0);
+});
+
+test('PowerPoint rounds shrunken fonts but keeps character, paragraph and line spacing in points', () => {
+  const fitted = (scale: number, size = 32) => {
+    const line = paragraph([{ text: 'abc', props: { size, spacing: 3.5 } }], { spaceBefore: 10, spaceAfter: 6, lineSpacing: { exactly: 42 } });
+    const shape = box('2', { text: richText([line, line]), body: { fit: { type: 'text', scale, spacing: 0.8 } } });
+    return [...items(paint(withShapes(shape)))].filter((item) => item.type === 'text');
+  };
+  const [first, second] = fitted(0.775);
+  expect(first!.font.size).toBe(25);
+  expect(first!.spacing).toBe(3.5);
+  expect(second!.y - first!.y).toBeCloseTo(58);
+  expect(fitted(0.25, 18)[0]!.font.size).toBe(5);
+  expect(fitted(1, 22.5)[0]!.font.size).toBe(22.5);
 });
 
 test('offsets and places lead to each other, in turned shapes and in groups', () => {

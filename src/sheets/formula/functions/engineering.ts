@@ -4,9 +4,10 @@ import { besselI, besselJ, besselK, besselY } from '../numeric/bessel.ts';
 import { erf, erfc } from '../numeric/special.ts';
 import { numberText, toNumber } from '../coerce.ts';
 import {
-  any, type At, dereference, eachValue, type Functions, fn, fnAt, integer, number, omittable, optional, type Param, raw, refusingAll, text, toolPak, variadicAt,
+  any, type At, dereference, eachValue, floored, type Functions, fn, fnAt, integer, number, omittable, optional, type Param, raw,
+  refusingAll, text, toolPak, variadicAt,
 } from '../signature.ts';
-import { isError, NA, NUM, Reference, type Result, VALUE, type Value } from '../values.ts';
+import { isError, Matrix, NA, NUM, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { findUnit } from './units.ts';
 
 // ---- bases: ten digits, of which the first says whether the number is negative ----
@@ -72,8 +73,12 @@ function readComplex(value: Value): Complex | CellError {
   }
   return { re: partOf(re ?? '0'), im: partOf(im ?? '0'), ...(unit && { unit: unit as 'i' | 'j' }) };
 }
+const complexNumber: Param<Complex> = { takes: 'value', convert: (result, at) => readComplex(any.convert(result, at)) };
 function writeComplex({ re, im, unit = 'i' }: Complex): string | CellError {
   if (!Number.isFinite(re) || !Number.isFinite(im)) return NUM;
+  // Excel has no subnormal numbers. One component can vanish while the other is still visible.
+  if (Math.abs(re) < 2 ** -1022) re = 0;
+  if (Math.abs(im) < 2 ** -1022) im = 0;
   const size = numberText(im);
   if (im === 0) return numberText(re);
   const imaginary = `${size === '1' ? '' : size === '-1' ? '-' : size}${unit}`;
@@ -85,8 +90,11 @@ const ONE = c(1, 0);
 const plus = (a: Complex, b: Complex): Complex => c(a.re + b.re, a.im + b.im);
 const times = (a: Complex, b: Complex): Complex => c(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re);
 const over = (a: Complex, b: Complex): Complex => {
-  const size = b.re * b.re + b.im * b.im;
-  return c((a.re * b.re + a.im * b.im) / size, (a.im * b.re - a.re * b.im) / size);
+  // Squaring the denominator directly can overflow or vanish, even in z/z.
+  const scale = Math.max(Math.abs(b.re), Math.abs(b.im));
+  const x = b.re / scale, y = b.im / scale, size = x * x + y * y;
+  const re = a.re / scale, im = a.im / scale;
+  return c((re * x + im * y) / size, (im * x - re * y) / size);
 };
 const size = ({ re, im }: Complex): number => Math.hypot(re, im);
 const angle = ({ re, im }: Complex): number => Math.atan2(im, re);
@@ -96,7 +104,9 @@ const sin = ({ re, im }: Complex): Complex => c(Math.sin(re) * Math.cosh(im), Ma
 const cosh = ({ re, im }: Complex): Complex => c(Math.cosh(re) * Math.cos(im), Math.sinh(re) * Math.sin(im));
 const sinh = ({ re, im }: Complex): Complex => c(Math.sinh(re) * Math.cos(im), Math.cosh(re) * Math.sin(im));
 // The tangent and the cotangent. To divide sine and cosine by each other would cost digits.
-const slope = ({ re, im }: Complex, under: number, sign: 1 | -1): Complex => {
+const slope = ({ re, im }: Complex, under: number, sign: 1 | -1): Complex | CellError => {
+  if (Math.abs(im) >= 355) return c(0, sign * Math.sign(im)); // the real part is below Excel's smallest number
+  if (Math.abs(re) >= 2 ** 27) return sign === -1 && im === 0 ? c(0, 0) : NUM;
   const size = under * under + Math.sinh(im) ** 2;
   return c((Math.sin(re) * Math.cos(re)) / size, (sign * Math.sinh(im) * Math.cosh(im)) / size);
 };
@@ -107,6 +117,14 @@ const complex = (work: (z: Complex) => Complex | CellError) => fn([any], (value)
   if (isError(z)) return z;
   const result = work(z);
   return isError(result) ? result : writeComplex({ ...result, ...(z.unit && { unit: z.unit }) });
+});
+const TRIG = { sin, cos, sinh, cosh };
+const trig = (kind: keyof typeof TRIG, reciprocal = false) => complex((z) => {
+  const hyperbolic = kind === 'sinh' || kind === 'cosh';
+  if (Math.abs(hyperbolic ? z.re : z.im) > Math.log(Number.MAX_VALUE)) return reciprocal ? c(0, 0) : NUM;
+  if (Math.abs(hyperbolic ? z.im : z.re) >= 2 ** 27) return NUM;
+  const value = TRIG[kind](z);
+  return reciprocal ? (size(value) === 0 ? NUM : over(ONE, value)) : value;
 });
 const measure = (work: (z: Complex) => number | CellError) => fn([any], (value) => {
   const z = readComplex(value);
@@ -127,25 +145,34 @@ const twoComplex = (work: (a: Complex, b: Complex) => Complex | CellError) => fn
 });
 // It may not be there at all, but if it has a place, it has to have a value.
 const said: Param<number> = { ...number, emptyIsAbsent: false, convert: (result, at) => (result === undefined ? NA : number.convert(result, at)) };
-const manyComplex = (work: (a: Complex, b: Complex) => Complex) => variadicAt([], raw, (at: At, ...args: Result[]) => {
+const manyComplex = (work: (a: Complex, b: Complex) => Complex) => variadicAt([raw], optional(raw), (at: At, ...args: Result[]) => {
   let total: Complex | undefined, failure: CellError | undefined;
   for (const arg of args) {
     if (arg === undefined) continue;
-    eachValue(arg instanceof Reference ? dereference(arg, at) : arg, at, (value) => {
-      if (failure || value === '') return;
+    const values = arg instanceof Reference ? dereference(arg, at) : arg;
+    const include = (value: Value) => {
+      if (failure) return;
       const z = readComplex(value ?? 0);
       if (isError(z)) return void (failure = z);
       const unit = total ? together(total, z) : z.unit;
       if (isError(unit)) return void (failure = unit);
       total = { ...(total ? work(total, z) : z), ...(unit && (z.unit ?? total?.unit) && { unit }) };
-    });
+    };
+    eachValue(values, at, include);
+    // Empty cells count as zero. In a sparse range one is enough.
+    if (values instanceof Matrix && !values.isFull && values.rest === null) include(null);
   }
-  return failure ?? (total ? writeComplex(total) : 0);
+  return failure ?? writeComplex(total ?? c(0, 0));
 });
 
 const HIGHEST = 10_000;                    // order of a Bessel function that is worth the time
 const bessel = (work: (x: number, order: number) => number, positive = false) =>
-  fn([number, integer], (x, order) => (order < 0 || order > HIGHEST || (positive && x <= 0) ? NUM : work(x, order)));
+  fn([number, floored], (x, order) => {
+    if (order < 0 || order > 10_000_000 || (positive && x <= 0)) return NUM;
+    // For I and J at |x| <= n/2, the entire series is bounded by (e/4)^n * exp(n/16).
+    if (order > HIGHEST) return !positive && Math.abs(x) <= order / 2 ? 0 : NUM;
+    return work(x, order);
+  });
 
 export const functions: Functions = {
   BITAND: bits((a, b) => a & b),
@@ -157,12 +184,12 @@ export const functions: Functions = {
   ...refusingAll({
     IMTAN: complex((z) => slope(z, Math.cos(z.re), 1)),
     IMCOT: complex((z) => (size(z) === 0 ? NUM : slope(z, Math.sin(z.re), -1))),
-    IMSEC: complex((z) => over(ONE, cos(z))),
-    IMCSC: complex((z) => (size(z) === 0 ? NUM : over(ONE, sin(z)))),
-    IMSINH: complex(sinh),
-    IMCOSH: complex(cosh),
-    IMSECH: complex((z) => over(ONE, cosh(z))),
-    IMCSCH: complex((z) => (size(z) === 0 ? NUM : over(ONE, sinh(z)))),
+    IMSEC: trig('cos', true),
+    IMCSC: trig('sin', true),
+    IMSINH: trig('sinh'),
+    IMCOSH: trig('cosh'),
+    IMSECH: trig('cosh', true),
+    IMCSCH: trig('sinh', true),
   }),
 
   ...toolPak({
@@ -199,19 +226,17 @@ export const functions: Functions = {
     IMPRODUCT: manyComplex(times),
     IMSUB: twoComplex((a, b) => c(a.re - b.re, a.im - b.im)),
     IMDIV: twoComplex((a, b) => (size(b) === 0 ? NUM : over(a, b))),
-    IMPOWER: fn([any, number], (value, power) => {
-      const z = readComplex(value);
-      if (isError(z)) return z;
+    IMPOWER: fn([complexNumber, number], (z, power) => {
       if (size(z) === 0) return power > 0 ? writeComplex(c(0, 0)) : NUM;
       return writeComplex({ ...polar(size(z) ** power, angle(z) * power), ...(z.unit && { unit: z.unit }) });
     }),
     IMSQRT: complex((z) => polar(Math.sqrt(size(z)), angle(z) / 2)),
-    IMEXP: complex(({ re, im }) => polar(Math.exp(re), im)),
+    IMEXP: complex(({ re, im }) => (Math.abs(im) >= 2 ** 27 ? NUM : polar(Math.exp(re), im))),
     IMLN: logarithm(1),
     IMLOG10: logarithm(Math.LN10),
     IMLOG2: logarithm(Math.LN2),
-    IMSIN: complex(sin),
-    IMCOS: complex(cos),
+    IMSIN: trig('sin'),
+    IMCOS: trig('cos'),
   }),
 };
 

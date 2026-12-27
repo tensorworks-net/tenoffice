@@ -28,6 +28,15 @@ test('two digits behind a month are a year where the month has no such day', () 
   for (const [text, expected] of Object.entries(cases)) expect([text, read(text)]).toEqual([text, expected]);
 });
 
+test('accepts a single elapsed time field like Excel', () => {
+  expect(read('1:75')).toEqual([0.09375, 'h:mm']);
+  expect(read('0:240')).toEqual([4 / 24, 'h:mm']);
+  expect(read('0:60:30.5')).toEqual([3630.5 / 86400, 'h:mm:ss']);
+  expect(read('1:2:90')).toEqual([3810 / 86400, 'h:mm:ss']);
+  expect(read('0:9999')).toEqual([9999 / 1440, '[h]:mm:ss']);
+  for (const text of ['25:65', '0:65:60', '12:60 PM', '0:00:65 AM', '0:10000', '0:059', '012:00']) expect(readNumber(text), text).toBeUndefined();
+});
+
 test('leaves text alone', () => {
-  for (const text of ['', ' ', 'abc', '1 2', '1,23', '2/30/2024', '13/13/2024', '1:75', '1-2-3-4', '1/2/103', '1.2.3', '(5', '1/0', '5 apples', '--5', '$', '%', 'Marching 5']) expect([text, readNumber(text)]).toEqual([text, undefined]);
+  for (const text of ['', ' ', 'abc', '1 2', '1,23', '2/30/2024', '13/13/2024', '1-2-3-4', '1/2/103', '1.2.3', '(5', '1/0', '5 apples', '--5', '$', '%', 'Marching 5']) expect([text, readNumber(text)]).toEqual([text, undefined]);
 });

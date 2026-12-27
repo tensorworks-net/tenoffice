@@ -5,6 +5,7 @@ import { copy } from './clip.ts';
 import { enterText } from './enter.ts';
 import { linkAt, setLink } from './links.ts';
 import { hasMerges, mergeCells, unmergeCells } from './merges.ts';
+import { moveLines } from './move.ts';
 import { paste } from './paste.ts';
 import type { SheetCommand } from './selection.ts';
 import { deleteCells, deleteLines, insertCells, insertLines } from './structure.ts';
@@ -61,6 +62,31 @@ describe('rows and columns', () => {
     expect(insertLines(whole, at('A1'), 'columns').ops).not.toEqual([]);
     expect(deleteLines(array, at('A2'), 'rows').ops).toEqual([]);
     expect(deleteLines(array, at('A1:A3'), 'rows').ops).not.toEqual([]);
+  });
+  test('several insertions leave room for the whole array, including results not yet saved', () => {
+    const near = workbook([sheet('S', { A5: { formula: '1', array: 'A5:A1048575' } })]);
+    for (const where of ['A1:A2', 'A1 A3']) {
+      expect(insertLines(near, at(where), 'rows').ops).toEqual([]);
+      expect(insertCells(near, at(where), 'down').ops).toEqual([]);
+    }
+    const last = first(near, insertLines(near, at('A1'), 'rows'));
+    expect(last.grid.cell(5, 0)?.array).toBe('A6:A1048576');
+    const wide = workbook([sheet('S', { D1: { formula: '1', array: 'D1:XFC1' } })]);
+    expect(insertLines(wide, at('A:B'), 'columns').ops).toEqual([]);
+    expect(insertCells(wide, at('B1:C1'), 'right').ops).toEqual([]);
+  });
+  test('new rows and columns have to fit, even after other insertions', () => {
+    expect(insertLines(book, at('1:1 1048576:1048576'), 'rows').ops).toEqual([]);
+    expect(insertLines(book, at('A:A XFD:XFD'), 'columns').ops).toEqual([]);
+    expect(moveLines(book, at('1:2'), 'rows', -1).ops).toEqual([]);
+    expect(moveLines(book, at('A:A'), 'columns', 16_385).ops).toEqual([]);
+  });
+  test('inserting cells only needs room in the columns or rows that move', () => {
+    const near = workbook([sheet('S', { A1: 1, B1048576: 2, XFD2: 3 })]);
+    expect(cellsOf(first(near, insertCells(near, at('A1'), 'down')))).toEqual({ A2: 1, B1048576: 2, XFD2: 3 });
+    expect(cellsOf(first(near, insertCells(near, at('A1'), 'right')))).toEqual({ B1: 1, B1048576: 2, XFD2: 3 });
+    expect(insertCells(near, at('A1:B1'), 'down').ops).toEqual([]);
+    expect(insertCells(near, at('A1:A2'), 'right').ops).toEqual([]);
   });
   test('a pivot table stays whole, and goes with all its cells', () => {
     const own = workbook([sheet('S', { A1: 'x', B2: 'Sum', B3: 1, B4: 2 }, { pivots: [{ name: 'P', range: 'B2:B4' }] })]);

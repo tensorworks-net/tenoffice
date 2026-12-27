@@ -90,7 +90,9 @@ export class PageWriter {
     useColors(out, sheet);
     this.#ink = inkOver(fillOfBackground(backgroundOf(sheet), theme), out.rgb.bind(out)) ?? 'tx1';
     this.target = {
-      out, book, theme, idOf: (id) => ids?.get(id), drawing: (id) => this.#drawings.get(id), anchorOf: nameOf, tableStyle: (id) => entryOf(presentation.tableStyles, id), templateOf: (table) => this.#templateOf(table), text: (text, target, owner) => this.#text(text, target, owner),
+      out, book, theme, idOf: (id) => ids?.get(id), drawing: (id) => this.#drawings.get(id),
+      anchorOf: (id) => nameOf(id).replaceAll('%', '%25'), // Only links interpret percent escapes in a page name.
+      tableStyle: (id) => entryOf(presentation.tableStyles, id), templateOf: (table) => this.#templateOf(table), text: (text, target, owner) => this.#text(text, target, owner),
       lineHeight: (drawing, cell) => this.#lineHeight(drawing, cell), textSize: (shape) => cascadeCharacter(this.#stylesOf(shape, {}), 0).size, ...(diagram && { diagram }), ...(playedAs && { playedAs }),
     };
   }

@@ -1,22 +1,25 @@
 // Calling a function: its arguments become what it takes, and one that takes a single value but is given an array is called
 // for each value of it.
-import { type At, type Definition, dereference, type Param, settle } from './signature.ts';
+import { type At, type Definition, dereference, type Param, settle, severalCells } from './signature.ts';
 import type { CellError } from '../model.ts';
-import { CALC, hasCells, isError, Lambda, Matrix, overlay, REF, Reference, type Result, type Value } from './values.ts';
+import { CALC, hasCells, isError, Lambda, Matrix, overlay, REF, Reference, type Result, VALUE, type Value } from './values.ts';
 
 // A part of a formula, ready to be computed.
 export type Run = (at: At) => Result;
 
 // Several references where a function was called for each value of an array, as in SUBTOTAL(9,OFFSET(A1,ROW(1:9),0)).
-// Seen as a matrix it has the first value of each, and that is what those add up that take numbers: SUM(OFFSET(A1,{0,1},0)).
+// Each reference is #VALUE! when shown in a cell. Aggregates like SUM use the first value of each instead.
 class References extends Matrix {
   readonly items: readonly Result[];
   constructor(rows: number, columns: number, items: readonly Result[], at: At) {
-    super(rows, columns, items.map((item) => {
-      const value = dereference(item, at);
-      return value instanceof Matrix ? value.at(0, 0) : value instanceof Lambda ? CALC : value;
-    }));
+    super(rows, columns, items.map((item) => at.array && item instanceof Reference ? VALUE : one(item, at)));
     this.items = items;
+  }
+  argument(param: Param<unknown>, at: At): Matrix {
+    // SUMPRODUCT and other functions pairing two lists skip references as nonnumeric, but keep actual errors.
+    if (param === severalCells) return new Matrix(this.rows, this.columns, this.items.map((item) => item instanceof Reference ? '' : one(item, at)));
+    if (at.array && param.whole && param.takes !== 'value') return new Matrix(this.rows, this.columns, this.items.map((item) => one(item, at)));
+    return this;
   }
 }
 
@@ -51,14 +54,16 @@ export function caller(definition: Definition, params: readonly Param<unknown>[]
     for (let i = 0; i < count; i++) {
       const param = params[i]!;
       if (param.takes === 'lazy') continue;
-      const result = (results[i] = args[i]!(at));
+      const given = args[i]!(at);
+      const result = (results[i] = given instanceof References ? given.argument(param, at) : given);
       if (result instanceof Matrix && (isForOne(param) || isForEach(result, param, at))) several = true;
     }
     return several ? callForEach(params, results, call, at, definition.places === true) : call(results, at);
   };
 }
 
-const isForEach = (result: Matrix, { whole, takes }: Param<unknown>, { array }: At): boolean => result instanceof References && !(whole && (array || takes === 'value'));
+const isForEach = (result: Matrix, { whole, takes, errors }: Param<unknown>, { array }: At): boolean =>
+  result instanceof References && (array ? takes === 'range' && !whole && !errors : !(whole && takes === 'value'));
 const isForOne = ({ takes, whole, each }: Param<unknown>): boolean => each ?? (takes === 'value' && !whole);
 
 // Calls a function that takes one value for each value of the arrays it was given.

@@ -10,6 +10,16 @@ test('parts of text', () => check({
   'EXACT("Word","word")': false, 'REPT("ab",3)': 'ababab', 'REPT("a",32768)': '#VALUE!',
 }));
 
+test('PROPER capitalizes a lowercased dotted I while UPPER preserves it', () => check({
+  'PROPER("İıi")': 'Iıi', 'UPPER("İ")': 'İ', 'PROPER("ẞ")': 'ẞ',
+}));
+
+test('text uses a digit less once the absolute exponent reaches 99', () => check({
+  '1.23456789012347E+98&""': '1.23456789012347E+98', '1.23456789012347E-98&""': '1.23456789012347E-98',
+  '1.23456789012347E+99&""': '1.2345678901235E+99', '1.23456789012347E-99&""': '1.2345678901235E-99',
+  '-1.23456789012347E+300&""': '-1.2345678901235E+300',
+}));
+
 test('letters', () => check({
   'UPPER("total")': 'TOTAL', 'PROPER("2-cent\'s worth, 76BudGet")': "2-Cent'S Worth, 76Budget", 'CHAR(65)': 'A', 'CHAR(0)': '#VALUE!', 'CHAR(128)': '€', 'CODE("€")': 128, 'UNICHAR(128512)': '😀', 'UNICODE("😀")': 128512,
   'UNICHAR(0)': '#VALUE!', 'ASC("ＡＢＣ")': 'ABC', 'DBCS("abc")': 'ａｂｃ', 'ROT13("Hello")': 'Uryyb', 'ENCODEURL("a b/ü")': 'a%20b%2F%C3%BC', 'BAHTTEXT(1234)': 'หนึ่งพันสองร้อยสามสิบสี่บาทถ้วน',
@@ -20,10 +30,16 @@ test('numbers as text and back', () => check({
   'TEXT(123,"tt.mm")': '#VALUE!', 'TEXT(123,"tt:mm")': 'tt:05', 'TEXT(123,"dd tt")': '02 tt', 'TEXT(123,"d n")': '#VALUE!', 'TEXT(123,"mm###")': '#VALUE!', 'TEXT(0.5,"ss.0000")': '#VALUE!',
   'TEXT(45292.999995370374,"d")': '2', 'TEXT(45292.99999305556,"d")': '1', 'TEXT(2958465.9999953704,"h:mm")': '#VALUE!',
   'TEXT(1234.567,"$#,##0.00")': '$1,234.57', 'TEXT(0.285,"0.0%")': '28.5%', 'TEXT(4.34,"# ?/?")': '4 1/3', 'TEXT(45000,"yyyy-mm-dd")': '2023-03-15', 'TEXT(-5,"0;(0)")': '(5)', 'TEXT("abc","0")': 'abc',
-  'FIXED(1234.567,1)': '1,234.6', 'FIXED(1E+21,1)': '1,000,000,000,000,000,000,000.0', 'FIXED(-123456789012345678,-3,TRUE)': '-123456789012345000', 'PROPER("İSTANBUL 𝒳")': 'İstanbul 𝒳', 'FIXED(1234.567,-1,TRUE)': '1230', 'DOLLAR(-1234.567,2)': '($1,234.57)', 'VALUE("$1,000")': 1000, 'VALUE("12%")': 0.12, 'VALUE("x")': '#VALUE!', 'VALUE("1/2/2024")': 45293,
+  'FIXED(1234.567,1)': '1,234.6', 'FIXED(1E+21,1)': '1,000,000,000,000,000,000,000.0', 'FIXED(-123456789012345678,-3,TRUE)': '-123456789012345000', 'PROPER("İSTANBUL 𝒳")': 'Istanbul 𝒳', 'FIXED(1234.567,-1,TRUE)': '1230', 'DOLLAR(-1234.567,2)': '($1,234.57)', 'VALUE("$1,000")': 1000, 'VALUE("12%")': 0.12, 'VALUE("x")': '#VALUE!', 'VALUE("1/2/2024")': 45293,
+  'VALUE(CHAR(9)&"2")': '#VALUE!', 'VALUE("$"&CHAR(160)&"2")': '#VALUE!', 'INT("1"&CHAR(10))': '#VALUE!', 'VALUE("2"&CHAR(32))': 2,
   'NUMBERVALUE("2.500,27",",",".")': 2500.27, 'NUMBERVALUE("3.5%")': 0.035, 'NUMBERVALUE("9%%")': 0.0009, '1E+21&""': '1E+21', '0.1+0.2&""': '0.3', '1/3&""': '0.333333333333333',
   'VALUETOTEXT("a",1)': '"a"', 'ARRAYTOTEXT({1,"b";TRUE,2},1)': '{1,"b";TRUE,2}', 'ARRAYTOTEXT({1,"b"})': '1, b', 'LEN(ARRAYTOTEXT(REPT("a",16382)&{"","1"}))': 32767, 'ARRAYTOTEXT(REPT("a",16382)&{"1","1"})': '#CALC!', 'ARRAYTOTEXT(1:2)': '#CALC!', 'ARRAYTOTEXT(A:A,1)': '#CALC!',
   'LEN(VALUETOTEXT(REPT("a",32765),1))': 32767, 'VALUETOTEXT(REPT("a",32766),1)': '#CALC!', 'VALUE(REPT("0",254)&"1")': 1, 'VALUE(REPT("0",255)&"1")': '#VALUE!', '(REPT("0",255)&"1")+0': '#VALUE!', 'VALUE("1"&REPT(" ",255))': '#VALUE!',
+}));
+
+test('TEXT writes all the digits of a mixed fraction and rejects an overflowing numerator', () => check({
+  'LEN(TEXT(1E250,"# ?/?"))': 255, 'TEXT(1E251,"# ?/?")': '#VALUE!', 'TEXT(1E300,"# ?/?")': '#VALUE!',
+  'TEXT(16384,"?/2")': '#VALUE!', 'TEXT(2147483647,"?/?")': '#VALUE!', 'TEXT(12,"[<10]0")': '12',
 }));
 
 test('joining and splitting', () => check({

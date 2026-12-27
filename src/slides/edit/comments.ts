@@ -102,12 +102,11 @@ export function resolveComment<S>(document: Presentation, selection: S, id: stri
 }
 
 function renew(draft: Draft<Presentation>, slide: Path, all: readonly SlideComment[], thread: string): void {
-  let parent: string | undefined;
+  const parent = newGuid(); // A reply can come before its parent in an imported document.
   for (const [index, comment] of all.entries()) {
     if (threadOf(all, comment) !== thread) continue;
-    const author = authorOf(draft, entryOf(draft.document.commentAuthors ?? {}, comment.author) ?? { name: 'Author' }, false), id = newCommentId(author);
-    draft.patch([...slide, ...comments, index], { id, author, ...(comment.id !== thread && { parent }) });
-    if (comment.id === thread) parent = id;
+    const author = authorOf(draft, entryOf(draft.document.commentAuthors ?? {}, comment.author) ?? { name: 'Author' }, false);
+    draft.patch([...slide, ...comments, index], comment.id === thread ? { id: parent, author } : { id: newCommentId(author), author, parent });
   }
 }
 

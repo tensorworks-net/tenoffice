@@ -116,7 +116,7 @@ class PresentationReader {
     const shapes = reader.joined([...(hidesMaster ? [] : readFooters(page, look, this.#declarations, master.patterns, () => reader.newId())), ...own]);
     const { timing, begins } = readTiming(page, shapes, reader), transition = readTransition(look, this.#styles.merged(style, PAGE), begins, reader.input);
     const background = this.#masters.background(page, undefined, this.#styles, reader, master.size) ?? (look['presentation:background-visible'] === 'false' ? { fill: { type: 'solid', color: { rgb: 'FFFFFF' } } } as const : undefined);
-    const notesPage = child(page, 'presentation:notes'), notesHere = notesPage && this.#notes(notesPage, notes, master), comments = this.#comments.read(page);
+    const notesPage = child(page, 'presentation:notes'), notesHere = notesPage && this.#notes(notesPage, notes, master), comments = this.#comments.read(page, reader.input);
     const forms = [...elements(page, 'office:forms')].filter((element) => [...elements(element)].length);
     return {
       id, layout, ...(isNamed && { name }), ...(background && { background }), shapes, ...(transition && { transition }), ...(timing && { timing }),

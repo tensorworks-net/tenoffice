@@ -205,6 +205,39 @@ test('what a link says when the mouse is over it is with all else that later ver
   expect(list && records(list).filter(({ type }) => type === T.ProgBinaryTag)).toHaveLength(2);
 });
 
+test('a selected show fits its name field, even with a long name already in use', async () => {
+  const name = '123456789012345678901234567890😃', link = { action: 'ppaction://customshow?id=1&return=true' };
+  const customShows = ['0', '1'].map((id) => ({ id, name, slides: ['256'] }));
+  const read = await back(withSlide({ shapes: [box('2', { link })] }, { customShows, show: { slides: { show: '1' } } }));
+  const [a, b] = read.customShows!;
+  expect(b!.name.length).toBeLessThanOrEqual(31);
+  expect(b!.name).not.toContain('�');
+  expect(a!.name).not.toBe(b!.name);
+  expect(read.show!.slides).toEqual({ show: b!.id });
+  expect(read.slides[0]!.shapes[0]!.link).toMatchObject(link);
+});
+
+test('PowerPoint 2021 rejects custom kiosk delays and overflowing slide ranges', async () => {
+  const show = { type: 'kiosk', restartAfter: 45, slides: { from: 1, to: 32768 } } as const, warnings: string[] = [];
+  const opened = await read(await write({ ...blank, show }, { onWarning: ({ message }) => warnings.push(message) }));
+  expect(opened.show).toMatchObject({ type: 'kiosk', restartAfter: 300, slides: { from: 1, to: 32767 } });
+  expect(warnings).toContainEqual(expect.stringContaining('kiosk'));
+});
+
+test('PowerPoint 2021 accepts only five wheel settings and a four-digit first slide number', async () => {
+  const slides = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((spokes, i) => ({
+    ...blank.slides[0]!, id: String(256 + i), transition: { type: 'wheel', options: { spokes }, after: i ? 3000000 : -1 },
+  }));
+  const warnings: string[] = [], file = await write({ ...blank, firstSlideNumber: 10000, slides }, { onWarning: ({ message }) => warnings.push(message) });
+  expect(strictFile(file)).toEqual([]);
+  const opened = await read(file);
+  expect(opened.firstSlideNumber).toBe(9999);
+  expect(opened.slides.map(({ transition }) => transition!.options?.['spokes'] ?? '4')).toEqual(['1', '2', '3', '4', '4', '4', '4', '8', '4']);
+  expect(opened.slides.slice(0, 2).map(({ transition }) => transition!.after)).toEqual([0, 2147483.647]);
+  expect(warnings).toContainEqual(expect.stringContaining('spokes'));
+  expect((await back({ ...blank, firstSlideNumber: 0 })).firstSlideNumber).toBe(0);
+});
+
 test('links lead to pages, slides and other places in the show', async () => {
   const link = (action: object, text: string): RichText => richText([paragraph([{ text, props: { link: action } }])]);
   const second: Slide = { ...blank.slides[0]!, id: '300', shapes: [] };
@@ -361,6 +394,20 @@ test('a background around the middle is of the kind that all programs know, and 
   const presentation = withSlide({ background: { fill } }), [slide] = openFile(await write(presentation), {}).all(T.Slide);
   expect(readShapes(records(findRecord(records(slide!), T.Drawing)!)[0]!).background?.props.fillType).toBe(6);
   expect((await back(presentation)).slides[0]!.background).toMatchObject({ fill });
+});
+
+test('a title gradient and a centered background stay distinct in the records and after reading', async () => {
+  const fill: Fill = { type: 'gradient', path: 'shape', rotateWithShape: false, focus: { left: 0.5, top: 0.5, right: 0.5, bottom: 0.5 },
+    stops: [{ at: 0, color: { rgb: 'FFFFFF' } }, { at: 1, color: { rgb: '006600' } }] };
+  for (const followsTitle of [true, false]) {
+    const background = { fill, ...(followsTitle && { followsTitle }) }, presentation = withSlide({ background });
+    const [slide] = openFile(await write(presentation), {}).all(T.Slide);
+    const props = readShapes(records(findRecord(records(slide!), T.Drawing)!)[0]!).background!.props;
+    expect(props.fillType).toBe(6);
+    expect(props.fillToLeft).toBe(followsTitle ? 0.5 : 0.5 - 1 / 65536);
+    expect(!!props.metroBlob).toBe(!followsTitle);
+    expect((await back(presentation)).slides[0]!.background).toEqual(background);
+  }
 });
 
 test('a layout keeps shapes and a background of its own, before the master\'s and with them hidden', async () => {

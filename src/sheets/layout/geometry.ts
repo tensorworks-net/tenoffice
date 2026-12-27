@@ -7,7 +7,7 @@ import { type CellRange, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { ColumnInfo, RowInfo, Sheet, Workbook } from '../model.ts';
 import type { Stretches } from '../stretches.ts';
 import { type Axis, axisOf } from './axis.ts';
-import { looksOf } from './look.ts';
+import { type Looks, looksOf } from './look.ts';
 import { memoize } from './memo.ts';
 import { cellRulesOf } from './cell-rules.ts';
 import { type Digit, digitOfUnit, isKnown, type LineSize, normalFont, type Paper, PIXEL, printed, usualColumnPixels, widthToPoints } from './sizes.ts';
@@ -47,6 +47,7 @@ const doubled = memoize((columns: Axis): Axis =>
 export interface HeightRule {
   readonly again: boolean;                 // they are measured again,
   readonly usual?: number;                 // and this is the least then, instead of what the sheet has as its default
+  readonly normal?: number;                // another line that the file can have measured in, when columns set the default
   readonly holds?: boolean;                // all rows have the default height, whatever is in them
 }
 const KEPT: HeightRule = { again: false }, AGAIN: HeightRule = { again: true }, HOLDS: HeightRule = { again: false, holds: true };
@@ -64,26 +65,43 @@ export const heightRule = (workbook: Workbook, { grid, defaults }: Pick<Sheet, '
   if (defaults && holdsForAll(grid.rowInfos, defaults)) return HOLDS;
   const { measuresAgain } = cellRulesOf(workbook);
   if (measuresAgain !== 'elsewhere') return measuresAgain === 'always' ? AGAIN : KEPT;
-  const { normal } = looksOf(workbook, fonts), font = normalFont(workbook);
-  if (defaults?.rowHeight && Math.abs(defaults.rowHeight - normal.height) < 0.1) return KEPT;
-  return isKnown(fonts, font) ? fromElsewhere(normal) : KEPT;
+  const looks = looksOf(workbook, fonts), { normal } = looks, font = normalFont(workbook);
+  const columns = columnLines(grid.columnInfos, looks);
+  if (!columns.length && defaults?.rowHeight && Math.abs(defaults.rowHeight - normal.height) < 0.1) return KEPT;
+  if (!isKnown(fonts, font)) return KEPT;
+  if (!columns.length) return fromElsewhere(normal);
+  const byColumns = fromColumns(columns, normal);
+  return defaults?.heightFromColumns || byColumns.all || defaults?.rowHeight === byColumns.usual ? byColumns : fromElsewhere(normal);
 };
+
+// The tallest first. A sheet formatted all the way across can also have a line lower than Normal.
+export const columnLines = memoize((infos: Stretches<ColumnInfo>, { of, resolved, normal }: Looks) =>
+  infos.flatMap(({ at, count, info: { format } }) => {
+    const line = format ? of(resolved(format)).line.height : normal.height;
+    return line === normal.height ? [] : [{ at, count, line }];
+  }).sort((a, b) => b.line - a.line));
+const fromColumns = memoize((columns: ReturnType<typeof columnLines>, normal: LineSize) => {
+  const all = columns.reduce((n, { count }) => n + count, 0) === MAX_COLUMNS;
+  return { again: true, all, normal: normal.height, usual: Math.max(all ? 0 : normal.height, columns[0]!.line) };
+});
 // Several lines of the default font as they are here: so high was the row where it was measured last, and it would be again. Excel's
 // letters on the screen have whole pixels, so it breaks some lines where we would not.
-const isWhole = (height: number, line = Infinity): boolean => height > 1.5 * line && Math.abs(height / line - Math.round(height / line)) < 1e-3;
+const wholeLines = (height: number, line = Infinity): boolean => height > 1.5 * line && Math.abs(height / line - Math.round(height / line)) < 1e-3;
+const isWhole = (height: number, rule: HeightRule): boolean => wholeLines(height, rule.usual) || wholeLines(height, rule.normal);
 const fromElsewhere = memoize(({ height }: LineSize): HeightRule => ({ again: true, usual: height }));
 
 // Before anything is measured.
-const rowsOf = memoize((infos: Stretches<RowInfo>, defaults: NonNullable<Sheet['defaults']>, normal: LineSize, { usual }: HeightRule): Axis => {
+const rowsOf = memoize((infos: Stretches<RowInfo>, defaults: NonNullable<Sheet['defaults']>, normal: LineSize, rule: HeightRule): Axis => {
+  const { usual } = rule;
   const { rowHeight = normal.height, custom } = defaults, share = custom ? 1 : (usual ?? rowHeight) / rowHeight, absent = custom ? rowHeight : usual ?? rowHeight;
-  const size = (info: RowInfo): number => (info.hidden ? 0 : info.height === undefined ? usual ?? rowHeight : info.custom || isWhole(info.height, usual) ? info.height : info.height * share);
+  const size = (info: RowInfo): number => (info.hidden ? 0 : info.height === undefined ? usual ?? rowHeight : info.custom || isWhole(info.height, rule) ? info.height : info.height * share);
   return axisOf(MAX_ROWS, defaults.zeroHeight ? 0 : absent, infos.map(({ at, count, info }) => [at, count, size(info)] as const));
 });
 
 // Whether a row's height follows its text.
-export const isAutomatic = ({ grid, defaults }: Pick<Sheet, 'grid' | 'defaults'>, row: number, { again, usual, holds }: HeightRule): boolean => {
+export const isAutomatic = ({ grid, defaults }: Pick<Sheet, 'grid' | 'defaults'>, row: number, rule: HeightRule): boolean => {
   const info = grid.row(row);
-  return !holds && (info ? !info.hidden && (info.height === undefined || (again && !info.custom && !isWhole(info.height, usual))) : !defaults?.zeroHeight);
+  return !rule.holds && (info ? !info.hidden && (info.height === undefined || (rule.again && !info.custom && !isWhole(info.height, rule))) : !defaults?.zeroHeight);
 };
 
 // The last geometry of each sheet of a workbook, by its id, for what was measured to be known after an edit.
@@ -114,7 +132,7 @@ export function onPaper(geometry: SheetGeometry, paper: Paper, widest = Infinity
   if (rows === 1 && columns === 1 && printer === undefined) return geometry;
   return {
     ...geometry, rows: geometry.rows.mapped((size) => printed(size, rows, printer)), columns: geometry.columns.mapped((size) => Math.min(printed(size, columns, printer), widest)), digit: { ...digit, points: digit.points * columns },
-    paper: { rows, columns: digit.exact ? columns : (digit.points * columns) / PIXEL },
+    paper: { ...paper, columns: digit.exact ? columns : (digit.points * columns) / PIXEL },
   };
 }
 

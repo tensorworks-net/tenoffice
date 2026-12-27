@@ -4,10 +4,11 @@ import { equal } from '../../core/equal.ts';
 import { append } from '../../core/lists.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { embedded, isParagraph, paragraph, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
-import type { Note } from '../model.ts';
+import type { Note, Table } from '../model.ts';
 import type { RawCharacter } from './character.ts';
-import type { ReadContext } from './context.ts';
+import type { Group } from './destination.ts';
 import type { RawParagraph } from './paragraph.ts';
+import type { Reader } from './reader.ts';
 import type { RawRow } from './table-props.ts';
 import { buildTable, type ReadRow } from './tables.ts';
 
@@ -23,14 +24,16 @@ const DEEPEST = 60;                        // tables in tables, beyond which a f
 
 export class Story {
   readonly #levels: Level[] = [newLevel()];
-  readonly #context: ReadContext;
+  readonly #context: Reader;
+  #markGroup: Group | undefined;
   #content: Inline[] = [];
   #hasText = false;                        // more than markers
   numbered = false;                        // the note that comes next has a number, not a mark of its own
   readonly depth: number;                  // how many texts it is within
   rowOpen = false;                         // a row was begun, so that what follows is in it though it may not say so
+  header?: string;                         // a header or footer, by the last such word in it
 
-  constructor(context: ReadContext, depth = 0) {
+  constructor(context: Reader, depth = 0) {
     [this.#context, this.depth] = [context, depth];
   }
 
@@ -39,19 +42,25 @@ export class Story {
 
   text(text: string, props: RawCharacter): void {
     const content = this.#content, last = content.at(-1);
-    const rest = (last?.embed as Note | undefined)?.mark?.length === 1 && equal(last!.props, props) ? /^\S{1,9}(?<![.,:;])(?=[.,:;]?(?:\s|$))/.exec(text)?.[0] : undefined;
-    if (rest) {
-      const note = last!.embed as Note;
-      content[content.length - 1] = embedded({ ...note, mark: note.mark! + rest } as Note, last!.props);
-      if (rest.length < text.length) this.text(text.slice(rest.length), props);
-      return;
+    // The rest of a mark can follow the note inside the same group. A new group can
+    // have another mark or ordinary text, even with identical formatting.
+    if (last && this.#markGroup === this.#context.group) {
+      const note = last.embed as Note | undefined, rest = /^\S{1,9}(?<![.,:;])(?=[.,:;]?(?:\s|$))/.exec(text)?.[0];
+      if (note?.mark && rest && note.mark.length + rest.length <= 10 && equal(last.props, props)) {
+        content[content.length - 1] = embedded({ ...note, mark: note.mark + rest } as Note, last.props);
+        // Each \u can give one more character of the same mark.
+        if (rest.length < text.length) this.text(text.slice(rest.length), props);
+        return;
+      }
     }
+    this.#markGroup = undefined;
     if (last?.text !== undefined && last.props === props) content[content.length - 1] = { text: last.text + text, props };
     else content.push({ text, props });
     this.#hasText = true;
   }
 
   embed(embed: Embed, props: RawCharacter): void {
+    if ((embed.type === 'footnote' || embed.type === 'endnote') && /^.$/u.test((embed as Note).mark ?? '')) this.#markGroup = this.#context.group;
     this.#content.push(embedded(embed, props));
     this.#hasText = true;
   }
@@ -113,7 +122,10 @@ export class Story {
   // The innermost table ends. Cells without the end of their row still are one; paragraphs without the end of a cell are not.
   #close(): void {
     const level = this.#levels.pop()!, below = this.#levels.at(-1)!;
-    if (level.cells.length) level.rows.push({ definition: level.rows.at(-1)?.definition ?? { cells: [], row: {}, table: {} }, cells: level.cells, mark: {} });
+    if (level.cells.length) {
+      if (this.header) level.blocks = [...level.cells.flat(), ...level.blocks];
+      else level.rows.push({ definition: level.rows.at(-1)?.definition ?? { cells: [], row: {}, table: {} }, cells: level.cells, mark: {} });
+    }
     this.#finishTable(level, below);
     append(below.blocks, level.blocks);
   }
@@ -123,7 +135,12 @@ export class Story {
   finish(props: RawParagraph = {}, mark?: RawCharacter, isFragment = false): RichText {
     const hasText = this.#hasText;
     if (hasText) this.endParagraph(props, mark);
+    // If a header ends inside a row, Word recovers even its earlier tables as paragraphs (forcepoint-105.rtf).
+    const level = this.header ? this.#levels[1] : undefined, end = level?.blocks.at(-1);
+    const inside = level && (isParagraph(end) ? (end.props as RawParagraph).inTable : level.cells.length > 0);
     while (this.#levels.length > 1) this.#close();
+    if (inside) this.#levels[0]!.blocks = this.#levels[0]!.blocks.flatMap((block) => block.type === 'table'
+      ? (block as Table).rows.flatMap(({ cells }) => [...cells.flatMap(({ content }) => content.blocks), paragraph()]) : [block]);
     const { blocks } = this.#levels[0]!, last = blocks.at(-1), isOpen = isFragment && (hasText || last?.type === 'table');
     if (!isParagraph(last)) {
       blocks.push(rawParagraph(this.#content, props.inTable ? {} : props, mark));

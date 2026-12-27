@@ -20,5 +20,6 @@ export function decodeText(text: string): string {
     );
 }
 
-// A line break is ESC, space and colon.
-export const encodeText = (text: string): string => text.replaceAll(';', ';;').replace(/\r\n?|\n/g, '\x1b :');
+// A line break is ESC, space and colon. A literal ESC is ESC, ! and a semicolon, which must itself be doubled.
+export const encodeText = (text: string): string =>
+  text.replaceAll('\x1b', '\x1b!;').replaceAll(';', ';;').replaceAll('\0', '\x1b 0').replace(/\r\n?|\n/g, '\x1b :');

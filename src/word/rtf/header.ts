@@ -10,7 +10,7 @@ import type { Slot } from './context.ts';
 import { codepageOf, isTwoByte } from './charsets.ts';
 import { capture, captureData, type Destination } from './destination.ts';
 import type { Reader } from './reader.ts';
-import { AUTO } from './values.ts';
+import { AUTO, CHARACTERS } from './values.ts';
 
 // ---- fonts ----
 
@@ -191,5 +191,17 @@ function valueOf(text: string, type: number): string | number | boolean {
 // {\*\docvar {name}{value}}
 export function variable(reader: Reader, variables: Record<string, string>): Destination {
   const parts: string[] = [];
-  return { word: () => false, open: () => capture((text) => { parts.push(text); }), close: () => { if (parts[0]) setEntry(variables, parts[0], parts[1] ?? ''); } };
+  return {
+    word: () => false,
+    open: () => ({
+      ...capture((text) => { parts.push(text); }),
+      word(name) {
+        const value = name === 'par' ? '\r\n' : name === 'line' ? '\v' : entryOf(CHARACTERS, name);
+        if (value === undefined) return false;
+        reader.characters(value);
+        return true;
+      },
+    }),
+    close: () => { if (parts[0]) setEntry(variables, parts[0], parts[1] ?? ''); },
+  };
 }

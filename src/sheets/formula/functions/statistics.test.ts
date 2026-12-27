@@ -12,6 +12,58 @@ test('averages and spreads', () => check({
   'SKEW({3,4,5,2,3,4,5,6,4,7})': 0.3595430714067974, 'SKEW.P({3,4,5,2,3,4,5,6,4,7})': 0.30319333935414383, 'KURT({3,4,5,2,3,4,5,6,4,7})': -0.15179963720841627, 'STANDARDIZE(42,40,1.5)': 4 / 3, 'FISHER(0.75)': 0.9729550745276566, 'FISHERINV(0.972955)': 0.7499999673937167,
 }, { ...column('A', [2, 3, 4, 6, 10, 'x', true]) }));
 
+test('overflow of the sum of squares precedes the check for a second observation', () => check({
+  'STDEV(1E300)': '#NUM!', 'VAR.S(1E300)': '#NUM!', 'STDEV.P(1E300)': '#NUM!', 'VARA(1E300)': '#NUM!',
+  'STDEV(1E154)': '#DIV/0!', 'STDEV.S(1E154,1E154)': '#NUM!',
+  'VAR(8E153,8E153)': '#NUM!', 'VAR(6E153,6E153)': 0, 'DEVSQ(1E300)': 0,
+}));
+
+test('the first binomial quantile ends just before the probability of no success', () => check({
+  'BINOM.INV(1,0.05,0.95)': 1, 'CRITBINOM(1,0.5,0.5)': 1, 'BINOM.INV(1,0.5,0.499999999999999)': 0,
+  'BINOM.INV(2,0.5,0.25)': 1, 'BINOM.INV(2,0.5,0.75)': 1, 'BINOM.INV(0,0.5,0.5)': 0,
+  'BINOM.INV(6,0.3,BINOM.DIST(0,6,0.3,TRUE))': 1, 'CRITBINOM(31,0.75,BINOMDIST(0,31,0.75,FALSE))': 1,
+  'BINOM.DIST(0,0,1,FALSE)': 1, 'BINOM.DIST(0,1,1,TRUE)': 0, 'BINOM.DIST(0,1,1,FALSE)': '#NUM!',
+}));
+
+test('binomial quantiles keep the two sides of a symmetric distribution separate', () => check({
+  'BINOM.INV(5,0.5,0.499999999999999)': 2, 'BINOM.INV(5,0.5,0.500000000000001)': 3,
+  'CRITBINOM(2147483645,0.5,0.5)': 1073741822, 'BINOM.INV(2147483645,0.5,0.500000000000001)': 1073741823,
+}));
+
+test('wide binomial ranges keep small probabilities in either tail', () => check({
+  'BINOM.DIST.RANGE(4000,0.5,2316,3317)': 7.802534754804036e-24,
+  'BINOM.DIST.RANGE(4000,0.5,2316,4000)': 7.802534754804036e-24,
+  'BINOM.DIST.RANGE(4000,0.5,0,1684)': 7.802534754804036e-24,
+  'BINOM.DIST.RANGE(4000,0.25,1200,2300)': 4.615584582774301e-13,
+  'BINOM.DIST.RANGE(1000000,0.5,500400,501500)': 0.210799748997365,
+}));
+
+test('the upper tail still resolves individual successes close to one', () => check({
+  'BINOM.INV(2147483646,0.01,0.999999999999)': 21507279, 'BINOM.INV(2147483646,0.5,0.999999999999)': 1073904815,
+  'BINOM.INV(2147483646,0.99,0.999999999999)': 2126041237,
+}));
+
+test('FISHERINV uses the rounded exponential even close to zero', () => check({
+  'FISHERINV(0.01)&""': '0.00999966667999944', 'FISHERINV(1E-18)': 0,
+  'FISHERINV(1E300)': 1, 'FISHERINV(-1E300)': -1,
+}));
+
+test('PERCENTRANK fails when the unit for the requested precision is too small', () => check({
+  'PERCENTRANK.INC({1,2,3},2,309)': '#DIV/0!', 'PERCENTRANK.EXC({1,2,3},2,309)': '#DIV/0!',
+  'PERCENTRANK({1,2,3},2,308)': 0.5,
+}));
+
+test('WEIBULL raises the scale separately only for the density', () => check({
+  'WEIBULL(2,100,2000,0)': '#NUM!', 'WEIBULL(0.0001,100,0.0008,0)': '#DIV/0!',
+  'WEIBULL.DIST(2000,100,1,TRUE)': '#NUM!', 'ROUND(WEIBULL.DIST(2000,100,2000,TRUE),8)': 0.63212056,
+  'WEIBULL(0,1,2,FALSE)': 0,
+}));
+
+test('beta quantiles can require hundreds of decimal places at either end', () => check({
+  'ROUND(BETA.INV(0.01,0.01,2)*1E200,9)': 0.369711212, 'ROUND(BETAINV(0.001,0.01,1)*1E300,9)': 1,
+  'BETA.INV(0.0001,0.01,10)': '#NUM!', 'BETA.INV(0.9999,2,0.01)': '#NUM!', 'BETA.INV(0.999,2,0.01)': 1,
+}));
+
 test('ranks and percentiles', () => check({
   'LARGE({3,5,3,5,4,4,2,4,6,7},3)': 5, 'SMALL({3,4,5,2,3,4,6,4,7},4)': 4, 'SMALL({1},2)': '#NUM!', 'PERCENTILE({1,3,2,4},0.3)': 1.9, 'PERCENTILE.EXC({6,7,15,36,39,40,41,42,43,47,49},0.25)': 15, 'PERCENTILE.EXC({1,2,3},0.01)': '#NUM!',
   'QUARTILE({1,2,4,7,8,9,10,12},1)': 3.5, 'QUARTILE.EXC({6,7,15,36,39,40,41,42,43,47,49},3)': 43, 'RANK(3.5,A1:A5)': 2, 'RANK(3.5,A1:A5,1)': 3, 'RANK.AVG(3.5,A1:A5,1)': 3.5, 'RANK(5,A1:A5)': '#N/A',
@@ -57,4 +109,13 @@ test('what is left out, or said right there, as Excel has it', () => check({
   'MODE("7",7,7)': 7, 'MODE(TRUE,1,1)': 1, 'PRODUCT(5,)': 5, 'COVAR({1,2},)': '#VALUE!', 'PROB({1;2;3},{0.2;0.3;0.5},2,)': 0.3, 'HYPGEOMDIST(3,2,2,5)': 0, 'BINOMDIST(0,1,1,FALSE)': '#NUM!', 'DEC2BIN(255,)': '11111111',
   'ERF(1,)': '#N/A', 'GCD(5,)': 5, 'WEEKNUM(45000,)': 11, 'SEQUENCE(0)': '#CALC!', 'MULTINOMIAL(171)': '#NUM!', 'YEARFRAC(DATE(2024,2,29),DATE(2024,3,31))': 31 / 360, 'DAYS360(DATE(2024,2,29),DATE(2024,3,31))': 30,
   'COUPDAYSNC(DATE(2020,6,18),DATE(2029,8,31),2,4)': 72, 'XNPV(0,{-100,60},{1,2})': '#NUM!', 'ROWS((B1:B2,C1:C2))': '#REF!', 'ADDRESS(1,1,1,1,"A1")': "'A1'!$A$1", 'DATEVALUE("12:30")': 0, 'VALUE("2024-05-06T10:30")': '#VALUE!',
+}));
+
+test('endpoints and upper limits of distributions', () => check({
+  'BETA.DIST(0,1,2,FALSE)': '#NUM!', 'BETA.DIST(1,2,1,FALSE)': '#NUM!', 'BINOM.DIST.RANGE(5,0.5,3,)': 0.3125,
+  'HYPGEOM.DIST(0,2,1,2147483647,TRUE)': '#NUM!', 'T.DIST.2T(1,10000000001)': '#NUM!', 'CONFIDENCE.T(0.05,1,10000000002)': '#NUM!',
+}));
+
+test('a single number ranks at 100 percent before checking significant digits', () => check({
+  'PERCENTRANK.INC({1},1,0)': 1, 'PERCENTRANK.EXC({1},1)': 1, 'PERCENTRANK.EXC({1},2)': '#N/A', 'PERCENTRANK.INC({1,2},1,0)': '#NUM!',
 }));

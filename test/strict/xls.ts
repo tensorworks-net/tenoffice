@@ -74,12 +74,18 @@ export function partsOf(stream: Uint8Array, tell: Tell): Part[] {
   return all;
 }
 
+// In Excel's files (pfs.xls, dates-1904.xls) one set of printer settings can be two Pls records. These are
+// the pairs of tags seen at their start in the corpus. Two ordinary Windows settings (tag zero) are still a mistake.
+function secondPls(record: XlsRecord, before: XlsRecord | undefined): boolean {
+  return record.name === 'Pls' && before?.name === 'Pls' && u16(record.data) === 1 && [0x11, 0x13, 0x1003].includes(u16(before.data));
+}
+
 // Whether the records follow each other as they may, and are as long as they have to be.
 function checkOrder({ kind, records }: Part, tell: Tell): void {
   const isDialog = kind === 0x10 && ((records.find(({ name }) => name === 'WsBool')?.data[0] ?? 0) & 0x10) !== 0, rule = isDialog ? 'DIALOGSHEET' : KINDS[kind];
   if (!rule) { if (kind !== 6) tell('A part of the workbook is of a kind that there is not', kind); return; }
   const isCell = kind === 0x20 ? () => false : ({ name }: XlsRecord) => CELLS.has(name);
-  const others = records.filter((record, i) => !UNSAID.has(record.name) && !(isCell(record) && i && isCell(records[i - 1]!)));
+  const others = records.filter((record, i) => !UNSAID.has(record.name) && !(isCell(record) && i && isCell(records[i - 1]!)) && !secondPls(record, records[i - 1]));
   const names = others.map((record) => (isCell(record) ? 'Cells' : record.name));
   for (const { at, missing } of GRAMMAR.mistakes(rule, names)) {
     const after = `after ${names.slice(Math.max(0, at - 3), at).join(' ')}`;

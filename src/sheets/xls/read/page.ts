@@ -63,7 +63,10 @@ export function pageHandlers(sheet: SheetDraft, context: Context): Handlers & { 
       if (!(flags & NOTHING_SET)) {
         if (paper) page.paper = paper;
         if (scale && scale !== 100) page.scale = scale / 100;
-        if (biff > 3 && !(flags & (PORTRAIT | NO_ORIENTATION))) page.landscape = true;
+        if (biff > 3 && !(flags & NO_ORIENTATION)) {
+          if (!(flags & PORTRAIT)) page.landscape = true;
+          else if (sheet.type === 'chartsheet') page.landscape = false; // otherwise the chart defaults to landscape
+        }
       }
       if (reader.left < 22) return;
       const dpi = reader.u16();

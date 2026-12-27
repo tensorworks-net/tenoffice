@@ -57,6 +57,14 @@ test('a thread of the older kind becomes one of the newer when it is settled, fo
   expect(settled.commentAuthors![first!.author]!.name).toBe('Ann Lee');
 });
 
+test('settling an imported thread keeps replies that precede the original comment', () => {
+  const comments = [{ id: '0.1', author: '0', text: richText('reply'), parent: '0.2' }, { id: '0.2', author: '0', text: richText('question') }];
+  const document = { ...blank, commentAuthors: { 0: ann }, slides: [{ ...blank.slides[0]!, comments }] };
+  const settled = after(document, resolveComment(document, here, '0.1'));
+  const [reply, original] = settled.slides[0]!.comments!;
+  expect(reply!.parent).toBe(original!.id);
+});
+
 test('transitions change in part, and another type begins anew', () => {
   const slide = selectSlides(0), pushed = after(blank, setTransition(blank, slide, { type: 'push', options: { dir: 'l' }, duration: 1 }));
   expect(setTransition(pushed, slide, { duration: 2 }).ops).toEqual([{ path: ['slides', 0, 'transition', 'duration'], set: 2 }]);

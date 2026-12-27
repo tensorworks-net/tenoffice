@@ -82,6 +82,18 @@ test('when an old version has changed its records, they count and not the tree',
 
 // ---- the tree ----
 
+test('one automatic key time distributes all the points of a PowerPoint animation evenly', async () => {
+  const animate: TimeNode = {
+    type: 'animate', target: { shape: '1' }, attribute: ['ppt_w'], duration: 1,
+    keyframes: [{ at: 1, value: '0' }, { at: 'indefinite', value: '0.8' }, { at: 0.9, value: '#ppt_w' }],
+  };
+  const timing: Timing = { root: { type: 'parallel', children: [animate] } };
+  const slide = await back(withSlide({ shapes: [box('1')], timing }));
+  expect(slide.timing?.root?.children?.[0]?.keyframes).toEqual([
+    { at: 0, value: '0' }, { at: 0.5, value: '0.8' }, { at: 1, value: '#ppt_w' },
+  ]);
+});
+
 test('animations of shapes that are not there any more are not written', async () => {
   const gone = timingOf([{ shape: '9', id: 10 }, { shape: '1', id: 10 }], [{ type: 'text', shape: '9', group: 0 }]);
   const { timing } = await back(withSlide({ shapes: [box('1')], timing: gone }));
