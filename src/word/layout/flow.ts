@@ -18,7 +18,7 @@ import { aroundDrawing, grown, Obstacles, overhangOf, turnedObstacle, type Obsta
 import { overhang } from './measure-table.ts';
 import { isVisible, roomOfBorder } from '../../core/text/strokes.ts';
 import { shadowOf } from './paragraph.ts';
-import { isKeptWithNext, layTable, notesInRow } from './tables.ts';
+import { isKeptWithNext, layTable } from './tables.ts';
 import { placeTogether } from './together.ts';
 import { turnedRect, turnMatrix, type Turn } from './turn.ts';
 import type { BlockFragment, Cursor, FloatFragment, ParagraphFragment, RowFragment, StoryFragment } from './types.ts';
@@ -710,7 +710,8 @@ class Flow {
     const laid = layTable({
       measured, from, facts, context, height: Math.min(height - down, limit), page: height, forced: !this.#occupied,
       repeatsHeaders: this.#repeatsHeaders, ...(enough && this.#nothingBelow(down) && { enough: enough.height - down }),
-      ...(notes && { takeNotes: (row, bottom, forced) => notes.take(notesOfRow(index, row, format), down + bottom, forced) }),
+      ...(notes && { roomForNotes: (found, top, least) => notes.roomForRow(found, down + top, least),
+        takeNotes: (found, bottom, forced) => notes.take(found, down + bottom, forced) }),
     });
     if (!laid) return 'over';
     [this.#y, this.#hanging] = [down + laid.height, 0];
@@ -746,7 +747,7 @@ class Flow {
     const lay = (limit: number, down = 0) => layTable({
       measured, from, facts, context, height: limit, page: height, forced: !inText || !this.#occupied, repeatsHeaders: this.#repeatsHeaders,
       ...(notes && Number.isFinite(limit)
-        && { takeNotes: (row, bottom, forced) => notes.take(notesOfRow(index, row, format), inText ? down + bottom : 0,
+        && { takeNotes: (found, bottom, forced) => notes.take(found, inText ? down + bottom : 0,
           forced || limit === ENDLESS) }),
     });
     // Before Word 2013 it is the text in a table that is placed, at either side and in the middle, and what stands out of its place does not count.
@@ -780,8 +781,6 @@ class Flow {
 }
 
 const ENDLESS = 1e6; // higher than any page, for what is not to be broken
-const notesOfRow = (block: number, row: RowFragment, format: TableFormat): NoteReference[] =>
-  [...notesInRow(row, format)].map(({ note, path }) => ({ note, place: { block, path: [0, ...path] } }));
 
 // What a multiple of the line height adds to a line.
 const addedTo = ({ added = 0 }: Line, { props: { lineSpacing } }: ParagraphFormat): number => (lineSpacing && 'multiple' in lineSpacing ? added : 0);

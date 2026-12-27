@@ -14,7 +14,7 @@ import { findDiagrams } from '../pptx/diagrams.ts';
 import type { Presentation, Slide, Transition } from '../model.ts';
 import { sheetAt, sheetOf, sheetOfMaster, sheetOfNotes } from '../resolve/index.ts';
 import { writeComments } from './comments.ts';
-import { writeGuides } from './guides.ts';
+import { writeSlideView } from './guides.ts';
 import { tellLosses } from './losses.ts';
 import { writeShow } from './show.ts';
 import { writeTransition } from './transitions.ts';
@@ -40,7 +40,7 @@ export async function write(presentation: Presentation, { kind, flat }: OdpKind,
 
   const tableStyles = [...shared.tableStyles].flatMap(([name, { id, sheet }]) => writeTableStyle(id, name, new PageWriter(shared, sheet, [], { book: out.master, styles: masters.styles }).target));
   return out.write({
-    kind, meta: writeOdfProperties(presentation.properties), ...scriptsOf(presentation), settings: writeSettings({ ParagraphSummation: presentation.paragraphSpace !== 'larger' }, keptPart(presentation, 'office:settings'), writeGuides(presentation)),
+    kind, meta: writeOdfProperties(presentation.properties), ...scriptsOf(presentation), settings: writeSettings({ ParagraphSummation: presentation.paragraphSpace !== 'larger' }, keptPart(presentation, 'office:settings'), writeSlideView(presentation)),
     styles: [xml('style:default-style', { 'style:family': 'graphic' }), ...(slides.some(({ background }) => background) ? [OWN_BACKGROUND] : []), ...standard.elements, ...[...Map.groupBy([...common, ...tableStyles], ({ name }) => name).values()].flat()], master: [layers(), handout, ...masters.pages].filter((element) => element !== undefined),
     body: xml('office:presentation', null, writer.footers.declarations, pages, settings),
   }, keptParts(presentation, (message) => { out.warn(message); }), password);

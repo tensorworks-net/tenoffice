@@ -146,7 +146,15 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - **Notes** are printed only if the page setup says so. LibreOffice prints those that are open
 - **Dialog sheets and macro sheets** are printed; LibreOffice shows macro sheets with results instead of formulas
 - **A formula of more than 8,192 characters** and functions that LibreOffice does not know show what the file has saved
-- **A sheet that is a chart** fills its page up to the margins, which is how large Excel says it is in old files. LibreOffice's is smaller
+- **Chart sheets** in XLSX and XLSB print at their saved size and offset relative to the top left margin.
+  Excel clips the portion outside the opposite margins. In the Apache Calc `sheettypes_import_biff12_11.xlsb`
+  reference the 725.25 pt chart is wider than the 684 pt print area. Only the start of the legend is visible.
+- **XLS chart sheets** have three print modes. Excel 2021 interprets `PrintSize` 1 as actual size, 2 as
+  proportional and 3 as full page. [MS-XLS §2.4.204](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xls/67d08dd9-153e-4763-8519-8354a5ef3ace)
+  lists 1 and 3 in reverse. Changing just that record on the same generated chart on landscape Letter
+  produced sizes of 399.75 × 300, 608.25 × 457.5 and 674.25 × 457.5 pt in that order. Excel confirmed
+  those sizes again on three XLS exports from TenOffice. Saving to XLSX or XLSB fixes the frame for
+  the sheet's current paper. The remaining space at the edges depends on the printer and is approximate.
 - **Text beside the edge of a cell** has 2 pixels of room on the left and 3 on the right
 - **Manual page breaks** do not count when a sheet is fitted to pages
 - **The font of a run in rich text** is complete, so what it does not say is plain, even in a bold cell. Automatic color is black;

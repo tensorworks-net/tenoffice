@@ -29,16 +29,16 @@ const environments = new Memory<DrawingEnvironment>(), CHARTS = { transparentCha
 
 // `number` is the slide's, for the drawings that show it.
 export function environmentFor(sheet: Sheet, environment: SlideEnvironment, number?: number): DrawingEnvironment {
-  const { presentation: { defaultText, tableStyles, media, paragraphSpace }, layout, master, notesMaster, theme, colorMap, slide } = sheet;
+  const { presentation: { defaultText, tableStyles, media, paragraphSpace, legacyTextOverflow }, layout, master, notesMaster, theme, colorMap, slide } = sheet;
   const background = backgroundOf(sheet), title = titleBehind(sheet), { width, height } = sizeOfSheet(sheet);
   const count = sheet.presentation.slides.length, name = number !== undefined && slide ? slideName(slide, Number(sheet.path[1])) : undefined;
-  const keys = [layout, master, theme, colorMap, background, defaultText, tableStyles, media, paragraphSpace, width, height, slide === undefined, environment, number, title, count, name];
+  const keys = [layout, master, theme, colorMap, background, defaultText, tableStyles, media, paragraphSpace, legacyTextOverflow, width, height, slide === undefined, environment, number, title, count, name];
   return environments.get([notesMaster ?? layout ?? master ?? theme, ...keys], () => {
     const { fonts, hyphenate, now, sizeOf, images = sizeOf && ((id: string) => sizeOf(entryOf(media, id))) } = environment, fill = background && backgroundFill(background, theme);
     const own: DrawingEnvironment = {
       fonts, theme, colors: { theme: theme.colors, map: colorMap }, ...(images && { images }), ...(hyphenate && { hyphenate }),
       ...paintingWith(environment, media, CHARTS),
-      powerPointFit: true, ...(paragraphSpace && { paragraphSpace }),
+      powerPointFit: true, ...(paragraphSpace && { paragraphSpace }), ...(legacyTextOverflow && { legacyTextOverflow }),
       ...(fill && { background: { fill: title ? around(title, fill, width, height, environment.printing) : fill, box: { x: 0, y: 0, width, height } } }),
       tableStyle: (id) => entryOf(tableStyles, id),
       paragraphs: (text, { drawing, cell, defaults, box, width, colors }) => shapeParagraphs(text, {

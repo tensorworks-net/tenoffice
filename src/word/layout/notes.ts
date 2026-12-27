@@ -18,6 +18,10 @@ export interface NoteReference {
   readonly place: NotePlace;
 }
 
+export interface RowReference extends NoteReference {
+  readonly bottom: number;                 // how much of the row has to fit for the reference to be here
+}
+
 // The notes on the page after a line, or a row, that refers to some.
 interface Taken {
   readonly list: readonly NoteRest[];
@@ -82,6 +86,29 @@ export class NoteArea {
     this.#taken = [];
     if (!this.#before.list.length) this.#boxes = boxes;
     [this.#room, this.#beside, this.#columns] = [room, beside, undefined];
+  }
+
+  // Word gives a footnote its room at the line in a table that calls for it, before the rest of the
+  // row. If the note itself goes on to the next page, that line ends the row here (0957-doc.doc).
+  // Find the last such line that fits. This is a trial only: take() receives the notes of the actual piece.
+  roomForRow(notes: readonly RowReference[], top: number, least: number): number {
+    if (this.#columns || this.rests.length || this.#context.document.settings.textRules === 'writer') return Infinity;
+    const room = this.#room - top;
+    if (!notes.length) return this.isUsed ? room - this.height : Infinity;
+    const ordered = [...notes].sort((a, b) => a.bottom - b.bottom);
+    let low = 0, high = ordered.length, allowed = room - this.height;
+    while (low < high) {
+      const count = high === ordered.length ? high : Math.ceil((low + high) / 2);
+      const last = ordered[count - 1]!, bottom = Math.max(least, last.bottom);
+      const most = this.#room - Math.max(top + bottom, this.#beside);
+      const laid = this.#lay([...this.#now.list, ...ordered.slice(0, count)], most), [rest] = laid.rests;
+      if (this.#heightOf(laid) <= most + TOLERANCE && (!rest || (laid.rests.length === 1 && rest.from && rest.note === last.note))) {
+        low = count;
+        allowed = rest ? bottom : room - this.#heightOf(laid);
+      } else high = count - 1;
+    }
+    // Leave the first line whose note didn't fit for the next page.
+    return low === ordered.length ? allowed : Math.min(allowed, ordered[low]!.bottom - 2 * TOLERANCE);
   }
 
   // Whether text down to `bottom` and these notes fit. If so, they are in. `isKept`: with the line above.

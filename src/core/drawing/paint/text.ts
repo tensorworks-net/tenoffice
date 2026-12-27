@@ -20,6 +20,7 @@ export interface TextLayout {
   readonly matrix: Matrix;                 // from there to what the drawing is in
   readonly room: Rect;                     // what the insets leave, from 0, 0
   readonly text: RichText;
+  readonly overflowFromTop?: boolean;      // an older Impress box that overflowed despite a center or bottom anchor
 }
 
 const SIDE = 7.2, ABOVE = 3.6;             // insets where none are given: a tenth of an inch, and half of that
@@ -119,16 +120,22 @@ export function layoutText(
     ...(direction && { direction }), ...(columns > 1 && { columns: { count: columns, gap: columnGap, ...(body.columnsRtl && { rtl: true }) } }),
   });
   let block = lay();
+  // Before tdf#99729 Impress limited the measured height to that of the frame
+  // for text aligned to one side or centered, leaving no space to shift it by.
+  const overflowFromTop = environment.legacyTextOverflow && !direction && (body.anchorSide || body.anchorCenter)
+    && owner.drawing.type === 'shape' && (wraps || owner.drawing.textBox) && (align === 'center' || align === 'bottom')
+    && height !== undefined && block.height > height && columns === 1 && !isCut(body.verticalOverflow);
   // Where they shrink a text that ends with empty paragraphs, those hang out of the shape.
-  if (body.fit?.type === 'text' && body.fit.isOpen && height !== undefined && !block.transform && block.height > height) {
-    const by = Math.min(block.height - lettersHeight(block), block.height - height) * (align === 'bottom' ? 1 : align === 'center' ? 0.5 : 0);
+  if ((overflowFromTop || (body.fit?.type === 'text' && body.fit.isOpen)) && height !== undefined && !block.transform && block.height > height) {
+    const extra = overflowFromTop ? block.height - height : Math.min(block.height - lettersHeight(block), block.height - height);
+    const by = extra * (align === 'bottom' ? 1 : align === 'center' ? 0.5 : 0);
     if (by > 0) block = { ...block, parts: block.parts.map((part) => ({ ...part, y: part.y + by })) };
   }
   // Of a text that is cut off one sees the beginning, wherever it is anchored, and only lines that are there as a whole.
   if (height !== undefined && isCut(body.verticalOverflow) && needed(body, { block }) > along(body, width, height)) block = whole(lay('top'), direction ? width : height);
   if (body.anchorCenter || isNarrow) block = centered(block, direction ? height ?? 0 : width);
   else if (body.anchorSide && wraps && !direction && columns < 2) block = atSide(block, paragraphs, width, body.anchorSide);
-  return { block, matrix: multiply(box.matrix, translation(startX, startY)), room, text };
+  return { block, matrix: multiply(box.matrix, translation(startX, startY)), room, text, ...(overflowFromTop && { overflowFromTop }) };
 }
 
 // The same text in a box of this height, if it was laid out without one: what is above it is all that changes. Undefined if

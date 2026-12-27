@@ -236,8 +236,10 @@ export const functions: Functions = {
   WEEKSINYEAR: fnAt([number], (at, serial) => isoWeek(toSerial(fromSerial(serial, at.book.date1904).year, 12, 28, at.book.date1904), at.book.date1904)),
   ISLEAPYEAR: fnAt([number], (at, serial) => (isLeap(fromSerial(serial, at.book.date1904).year) ? 1 : 0)),
   EASTERSUNDAY: fnAt([integer], (at, year) => {
+    if (year < 0 || (year >= 100 && year < 1583) || year > 9956) return VALUE;
     const full = year < 100 ? year + (year < 30 ? 2000 : 1900) : year;
-    return full < 1583 || full > 9956 ? NUM : date(full, ...easter(full), at.book.date1904);
+    // Calc counts real days back to 1583. The 1904 calendar has no fictitious leap day.
+    return toSerial(full, ...easter(full), true) + offsetOf(true) - offsetOf(at.book.date1904);
   }),
   DATESTRING: fnAt([number], (at, serial) => {
     const { year, month, day } = fromSerial(serial, at.book.date1904);

@@ -154,6 +154,12 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 
 - [x] Slides, notes, masters and the arrangements of placeholders on them ↔ our masters and layouts; sizes, backgrounds, hidden slides, names
 - [x] Impress numbered layouts use the type after `T`. A slide with a notes layout uses a blank PowerPoint layout.
+- [~] The Impress view setting `AnchoredTextOverflowLegacy` survives editing and saving. With the setting absent, Impress
+  uses the legacy behavior in an ODP package and the modern behavior in flat XML (tdf#99729). In legacy mode,
+  overflowing horizontal text aligned left, right or center in a single column starts at the top. Checked with generated
+  ODP and FODP in Impress and matching PPT and PPTX in PowerPoint 2021. The PowerPoint formats use a top anchor when
+  the measured text overflows on export. A font substitution near the fit threshold can affect that choice, and enlarging
+  a converted box in PowerPoint retains the top anchor.
 - [x] Placeholders take their text's look from the master's styles, level by level; what a placeholder says itself is only what differs
 - [x] A picture placeholder can carry an editable caption inside `draw:image`. Its picture stays on the slide when the caption is cleared.
 - [~] Picture placeholders retain the clip outline (`loext:graphic-clip-poly`) even before a picture is inserted. One custom path can hold several contours.

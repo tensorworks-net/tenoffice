@@ -179,6 +179,25 @@ test('PowerPoint rounds shrunken fonts but keeps character, paragraph and line s
   expect(fitted(1, 22.5)[0]!.font.size).toBe(22.5);
 });
 
+test('older Impress anchors overflowing text at the top only when aligned to a side or centered', () => {
+  const text = richText(['a', 'b', 'c'].map((line) => paragraph(line)));
+  const positions = (body: Shape['body'], height = 30) => {
+    const doc = withShapes(box('2', { text, body, frame: { x: 100, y: 100, width: 200, height } }));
+    return [false, true].map((legacyTextOverflow) => {
+      const sheet = sheetOf({ ...doc, legacyTextOverflow }, slideOf(doc));
+      return caretAt(sheet, { path: [...FIRST, 'text'], offset: 0 }, environment)!.from[1];
+    });
+  };
+  const [bottom, top] = positions({ anchor: 'bottom', anchorSide: 'left' });
+  expect(top).toBeGreaterThan(bottom!);
+  expect(positions({ anchor: 'top' })).toEqual([top, top]);
+  expect(positions({ anchor: 'bottom' })).toEqual([bottom, bottom]);
+  expect(positions({ anchor: 'center', anchorCenter: true })[1]).toBeCloseTo(top!);
+  const [modern, legacy] = positions({ anchor: 'bottom', anchorSide: 'right' }, 300);
+  expect(modern).toBeGreaterThan(top!);
+  expect(legacy).toBe(modern);
+});
+
 test('offsets and places lead to each other, in turned shapes and in groups', () => {
   const plain = text('abc'), turned = text('abc', { frame: { x: 100, y: 100, width: 200, height: 100, rotation: 90 } });
   const path = [...FIRST, 'text'], caret = (shape: Shape, offset: number) => caretAt(sheetWith(shape), { path, offset }, environment)!;

@@ -126,7 +126,11 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 
 ## Notes (§17.11)
 
-- [x] Footnotes on the page of their reference, at its bottom or beneath the text, in columns, in tables; long ones go on on the next page. The space below the last takes no room
+- [x] Footnotes on the page of their reference, at its bottom or beneath the text, in columns and tables.
+  Long ones go on to the next page. Word reserves the spacing below the last note.
+- [~] A breakable row leaves room for the note at its reference line before fitting later lines (`0957-doc.doc`).
+  Matched 104 of 108 generated Word 2021 documents. In four Word 2010 mode examples with two long
+  notes and a minimum row height, Word breaks the row or carries the second note at a different point.
 - [x] Through mode 14 the footnotes of each column sit directly below that column. In mode 15 they balance across the page.
   Measured in Word 2021 with 40 DOCX and RTF examples, including notes that continue in another column (`forcepoint-3.rtf`).
 - [x] A page of continued footnotes after a section ends uses the next section's paper size and the previous section's

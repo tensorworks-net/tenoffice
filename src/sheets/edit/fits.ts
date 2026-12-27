@@ -215,6 +215,7 @@ const VIEW = objectOf<SheetView>({}, {
   selection: TEXT, split: objectOf<At<SheetView, 'split'>>({}, { x: NUMBER, y: NUMBER }),
 });
 const PAGE = objectOf<PageSetup>({}, {
+  chartSize: only('actual', 'proportional', 'full'),
   paper: NUMBER, width: NUMBER, height: NUMBER, scale: NUMBER, fitWidth: NUMBER, fitHeight: NUMBER, order: WORD, rowBreaks: NUMBERS,
   columnBreaks: NUMBERS, comments: WORD, errors: WORD, firstPage: NUMBER, dpi: NUMBER, copies: NUMBER, extra: KEPT,
   margins: objectOf<At<PageSetup, 'margins'>>({ ...BOX, header: NUMBER, footer: NUMBER }, {}),

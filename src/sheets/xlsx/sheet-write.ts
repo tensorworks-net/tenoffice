@@ -5,6 +5,7 @@ import type { Drawing } from '../../core/drawing/model.ts';
 import { forPart, relateMedia, type WriteContext } from '../../core/drawing/ooxml/context.ts';
 import { ShapeNumbers } from '../../core/drawing/ooxml/ids.ts';
 import { attribute, child, decodeXml, isElement, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
+import { printedChart } from '../chart-print.ts';
 import { parseRange, rangeName } from '../refs.ts';
 import type { CellFont, ExternalBook, PivotCache, PivotTable, Sheet } from '../model.ts';
 import type { CellSource } from './cells.ts';
@@ -195,7 +196,9 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void | Pro
   function writeDrawings(): string {
     const name = free('drawings/drawing', 'xml'), ids = new ShapeNumbers(allIds(drawings.map((one) => one.drawing)));
     file.set(name, TYPES.drawing, ''); // takes the name: the charts are written first
-    file.set(name, TYPES.drawing, writeXml(writeSheetDrawings(drawings, { ...forPart(drawing, name), ids }, context.slicers)));
+    const placed = type === 'chartsheet' && page?.chartSize ? drawings.map((item) =>
+      (item.drawing.type === 'chart' && 'x' in item.anchor ? { ...item, anchor: printedChart(item.anchor, page) } : item)) : drawings;
+    file.set(name, TYPES.drawing, writeXml(writeSheetDrawings(placed, { ...forPart(drawing, name), ids }, context.slicers)));
     return file.relate(part, 'drawing', name);
   }
 

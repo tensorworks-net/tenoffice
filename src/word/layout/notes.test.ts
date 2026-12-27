@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { embedded, paragraph, richText, run, type Block } from '../../core/text/text.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
-import type { Note } from '../model.ts';
+import type { Note, RowProps, Table } from '../model.ts';
 import { bodiesOf, lay, linesOf, SECTION, wordDocument, type Parts } from './testing.ts';
 
 const note = (content: string, type: Note['type'] = 'footnote'): Note =>
@@ -96,6 +96,34 @@ test('a footnote in a table, where a path leads to it', () => {
     paragraph('')])), [placed] = layout.pages[0]!.notes;
   expect(linesOf(placed!.content)).toEqual(['10,100 1 n']);
   expect(placed!.place).toEqual({ block: 1, path: [0, 'rows', 0, 'cells', 1, 'content', 3] });
+});
+
+// A page has ten lines. One above the table, one for the separator and four for the first
+// footnote leave four for the row, unless the reference itself or a minimum height needs more.
+function inRow(first: number, props: RowProps = {}, second = -1, bottom = 0) {
+  const footnote = (text: string): Note => ({ type: 'footnote',
+    content: richText([paragraph([embedded({ type: 'noteMark' } as never), run(` ${text}`)], { widowControl: false })]) });
+  const rows = Array.from({ length: 8 }, (_, i) => i === first ? withNote(`r${i}`, footnote('a\vb\vc\vd'))
+    : i === second ? withNote(`r${i}`, footnote('e\vf')) : paragraph(`r${i}`));
+  const table: Table = { type: 'table', block: true, columns: [100], props: { layout: 'fixed', cellMargins: { start: 0, end: 0, bottom } },
+    rows: [{ props, cells: [{ props: {}, content: richText(rows) }] }] };
+  return pages([paragraph('start'), table, paragraph('end')]).map(({ body, notes }) =>
+    [body.join(' '), notes.map((text) => text.replace(/^\S+ /, '')).join(' ')]);
+}
+
+test('a breakable row leaves room for the whole note before placing later lines of the cell', () => { // 0957-doc.doc
+  expect(inRow(0)).toEqual([['start r01 r1 r2 r3', '1 a b c d'], ['r4 r5 r6 r7 end', '']]);
+  expect(inRow(5)).toEqual([['start r0 r1 r2 r3 r4 r51', '1 a b'], ['r6 r7 end', 'c d']]);
+  expect(inRow(5, {}, -1, 3)).toEqual([['start r0 r1 r2 r3 r4 r51', '1 a'], ['r6 r7 end', 'b c d']]);
+  expect(inRow(7)).toEqual([['start r0 r1 r2 r3 r4 r5 r6', ''], ['r71 end', '1 a b c d']]);
+});
+
+test('a second reference moves with its line, even before the minimum height of the row', () => {
+  expect(inRow(0, {}, 3)).toEqual([['start r01 r1 r2', '1 a b c d'], ['r32 r4 r5 r6 r7 end', '2 e f']]);
+  expect(inRow(0, { height: { rule: 'atLeast', points: 60 } }, 2)).toEqual([
+    ['start r01 r1', '1 a b'], ['r22 r3 r4 r5 r6 r7', 'c d 2 e'], ['end', 'f'],
+  ]);
+  expect(inRow(0, { cantSplit: true })).toEqual([['start', ''], ['r01 r1 r2 r3 r4 r5 r6 r7', '1 a'], ['end', 'b c d']]);
 });
 
 const COLUMNS = { columns: { count: 2, gap: 20 } };

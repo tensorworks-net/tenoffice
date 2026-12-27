@@ -137,10 +137,12 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   references gives errors as cell values but SUM can read the references. UNIQUE takes the first valid pair of flags in an array
 - [x] Where versions of Excel differ, the current one counts: a text in `AND(1,"x")` is passed over, up to 2013 it was `#VALUE!`
 - [x] Logic, information, math, trigonometry, text, dates and times, databases, lookup, engineering
+- [x] [EASTERSUNDAY](https://help.libreoffice.org/latest/en-US/text/scalc/01/func_eastersunday.html) follows Calc's Gregorian range of 1583 through 9956, including negative serials before 1900. The two-digit year boundary is 29/30. Out-of-range years give `#VALUE!`
 - [x] INDEX of an entire row or column with one value still gives an array. SUM and COUNT ignore its text
 - [x] IMDIV when squaring would overflow or give zero, omitted and empty arguments in IMSUM and IMPRODUCT
 - [~] Some complex results still differ in the last digit or at extreme values, including IMEXP of `1000+2i`
 - [x] Conditions of databases that are formulas, also with headings used like names (`=Age>14`). `=TRUE` as text is text there, unlike in COUNTIF
+- [x] Excel database criteria use wildcards. [Twelve cases](../../test/interop/sheets-database.ts) check the original Calc regular expression and a wildcard edit against [Excel controls](../../tools/office/database.ps1)
 - [ ] `~~` finds nothing in conditions of databases, which is a mistake of Excel's. Here it finds `~`, as everywhere
 - [x] Arrays: FILTER, SORT, SORTBY, UNIQUE, TAKE, DROP, HSTACK, VSTACK, WRAPROWS, TOCOL, EXPAND, TRIMRANGE, SEQUENCE, RANDARRAY, GROUPBY, PIVOTBY
 - [x] Excel 2021 SORT accepts a row or column of keys and one direction or a direction for each. It rejects excess keys, rectangular key arrays and mismatched counts with `#VALUE!`. Checked against Calc's `sort.fods` and generated Excel cases

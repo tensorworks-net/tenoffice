@@ -460,6 +460,39 @@ test('a chart, on a sheet and as one', async () => {
   expect(sheets[1]!.type).toBe('chartsheet');
 });
 
+test('the three chart sheet PrintSize modes as Excel 2021 printed the same Chart record', async () => {
+  const drawing = { type: 'chart' as const, id: '1', chart: CHART };
+  const anchor = { x: 30, y: 19.5, width: 399.75, height: 300 };
+  const margins = { left: 54, right: 54, top: 72, bottom: 72, header: 36, footer: 36 };
+  for (const [record, chartSize, printed] of [
+    [1, 'actual', anchor],
+    [2, 'proportional', { x: 33, y: 0, width: 608.25, height: 457.5 }],
+    [3, 'full', { x: 0, y: 0, width: 674.25, height: 457.5 }],
+  ] as const) {
+    const base = book(() => {}), page = { paper: 1, landscape: true, margins, chartSize };
+    const workbook: Workbook = {
+      ...base, sheets: [base.sheets[0]!, { ...base.sheets[1]!, type: 'chartsheet', page, drawings: [{ drawing, anchor }] }],
+    };
+    const file = await xls.write!(workbook), records = new Records(readStream(readCfb(file), 'Workbook')!);
+    const found: number[] = [];
+    while (records.move()) {
+      if (records.type === RECORD.PrintSize) found.push(records.reader().u16());
+      if (records.type === C.Chart) {
+        const data = records.reader();
+        for (let i = 0; i < 4; i++) found.push(data.i32() / 65536);
+      }
+    }
+    expect(found).toEqual([record, 30, 19.5, 407.25, 307.5]);
+    const saved = await again(workbook);
+    expect(saved.sheets[1]!.page?.chartSize).toBe(chartSize);
+    expect(saved.sheets[1]!.drawings![0]!.anchor).toEqual(anchor);
+    for (const format of [xlsx, xlsb]) {
+      const imported = await format.read!(await format.write!(saved));
+      expect(imported.sheets[1]!.drawings![0]!.anchor).toEqual(printed);
+    }
+  }
+});
+
 test('a legend that is put somewhere is still of its side, and the data under a chart has its own font and lines', async () => {
   const layout = { x: 0.4, y: 0.1, width: 0.2, height: 0.05, xEdge: true, yEdge: true };
   const line = { fill: { type: 'solid', color: { rgb: 'FF0000' } }, width: 1.5 } as const, font = { size: 7 };

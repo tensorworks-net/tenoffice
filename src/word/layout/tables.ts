@@ -11,6 +11,7 @@ import type { Context } from './context.ts';
 import { layStory, type Flowed, type Stop } from './flow.ts';
 import type { PageFacts, TableFormat } from './format.ts';
 import type { TableGrid } from './grid.ts';
+import type { RowReference } from './notes.ts';
 import {
   cellWidth, contentOf, givenHeight, insetsIn, lineRoom, neededHeight, spaceIn, spacingOf, sumOf, textWidth, type MeasuredTable,
 } from './measure-table.ts';
@@ -28,8 +29,9 @@ export interface TableRoom {
   readonly forced: boolean;                // there is no better place: at least something is put here
   readonly repeatsHeaders?: boolean;       // on every page it goes on to
   readonly enough?: number;                // no page ends here, but after so much another piece of the table is begun
-  // Makes room for the footnotes of a row that ends at `bottom`. False: there is none.
-  readonly takeNotes?: (row: RowFragment, bottom: number, forced: boolean) => boolean;
+  // How much of the row can stand above its notes, and whether the actual row and its notes fit.
+  readonly roomForNotes?: (found: readonly RowReference[], top: number, least: number) => number;
+  readonly takeNotes?: (found: readonly RowReference[], bottom: number, forced: boolean) => boolean;
 }
 
 export interface LaidTable {
@@ -114,13 +116,15 @@ class TableFlow {
         break;
       }
       const { height, cells } = this.#whole(row, continued), top = this.#y, room = limit - top - (row < count - 1 ? this.#foot(row) : 0);
-      if (height <= room + TOLERANCE) {
-        this.#place(row, height, cells);
-        if (this.#takesNotes(forced)) continue;
-      }
-      if (this.#part(row, continued, limit - top, false) || (forced && !repeated && this.#part(row, continued, Math.max(limit - top, LEAST), true))) {
-        const { rests } = this.#placed.at(-1)!;
-        if (this.#takesNotes(forced)) { next = { row, cells: rests! }; break; }
+      const whole = height <= room + TOLERANCE;
+      if (whole) this.#place(row, height, cells);
+      if (whole || this.#part(row, continued, limit - top, false) || (forced && !repeated && this.#part(row, continued, Math.max(limit - top, LEAST), true))) {
+        if (this.#takesNotes(forced, continued)) {
+          const { rests } = this.#placed.at(-1)!;
+          if (!rests) continue;
+          next = { row, cells: rests };
+          break;
+        }
       }
       // A page that has no room beside the header rows is without them. Before Word 2013 the row runs off the end there, which is not done here.
       if (forced && repeated) return new TableFlow({ ...this.#room, repeatsHeaders: false }).run();
@@ -173,11 +177,33 @@ class TableFlow {
   }
 
   // Whether there is room for the footnotes of the last row placed. If not it is taken out again.
-  #takesNotes(forced: boolean): boolean {
-    const { takeNotes } = this.#room;
-    if (!takeNotes || takeNotes(this.#placed.at(-1)!, this.#y, forced)) return true;
+  #takesNotes(forced: boolean, continued?: boolean): boolean {
+    const { takeNotes, roomForNotes } = this.#room;
+    if (!takeNotes) return true;
+    const last = this.#placed.at(-1)!, { row } = last;
+    let found = this.#notes(last);
+    if (roomForNotes && continued !== undefined && !this.#staysWhole(row) && this.#format.rows[row]!.props.height?.rule !== 'exactly') {
+      const available = roomForNotes(found, last.y, found.length ? this.#least(row) : 0);
+      if (available + TOLERANCE < last.height) {
+        this.#backTo(this.#placed.length - 1);
+        if (this.#part(row, continued, last.height + this.#foot(row), false, available)) found = this.#notes(this.#placed.at(-1)!);
+        else { // A paragraph kept together, for instance, might leave no place to divide the row.
+          this.#placed.push(last);
+          this.#y = last.y + last.height;
+        }
+      }
+    }
+    if (takeNotes(found, this.#y, forced)) return true;
     if (!forced) this.#backTo(this.#placed.length - 1);
     return forced;
+  }
+
+  #notes(row: RowFragment): RowReference[] {
+    const { context, from } = this.#room, r = row.row;
+    const below = (cell: number) => insetsIn(context, this.#format, this.#grid, r)[cell]!.bottom
+      + spaceIn(this.#format, this.#grid, r, cell).bottom + this.#foot(r);
+    return [...notesInRow(row, this.#format, below)].map(({ note, path, bottom }) =>
+      ({ note, place: { block: from.block, path: [0, ...path] }, bottom }));
   }
 
   // The merged cells that end in a row: the row and cell where each begins.
@@ -237,11 +263,15 @@ class TableFlow {
     return cantSplit === true || (header === true && (row < measured.headerRows || !context.keepsHeaders));
   }
 
+  #least(row: number): number {
+    return givenHeight(this.#room.context, this.#format.rows[row]!, { above: this.#above(row), last: 0 });
+  }
+
   // Places as much of a row as goes in, if every cell can begin here. `forced`: even if one cannot.
-  #part(row: number, continued: boolean, room: number, forced: boolean): boolean {
+  #part(row: number, continued: boolean, room: number, forced: boolean, textRoom?: number): boolean {
     const { props, cells } = this.#format.rows[row]!, edge = this.#above(row) + this.#foot(row);
     if (props.height?.rule === 'exactly' || ((this.#staysWhole(row) || !Number.isFinite(room)) && !forced)) return false;
-    const least = continued ? 0 : givenHeight(this.#room.context, this.#format.rows[row]!, { above: this.#above(row), last: 0 });
+    const least = continued && textRoom === undefined ? 0 : this.#least(row);
     if (!forced && least > room + TOLERANCE) return false; // at least that much stays together
     const parts: CellContent[] = [], rests: CellRest[] = [], insets = insetsIn(this.#room.context, this.#format, this.#grid, row);
     const turned: number[] = [];               // they do not go on below, and stand in what the others have filled
@@ -252,7 +282,8 @@ class TableFlow {
       if (rest && !rest.from) { rests.push(rest); parts.push({ cell, content: this.#nothing(row, cell) }); continue; }
       if (turnOf(direction)) { turned.push(cell); rests.push({ row, cell }); continue; }
       const space = spaceIn(this.#format, this.#grid, row, cell), around = margins.top + margins.bottom + space.top + space.bottom;
-      const own = room - edge - around, { fragment, bottom, next } = this.#cell(row, cell, Math.max(own, 0), rest?.from, !forced);
+      // Before a reference that has to move, even fewer lines than fit in a row of its minimum height.
+      const own = (textRoom ?? room) - edge - around, { fragment, bottom, next } = this.#cell(row, cell, Math.max(own, 0), rest?.from, !forced);
       const empty = fragment.blocks.every((block) => block.type === 'empty');
       if (!forced && (bottom > own + TOLERANCE || (empty && next))) return false;
       parts.push({ cell, content: fragment });
@@ -352,15 +383,18 @@ export const cellMatrix = ({ turn, width, height }: CellFragment): Matrix => tur
 
 // ---- footnotes in tables ----
 
-export interface FoundNote {
+interface FoundNote {
   readonly note: Note;
   readonly path: readonly (string | number)[]; // from the text it was looked for in
+  readonly bottom: number;                 // of its line, from the top of that text or row
 }
 
-export function* notesInRow(row: RowFragment, format: TableFormat): Generator<FoundNote> {
-  for (const { row: r, cell, content } of row.cells) {
+function* notesInRow(row: RowFragment, format: TableFormat, below?: (cell: number) => number): Generator<FoundNote> {
+  for (const { row: r, cell, content, y } of row.cells) {
     const place = ['rows', r, 'cells', cell, 'content'];
-    for (const { note, path } of notesIn(content, format.rows[r]!.cells[cell]!.story.text)) yield { note, path: [...place, ...path] };
+    for (const { note, path, bottom } of notesIn(content, format.rows[r]!.cells[cell]!.story.text)) {
+      yield { note, path: [...place, ...path], bottom: y - row.y + content.y + bottom + (below?.(cell) ?? 0) };
+    }
   }
 }
 
@@ -370,10 +404,15 @@ function* notesIn(fragment: StoryFragment, text: StoryFragment['text']): Generat
     const at = starts[fragment.from.block + i]!;
     if (block.type === 'paragraph') {
       const from = block.layout.lines[block.first]!.start, to = block.layout.lines[block.last - 1]!.end;
-      for (const { offset, note } of block.format.notes) if (offset >= from && offset < to) yield { note, path: [at + offset] };
+      let line = block.first;
+      for (const { offset, note } of block.format.notes) if (offset >= from && offset < to) {
+        while (line + 1 < block.last && block.layout.lines[line]!.end <= offset) line++;
+        const { top, height } = block.layout.lines[line]!;
+        yield { note, path: [at + offset], bottom: block.y + block.textTop + top - block.layout.lines[block.first]!.top + height };
+      }
     } else if (block.type === 'table') {
       for (const row of block.rows.filter(({ repeated }) => !repeated)) {
-        for (const { note, path } of notesInRow(row, block.format)) yield { note, path: [at, ...path] };
+        for (const { note, path, bottom } of notesInRow(row, block.format)) yield { note, path: [at, ...path], bottom: block.y + row.y + bottom };
       }
     }
   }

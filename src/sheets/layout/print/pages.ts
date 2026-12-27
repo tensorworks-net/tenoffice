@@ -1,6 +1,7 @@
 // A workbook on paper: `pages` gives one after the other, for PDF, the preview and the printer.
 import { entryOf } from '../../../core/entries.ts';
 import { type Item, type Page, type Rect, rectPath, type Scene } from '../../../core/paint/scene.ts';
+import { printedChart } from '../../chart-print.ts';
 import type { CellRange } from '../../grid.ts';
 import type { PageSetup, Sheet, Workbook } from '../../model.ts';
 import { blackened, paintCells } from '../cells.ts';
@@ -197,6 +198,19 @@ const linkItems = (sheet: Sheet, range: CellRange, geometry: SheetGeometry): Ite
 
 function planChart(workbook: Workbook, index: number, environment: SheetEnvironment): Plan {
   const sheet = workbook.sheets[index]!, { size, box } = chartPage(sheet, environment.locale);
-  return { sheet, size, scale: 1, first: true, paint: () => paintDrawings(workbook, index, drawingsRect(sheet, box), undefined, environment) };
+  const paint = (): Scene => {
+    // On paper Excel takes the absolute chart frame from the margins. When the paper
+    // is smaller than the frame the part beyond the opposite margins is cut off.
+    const printer = environment.paper?.printer !== undefined;
+    const drawings = drawingsRect(sheet, box).map((placed) => {
+      const { item, item: { anchor } } = placed;
+      if (!printer || item.drawing.type !== 'chart' || !('x' in anchor) || anchor.width <= 0 || anchor.height <= 0) return placed;
+      const frame = printedChart(anchor, sheet.page, environment.locale);
+      return { item, frame: { ...frame, x: box.x + frame.x, y: box.y + frame.y } };
+    });
+    const items = paintDrawings(workbook, index, drawings, undefined, environment);
+    return printer && items.length ? [{ type: 'group', items, clip: rectPath(box) }] : items;
+  };
+  return { sheet, size, scale: 1, first: true, paint };
 }
 

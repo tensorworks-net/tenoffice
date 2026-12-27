@@ -1,5 +1,5 @@
-// Generated equivalents of these Calc files were exported to XLSX and opened
-// in Excel 2021. Recalculate from the actual inputs on every pass.
+// Recalculate from the actual Calc inputs on every pass. For Excel functions
+// we check generated counterparts in Excel 2021.
 import assert from 'node:assert/strict';
 import type { Workbook } from '../../src/sheets/model.ts';
 import { recalculate } from './calc.ts';
@@ -10,6 +10,16 @@ const qa = 'https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5
 const source = qa + 'unit/';
 
 export const sheetOpenFormula: readonly Example<Workbook>[] = [
+  {
+    file: 'libreoffice/sc/qa/unit/data/functions/date_time/fods/eastersunday.fods', issue: 'Calc EASTERSUNDAY',
+    source: source + 'data/functions/date_time/fods/eastersunday.fods#L718', office: true,
+    title: 'EASTERSUNDAY accepts two-digit years and rejects both negative and oversized years',
+    async check(book) {
+      const calc = await recalculate(book);
+      for (const row of [3, 4]) assert.equal(calc.value(1, row, 0), 36639);
+      for (const row of [10, 11]) assert.deepEqual(calc.value(1, row, 0), { error: '#VALUE!' });
+    },
+  },
   {
     file: 'libreoffice/sc/qa/uitest/data/tdf139974.ods', issue: 'tdf#139974',
     source: qa + 'uitest/calc_tests3/tdf139974_more_16367_chars_in_cell_edit_mode.py#L19-L47', office: true,

@@ -8,6 +8,7 @@ import { addin } from './sheets-addin.ts';
 import { arrays } from './sheets-arrays.ts';
 import { csv } from './sheets-csv.ts';
 import { sheetCse } from './sheets-cse.ts';
+import { sheetDatabase } from './sheets-database.ts';
 import { sheetDeleted } from './sheets-deleted.ts';
 import { excelFunctions } from './sheets-excel.ts';
 import { sheetHistory } from './sheets-history.ts';
@@ -15,12 +16,14 @@ import { sheetLayout } from './sheets-layout.ts';
 import { sheetObjects } from './sheets-objects.ts';
 import { sheetOdsExcel } from './sheets-ods-excel.ts';
 import { sheetOpenFormula } from './sheets-openformula.ts';
+import { sheetTypes } from './sheets-types.ts';
 import { sheetXml } from './sheets-xml.ts';
 import { slides } from './slides.ts';
 import { slideCharts } from './slides-charts.ts';
 import { slideFields } from './slides-fields.ts';
 import { slideHistory } from './slides-history.ts';
 import { slidesMore } from './slides-more.ts';
+import { slideOverflow, slidePixels } from './slides-pixels.ts';
 import { slidePlaceholders } from './slides-placeholders.ts';
 import { slideSmartArt } from './slides-smartart.ts';
 import { slideTiming } from './slides-timing.ts';
@@ -42,10 +45,10 @@ export const cases: ReadonlyMap<string, Example<AnyDocument>[]> = Map.groupBy<st
   [...word, ...wordArt, ...wordBoxes, ...wordColumns, ...wordControls, ...wordForms, ...wordHeaders,
     ...wordLayout, ...wordNotes, ...wordLegacy, ...wordXml,
     pieLabels, errorBars, pictures, ...openoffice,
-    ...sheets, ...csv, ...addin, ...arrays, ...excelFunctions, ...sheetCse, ...sheetDeleted,
-    ...sheetHistory, ...sheetLayout, ...sheetObjects, ...sheetOdsExcel, ...sheetXml,
+    ...sheets, ...csv, ...addin, ...arrays, ...excelFunctions, ...sheetCse, ...sheetDatabase, ...sheetDeleted,
+    ...sheetHistory, ...sheetLayout, ...sheetObjects, ...sheetOdsExcel, ...sheetTypes, ...sheetXml,
     ...sheetOpenFormula, ...conversions, ...slides, ...slideCharts, ...slideFields, ...slideHistory, ...slidesMore, ...slideSmartArt,
-    ...slideTiming, ...slideTargets, ...slidePlaceholders, ...fitting],
+    ...slideTiming, ...slideTargets, ...slideOverflow, ...slidePixels, ...slidePlaceholders, ...fitting],
   (example) => example.file);
 
 // Require the specific diagnostic after hash verification, never an arbitrary failure.

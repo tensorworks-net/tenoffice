@@ -69,9 +69,9 @@ The issue and test sets overlap. The Python search added 77 paths and located te
 | Application | Paths | Reopens | Specific cases | Checks across stages | Attachment links |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Word | 5,394 | 8,403 | 175 | 434 | 776 |
-| Sheets | 2,625 | 4,580 | 219 | 587 | 260 |
-| Slides | 1,084 | 1,553 | 213 | 518 | 130 |
-| Total | 9,103 | 14,536 | 607 | 1,539 | 1,166 |
+| Sheets | 2,625 | 4,580 | 247 | 669 | 260 |
+| Slides | 1,084 | 1,553 | 225 | 550 | 130 |
+| Total | 9,103 | 14,536 | 647 | 1,653 | 1,166 |
 
 Every file is checked against its SHA-256 and opened with TenOffice. Each readable input is saved and reopened in its own
 format (XLT uses XLS). Non-OOXML inputs are also saved as DOCX, XLSX or PPTX and reopened. CSV uses full numeric values
@@ -113,14 +113,14 @@ establish visual fidelity. Four [Impress examples](https://github.com/LibreOffic
 also provide PowerPoint overlays. The tests compare rendered letter positions with the ink in the embedded images.
 
 The separate [Office comparison](state.md) examined text and appearance. Of the 76 historical documents,
-51 were classified as the same and 24 as near. The damaged RTF `forcepoint-105.rtf` now has the expected
+55 were classified as the same and 20 as near. The damaged RTF `forcepoint-105.rtf` now has the expected
 page count and improved column positions. Some footer and metadata text still differs. One workbook, `pagesettings_import_biff12_12.xlsb`, varies with time or random
 numbers and was omitted from visual scoring. Its page dimensions were checked at the recorded export time.
 
 ### Package validation
 
 `--all-schemas` checks all 9,084 Office XML saves, including templates and macro-enabled formats. The faster
-`--schemas` option limits validation to the 606 packages with specific expectations. Two cases share the SORT
+`--schemas` option limits validation to the 646 packages with specific expectations. Two cases share the SORT
 workbook. Use `--examples --schemas` to run only the specific cases and expected rejections. Both modes validate
 the exact bytes reopened, then delete the staged copies. The checks cover XML schemas and relationships,
 as well as extra Word and PowerPoint constraints. Select at least one applicable package when using these flags.
@@ -149,7 +149,7 @@ use B3 of the first sheet to summarize checks in the workbook. The release run c
 results in memory and recalculates all 520 workbooks on import and after each save. The JSON report records the
 actual B3 values at each stage and counts workbooks returning TRUE or 1 throughout. A lost B3 formula,
 failed calculation run or change from success to failure on save blocks a release.
-[295 workbooks](../test/interop/calc-expected.txt) have established agreement and must pass from the first read.
+[296 workbooks](../test/interop/calc-expected.txt) have established agreement and must pass from the first read.
 The aggregate count includes the upstream placeholder `fake_test_file.fods`, which compares blank cells.
 That workbook is outside the required set.
 
@@ -157,6 +157,11 @@ The [array cases](../test/interop/sheets-arrays.ts) also check 814 individual Bo
 including formulas with Calc's infix AND syntax. The [Excel cases](../test/interop/sheets-excel.ts) and
 [add-in cases](../test/interop/sheets-addin.ts) record results verified in generated workbooks in Excel 2021.
 For instance, Calc and Excel return different positions for FIND after a character outside the Basic Multilingual Plane.
+The [database examples](../test/interop/sheets-database.ts) exercise 12 functions with both the original Calc
+regular expressions and an edited Excel wildcard. In the DSUM workbook, Excel finds no names for `[E,I].*`.
+Changing that criterion to `E*` selects Eva and gives 33. Both results are checked again after each save.
+The [EASTERSUNDAY example](../test/interop/sheets-openformula.ts) follows [Calc's year range](https://help.libreoffice.org/latest/en-US/text/scalc/01/func_eastersunday.html).
+Excel 2021 without add-ins has no equivalent function.
 
 The same cache clearing applies to the spreadsheet formula examples. It exposed an import error in
 [tdf#141495](https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/unit/subsequent_filters_test3.cxx#L792-L801).
@@ -169,8 +174,8 @@ with Calc, including on initial import. This diagnostic intentionally reports di
 regular expressions, dates before 1900 or conventions that differ from Excel. The aggregate only covers the cells
 the author's formula references. A passing B3 cannot establish that every calculation agrees.
 
-The December run returned TRUE throughout on 296 workbooks. For the other 224 the first result was FALSE
-in 107, `#VALUE!` in 64, `#NUM!` in 25, `#N/A` in 10, `#DIV/0!` in eight, `#NAME?` in six and `#REF!` in four.
+The December run returned TRUE throughout on 297 workbooks. For the other 223 the first result was FALSE
+in 106, `#VALUE!` in 64, `#NUM!` in 25, `#N/A` in 10, `#DIV/0!` in eight, `#NAME?` in six and `#REF!` in four.
 The workbook-level JSON includes the result for every stage. Review these differences against Excel before
 changing formula behavior.
 
@@ -183,6 +188,7 @@ application first and use only the generated examples below. Each probe removes 
 set -o pipefail
 powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/word-limits.ps1)"
 powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/spreadsheetml.ps1)"
+powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/database.ps1)"
 ./dev light node tools/office/slides.ts | powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/slides.ps1)"
 ./dev node tools/office/deleted-sheets.ts | powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/deleted-sheets.ps1)"
 ./dev node tools/office/formula-length.ts | powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/formula-length.ps1)" | ./dev node tools/office/formula-length.ts --check

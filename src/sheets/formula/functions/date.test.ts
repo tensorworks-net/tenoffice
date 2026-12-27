@@ -15,6 +15,14 @@ test('days', () => check({
   'DATEVALUE("22-AUG-2011")': 40777, 'DATEVALUE("2011/02/23")': 40597, 'DATEVALUE("x")': '#VALUE!', 'EASTERSUNDAY(2024)': 45382,
 }));
 
+test('EASTERSUNDAY uses Calc’s Gregorian range, two-digit years and continuous day count', () => check({
+  'EASTERSUNDAY(-1)': '#VALUE!', 'EASTERSUNDAY(-0.25)': 36639, 'EASTERSUNDAY(0)': 36639,
+  'EASTERSUNDAY(29)': 47209, 'EASTERSUNDAY(30)': 11068, 'EASTERSUNDAY(99)': 36254,
+  'EASTERSUNDAY(100)': '#VALUE!', 'EASTERSUNDAY(1582)': '#VALUE!', 'EASTERSUNDAY(1583)': -115681,
+  'EASTERSUNDAY(1600)': -109479, 'EASTERSUNDAY(1899)': -272, 'EASTERSUNDAY(1900)': 106,
+  'EASTERSUNDAY(9956)': 2942507, 'EASTERSUNDAY(9957)': '#VALUE!',
+}));
+
 test('Excel accepts a month name joined to the day before a comma and space', () => check({
   'DATEVALUE("Jan1, 2015")': 42005, 'DATEVALUE("JANUARY01,  15")': 42005, 'DATEVALUE("Feb29, 1900")': 60,
   'DATEVALUE("Jan1,2015")': '#VALUE!', 'DATEVALUE("Jan1 2015")': '#VALUE!', 'DATEVALUE("Jan.1, 2015")': '#VALUE!',
@@ -92,6 +100,8 @@ test('working days a long way off, with holidays in a row and at weekends', asyn
 });
 
 test('days from 1904', async () => {
+  const easter: Cases = { 'EASTERSUNDAY(1904)': 93, 'EASTERSUNDAY(1899)': -1734 };
+  expect(await results(easter, {}, { calculation: { date1904: true } })).toEqual(easter);
   const cases: Cases = { 'DATE(1904,1,1)': 0, 'DATE(2024,1,1)': 43830, 'YEAR(0)': 1904, 'WEEKDAY(0)': 6, 'DATEVALUE("1/1/1904")': 0, 'DATE(1903,1,1)': '#NUM!', 'YEAR("1/1/2024")': 2024 };
   expect(await results(cases, {}, { calculation: { date1904: true } })).toEqual(cases);
 });

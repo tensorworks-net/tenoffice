@@ -25,6 +25,7 @@ const USUAL_SIZE = 10, WHOLE = 0xffff, MOST_GROUPS = 9;
 // From the units to the values; what is around them, and the shapes that are drawn on the chart, are the caller's.
 export function writeChart(
   drawing: DrawingTarget, chart: Chart, { width, height }: Pick<Frame, 'width' | 'height'>, sheet: number,
+  { x, y, pad } = { x: 0, y: 0, pad: 0 },
 ): void {
   const { records, styles, palette, links, workbook: { theme, media }, art } = drawing, looks = automatic(chart.style, theme);
   const { size: _, ...normal } = styles.normal;
@@ -55,7 +56,7 @@ export function writeChart(
   records.value(C.Units, 0);
   const start = records.out.length;
   writeNode(records, C.Chart, (out) => {
-    for (const value of [0, 0, width, height]) out.u32(Math.round(value * 65_536));
+    for (const value of [x, y, width + pad, height + pad]) out.u32(Math.round(value * 65_536));
   }, () => {
     records.record(RECORD.Scl, (out) => out.u16(1).u16(1));
     records.record(C.PlotGrowth, (out) => out.u32(0x10000).u32(0x10000));

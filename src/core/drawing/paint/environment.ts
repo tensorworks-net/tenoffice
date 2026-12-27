@@ -49,6 +49,7 @@ export interface DrawingEnvironment extends PaintEnvironment {
   readonly stageOf?: (drawing: Group | DiagramFrame, box: Frame) => Stage | undefined; // absent: everything stands by itself
   readonly stage?: Stage;                  // of the group or diagram being painted: set on the way
   readonly paragraphSpace?: 'larger';      // see `Presentation.paragraphSpace`
+  readonly legacyTextOverflow?: boolean;   // see `Presentation.legacyTextOverflow`
   readonly powerPointFit?: boolean;        // round shrunken fonts to whole points and keep fixed spacing
   readonly background?: SharedFill;        // the slide's, for shapes that are filled with it
   readonly group?: SharedFill;             // that of the group being painted: set on the way

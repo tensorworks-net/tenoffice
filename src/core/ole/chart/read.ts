@@ -36,7 +36,13 @@ export interface ChartNeeds {
 }
 
 // With its size in points, as it says itself.
-export interface SizedChart { readonly chart: Chart; readonly width: number; readonly height: number }
+export interface SizedChart {
+  readonly chart: Chart;
+  readonly x?: number;                     // used on a chart sheet only
+  readonly y?: number;
+  readonly width: number;
+  readonly height: number;
+}
 
 export class ChartReader {
   readonly #tree = new ChartTree();
@@ -68,11 +74,12 @@ export class ChartReader {
   }
 
   finish(): SizedChart | undefined {
-    const root = inside(this.#tree.root, C.Chart), size = root?.data().skip(8);
+    const root = inside(this.#tree.root, C.Chart), size = root?.data();
     if (!root || !size) return undefined;
+    const x = size.i32() / 65_536, y = size.i32() / 65_536;
     const [width, height] = [size.i32() / 65_536, size.i32() / 65_536];
     const chart = toChart(this.#tree.root, root, this.#context, this.#needs, (kind, series) => this.#cache.get(`${kind} ${series}`) ?? []);
-    return { chart: this.#needs.isNewer ? chart : withRoomForLegend(chart, height), width, height };
+    return { chart: this.#needs.isNewer ? chart : withRoomForLegend(chart, height), ...(x && { x }), ...(y && { y }), width, height };
   }
 }
 const MOST_POINTS = 65_535;

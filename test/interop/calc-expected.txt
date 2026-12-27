@@ -20,6 +20,7 @@ date_time/fods/days.fods
 date_time/fods/days360.fods
 date_time/fods/daysinmonth.fods
 date_time/fods/daysinyear.fods
+date_time/fods/eastersunday.fods
 date_time/fods/edate.fods
 date_time/fods/isoweeknum.fods
 date_time/fods/months.fods

@@ -4,13 +4,15 @@
 import { cascadeCharacter, cascadeParagraph, mergeCharacter } from '../core/drawing/list-style.ts';
 import type { Drawing, ListStyle, TextLevel } from '../core/drawing/model.ts';
 import { themeFonts } from '../core/drawing/paint/paragraphs.ts';
+import { textLayout } from '../core/drawing/paint/text.ts';
 import type { Theme } from '../core/drawing/theme.ts';
 import type { Fonts } from '../core/fonts/fonts.ts';
 import type { CharacterProps, LineSpacing, ParagraphProps } from '../core/text/properties.ts';
 import { isParagraph, type Paragraph, type RichText } from '../core/text/text.ts';
 import { isWide } from '../core/text/unicode/line-break.ts';
 import type { Master, Presentation, SlideBase } from './model.ts';
-import { sheetOf, sheetOfLayout, sheetOfMaster, sheetOfNotes, stylesOf, type Sheet } from './resolve/index.ts';
+import { environmentFor } from './layout/environment.ts';
+import { resolveDrawing, sheetOf, sheetOfLayout, sheetOfMaster, sheetOfNotes, stylesOf, type Sheet } from './resolve/index.ts';
 
 const OFFICE = 1.2, DEFAULT_SIZE = 18, USUAL = 'Arial';
 
@@ -40,7 +42,8 @@ export function goesByFonts({ defaultText, masters, layouts, slides }: Presentat
 
 // `parts`: how finely the format can say line spacing, by default in whole percents.
 export function withOfficeLines(presentation: Presentation, fonts: Fonts, parts = 100): Presentation {
-  if (!goesByFonts(presentation)) return presentation;
+  if (!presentation.legacyTextOverflow && !goesByFonts(presentation)) return presentation;
+  const environment = { fonts };
 
   // How high a line of these texts is by its fonts, as a part of what PowerPoint makes it.
   function share(runs: readonly { readonly text: string; readonly props: CharacterProps }[], theme: Theme): number {
@@ -75,7 +78,17 @@ export function withOfficeLines(presentation: Presentation, fonts: Fonts, parts 
 
   function inDrawing(drawing: Drawing, sheet: Sheet): Drawing {
     if (drawing.type === 'group') return { ...drawing, children: drawing.children.map((child) => inDrawing(child, sheet)) };
-    if (drawing.type === 'shape' && drawing.text && !drawing.body?.warp) return { ...drawing, text: inText(drawing.text, stylesOf(drawing, sheet, {}), sheet.theme) };
+    if (drawing.type === 'shape' && drawing.text && !drawing.body?.warp) {
+      const text = inText(drawing.text, stylesOf(drawing, sheet, {}), sheet.theme);
+      // PowerPoint has no switch for old Impress overflow. Change the anchor
+      // only where the text actually overflows at the size being saved.
+      if (presentation.legacyTextOverflow && (!drawing.placeholder || sheet.slide)) {
+        const shown = resolveDrawing(drawing, sheet);
+        if ((shown.body?.anchorSide || shown.body?.anchorCenter) && shown.body.anchor && shown.body.anchor !== 'top' && textLayout(shown, environmentFor(sheet, environment))?.overflowFromTop)
+          return { ...drawing, text, body: { ...drawing.body, anchor: 'top' } };
+      }
+      return { ...drawing, text };
+    }
     if (drawing.type !== 'table') return drawing;
     const { table } = drawing;
     return { ...drawing, table: { ...table, rows: table.rows.map((row, r) => ({

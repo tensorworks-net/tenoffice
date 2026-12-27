@@ -38,9 +38,9 @@ if (values.strict) {
   assert.equal(office.size, 76, 'Review the Office measurements for this revision');
   assert.equal(new Set(every.map((f) => f.sha256)).size, 8958, 'Check the number of distinct fixtures');
   assert.equal(calcFiles.size, 520, 'Review the Calc function inventory');
-  assert.equal(required.size, 295, 'Review the required Calc results');
-  assert.equal(cases.size, 606, 'Check for missing regression files');
-  assert.equal([...cases.values()].flat().length, 607, 'Check for missing regression cases');
+  assert.equal(required.size, 296, 'Review the required Calc results');
+  assert.equal(cases.size, 646, 'Check for missing regression files');
+  assert.equal([...cases.values()].flat().length, 647, 'Check for missing regression cases');
   assert.equal(rejections.size, 19, 'Review the expected errors');
   assert.equal(every.reduce((n, f) => n + (rejections.has(f.file) ? 0 : targets(f).length), 0), 14536, 'Review the planned saves');
   const indexed = new Map(every.map((item) => [item.file, item.issues]));

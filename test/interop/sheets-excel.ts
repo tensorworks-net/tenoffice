@@ -8,6 +8,7 @@ import type { Example } from './example.ts';
 
 const revision = 'https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/';
 const num = { error: '#NUM!' } as const, div = { error: '#DIV/0!' } as const;
+const na = { error: '#N/A' } as const;
 
 function sample(group: string, name: string, line: number, title: string, sheets: Record<string, Record<string, Scalar>>): Example<Workbook> {
   const path = 'sc/qa/unit/data/functions/' + group + '/fods/' + name + '.fods';
@@ -29,6 +30,33 @@ function sample(group: string, name: string, line: number, title: string, sheets
 }
 
 export const excelFunctions: readonly Example<Workbook>[] = [
+  sample('financial', 'pv', 2145, 'The 24-month annuity differs from the stored value after rounding to 12 places', {
+    Sheet2: { C10: false },
+  }),
+  sample('information', 'isformula', 1396, 'ISFORMULA checks the first cell of a named range', {
+    Sheet2: { A2: true, A3: false, A5: true },
+  }),
+  sample('information', 'type', 1304, 'TYPE reports a Boolean result as 4', {
+    Sheet2: { A2: 4 },
+  }),
+  sample('mathematical', 'exp', 1848, 'EXP(1) differs from the 15-digit decimal 2.71828182845904', {
+    Sheet2: { C2: false },
+  }),
+  sample('spreadsheet', 'hyperlink', 7455, 'An unselected HYPERLINK branch leaves the selected Boolean distinct from 1', {
+    Sheet2: { A30: true, C30: false },
+  }),
+  sample('spreadsheet', 'index', 3225, 'INDEX of a two-dimensional range needs a column number', {
+    Sheet2: { A2: { error: '#REF!' } },
+  }),
+  sample('spreadsheet', 'vlookup2', 959, 'An exact VLOOKUP for ABC, BCD or BC misses ABCD', {
+    Sheet2: { A2: na, A3: na, A4: na, A5: 2 },
+  }),
+  sample('text', 'asc', 1896, 'ASC preserves the U+2015 horizontal bar', {
+    Sheet2: { A47: '―' },
+  }),
+  sample('text', 'numbervalue', 924, 'NUMBERVALUE reads 3.5% with the default or explicit decimal point', {
+    Sheet2: { A6: 0.035, A7: 0.035 },
+  }),
   sample('mathematical', 'mod', 2486, 'MOD preserves small remainders and rejects oversized quotients, including (3^31−1)/2', {
     Sheet2: {
       A2: 1, A3: 1.25, A4: 1, A5: 1, A6: -1, A7: -1, A8: num,

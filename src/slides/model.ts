@@ -32,6 +32,7 @@ export interface Presentation extends OfficeDocument {
   readonly hideTitleFooters?: boolean;     // slides with the title layout show no date, footer or number
   readonly rtl?: boolean;
   readonly paragraphSpace?: 'larger';      // of the space after a paragraph and that before the next one the larger counts. Default: both
+  readonly legacyTextOverflow?: boolean;   // older Impress starts overfull, side-aligned text boxes at the top
   readonly show?: ShowSettings;
   readonly print?: PrintSettings;          // as somebody wants it printed: for `pages` of slides/layout
   readonly guides?: readonly Guide[];

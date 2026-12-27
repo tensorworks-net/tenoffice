@@ -424,6 +424,7 @@ export interface SparklineGroup {
 
 export interface PageSetup {
   readonly paper?: number;                 // as files number them: 1 Letter, 9 A4
+  readonly chartSize?: 'actual' | 'proportional' | 'full'; // how an XLS chart sheet fits the page (PrintSize)
   readonly width?: number;
   readonly height?: number;
   readonly landscape?: boolean;

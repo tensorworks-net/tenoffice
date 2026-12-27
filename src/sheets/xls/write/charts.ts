@@ -2,6 +2,7 @@
 import type { Chart } from '../../../core/chart/model.ts';
 import type { Frame } from '../../../core/drawing/model.ts';
 import { writeInfo } from '../../../core/ole/chart/blocks.ts';
+import { CHART_PAD } from '../../chart-print.ts';
 import type { Sheet } from '../../model.ts';
 import { PROPERTY_OF, writeNewer } from '../chart/write-looks.ts';
 import { writeChart } from '../chart/write.ts';
@@ -13,11 +14,11 @@ import type { SheetTarget } from './sheet.ts';
 import { writeHeaderFooter, writePage, writeProtection, writeTab, writeView } from './view.ts';
 
 const USUAL_STYLE = 2;
-const PAGE_FULL = 3;                       // how large to print it
+const PRINT_SIZE = { actual: 1, proportional: 2, full: 3 } as const;
 const USUAL_SIZE = { width: 720, height: 450 };
 const EMPTY: Chart = { plots: [{ id: '1', type: 'bar' }], series: [], axes: [] };
 
-type Size = Pick<Frame, 'width' | 'height'>;
+type Size = Pick<Frame, 'width' | 'height'> & Partial<Pick<Frame, 'x' | 'y'>>;
 
 export function writeChartStream(
   target: DrawingTarget, chart: Chart, size: Size, index: number, sheet?: Sheet, isActive = false, headerPictures?: HeaderPictureWriter,
@@ -28,11 +29,12 @@ export function writeChartStream(
   headerPictures?.writeSheet(records, page.headerFooter?.pictures ?? {});
   writeInfo(records);
   writePage(records, sheet && page.landscape === undefined ? { ...page, landscape: true } : page);
-  records.value(RECORD.PrintSize, PAGE_FULL);
+  const mode = sheet ? page.chartSize ?? 'actual' : 'full';
+  records.value(RECORD.PrintSize, PRINT_SIZE[mode]);
   writeHeaderFooter(records, page);
   if (sheet) writeProtection(records, sheet);
   if (chart.shapes?.length) writeChartShapes(target, chart.shapes, size, index);
-  writeChart(target, chart, size, index);
+  writeChart(target, chart, size, index, sheet && { x: size.x ?? 0, y: size.y ?? 0, pad: CHART_PAD });
   if (sheet) {
     writeView(records, sheet.view ?? {}, isActive, true);
     if (sheet.code) records.record(RECORD.CodeName, (out) => writeLong(out, sheet.code!));

@@ -3,7 +3,7 @@ import { applyAll } from '../../core/document/op.ts';
 import { insertDiagram, pointPath } from '../../core/drawing/edit/diagram/index.ts';
 import type { Drawing, Fill, Shape, TextLevel, TextMath } from '../../core/drawing/model.ts';
 import { cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
-import { readZip } from '../../core/package/zip.ts';
+import { readZip, writeZip } from '../../core/package/zip.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { embedded, paragraph, plainText, richText, run, type Paragraph } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
@@ -35,6 +35,29 @@ test('a new presentation comes back as it was, from a package and from one XML f
 });
 
 const BOX = { x: 50, y: 50, width: 400, height: 300 };
+
+test('Impress defaults to legacy overflow only in a package and keeps the choice after editing', async () => {
+  const shape: Shape = { type: 'shape', textBox: true, id: '2', frame: { ...BOX, height: 30 }, body: { anchorSide: 'left', anchor: 'bottom' }, text: richText('First') };
+  const modern = withSlide({ shapes: [shape] }), packed = await odp.write!(modern);
+  const unset = (data: Uint8Array) => new TextEncoder().encode(new TextDecoder().decode(data).replace(/<config:config-item [^>]*config:name="AnchoredTextOverflowLegacy"[^>]*>[^<]*<\/config:config-item>/, ''));
+  const old = await odp.read!(writeZip([...readZip(packed)].map(([name, file]) => ({ name, data: name === 'settings.xml' ? unset(file.read()) : file.read(), store: name === 'mimetype' }))));
+  expect(old.legacyTextOverflow).toBe(true);
+  expect((await odp.read!(packed)).legacyTextOverflow).toBeFalsy();
+  expect((await fodp.read!(unset(await fodp.write!(old)))).legacyTextOverflow).toBeFalsy();
+
+  const path = ['slides', 0, 'shapes', 0], text = richText(['First', 'Second', 'Third'].map((line) => paragraph(line)));
+  const edited = applyAll(old, [{ path: [...path, 'text'], set: text }]), saved = await again(edited);
+  for (const doc of [saved, await fodp.read!(await fodp.write!(edited))]) {
+    expect(doc.legacyTextOverflow).toBe(true);
+    expect(doc.slides[0]!.shapes[0]).toMatchObject({ body: { anchor: 'bottom', anchorSide: 'left' } });
+  }
+  for (const format of [pptx, ppt]) {
+    const anchor = async (doc: Presentation) => ((await format.read!(await format.write!(doc))).slides[0]!.shapes[0] as Shape).body?.anchor ?? 'top';
+    expect(await anchor(saved)).toBe('top');
+    expect(await anchor({ ...saved, legacyTextOverflow: false })).toBe('bottom');
+    expect(await anchor(applyAll(saved, [{ path: [...path, 'frame'], set: BOX }]))).toBe('bottom');
+  }
+});
 
 test('the generic Impress media type distinguishes an embedded sound from a movie on conversion to PowerPoint', async () => {
   const type = 'application/vnd.sun.star.media', sound = 'Chime.WAV', movie = 'Clip.AVI';

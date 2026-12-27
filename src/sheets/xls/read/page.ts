@@ -25,6 +25,11 @@ export function pageHandlers(sheet: SheetDraft, context: Context): Handlers & { 
   };
   let fits = false, fitWidth = 1, fitHeight = 1, isAligned = false; // headers with the margins: before 2007 they never were
   return {
+    [RECORD.PrintSize]: (reader) => {
+      // Excel 2021 reads and writes 1 for actual size and 3 for full page, the reverse of MS-XLS 2.4.204.
+      const size = reader.u16();
+      if (sheet.type === 'chartsheet' && size >= 1 && size <= 3) page.chartSize = size === 1 ? 'actual' : size === 2 ? 'proportional' : 'full';
+    },
     [RECORD.Header]: text((text) => { if (text) words.oddHeader = text; }),
     [RECORD.Footer]: text((text) => { if (text) words.oddFooter = text; }),
     [RECORD.HeaderFooter]: (reader) => {

@@ -19,21 +19,21 @@ Word documents, spreadsheets and presentations are read, laid out, drawn, edited
 
 | | documents | score | by format |
 | --- | --- | --- | --- |
-| Word | 200 | 95.3 | docx 97, doc 95, rtf 93. All have the right number of pages |
-| Sheets | 241 | 91.9 | xlsx 93, xlsb 92, xls 91. All have the right number of pages |
+| Word | 200 | 95.5 | docx 97, doc 96, rtf 94. All have the right number of pages |
+| Sheets | 241 | 92.4 | xlsx 94, xlsb 92, xls 91. All have the right number of pages |
 | Slides | 116 | 96.7 | pptx 97, ppt 96. All have the right number of pages |
 
 All 557 scored documents had the expected page count and dimensions. The visual comparison classified
-255 as the same and 288 as near. It flagged 13 spreadsheets and one presentation. In `PPTX_Group.pptx`, PowerPoint drew
+261 as the same and 284 as near. It flagged 11 spreadsheets and one presentation. In `PPTX_Group.pptx`, PowerPoint drew
 two rotated labels as outlines in its PDF, which kept the text comparison from finding them.
 In `Presentation%20Schedu#A7C79.xls`, the Office PDF uses 0.96 pt letters. The usual extractor
 missed many of them. An independent extraction with `pdftotext -raw` matched all 18,364 non-space
 characters in the TenOffice scene. The score still includes that discrepancy.
 
 The Office comparison now uses the Windows font inventory with lab substitutes. The fourth page
-of `forcepoint-3.rtf` now has the right dimensions. The full run scored `tdf91687.doc` at 80.6 and
-`forcepoint-105.rtf` at 78.8. Word's outlined watermark and some RTF footer text still differ.
-This comparison preceded the final changes to AutoFit and rotated shape bounds.
+of `forcepoint-3.rtf` now has the right dimensions. The full run scored `tdf91687.doc` at 90.1 and
+`forcepoint-105.rtf` at 79.5. Word's outlined watermark and some RTF footer text still differ.
+This comparison preceded the corrections to table footnotes, chart sheet print sizing and slide text overflow.
 Eight additional spreadsheets vary with time or random numbers and are excluded.
 The last 102 spreadsheets scored 86.6 before anyone examined them. Current scores include cases used to guide fixes.
 
@@ -119,19 +119,19 @@ Further checks on 2026-12-26
 - Two editors reconnected after network loss and server restarts in Chromium, Firefox and WebKit. All three recovered the
   Word document, spreadsheet and presentation in `test/together.browser.ts`.
 
-On 2026-12-27 all 8,795 tests in 677 files passed on server2 with two workers and a 6 GB job limit.
+On 2026-12-27 all 8,802 tests in 677 files passed on server2 with two workers and a 6 GB job limit.
 Type checking and building declarations also passed.
 
 The [historical compatibility suite](interop.md) includes 9,103 paths and tests 19 specific error responses.
 The 9,084 readable inputs completed 14,536 save-and-reopen cycles.
-Its 607 specific cases passed 1,539 checks across import, saving and conversion. All 76 historical documents with
+Its 647 specific cases passed 1,653 checks across import, saving and conversion. All 76 historical documents with
 Office 2021 PDF measurements matched the page count and size. The 28 runner tests and nine validator tests passed separately.
 The full run applied 15,549 independent checks to 5,382 Word, 2,619 Excel and 1,083 PowerPoint packages. The report
 lists three findings that also occurred in the original packages and one empty stock chart verified against Excel 2021.
 There were no other findings.
 
-On the Calc-only diagnostic, 296 of 520 workbooks returned a successful B3 aggregate at every stage.
-The remaining 224 include differences in Excel and Calc behavior, unsupported formulas and calculation errors.
+On the Calc-only diagnostic, 297 of 520 workbooks returned a successful B3 aggregate at every stage.
+The remaining 223 include differences in Excel and Calc behavior, unsupported formulas and calculation errors.
 For example, Excel rejected multi-cell arguments to BIN2DEC in an array formula where Calc returned numbers.
 The release suite checks that result against generated Excel 2021 examples.
 
@@ -153,7 +153,7 @@ The release suite checks that result against generated Excel 2021 examples.
 - Pages: pictures on covers and drawings on later pages are placed by estimate (`checklist/iwork.md`). Neither it nor Numbers and EPUB
   are in `tools/fuzz.ts` and `test/hostile` yet.
 
-- Word layout still differs in `forcepoint-3.rtf` (23.5), `tdf91687.doc` (62.7) and `forcepoint-105.rtf` (70.4, up from 13.9).
+- Word layout still differs in `forcepoint-3.rtf` (82.7), `tdf91687.doc` (90.1) and `forcepoint-105.rtf` (79.5).
   DejaVu Serif was present on the server and missing on the Office host. The first two files are sensitive to that difference.
 - Sheets still differ in `jp.xls` and `cell-justify-distributed.xls`. Column fonts,
   including the XLS last-column marker, now contribute to row heights. `kluwer.xls` rose from 26.1 to 77.1 and prints

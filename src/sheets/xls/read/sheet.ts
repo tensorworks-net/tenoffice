@@ -17,6 +17,7 @@ import { attempt, handle, type Context, type Handlers } from './context.ts';
 import { filterHandlers } from './filters.ts';
 import { sheetAxes } from './axes.ts';
 import type { SizedChart } from '../../../core/ole/chart/read.ts';
+import { CHART_PAD } from '../../chart-print.ts';
 import { readChart, type ChartNeeds } from './charts.ts';
 import type { DrawingNeeds } from './drawings.ts';
 import { RecordKeeper } from './kept.ts';
@@ -103,10 +104,12 @@ export function readSheet(
   if (sheet.filter) sheet.filter = withHiddenButtons(sheet.filter, found.hiddenButtons);
   const { view, page, isDialog, ...rest } = sheet;
   if (chart) {
+    const pad = page.chartSize ? CHART_PAD : 0;
+    const anchor = { x: chart.x ?? 0, y: chart.y ?? 0, width: Math.max(0, chart.width - pad), height: Math.max(0, chart.height - pad) };
     found.drawings.push({
-      anchor: { x: 0, y: 0, width: chart.width, height: chart.height },
+      anchor,
       drawing: {
-        type: 'chart', id: '1', name: 'Chart 1', frame: { x: 0, y: 0, width: chart.width, height: chart.height },
+        type: 'chart', id: '1', name: 'Chart 1', frame: anchor,
         chart: chart.chart,
       },
     });
