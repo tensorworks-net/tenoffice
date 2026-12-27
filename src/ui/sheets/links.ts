@@ -32,5 +32,5 @@ export async function editLink(ui: SheetsUi): Promise<void> {
 export function follow(ui: SheetsUi, { url, anchor }: Hyperlink): void {
   const place = !url && anchor !== undefined ? placeNamed(ui.document, ui.index, anchor) : undefined;
   if (place) ui.goTo(place.sheet, place.ranges);
-  else openUrl(url && anchor !== undefined ? `${url}#${anchor}` : url);
+  else openUrl(url && anchor !== undefined ? `${url}#${anchor}` : url, ui.options);
 }

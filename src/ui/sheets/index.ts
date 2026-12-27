@@ -28,6 +28,10 @@ function firstSheet({ sheets, activeSheet = 0 }: Workbook): number {
   return isSeen(activeSheet) ? activeSheet : Math.max(0, sheets.findIndex((_, index) => isSeen(index)));
 }
 
+// What is loaded once the cells are seen. `prepareSheets` has it fetched before that, for who expects that somebody opens a workbook soon.
+const parts = () => Promise.all([import('./ui.ts'), import('./editing.ts'), import('../../sheets/formula/calculation.ts')]);
+export const prepareSheets = async (): Promise<void> => { await parts(); };
+
 export async function openSheets(host: HTMLElement, document: Workbook, options: SheetsOptions = {}): Promise<SheetsUi> {
   const [web, painters] = await Promise.all([options.fonts ?? computerFonts(), loadPainters(document)]), index = firstSheet(document);
   // The cells are seen while what it takes to write in them, and to calculate, is still on its way.
@@ -38,7 +42,7 @@ export async function openSheets(host: HTMLElement, document: Workbook, options:
   view.below.append(shell.foot);
   view.start();
   try {
-    const [{ SheetsUi: Ui }, { equip }, { Calculation }] = await Promise.all([import('./ui.ts'), import('./editing.ts'), import('../../sheets/formula/calculation.ts')]), calculation = new Calculation(document);
+    const [{ SheetsUi: Ui }, { equip }, { Calculation }] = await parts(), calculation = new Calculation(document);
     const ui = new Ui(document, calculation, options, (made) => {
       (shell as { on: SheetsUi }).on = made;
       return { shell, view };

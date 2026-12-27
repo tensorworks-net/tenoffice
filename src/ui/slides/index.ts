@@ -23,6 +23,10 @@ export type { Bar, Toolbars } from '../kit/toolbars.ts';
 
 const computerFonts = async (): Promise<WebFonts> => (await import('../text/computer-fonts.ts')).computerFonts();
 
+// What is loaded once the slide is seen. `prepareSlides` has it fetched before that, for who expects that somebody opens a presentation soon.
+const parts = () => Promise.all([import('./ui.ts'), import('./editing.ts')]);
+export const prepareSlides = async (): Promise<void> => { await parts(); };
+
 export async function openSlides(host: HTMLElement, presentation: Presentation, options: SlidesOptions = {}): Promise<SlidesUi> {
   const [web, painters] = await Promise.all([options.fonts ?? computerFonts(), loadPainters(presentation)]);
   let ui: SlidesUi | undefined;
@@ -35,7 +39,7 @@ export async function openSlides(host: HTMLElement, presentation: Presentation, 
   });
   view.below.append(shell.foot);
   try {
-    const [{ SlidesUi: Ui }, { equip }] = await Promise.all([import('./ui.ts'), import('./editing.ts')]);
+    const [{ SlidesUi: Ui }, { equip }] = await parts();
     ui = new Ui(presentation, options, (made) => {
       (shell as { on: SlidesUi }).on = made;
       return { shell, view };

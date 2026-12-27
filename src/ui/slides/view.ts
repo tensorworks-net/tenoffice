@@ -48,7 +48,7 @@ export class SlidesView {
   readonly #above = h('canvas', { 'aria-hidden': 'true' });
   readonly #caretLine = svg('line', {});
   readonly #caret = svg('svg', { class: 'to-caret-line' }, this.#caretLine);
-  readonly #web: WebFonts;
+  readonly web: WebFonts;
   readonly #resized: () => void;
   readonly #watch: ResizeObserver;
   #document: Presentation;
@@ -68,7 +68,7 @@ export class SlidesView {
     this.#main = main;
     this.#document = document;
     this.#sheet = document.slides.length ? ['slides', 0] : undefined;
-    this.#web = web;
+    this.web = web;
     this.environment = environment;
     this.isFit = zoom === undefined;
     this.#zoom = zoom ?? 1;
@@ -203,9 +203,9 @@ export class SlidesView {
     this.#isLoading = true;
     void (async () => {
       const painters = needsPainters(document, this.environment) ? await loadPainters(document) : {};
-      await this.#web.load();
+      await this.web.load();
       this.#isLoading = false;
-      const now = { ...painters, fonts: this.#web.fonts };
+      const now = { ...painters, fonts: this.web.fonts };
       if (this.#isStopped || Object.entries(now).every(([name, value]) => this.environment[name as keyof SlideEnvironment] === value)) return;
       this.environment = this.list.environment = { ...this.environment, ...now };
       this.#show();

@@ -54,6 +54,8 @@ export function menuOf<A>(desk: Desk<A>, entries: Entries<A>): HTMLElement {
     const row = rowOf(desk, entry);
     if (row) menu.append(row);
   }
+  // Room for icons only where there are any.
+  if (!menu.querySelector('.to-item > svg:first-child')) menu.classList.add('to-plain');
   return menu;
 }
 

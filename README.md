@@ -135,7 +135,7 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/slides/input` | 192 | keys, pointer and clipboard on a slide. `/slides/input/overview` lists the slides |
 | `/slides/show` | 127 | plays a presentation, with transitions and animations |
 | `/ui` | 1 | opens a document of any kind to work in, with the one of these that it takes |
-| `/ui/word`, `/ui/sheets`, `/ui/slides` | 187, 224, 141 | each kind of document with toolbars around it, to work in. It is seen with that, and what edits it comes after |
+| `/ui/word`, `/ui/sheets`, `/ui/slides` | 191, 233, 144 | each kind of document with toolbars around it, to work in. It is seen with that, and what edits it comes after |
 | `/worker` | 7 | opens and saves in a worker, or keeps there what is edited on the page |
 | `/collab` | 44 | a room for a document on your server, and the link to it in every page |
 | `/core/paint` | 21 | draws pages on a canvas or as SVG |
@@ -169,12 +169,16 @@ await write(await ui.toSave());            // and with the results of a workbook
 ui.stop();
 ```
 
+Its menu also downloads the document in another format and prints it. In a frame that may do neither, or where you want the files yourself,
+give `onFile` and `onPrint`: they get the bytes, for the printer as a PDF. `onLink` opens what a link leads to, and `prepareWord()`
+fetches ahead what an open document needs, as when the pointer is over the button that opens one.
+
 `openSheets` and `openSlides` are the same for the other two, and `openOffice` of `ui` opens whatever it is given. The element needs a height.
 `examples/office` is an office program in one page, with new files, files of the computer, and saving.
 
 ## What it cannot do
 
-- The user interface (`ui`) is new. It cannot print yet, select several sheets at once, or show what others have selected.
+- The user interface (`ui`) is new. It cannot select several sheets at once yet, or show what others have selected.
 - It has no fonts with it, and none of Microsoft's are free. Without them a document has others of the same widths, if there are any.
 - Macros are kept in a file and never run. Data from elsewhere, queries and links between workbooks, stay as they were saved.
 - docx, xlsx and pptx keep what we do not know. In the older formats and in OpenDocument it is lost, and `onWarning` says what.

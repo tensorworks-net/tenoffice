@@ -48,8 +48,9 @@ export const STRUCTURE: readonly Control<SheetsUi>[] = [
   { id: 'sheet-menu', label: 'Sheet', icon: icons.sheetAdd, kind: 'menu', group: 'View', words: 'tab rename duplicate delete hide', look: changes, entries: (ui) => ui.tabs.entries() },
 
   dialog('Page')('page-setup', 'Page setup', base.print, async (ui) => (await import('../dialogs/page.ts')).pageDialog(ui), { words: 'margins paper orientation header footer print', look: changes }),
-  doPage('print-area', 'Print only these cells', base.print, ({ setPrintArea }) => (document, selection) => setPrintArea(document, selection)),
-  doPage('print-all', 'Print the whole sheet', base.print, ({ setPrintArea }) => (document, selection) => setPrintArea(document, selection, null)),
+  { id: 'print-sheets', label: 'Print all sheets', icon: base.print, group: 'Page', words: 'workbook paper', run: async (ui) => (await import('../../file/save.ts')).printOf(ui, {}) },
+  doPage('print-area', 'Set the print area', base.print, ({ setPrintArea }) => (document, selection) => setPrintArea(document, selection)),
+  doPage('print-all', 'Clear the print area', base.print, ({ setPrintArea }) => (document, selection) => setPrintArea(document, selection, null)),
   doPage('print-titles', 'Repeat these rows on every page', base.print, ({ setPrintTitles }) => (document, selection, { selected: { ranges: [range] } }) => setPrintTitles(document, selection, { rows: range ? [range.top, range.bottom] : null })),
   doPage('page-break', 'Page break', base.print, ({ togglePageBreak }) => (document, selection) => togglePageBreak(document, selection)),
   doPage('page-breaks-clear', 'Remove the page breaks', base.trash, ({ clearPageBreaks }) => (document, selection) => clearPageBreaks(document, selection)),

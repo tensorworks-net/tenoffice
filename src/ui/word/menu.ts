@@ -6,10 +6,12 @@ import * as base from '../kit/icons/base.ts';
 import { comment } from '../kit/icons/insert.ts';
 import * as page from '../kit/icons/page.ts';
 import * as text from '../kit/icons/text.ts';
+import { clipboard } from '../text/clipboard.ts';
 import { follow, removeLink } from './links.ts';
 import type { WordUi } from './ui.ts';
 
 export const MENU: Entries<WordUi> = [
+  'download', 'print', '-',
   { label: 'Insert', icon: base.plus, menu: ['picture', 'table', 'shapes', 'text-box', 'chart', 'equation', 'symbol', 'link', 'date', 'checkbox', '-', 'page-break', 'section-break', 'rule', 'cover'] },
   { label: 'Format', icon: text.text, menu: ['style', 'styles', '-', 'font-dialog', 'paragraph-dialog', '-', 'case', 'smallCaps', 'superscript', 'subscript', 'clear-formatting', '-', 'multilevel', 'restart-list', 'continue-list', 'drop-cap', 'paragraph-shading', 'paragraph-borders', 'rtl'] },
   { label: 'Page', icon: page.page, menu: ['page-size', 'margins', 'orientation', 'columns', '-', 'header', 'footer', 'page-number', '-', 'watermark', 'page-color', 'page-borders', 'line-numbers', 'hyphenation', '-', 'page-dialog'] },
@@ -32,22 +34,4 @@ export function menuAt(ui: WordUi): Entries<WordUi> {
     ...(ui.cells ? ['table-insert', 'table-delete-menu', 'table-merge', 'table-split', 'table-align', 'table-fill', 'table-borders', '-', 'table-dialog', '-'] : ['font-dialog', 'paragraph-dialog', '-']),
     ...(link ? [] : ['link']), 'comment', !isCaret(at) && 'clear-formatting',
   ];
-}
-
-// By the browser's own commands where it has them, for these ask nobody. Pasting is only for keys in some, and that is said.
-export async function clipboard(ui: { focus(): void; readonly kit: { say(text: string): void }; readonly input: { readonly field: HTMLElement | undefined } }, command: 'cut' | 'copy' | 'paste'): Promise<void> {
-  ui.focus();
-  if (document.execCommand(command)) return;
-  if (command !== 'paste') { ui.kit.say(`Press Ctrl+${command === 'cut' ? 'X' : 'C'} for this`); return; }
-  try {
-    const items = await navigator.clipboard.read(), data = new DataTransfer();
-    for (const item of items) {
-      for (const type of item.types) {
-        const blob = await item.getType(type);
-        if (type.startsWith('image/')) data.items.add(new File([blob], `picture.${type.slice(6)}`, { type }));
-        else data.setData(type, await blob.text());
-      }
-    }
-    ui.input.field?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  } catch { ui.kit.say('Press Ctrl+V to paste'); }
 }

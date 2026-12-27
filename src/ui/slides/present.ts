@@ -176,7 +176,7 @@ export class Show {
 
   click(event: MouseEvent): void {
     const spot = show.pointAt(this.deck, this.state, ...this.#place(event), now(), this.environment);
-    openUrl(spot?.link?.url);
+    openUrl(spot?.link?.url, this.#ui.options);
     this.act(show.click(this.deck, this.state, spot, now()));
   }
 

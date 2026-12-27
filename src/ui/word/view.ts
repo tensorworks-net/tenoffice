@@ -42,7 +42,7 @@ export class WordView {
   over: Over | undefined;
   #scale: number;
   #used: WordLayoutOptions;
-  readonly #web: WebFonts;
+  readonly web: WebFonts;
   readonly #seen = new Map<number, Seen>();
   readonly #spare: Seen[] = [];
   readonly #watch: ResizeObserver;
@@ -55,7 +55,7 @@ export class WordView {
 
   constructor(document: WordDocument, { web, options, scale, resized }: { web: WebFonts; options: WordLayoutOptions; scale: number; resized: () => void }) {
     this.#document = document;
-    this.#web = web;
+    this.web = web;
     this.#used = options;
     this.#scale = scale;
     this.#resized = resized;
@@ -180,9 +180,9 @@ export class WordView {
     this.#loading = true;
     void (async () => {
       const painters = needsPainters(this.#document, this.#used) ? await loadPainters(this.#document) : {};
-      await this.#web.load();
+      await this.web.load();
       this.#loading = false;
-      const options = { ...painters, fonts: this.#web.fonts, hyphenate: this.#web.hyphenate };
+      const options = { ...painters, fonts: this.web.fonts, hyphenate: this.web.hyphenate };
       if (Object.entries(options).some(([name, value]) => this.#used[name as keyof WordLayoutOptions] !== value)) this.set(options);
     })().catch(() => { this.#loading = false; });
   }

@@ -1,6 +1,8 @@
 import type { Trying } from '../ui.browser.ts';
+import { asFiles } from './file.ts';
 
-export default async ({ page, ask, check, act, press, settle }: Trying): Promise<void> => {
+export default async (trying: Trying): Promise<void> => {
+  const { page, ask, check, act, press, settle } = trying;
   const { keyboard, mouse } = page, top = page.locator('.to-top'), button = (label: string) => top.getByRole('button', { name: label, exact: true });
   const flyout = page.locator('.to-flyout'), dialog = page.locator('.to-dialog'), tab = (name: string) => page.getByRole('tab', { name, exact: true });
   // The middle of a cell in the window, or a part of it: [0.5, 0] is the middle of its upper edge.
@@ -219,6 +221,7 @@ export default async ({ page, ask, check, act, press, settle }: Trying): Promise
   await keyboard.type('5');
   await press('Enter');
   await check('until it is opened', 5, `app.value('B4')`);
+  await asFiles(trying, 'Spreadsheet', [['PDF', 'pdf'], ['Excel', 'xlsx'], ['OpenDocument', 'ods']]);
   await ask('app.open(undefined, { readOnly: true })');
   await click('B4');
   await keyboard.type('5');

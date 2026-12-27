@@ -13,12 +13,13 @@ import { pivotHere, tableHere } from './here.ts';
 import type { SheetsUi } from './ui.ts';
 
 export const MENU: Entries<SheetsUi> = [
+  'download', 'print', '-',
   { label: 'Insert', icon: base.plus, menu: ['chart', 'picture', 'shapes', 'text-box', 'table', 'pivot', 'sparkline', 'slicer', '-', 'link', 'checkbox', 'comment', 'functions'] },
   { label: 'Format', icon: text.text, menu: ['format-cells', 'cell-styles', 'conditions', 'painter', '-', 'currency', 'percent', 'thousands', '-', 'strike', 'superscript', 'subscript', '-', 'indent-more', 'indent-less', 'rotate-text', 'merge-kinds', '-', 'clear'] },
   { label: 'Rows and columns', icon: icons.insertRow, menu: ['rows', 'columns', { label: 'Insert cells', icon: base.plus, menu: ['cells-down', 'cells-right'] }, { label: 'Delete cells', icon: base.trash, menu: ['cells-up', 'cells-left'] }, 'fill'] },
   { label: 'Data', icon: icons.filter, menu: ['sort', 'filter', 'filter-clear', 'filter-again', '-', 'validation', 'split-text', 'duplicates', 'subtotals', '-', 'names', 'goal-seek', 'recalculate'] },
   { label: 'View', icon: base.eye, menu: ['freeze', '-', 'gridlines', 'headings', 'zeros', 'show-formulas', 'right-to-left', '-', 'sheet-menu'] },
-  { label: 'Page', icon: base.print, menu: ['page-setup', '-', 'print-area', 'print-all', 'print-titles', '-', 'page-break', 'page-breaks-clear'] },
+  { label: 'Page', icon: base.print, menu: ['page-setup', 'print-sheets', '-', 'print-area', 'print-all', 'print-titles', '-', 'page-break', 'page-breaks-clear'] },
   { label: 'Review', icon: comment, menu: ['comments', 'protect'] }, '-',
   'find',
 ];

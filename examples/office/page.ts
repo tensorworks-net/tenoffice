@@ -24,7 +24,7 @@ async function show(called: string, file: AnyDocument): Promise<void> {
   // Toolbars stay as they were arranged, for each kind.
   const kept = localStorage.getItem(`toolbars-${file.kind}`), toolbars = kept ? JSON.parse(kept) as Toolbars : undefined;
   const mine = { ...(toolbars && { toolbars }), onToolbars: (now: Toolbars) => { localStorage.setItem(`toolbars-${file.kind}`, JSON.stringify(now)); } };
-  ui = await openOffice(host, file, { onChange: () => { isSaved = false; title.textContent = `${name} •`; }, [file.kind]: mine });
+  ui = await openOffice(host, file, { fileName: name.replace(/\.[^.]*$/, ''), onChange: () => { isSaved = false; title.textContent = `${name} •`; }, [file.kind]: mine });
   ui.focus();
 }
 

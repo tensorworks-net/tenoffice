@@ -1,6 +1,8 @@
 import type { Trying } from '../ui.browser.ts';
+import { asFiles } from './file.ts';
 
-export default async ({ page, ask, check, act, press, settle }: Trying): Promise<void> => {
+export default async (trying: Trying): Promise<void> => {
+  const { page, ask, check, act, press, settle } = trying;
   const { keyboard, mouse } = page, top = page.locator('.to-top'), button = (label: string) => top.getByRole('button', { name: label, exact: true });
   const flyout = page.locator('.to-flyout');
 
@@ -116,6 +118,8 @@ export default async ({ page, ask, check, act, press, settle }: Trying): Promise
   await flyout.getByRole('button', { name: 'Columns', exact: true }).click();
   await check('a chart in the text, selected', true, 'ui.chart !== undefined');
   await press('Control+z');
+
+  await asFiles(trying, 'Document', [['PDF', 'pdf'], ['Word', 'docx'], ['OpenDocument', 'odt'], ['Rich text', 'rtf']]);
 
   // ---- toolbars as somebody wants them ----
   await act('customize');

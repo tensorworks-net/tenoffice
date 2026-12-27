@@ -22,13 +22,27 @@ export interface ShellOptions<A> {
   readonly onZoom?: (zoom: number) => void;
 }
 
+// The document in another format, for whoever is to have it.
+export interface OfficeFile {
+  readonly name: string;                   // 'Report.pdf'
+  readonly type: string;
+  readonly data: Uint8Array<ArrayBuffer>;
+}
+
+export interface FileOptions {
+  readonly fileName?: string;              // of what is downloaded and printed, without its ending. Default: the title that the document has
+  readonly onFile?: (file: OfficeFile) => void; // takes what somebody wants to have in another format. Without it the browser downloads it
+  readonly onPrint?: (file: OfficeFile) => void; // prints a PDF. Without it the browser's dialog is opened, which not every frame may do
+}
+
 // What is asked of whoever opens a document, whatever kind it is.
-export interface OfficeOptions<A> extends ShellOptions<A> {
+export interface OfficeOptions<A> extends ShellOptions<A>, FileOptions {
   readonly fonts?: WebFonts | Promise<WebFonts>; // `webFonts`. Without it those of the computer
   readonly fontNames?: readonly string[];  // to choose from
   readonly author?: string;                // for comments and tracked changes
   readonly readOnly?: boolean;
   readonly onChange?: () => void;          // the document was changed, by whoever
+  readonly onLink?: (url: string) => void; // opens what a link leads to. Without it that is a new window, which not every page may open
 }
 
 export interface ShellParts<A> {

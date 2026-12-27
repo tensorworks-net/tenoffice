@@ -20,6 +20,10 @@ export type { Bar, Toolbars } from '../kit/toolbars.ts';
 
 const computerFonts = async (): Promise<WebFonts> => (await import('../text/computer-fonts.ts')).computerFonts();
 
+// What is loaded once the document is seen. `prepareWord` has it fetched before that, for who expects that somebody opens a document soon.
+const parts = () => Promise.all([import('./ui.ts'), import('./editing.ts')]);
+export const prepareWord = async (): Promise<void> => { await parts(); };
+
 export async function openWord(host: HTMLElement, document: WordDocument, options: WordOptions = {}): Promise<WordUi> {
   const [web, painters] = await Promise.all([options.fonts ?? computerFonts(), loadPainters(document)]);
   let ui: WordUi | undefined;
@@ -28,7 +32,7 @@ export async function openWord(host: HTMLElement, document: WordDocument, option
   const view = new WordView(document, { web, options: { fonts: web.fonts, hyphenate: web.hyphenate, ...painters }, scale: options.zoom ?? 1, resized: () => { ui?.shell.done(); } });
   shell.main.prepend(view.scroller);
   try {
-    const [{ WordUi: Ui }, { equip }] = await Promise.all([import('./ui.ts'), import('./editing.ts')]);
+    const [{ WordUi: Ui }, { equip }] = await parts();
     ui = new Ui(document, options, (made) => {
       (shell as { on: WordUi }).on = made;
       return { shell, view };

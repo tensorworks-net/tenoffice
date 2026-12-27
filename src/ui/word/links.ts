@@ -3,15 +3,8 @@ import { isCaret } from '../../core/text/edit/selection.ts';
 import { bookmarksIn, goToBookmark, linkAt, setLink } from '../../word/edit/marks.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { ask } from '../kit/form.ts';
+import { openUrl, urlOf } from '../text/links.ts';
 import type { WordUi } from './ui.ts';
-
-const SAFE = /^(https?|mailto|tel|ftp):/i;
-
-// What somebody types for an address, as one.
-export const urlOf = (typed: string): string => {
-  const text = typed.trim();
-  return /^[a-z][a-z0-9+.-]*:/i.test(text) || text.startsWith('#') ? text : /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(text) ? `mailto:${text}` : `https://${text}`;
-};
 
 export async function editLink(ui: WordUi): Promise<void> {
   const { document, at } = ui, there = linkAt(document, at), marks = bookmarksIn(document).filter(({ name }) => !name.startsWith('_')), to = there?.link.url ?? '';
@@ -35,5 +28,5 @@ export function follow(ui: WordUi): void {
   if (!link) return;
   const place = link.anchor === undefined ? undefined : goToBookmark(ui.document, link.anchor);
   if (place) ui.select(place);
-  else if (link.url && SAFE.test(link.url)) window.open(link.url, '_blank', 'noopener,noreferrer');
+  else openUrl(link.url, ui.options);
 }

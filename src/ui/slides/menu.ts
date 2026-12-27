@@ -12,6 +12,7 @@ import { follow, hasLink, removeLink } from './links.ts';
 import type { SlidesUi } from './ui.ts';
 
 export const MENU: Entries<SlidesUi> = [
+  'download', 'print', 'print-as', '-',
   { label: 'Insert', icon: base.plus, menu: ['picture', 'table', 'chart', 'shapes', 'text-box', 'line', '-', 'equation', 'symbol', 'link', 'media', 'pen'] },
   { label: 'Format', icon: text.text, menu: ['strike', 'superscript', 'subscript', 'highlight', 'case', 'painter', 'clear-formatting', '-', 'outdent', 'indent', 'rtl', '-', 'text-anchor', 'text-direction', 'text-columns', 'text-fit'] },
   { label: 'Arrange', icon: draw.front, menu: ['draw-order', 'draw-align', 'draw-turn', 'draw-group', 'draw-ungroup', 'draw-duplicate', 'draw-merge', '-', 'draw-size', 'draw-alt'] },

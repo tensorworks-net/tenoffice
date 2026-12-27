@@ -1,6 +1,8 @@
 import type { Trying } from '../ui.browser.ts';
+import { asFiles } from './file.ts';
 
-export default async ({ page, ask, check, act, press, settle }: Trying): Promise<void> => {
+export default async (trying: Trying): Promise<void> => {
+  const { page, ask, check, act, press, settle } = trying;
   const { keyboard, mouse } = page, top = page.locator('.to-top'), button = (label: string) => top.getByRole('button', { name: label, exact: true });
   const flyout = page.locator('.to-flyout'), dialog = page.locator('dialog'), slides = page.locator('.to-thumb');
   const at = async (x: number, y: number): Promise<readonly [number, number]> => { await settle(); return await ask(`app.place(${x}, ${y})`); };
@@ -231,6 +233,8 @@ export default async ({ page, ask, check, act, press, settle }: Trying): Promise
   await page.waitForSelector('.to-show canvas');
   await ask('app.open()');
   await check('or with the interface', false, `document.querySelector('.to-show') !== null`);
+
+  await asFiles(trying, 'Slideshow', [['PDF', 'pdf'], ['PowerPoint', 'pptx'], ['OpenDocument', 'odp'], ['This slide as a picture', 'png', 'picture']]);
 
   // ---- a phone, and nobody who may change it ----
   await page.setViewportSize({ width: 390, height: 780 });

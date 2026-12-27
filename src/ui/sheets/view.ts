@@ -55,7 +55,7 @@ export class SheetsView {
   over: SheetOver | undefined;
   environment: SheetEnvironment;
   zoom: number;
-  readonly #web: WebFonts;
+  readonly web: WebFonts;
   readonly #tiles = new SheetTiles();
   readonly #places = new Map<string, { readonly track: ScrollTrack; x: number; y: number }>(); // how far each sheet has been scrolled
   readonly #watch: ResizeObserver;
@@ -74,7 +74,7 @@ export class SheetsView {
   constructor(document: Workbook, { web, painters, zoom, index }: { readonly web: WebFonts; readonly painters: Painters; readonly zoom: number; readonly index: number }) {
     this.#document = document;
     this.#index = index;
-    this.#web = web;
+    this.web = web;
     this.zoom = zoom;
     this.environment = { fonts: web.fonts, ...painters };
     this.seen.append(this.canvas);
@@ -279,9 +279,9 @@ export class SheetsView {
     this.#isLoading = true;
     void (async () => {
       const painters: Painters = needsPainters(this.#document, this.environment) ? await loadPainters(this.#document) : {};
-      await this.#web.load();
+      await this.web.load();
       this.#isLoading = false;
-      const now: SheetEnvironment = { ...this.environment, ...painters, fonts: this.#web.fonts };
+      const now: SheetEnvironment = { ...this.environment, ...painters, fonts: this.web.fonts };
       if (now.fonts === this.environment.fonts && !Object.keys(painters).length) return;
       this.environment = now;
       this.refresh();

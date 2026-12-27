@@ -54,6 +54,7 @@ export const STYLES = `
 .to-item > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .to-item > kbd { font: inherit; font-size: 12px; color: #ffffffb8; }
 .to-item > svg, .to-item > i { flex: none; width: 18px; }
+.to-plain > .to-item > i:first-child { display: none; }
 @media (hover: hover) { .to-item:hover { background: #ffffff1a; } }
 .to-item:focus-visible, .to-item[data-active] { background: #ffffff26; }
 .to-item[aria-expanded=true] { background: var(--to-lit); }

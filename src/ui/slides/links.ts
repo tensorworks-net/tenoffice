@@ -55,5 +55,5 @@ export function follow(ui: SlidesUi, link = linkOf(ui)): void {
   else if (action === 'previousslide') ui.go(ui.index - 1);
   else if (action === 'firstslide') ui.go(0);
   else if (action === 'lastslide') ui.go(slides.length - 1);
-  else openUrl(link.url);
+  else openUrl(link.url, ui.options);
 }

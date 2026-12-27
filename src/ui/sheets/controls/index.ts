@@ -1,6 +1,7 @@
 // All that can be in the toolbars and menus of a workbook.
 import { CHART_CONTROLS } from '../../drawing/chart-controls.ts';
 import { DRAWING_CONTROLS } from '../../drawing/controls.ts';
+import { FILE_CONTROLS } from '../../file/controls.ts';
 import type { Control } from '../../kit/control.ts';
 import * as base from '../../kit/icons/base.ts';
 import { ZOOM_CONTROLS } from '../../kit/zoom.ts';
@@ -36,4 +37,4 @@ const ALL: readonly Control<SheetsUi>[] = [
     run: async (ui, anchor) => { (await import('../copied.ts')).openSummary(ui, anchor); },
   },
 ];
-export const SHEETS_CONTROLS: readonly Control<SheetsUi>[] = [...ALL.map(entersFirst), ...ZOOM_CONTROLS as readonly Control<SheetsUi>[]];
+export const SHEETS_CONTROLS: readonly Control<SheetsUi>[] = [...ALL.map(entersFirst), ...FILE_CONTROLS as unknown as readonly Control<SheetsUi>[], ...ZOOM_CONTROLS as readonly Control<SheetsUi>[]];

@@ -7,5 +7,9 @@ export const urlOf = (typed: string): string => {
   return /^[a-z][a-z0-9+.-]*:/i.test(text) || text.startsWith('#') ? text : /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(text) ? `mailto:${text}` : `https://${text}`;
 };
 
-// Nothing else is opened: a file may say anything.
-export function openUrl(url: string | undefined): void { if (url && SAFE.test(url)) window.open(url, '_blank', 'noopener,noreferrer'); }
+// Nothing else is opened: a file may say anything. By the application where it wants to do that itself.
+export function openUrl(url: string | undefined, { onLink }: { readonly onLink?: ((url: string) => void) | undefined }): void {
+  if (!url || !SAFE.test(url)) return;
+  if (onLink) onLink(url);
+  else window.open(url, '_blank', 'noopener,noreferrer');
+}
