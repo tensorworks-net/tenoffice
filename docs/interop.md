@@ -1,14 +1,17 @@
 # Historical Office compatibility tests
 
-Run this once on a release candidate, from the tenoffice directory.
+The regular tests (`./dev test` or `npm test`) run independently. They never load the historical documents.
+Run the comprehensive suite explicitly on a release candidate, from the tenoffice directory.
 
 ```sh
-./dev node test/interop.corpus.ts --strict --all-schemas
+./dev comprehensive
 ```
 
 The full run goes through the server1 queue. It uses the lab's files and fonts and makes no requests to bug trackers.
 It runs independently of `npm test`, builds and packing. On a provisioned Linux lab with Node 22.18 or newer,
-`npm run test:interop -- --strict --all-schemas` runs the same program. The lab root defaults to `~/tenoffice`. Use `LAB` to
+`npm run test:comprehensive` runs the same program. Both commands set `--strict --all-schemas`.
+For diagnostics use `npm run test:interop --` followed by the filters and flags below.
+The lab root defaults to `~/tenoffice`. Use `LAB` to
 change it or `--root` for a directory containing the three source trees. Layout checks use the [lab fonts](../tools/lab-fonts.ts)
 and the [hyphenation patterns](../tools/fonts/hyphens.ts) installed by the lab's font pack. Package validation
 requires the lab's Python environment with lxml and the ECMA-376 schemas under `~/tenoffice/specs/ecma-376/xsd`.

@@ -3,6 +3,7 @@
 #
 #   ./dev check [path...]               type-check everything, or show only the errors in these paths
 #   ./dev test [vitest arguments]       run the tests, e.g. ./dev test src/word
+#   ./dev comprehensive [arguments]    run the historical Office release suite on server1
 #   ./dev node tools/x.ts [arguments]   run a script (test/*.corpus.ts, and what has a --sample: as a long job)
 #   ./dev long <command>                run it as a long job: with low priority, when one of the few places for them is free
 #   ./dev small <command>               a long job for which the documents up to 500 KB will do (94 % of the corpus), as for any
@@ -110,6 +111,7 @@ case ${1:-help} in
     if grep -E -A4 "^(${pattern:1})" <<<"$output"; then exit 1; fi
     echo "no type errors in $*" ;;
   test) shift; sync; short vitest run "$@" ;;
+  comprehensive) shift; sync; queued npm run test:comprehensive -- "$@" ;;
   install) # node_modules is beside the trees, which share it by a link
     sync; remote bash -c 'cp package.json package-lock.json ~/tenoffice/ && npm install --prefix ~/tenoffice --no-audit --no-fund && cp ~/tenoffice/package-lock.json .'; retry rsync -az -e "ssh ${ssh_options[*]}" "$host:tenoffice/$tree/package-lock.json" ./ ;;
   pull)

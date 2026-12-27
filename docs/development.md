@@ -16,6 +16,15 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
 
 ## Tests
 
+| Purpose | Through the lab | On a provisioned machine |
+| --- | --- | --- |
+| Regular unit tests | `./dev test` | `npm test` |
+| Comprehensive Office compatibility tests before release | `./dev comprehensive` | `npm run test:comprehensive` |
+
+Run these independently. Vitest excludes `test/interop/`. The build and package scripts run neither suite.
+The [comprehensive suite](interop.md) uses the document corpus and validators on server1. Native Office
+checks are separate commands that use generated documents on an idle Windows desktop.
+
 - **Beside the code**: `x.ts` is tested by `x.test.ts`. Quick, no files, no network. Build the input in the test: XML in a
   template string, a document from the model's helpers. A test says one thing about behavior in its name.
 - **Corpus** (`test/*.corpus.ts`, `./dev node test/<name>.corpus.ts`): run over thousands of real files in `~/tenoffice/corpus`
@@ -23,8 +32,6 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
   All 47,579 are on server1, server2 has those up to 500 KB, which are 94 % of them. For a sample take
   `./dev small node test/<name>.corpus.ts --every 20`, which goes where fewer are waiting; for the largest files, or for
   all of them, `./dev long`, which is always server1.
-- **Before a release**, run `./dev node test/interop.corpus.ts --strict --all-schemas` on server1. The [historical compatibility suite](interop.md)
-  checks LibreOffice and OpenOffice examples and records the source of each test. It runs separately from Vitest.
 - **What is lost** (`test/losses.corpus.ts`): `docx,xlsx,pptx,odt` for what files no longer hold after opening and saving, parts and
   XML, and words; `docx --as odt` for what a document no longer says in another format, and whether `onWarning` said so.
   `./dev small node test/losses.corpus.ts docx --sample 300`.
