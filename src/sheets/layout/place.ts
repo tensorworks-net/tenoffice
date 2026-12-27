@@ -250,6 +250,18 @@ const mostLines = (text: string, look: Look, { fonts }: Looks, room: number): nu
   return width <= room && !breaks ? 1 : Math.floor((2 * width) / room) + 1 + 2 * breaks;
 };
 
+function onScreen({ look, value }: CellView, width: number, looks: Looks) {
+  return look.wrap && look.rotation === 0 && isWord(value) && looks.rules.measuresAgain === 'elsewhere' && look.room.longer === undefined
+    ? wrappingRoom(width, looks.digit, looks.fonts, look.font, value) : undefined;
+}
+
+// Where the file already gives a multiline height, correct it only with measured line breaks.
+export function measuredHeight(cell: CellView, width: number, looks: Looks): number {
+  if (richOf(cell) || cell.sounds || cell.look.indent) return 0;
+  const screen = onScreen(cell, width, looks);
+  return screen?.exact && screen.lines ? looks.rules.several(screen.lines * cell.look.line.height, cell.look.room) : 0;
+}
+
 // The height that a row needs for one of its cells, whose column is so wide. Not told exactly if it is no more than `known`.
 export function neededHeight(cell: CellView, width: number, looks: Looks, options: LineOptions = {}, known = 0): number {
   const { look, value } = cell, { rotation } = look;
@@ -260,12 +272,11 @@ export function neededHeight(cell: CellView, width: number, looks: Looks, option
     return Math.max(single, rules.several(blockOf(value, look, looks, look.wrap ? { width: Math.max(1, width - around.before - around.after) } : {}).height, around));
   }
   if (isLine) return single;
-  const screen = isPlain && look.wrap && rotation === 0 && isWord(value) && rules.measuresAgain === 'elsewhere' && around.longer === undefined
-    ? wrappingRoom(width, looks.digit, looks.fonts, look.font, value) : undefined;
+  const screen = isPlain ? onScreen(cell, width, looks) : undefined;
   const side = sideOf(cell), indent = side === 'center' ? 0 : look.indent, room = Math.max(1, (screen?.room ?? width - around.before - around.after) - indent);
-  const fits = indent ? undefined : screen?.fits;
-  if (fits) return single;
-  const least = fits === false ? rules.several(2 * look.line.height, around) : single;
+  const lines = indent ? 1 : screen?.lines ?? 1;
+  const least = lines > 1 ? rules.several(lines * look.line.height, around) : single;
+  if (!indent && screen?.exact) return least;
   if (rotation === 'stacked') {
     return rules.several(stackedText(lineOf(value, look, looks, options).shown.text, look, looks, Infinity).height, around);
   }
@@ -276,7 +287,11 @@ export function neededHeight(cell: CellView, width: number, looks: Looks, option
   const content = rotation === 0 ? contentOf(cell, look, looks, acrossText(look, side), room, Infinity, options)
     : contentOf(cell, look, looks, 'left', Infinity, Infinity, options);
   if (!content) return single;
-  if (rotation === 0) return isPlain && ('line' in content || content.block.lines.length === 1) ? least : rules.several(content.height, around);
+  if (rotation === 0) {
+    if (isPlain && ('line' in content || content.block.lines.length === 1)) return least;
+    const height = rules.several(content.height, around);
+    return lines > 1 ? Math.max(height, least) : height;
+  }
   return rules.turned(content.width * Math.sin(Math.abs(rotation) * RADIANS) + content.height * Math.cos(rotation * RADIANS), around);
 }
 

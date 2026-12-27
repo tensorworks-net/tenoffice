@@ -57,7 +57,7 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
   as Arial, `Helv` as MS Sans Serif, `Times` as Times New Roman. LibreOffice's are those of the file,
   in xlsx cut to whole pixels if they were not set by hand (16 pt are 15.75). The comparison uses these too
 - **Where a sheet begins on paper.** Excel puts it 5.5 dots to the right of the margin and 4.5 below it, however large it is printed, and 3.2 dots before the middle
-  if it is centered. It keeps 10 dots of each page free for the lines at the edges: that follows from the scales it saved in 1,733 sheets fitted to one page
+  if it is centered. The default printer reserves 10 dots for the lines at the edges, based on the scales Excel saved in 1,733 sheets fitted to one page.
 - **Fitting to page height** needs one more dot than fixed zoom. In Excel 2021, 490 rows of 12.75 pt on Letter with one-inch
   margins fit at 11 % fixed, but fit-to-page picks 10 %. Reducing the bottom margin by one dot changes that to 11 %
 - **Letters on paper** take whole dots each, in a size of whole dots: a line of Arial 10 is 0.7 % shorter than its letters are. Lines may so end at another word than
@@ -80,8 +80,12 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
   The score for `0896-xlsx.xlsx` rose from 72.2 to 94.7.
 - [x] For regular Arial 8 to 12 pt and a seven-pixel digit, AutoFit measures whether ASCII text fits
   on one line. Trailing spaces take no room and Arial 12 takes two more pixels of padding. Checked both sides of 140 breaks in Excel 2021
-  with Calibri 11 as the default and again with Arial 10. Longer paragraphs still use the font provider's
-  widths. Applying the single-line measurements to whole paragraphs misplaced rows in `careerearningsanalysis.xls`.
+  with Calibri 11 as the default and again with Arial 10. Manual breaks start new paragraphs, including
+  blank ones. AutoFit wraps words separated by one space using the measured screen widths. Checked
+  1,470 generated paragraphs across five sizes. For simple words these measurements can increase a stale
+  automatic height. They leave custom heights alone. Hyphens, long words that do not fit and other
+  possible breaks still use the font provider's widths. `0388-xls.xls` now has 99.13% of words on
+  the right line, up from 63.25% with the old row heights and print scale.
 - [x] With a seven-pixel digit, Excel AutoFit needs at least seven extra pixels, and for long lines four plus
   one per 28 pixels of text, rounded up. `tools/office/letters.ps1 -CheckWrap` checks both sides of 140 breaks
   across five sizes of Calibri with letters, spaces and digits.
@@ -110,6 +114,11 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
   landscape, Excel 2021 used 9.12 pt at the top and 12.48 pt on the left when asked for zero. This
   accounts for the vertical position of the centered floor plan in `6th floorplan 10.04.xlsx`. Measured
   on Letter, Legal, Executive, A5 and B5. The metric paper limits are approximate within two printer dots.
+- [x] On Letter and Legal the Office comparison reserves eight dots inside the margins and adds one dot
+  per whole half inch of each margin on the short axis, per whole inch on the long axis. Fitting needs
+  one more dot on each axis without a repeated title. Checked both sides of page breaks in portrait and landscape in Excel 2021.
+  At 99% the last column of `form_rso_1.xls` now goes to page two. With zero margins the fourth page of
+  `0388-xls.xls` fits at 64%. Its long URL on page two still wraps differently.
 - [x] Measure the print extent of sideways shapes from their turned box before adding outline and shadow.
   In `tdf135828_Shape_Rect.xlsx` the 77° arrow now includes the tip in column D, as in the Excel 2021 PDF.
 - [x] In right-to-left sheets Excel determines how far the text reaches before mirroring a page. Checked across

@@ -125,8 +125,18 @@ export function readPlot(element: XmlElement, id: string, context: ReadContext):
   return { plot: Object.keys(extra).length ? { ...rest, extra } : rest, series: [...shown, ...hidden] };
 }
 
-// Whether a file has the axes it stands on: a pie has none, but may have been something else.
-export const standsOnAxes = ({ type }: Plot): boolean => Object.values(KINDS).some((kind) => kind.type === type && kind.children.endsWith('axId'));
+export const standsOnAxes = ({ type }: Plot): boolean =>
+  Object.values(KINDS).some((kind) => kind.type === type && kind.children.endsWith('axId'));
+
+// A pie may still have axes from an earlier type. ODF can give a scatter plot a depth
+// axis, but its ChartML counterpart takes just two. Keep the third for surface plots.
+export function withOfficeAxes(plot: Plot): Plot {
+  const { type, threeD, axes } = plot;
+  if (!axes?.length) return plot;
+  const depth = type === 'surface' || (threeD && Object.values(KINDS).some((kind) => kind.type === type && kind.threeD));
+  const count = !standsOnAxes(plot) ? 0 : depth ? 3 : 2;
+  return axes.length > count ? { ...plot, axes: axes.slice(0, count) } : plot;
+}
 
 // Office does not open a file in which a c:bubbleChart has a c:bubble3D of its own, although the schema allows it: its series say it.
 export function writePlot(plot: Plot, series: readonly Series[], axis: (id: string) => string, context: WriteContext): XmlElement {

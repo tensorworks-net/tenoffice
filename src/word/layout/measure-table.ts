@@ -5,7 +5,7 @@ import { tableLines } from './borders.ts';
 import type { Context } from './context.ts';
 import type { Flowed } from './flow.ts';
 import type { CellFormat, Edges, PageFacts, RowFormat, Story, TableFormat } from './format.ts';
-import { fittedEdges, fixedEdges, narrowedEdges, widthOfTable, type CellNeeds } from './columns.ts';
+import { fittedEdges, fixedEdges, narrowedEdges, spacingOf, widthOfTable, type CellNeeds } from './columns.ts';
 import { columnCount, gridCells, type GridCell, type TableGrid } from './grid.ts';
 import { isVisible, thicknessOf } from '../../core/text/strokes.ts';
 import { turnOf } from './turn.ts';
@@ -88,17 +88,23 @@ function* byRow<T>({ rows, edited }: TableFormat, old: readonly T[] | undefined,
 export function overhang(context: Context, format: TableFormat): Pick<Edges, 'left' | 'right'> {
   const { tableTextLinesUp, pageless, document, source } = context, first = format.rows[0];
   if (!first || pageless || document.settings.textRules === 'writer' || (tableTextLinesUp && format.nested)) return NO_SPACE;
-  if (tableTextLinesUp) return { left: first.cells[0]?.margins.left ?? 0, right: first.cells.at(-1)?.margins.right ?? 0 };
+  if (tableTextLinesUp) {
+    // The left of the first cell and the right of the last have twice the spacing if
+    // they are outside edges. Include it in the width percentages use (0412-docx.docx).
+    const extra = (format.props.rtl && first.cells.length > 1 ? 1 : 2) * spacingOf(format, 0);
+    return { left: (first.cells[0]?.margins.left ?? 0) + extra, right: (first.cells.at(-1)?.margins.right ?? 0) + extra };
+  }
   const lines = tableLines(format, source.formatter.sheet.colors).down(0);
   return { left: -thicknessOf(lines[0]) / 2, right: -thicknessOf(lines.at(-1)) / 2 };
 }
 
-function tableLeft({ pageless }: Context, { props, rows }: TableFormat, available: number, width: number, { left, right }: Pick<Edges, 'left' | 'right'>): number {
+function tableLeft({ pageless, tableTextLinesUp }: Context, { props, rows }: TableFormat, available: number, width: number, { left, right }: Pick<Edges, 'left' | 'right'>): number {
   const align = rows[0]?.props.align ?? props.align ?? 'start';
   if (pageless) return Math.max(0, Math.min(align === 'center' ? (available - width) / 2 : props.indent ?? 0, available - width));
   if (align === 'center') return (available - width) / 2;
-  if ((align === 'end') !== (props.rtl === true)) return available - width + Math.min(right, 0) - (props.rtl ? props.indent ?? 0 : 0);
-  if (props.rtl) return 0;
+  // With unequal margins Word uses the left one even at the right edge.
+  if ((align === 'end') !== (props.rtl === true)) return available - width + (tableTextLinesUp ? left : right) - (props.rtl ? props.indent ?? 0 : 0);
+  if (props.rtl) return tableTextLinesUp ? -left : 0;
   return (props.indent ?? 0) - left;
 }
 
@@ -115,7 +121,7 @@ export const cellWidth = (grid: TableGrid, { column, span }: GridCell): number =
 
 // The space around a cell. Between two cells it is that of both, and at the edges of the table Word leaves as much, beside
 // the table's own line.
-export const spacingOf = ({ rows, props }: TableFormat, row: number): number => rows[row]?.props.cellSpacing ?? props.cellSpacing ?? 0;
+export { spacingOf };
 function spaceAround(format: TableFormat, { column, span, rows: covered }: GridCell, row: number, columns: number): Edges {
   const { rows, props } = format, one = spacingOf(format, row), two = 2 * one;
   if (!one) return NO_SPACE;

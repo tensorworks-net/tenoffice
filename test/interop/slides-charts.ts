@@ -26,6 +26,23 @@ function axis(doc: Presentation, labels = quarters) {
 
 export const slideCharts: readonly Example<Presentation>[] = [
   {
+    file: 'openoffice/test/testgui/data/pvt/complex_150p.odp', issue: 'Apache OpenOffice presentation benchmark',
+    source: 'https://github.com/apache/openoffice/blob/085a44c2023a98250ef1ad97f49ab703c89f5773/test/testgui/source/pvt/gui/Benchmark.java#L280',
+    title: 'Both 3D scatter plots keep the X and Y axes and all three series in PowerPoint', office: true,
+    check(doc, stage) {
+      assert.equal(doc.slides.length, 150);
+      for (const number of [10, 29]) {
+        const frame = doc.slides[number - 1]!.shapes.find((shape) => shape.type === 'chart');
+        assert.ok(frame);
+        const { plots, axes, series } = frame.chart;
+        assert.deepEqual(plots.map((plot) => plot.type), ['scatter']);
+        assert.deepEqual(axes.map((axis) => axis.type), stage === 'office' ? ['value', 'value'] : ['value', 'value', 'series']);
+        assert.deepEqual(plots[0]!.axes, axes.map((axis) => axis.id));
+        assert.deepEqual(series.map((s) => [s.values?.values.length, s.values?.values[0]]), [[4, 9.1], [4, 3.2], [4, 4.54]]);
+      }
+    },
+  },
+  {
     file: file('default_formated_axis'), issue: 'testDefaultFormattedAxis', source: source(558), office: true,
     title: 'Four quarter labels occupy four categories on the horizontal axis',
     check(doc) {

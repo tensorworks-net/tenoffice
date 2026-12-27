@@ -8,6 +8,7 @@ import { Package } from '../../src/core/package/opc.ts';
 import { child, elements } from '../../src/core/package/xml.ts';
 import { embedded, paragraph, richText, run } from '../../src/core/text/text.ts';
 import { emu } from '../../src/core/units.ts';
+import { createWorkbook, write as writeWorkbook } from '../../src/sheets/index.ts';
 import { createPresentation, read, write, type Frame, type Presentation, type Shape } from '../../src/slides/index.ts';
 
 const files: string[] = [];
@@ -22,6 +23,29 @@ const box: Frame = { x: 60, y: 60, width: 100, height: 50 };
 const rect = (id: string): Shape => ({ type: 'shape', id, name: 'Box ' + id, frame: box, geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: '008080' } } });
 const throughOdp = async (deck: Presentation) => read(await write(deck, 'odp'));
 await sample('blank-via-odp', await throughOdp(blank));
+// The third axis of an ODF scatter chart has no counterpart in ChartML.
+const scatter: Presentation = { ...blank, slides: [{ ...first, shapes: [{
+  type: 'chart', id: '2', name: 'Points', frame: { x: 35, y: 35, width: 560, height: 360 },
+  chart: {
+    plots: [{ id: 'p', type: 'scatter', scatterStyle: 'lineMarker', threeD: true, axes: ['x', 'y', 'z'] }],
+    axes: [
+      { id: 'x', type: 'value', position: 'bottom', crosses: 'y' },
+      { id: 'y', type: 'value', position: 'left', crosses: 'x' },
+      { id: 'z', type: 'series', crosses: 'x' },
+    ],
+    view: { rotationX: 20, rotationY: 10 },
+    series: [{ plot: 'p', index: 0, categories: { values: [1, 2, 3, 4] }, values: { values: [2.1, 4, 2.7, 6] } }],
+  },
+}] }] };
+await sample('scatter-direct', scatter);
+await sample('scatter-odp', await throughOdp(scatter));
+// An embedded workbook with no picture needs an empty preview to open in PowerPoint.
+const workbook = createWorkbook({ sheets: [{ name: 'Probe', rows: [['Test', 17]] }] });
+await sample('embedded-sheet', {
+  ...blank,
+  slides: [{ ...first, shapes: [{ type: 'object', id: '2', name: 'Embed', frame: box, data: 'sheet.xlsx', program: 'Excel.Sheet.12' }] }],
+  media: { 'sheet.xlsx': { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', data: await writeWorkbook(workbook, 'xlsx') } },
+});
 for (const format of ['ppt', 'pptx'] as const) {
   const transitions = [
     { type: 'cut', speed: 'fast' }, { type: 'cut', speed: 'slow', options: { thruBlk: '1' } }, { type: 'none', after: 2.5, speed: 'medium' },

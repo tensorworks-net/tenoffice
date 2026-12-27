@@ -369,10 +369,11 @@ function writePicture(picture: Picture, target: OdfTarget, place: Place): XmlEle
 
 function writeObject(object: ObjectFrame, target: OdfTarget, place: Place): XmlElement | undefined {
   const { data, url, image, look = {}, extra, frame = EMPTY } = object, { out } = target;
+  const aspect = object.icon ? { 'draw:ole-draw-aspect': '4' } : {};
   if (extra && /^<(draw:(control|frame|object)|dr3d:scene)\b/.test(extra)) {
     const element = restoreElement(extra, target.book), { fill } = object.instead ?? {};
     if (fill?.type === 'image') out.media.link(fill.media); // the form names it
-    if (element?.name === 'draw:object') return frameOf(object, target, place, {}, [element, ...(image ? writeImages(image, target) : [])]);
+    if (element?.name === 'draw:object') return frameOf(object, target, place, { more: aspect }, [element, ...(image ? writeImages(image, target) : [])]);
     if (element) return { ...element, attributes: { ...element.attributes, ...strip(commonAttributes(object, target, place)), ...strip(writeFrame(frame)) } };
   }
   const medium = data === undefined ? undefined : out.media.get(data), pictures = image ? writeImages(image, target) : [];
@@ -389,7 +390,7 @@ function writeObject(object: ObjectFrame, target: OdfTarget, place: Place): XmlE
     return object.instead && writeShape({ ...object.instead, frame }, target, place);
   }
   const { text: _, ...plain } = plainLook(look, target.theme);
-  return frameOf(object, target, place, { look: { ...BARE.look, ...plain }, ...(image && { more: imageStyle(image, target) }) }, [inner ?? linked, ...pictures]);
+  return frameOf(object, target, place, { look: { ...BARE.look, ...plain }, more: { ...aspect, ...(image && imageStyle(image, target)) } }, [inner ?? linked, ...pictures]);
 }
 const strip = (attributes: Attributes): Record<string, string> => Object.fromEntries(Object.entries(attributes).filter((entry): entry is [string, string] => entry[1] !== undefined));
 

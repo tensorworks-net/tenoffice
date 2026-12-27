@@ -31,21 +31,22 @@ const required = new Set(readFileSync(new URL('./interop/calc-expected.txt', imp
 for (const file of required) assert.ok(calcFiles.has(file), 'Missing Calc function test ' + file);
 if (values.strict) {
   // An incomplete update of either TSV must not silently shrink the release run.
-  assert.equal(every.length, 9478, 'Review the document inventory for this revision');
+  assert.equal(every.length, 9547, 'Review the document inventory for this revision');
   assert.equal(every.filter((f) => f.test?.includes('.cxx#')).length, 7641, 'Review the C++ regression sources');
   assert.equal(every.filter((f) => f.test?.includes('.py#')).length, 352, 'Review the Python regression sources');
+  assert.equal(every.filter((f) => f.test?.includes('.java#')).length, 53, 'Review the Java regression sources');
   assert.equal(new Set([...matches.values()].flat()).size, 1169, 'Review the attachment index for this revision');
   assert.equal(office.size, 79, 'Review the Office measurements for this revision');
-  assert.equal(new Set(every.map((f) => f.sha256)).size, 9291, 'Check the number of distinct fixtures');
+  assert.equal(new Set(every.map((f) => f.sha256)).size, 9353, 'Check the number of distinct fixtures');
   const changed = every.filter((f) => f.commit);
   assert.equal(changed.length, 375, 'Review the archived LibreOffice paths');
   assert.equal(new Set(changed.map((f) => f.commit)).size, 163, 'Review the archived LibreOffice commits');
   assert.equal(calcFiles.size, 520, 'Review the Calc function inventory');
   assert.equal(required.size, 296, 'Review the required Calc results');
-  assert.equal(cases.size, 719, 'Check for missing regression files');
-  assert.equal([...cases.values()].flat().length, 720, 'Check for missing regression cases');
+  assert.equal(cases.size, 760, 'Check for missing regression files');
+  assert.equal([...cases.values()].flat().length, 761, 'Check for missing regression cases');
   assert.equal(rejections.size, 19, 'Review the expected errors');
-  assert.equal(every.reduce((n, f) => n + (rejections.has(f.file) ? 0 : targets(f).length), 0), 15157, 'Review the planned saves');
+  assert.equal(every.reduce((n, f) => n + (rejections.has(f.file) ? 0 : targets(f).length), 0), 15289, 'Review the planned saves');
   const indexed = new Map(every.map((item) => [item.file, item.issues]));
   for (const [file, origin] of origins) assert.deepEqual(indexed.get(file), origin.issues, 'Review the source commits for ' + file);
 }
@@ -123,10 +124,12 @@ if (values.list) {
     const tasks = chosen.map((fixture) => ({
       fixture, root, copy: copies.get(fixture.file), reference: office.get(fixture.sha256), output: packages?.paths.get(fixture.file),
     }));
-    // The old performance suite includes 2.4 million cells and a chart fed
-    // by 262,000 formulas. Respect an explicit timeout for every input.
-    const groups = Map.groupBy(tasks, ({ fixture }) =>
-      values.timeout === undefined && fixture.file.startsWith('sheetjs-libreoffice/calc/perf/') ? 90_000 : timeout);
+    // The performance suites include 2.4 million cells, a chart fed by 262,000
+    // formulas and 19 complex sheets. Respect an explicit timeout for every input.
+    const groups = Map.groupBy(tasks, ({ fixture: { file } }) => {
+      const benchmark = file.startsWith('sheetjs-libreoffice/calc/perf/') || file.startsWith('openoffice/test/testgui/data/pvt/');
+      return values.timeout === undefined && benchmark ? 90_000 : timeout;
+    });
     for (const [budget, group] of groups) {
       await runInPool(join(import.meta.dirname, 'interop/worker.ts'), group, { jobs, timeout: budget }, ({ fixture }, answer) => {
         const result: Result = typeof answer === 'string' ?

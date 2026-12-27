@@ -70,7 +70,7 @@ export function writeText(
   const moved = offsetsOf(link?.[0] ?? 0, layout, target.space), isMoved = link?.[0] === POINTS && (moved[0] !== 0 || moved[1] !== 0);
   const across = paragraph?.align === 'right' ? 3 : paragraph?.align === 'left' ? 1 : 2;
   const cached = source?.values.find((value) => value !== null);
-  const own = text && !source ? richString(withNames(text, theme), font, (one) => styles.font(one), LONGEST) : undefined;
+  const own = text && !source ? richString(withNames(text, theme), font, (one) => styles.font(one), { most: LONGEST }) : undefined;
   const runs = own?.runs?.slice(0, MOST_RUNS - 2) ?? [];
   writeNode(records, C.Text, (out) => {
     out.u8(across).u8(2).u16(1).u32(rgbNumber(color, target)).zeros(16).u16(flags | (font.color ? 0 : AUTO_COLOR)

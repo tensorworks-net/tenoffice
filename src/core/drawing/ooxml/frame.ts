@@ -83,12 +83,12 @@ export function writeFrameDrawing(drawing: FrameDrawing, words: Vocabulary, cont
   const properties = words === 'wps'
     ? [xml('wpg:cNvPr', { id: context.ids?.write(drawing.id) ?? drawing.id, name: drawing.name ?? '' }), xml('wpg:cNvFrPr')]
     : [writeProperties('frame', drawing, words, context)];
-  const [uri, content] = writeGraphicData(drawing, context);
+  const [uri, content] = writeGraphicData(drawing, words, context);
   return xml(`${prefix}:graphicFrame`, words === 'xdr' ? { macro: '' } : null, properties, writeFrame(drawing.frame ?? NO_FRAME, `${prefix}:xfrm`),
     content && xml('a:graphic', null, xml('a:graphicData', { uri }, content)));
 }
 
-function writeGraphicData(drawing: FrameDrawing, context: WriteContext): readonly [uri: string, content: XmlElement | undefined] {
+function writeGraphicData(drawing: FrameDrawing, words: Vocabulary, context: WriteContext): readonly [uri: string, content: XmlElement | undefined] {
   switch (drawing.type) {
     case 'table': return [`${DRAWINGML}table`, writeTable(drawing.table, context)];
     case 'chart': {
@@ -99,7 +99,7 @@ function writeGraphicData(drawing: FrameDrawing, context: WriteContext): readonl
     }
     case 'diagram': return [`${DRAWINGML}diagram`, writeDiagram(drawing, context)];
     case 'object': return (drawing.data ?? drawing.url) !== undefined
-      ? ['http://schemas.openxmlformats.org/presentationml/2006/ole', writeObject(drawing, context)]
+      ? ['http://schemas.openxmlformats.org/presentationml/2006/ole', writeObject(drawing, words, context)]
       : ['', undefined]; // one that is not known: its a:graphic is in `extra`
   }
 }
@@ -223,7 +223,7 @@ function readObject(element: XmlElement, context: ReadContext): Omit<ObjectFrame
     url: target.url,
     icon: bool(attribute(element, 'showAsIcon')) || undefined,
     follows: entryOf(FOLLOWS, attribute(child(element, 'p:embed'), 'followColorScheme') ?? 'none'),
-    image: fill ? readImageFill(fill, context) : legacyPicture(attribute(element, 'spid'), context).image,
+    image: fill && (fill.children.some(isElement) || Object.keys(fill.attributes).length) ? readImageFill(fill, context) : legacyPicture(attribute(element, 'spid'), context).image,
     look: unlessEmpty(rest),
   });
 }
@@ -248,15 +248,17 @@ export function objectRelationship(type: string): 'package' | 'oleObject' {
     ? 'package' : 'oleObject';
 }
 
-function writeObject(object: ObjectFrame, context: WriteContext): XmlElement {
+function writeObject(object: ObjectFrame, words: Vocabulary, context: WriteContext): XmlElement {
   const frame = object.frame ?? NO_FRAME;
   const embedded = object.data === undefined ? undefined : context.media.add(object.data);
   const type = embedded === undefined ? 'oleObject' : objectRelationship(context.package.type(embedded));
   const id = relateMedia(object.data, context, type) ?? relateUrl(object.url, context, 'oleObject');
   return xml('p:oleObj', { name: object.label ?? '', showAsIcon: object.icon, 'r:id': id, imgW: toLength(frame.width), imgH: toLength(frame.height), progId: object.program },
     object.url !== undefined && object.data === undefined ? xml('p:link', { updateAutomatic: 1 }) : xml('p:embed', { followColorScheme: Object.entries(FOLLOWS).find(([, follows]) => follows === object.follows)?.[0] }),
-    object.image && xml('p:pic', null,
-      xml('p:nvPicPr', null, xml('p:cNvPr', { id: 0, name: '' }), xml('p:cNvPicPr'), xml('p:nvPr')),
-      writeImageFill(object.image, 'p:blipFill', context),
-      writeLook({ ...object.look, geometry: { preset: 'rect' } }, 'p:spPr', context, frame)));
+    // PowerPoint 2021 refuses the whole file if an OLE object lacks p:pic
+    // (tdf#169979). An empty preview needs no image or relationship.
+    (object.image || words === 'p') && xml('p:pic', null,
+      xml('p:nvPicPr', null, xml('p:cNvPr', { id: 0, name: '', descr: object.image ? undefined : '' }), xml('p:cNvPicPr'), xml('p:nvPr')),
+      object.image ? writeImageFill(object.image, 'p:blipFill', context) : xml('p:blipFill'),
+      object.image || object.look ? writeLook({ ...object.look, geometry: { preset: 'rect' } }, 'p:spPr', context, frame) : xml('p:spPr')));
 }

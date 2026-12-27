@@ -53,6 +53,21 @@ test('Python tests can be located by their upstream test module', () => {
   assert.deepEqual(entry.planned, ['ods', 'xlsx']);
 });
 
+test('Apache GUI and UNO document links identify the pinned Java test and both export paths', () => {
+  const entries = inventory();
+  for (const [file, source, targetsExpected] of [
+    ['testgui/data/pvt/complex_150p.odp', 'testgui/source/pvt/gui/Benchmark.java#L280', ['odp', 'pptx']],
+    ['testuno/data/uno/sw/field/PageCountField.doc', 'testuno/source/fvt/uno/sw/field/PageCountField.java#L52', ['doc', 'docx']],
+  ] as const) {
+    const entry = entries.find((r) => r.file === 'openoffice/test/' + file);
+    assert.ok(entry);
+    const base = 'https://github.com/apache/openoffice/blob/085a44c2023a98250ef1ad97f49ab703c89f5773/test/';
+    assert.equal(entry.source, base + file);
+    assert.equal(entry.test, base + source);
+    assert.deepEqual(targets(entry), targetsExpected);
+  }
+});
+
 test('XML Spreadsheet inputs point back to Calc tests and run both export paths', () => {
   const selected = command('--list', '--format', 'xml-excel2003', '--only', '/sc/qa/unit/data/xml/');
   assert.equal(selected.status, 0, selected.stderr);

@@ -50,6 +50,52 @@ test.runIf(hasLabFonts)('only the Office comparison uses the Excel printer margi
   } finally { vi.unstubAllEnvs(); }
 });
 
+test.runIf(hasLabFonts)('Excel on Letter reserves room at each margin and an extra dot when fitting columns', async () => {
+  // Five Arial 10 columns of 76, 133, 140, 141 and 131 pixels use 4,040 dots at 99%.
+  // Excel 2021 puts E on page two when the sides leave just ten dots for the edges.
+  const at = async (left: number, right: number, fit = false) => {
+    const margins = { left, right, top: 72, bottom: 72, header: 0, footer: 0 };
+    const columns = { A: { width: 10.85546875 }, B: { width: 19 }, C: { width: 20 }, D: { width: 20.140625 }, E: { width: 18.7109375 } };
+    const page = { paper: 1, margins, ...(fit ? { fitWidth: 1 } : { scale: 0.99 }) };
+    const document = workbookOf({ cells: { A1: 'Start', E1: 'End' }, columns, page },
+      { styles: { Normal: { format: { font: { font: { latin: 'Arial' }, size: 10 } } } } });
+    const pages = await layOut({ app: 'sheets', format: 'xlsx', document, warnings: [] }, 2);
+    const grid = pages[0]!.scene[0]!;
+    return { count: pages.length, scale: grid.type === 'group' ? grid.transform?.[0] : undefined };
+  };
+  try {
+    vi.stubEnv('AGAINST', 'office');
+    expect(await at(72, 54)).toEqual({ count: 2, scale: 0.99 });
+    expect(await at(71.88, 54.12)).toEqual({ count: 1, scale: 0.99 });
+    expect(await at(72, 53.88)).toEqual({ count: 1, scale: 0.99 });
+    expect(await at(72, 53.88, true)).toEqual({ count: 1, scale: 0.98 });
+    expect(await at(72, 53.76, true)).toEqual({ count: 1, scale: 0.99 });
+    vi.stubEnv('AGAINST', undefined);
+    expect(await at(72, 54)).toEqual({ count: 1, scale: 0.99 });
+  } finally { vi.unstubAllEnvs(); }
+});
+
+test.runIf(hasLabFonts)('the extra dot used to fit rows on the Excel printer is already in the title', async () => {
+  // 41 Arial 10 rows of 84 dots on landscape Letter, also as 35 rows with six repeated at the top.
+  const at = async (repeat: boolean, bottom: number) => {
+    const names = repeat ? [{ name: '_xlnm.Print_Titles', formula: 'Sheet1!$1:$6', sheet: 'sheet1' }] : [];
+    const margins = { left: 72, right: 72, top: 72, bottom, header: 0, footer: 0 };
+    const cells = Object.fromEntries(Array.from({ length: repeat ? 35 : 41 }, (_, i) => ['A' + (i + 1), 'T']));
+    const document = workbookOf({ cells, page: { paper: 1, landscape: true, margins, fitHeight: 1 } },
+      { names, styles: { Normal: { format: { font: { font: { latin: 'Arial' }, size: 10 } } } } });
+    const [page] = await layOut({ app: 'sheets', format: 'xlsx', document, warnings: [] }, 1);
+    const grid = page!.scene[0]!;
+    return grid.type === 'group' ? grid.transform?.[0] : undefined;
+  };
+  try {
+    vi.stubEnv('AGAINST', 'office');
+    expect(await at(false, 125.16)).toBe(0.81);
+    expect(await at(false, 125.04)).toBe(0.82);
+    expect(await at(true, 125.16)).toBe(0.82);
+    expect(await at(true, 125.28)).toBe(0.81);
+  } finally { vi.unstubAllEnvs(); }
+});
+
 // Words of 30 points, ten to a line of 12 points, fifty lines to a page, in no order that repeats itself.
 const PROSE = 'the quick brown fox jumps over the lazy dog and the cat sat on the mat while the rain in Spain fell mainly on the plain'.split(' ');
 const words = (count: number, perLine = 10, move = 0): Word[] => Array.from({ length: count }, (_, i) => {

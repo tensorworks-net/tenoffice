@@ -42,6 +42,9 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 ## Cells (2.2.1)
 
 - [x] Numbers (RK, MulRk, Number), shared strings with their index, rich text, booleans, errors, blanks, formulas with results of every kind
+- [x] Long cached formula results have a character width byte on each Continue record. A surrogate pair can span records
+  in an Excel save. [Seven generated Excel tests](../../tools/office/cached-strings.ps1) check the cached and recalculated
+  values in Excel and after reopening. Longer cell values are cut at a character boundary with a warning.
 - [x] Cells, looks and column widths of BIFF2 to 4, where a cell has its look with it or by a number `[r]`
 - [x] BIFF2: the looks of rows and of columns (record 0x20), heights that Excel has chosen itself. Its first XF is one of those in use, and not what cells without a record look like `[r]`
 - [x] Rows and columns: height, width, hidden, outline levels, collapsed, format, default sizes, the standard width

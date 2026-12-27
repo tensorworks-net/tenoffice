@@ -18,6 +18,7 @@ export interface CellNeeds extends ContentWidth {
 export type NeedsOf = (row: number, cell: number) => CellNeeds;
 
 const MOST_PERCENT = 6;                    // Word takes no notice of a table wider than 600 percent
+export const spacingOf = ({ rows, props }: TableFormat, row: number): number => rows[row]?.props.cellSpacing ?? props.cellSpacing ?? 0;
 export function tableWidth({ props: { width } }: TableFormat, available: number): number | undefined {
   return typeof width === 'object' && width.percent > MOST_PERCENT ? undefined : points(width, available);
 }
@@ -39,10 +40,26 @@ export function fixedEdges(format: TableFormat, available: number): readonly num
   const { props, table } = format, cells = gridCells(table), known = fixed.get(cells);
   if (known?.props === props && known.available === available) return known.edges;
   const whole = tableWidth(format, available), count = columnCount(table, cells), room = whole ?? available;
-  const { asked } = columnNeeds(format, room), grid = Array.from({ length: count }, (_, i) => table.columns[i] ?? 0);
+  // Cell widths leave out spacing. If a spaced table must shrink, Word leaves the
+  // margins and one point for text even in fixed columns. The grid already includes spacing.
+  const { asked, space, min } = columnNeeds(format, room, (r, c) => {
+    const gap = spacingOf(format, r);
+    if (!gap) return NOTHING;
+    const { column, span } = cells[r]![c]!, { left, right } = format.rows[r]!.cells[c]!.margins;
+    const space = gap * (2 + Number(!column) + Number(column + span === count));
+    return { ...NOTHING, space, min: space + left + right + 1 };
+  }), grid = Array.from({ length: count }, (_, i) => table.columns[i] ?? 0);
   let widths = grid.map((width, i) => asked[i] ?? (width || room / count));
   if (grid.every((width) => width > 0) && Math.abs(sum(widths) - sum(grid)) < count) widths = grid; // the same but for what was rounded
-  const total = sum(widths), edges = edgesOf(whole && Math.abs(total - whole) > 0.5 ? widths.map((width) => (width * whole) / total) : widths);
+  const total = sum(widths);
+  if (whole && Math.abs(total - whole) > 0.5) {
+    if (!space || whole < sum(min)) widths = widths.map((width) => width * whole / total);
+    else {
+      const basis = resizable(widths, whole > total ? space : min), weight = sum(basis);
+      widths = widths.map((width, i) => width + (whole - total) * basis[i]! / weight);
+    }
+  }
+  const edges = edgesOf(widths);
   fixed.set(cells, { props, available, edges });
   return edges;
 }
@@ -73,11 +90,13 @@ interface ColumnNeeds {
   readonly wanted: readonly number[];      // never less than `min`
   readonly around: readonly number[];      // of both
   readonly asked: readonly (number | undefined)[]; // what cells say themselves
+  readonly space?: readonly number[];
 }
 
-function columnNeeds(format: TableFormat, whole: number, needsOf: NeedsOf = () => NOTHING): ColumnNeeds {
+function columnNeeds(format: TableFormat, whole: number, needsOf: NeedsOf): ColumnNeeds {
   const { table, rows } = format, cells = gridCells(table), count = columnCount(table, cells), none = Array.from({ length: count }, () => 0);
   const min = none.slice(), max = none.slice(), around = none.slice(), asked: (number | undefined)[] = none.map(() => undefined);
+  let space: number[] | undefined;
   const wide: { readonly columns: readonly number[]; readonly own: number | undefined; readonly needs: CellNeeds }[] = [];
   // With this compatibility option a later span (or gap) ending inside an earlier fitted cell does
   // not set its width. Its text still needs room (0330-doc.doc, and measured in Word 2021).
@@ -87,6 +106,10 @@ function columnNeeds(format: TableFormat, whole: number, needsOf: NeedsOf = () =
     const crosses = inside && (span > 1 || needs === NOTHING) && (inside[column] || inside[column + span]);
     const own = crosses ? undefined : points(width, whole), all = own === undefined ? undefined : own + needs.space;
     if (span > 1) { wide.push({ columns: none.map((_, i) => i).slice(column, column + span), own: all, needs }); return; }
+    if (needs.space) {
+      space ??= none.slice();
+      space[column] = Math.max(space[column]!, needs.space);
+    }
     if (all !== undefined) asked[column] = Math.max(asked[column] ?? 0, all);
     min[column] = Math.max(min[column]!, needs.min);
     max[column] = Math.max(max[column]!, needs.max);
@@ -123,19 +146,26 @@ function columnNeeds(format: TableFormat, whole: number, needsOf: NeedsOf = () =
       open.forEach((column, i) => { asked[column] = wanted[column] = widths[i]!; });
     } else if (rest > 0) asked[columns.at(-1)!] = wanted[columns.at(-1)!]! += rest;
   }
-  return { min, wanted, around, asked };
+  return { min, wanted, around, asked, ...(space && { space }) };
 }
 const NOTHING: CellNeeds = { min: 0, max: 0, around: 0, space: 0 };
 
+// Leave a column's fixed part out of its share of the extra room.
+function resizable(widths: readonly number[], fixed: readonly number[]): readonly number[] {
+  const basis = widths.map((width, i) => Math.max(0, width - fixed[i]!));
+  return sum(basis) ? basis : widths;
+}
+
 // Brings columns to the width of the table, or if it has none to that of the page as far as they need it.
-function fitted({ min, wanted, asked, around }: ColumnNeeds, whole: number | undefined, room: number): readonly number[] {
+function fitted({ min, wanted, asked, around, space }: ColumnNeeds, whole: number | undefined, room: number): readonly number[] {
   const total = sum(wanted), least = sum(min);
   // With nothing in any of its cells a table does not stand out of its room, and all columns have the same (n780563.docx).
   if (!total) return wanted.map(() => Math.min(whole ?? 0, room) / wanted.length);
   const limit = whole ?? Math.min(total, room);
   if (limit >= total) {
     // Columns that asked for a width keep it as long as there are others to grow.
-    const free = wanted.map((width, i) => (asked[i] === undefined ? width : 0)), growing = sum(free) ? free : wanted;
+    const basis = space ? resizable(wanted, space) : wanted;
+    const free = basis.map((width, i) => (asked[i] === undefined ? width : 0)), growing = sum(free) ? free : basis;
     return wanted.map((width, i) => width + ((limit - total) * growing[i]!) / sum(growing));
   }
   if (limit >= least) {

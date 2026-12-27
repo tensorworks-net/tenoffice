@@ -332,7 +332,7 @@ class TableFlow {
     const { context, facts, measured } = this.#room, { vertical, story } = this.#format.rows[row]!.cells[cell]!;
     // Only the part of the gap that belongs to the new paragraph goes with it to the next page.
     const above = at?.block && !at.offset && context.document.settings.textRules !== 'writer' ? story.format(at.block - 1) : undefined;
-    const spaceTaken = above?.kind === 'paragraph' && !context.addsSpacing && !above.automaticAfter ? above.after : 0;
+    const spaceTaken = above?.kind === 'paragraph' && !context.addsSpacing ? above.after : 0;
     return layStory({ context, facts, x: 0, y: 0, width: textWidth(context, this.#format, this.#grid, row, cell, facts, measured.rows),
       height, spaceAbove: !at || above?.kind === 'paragraph', spaceTaken, isCell: true, holdsFloats: true,
       ...(strict && { occupied: true, isParted: true }), ...(vertical && { vertical }) }, story, at);

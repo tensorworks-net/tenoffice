@@ -303,7 +303,10 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
   }
   const images = contents.filter(({ name }) => name === 'draw:image'), object = contents.find(({ name }) => name === 'draw:object' || name === 'draw:object-ole'), plugin = contents.find(({ name }) => name === 'draw:plugin');
   // The fill and the outline of shapes are not painted for objects, only the borders of frames in text.
-  if (object) return readObject(object, base, Object.keys(readBorders(graphic.attributes)).length ? look : NO_LOOK, () => readImage(images, frame, graphic, input), input) ?? undefined;
+  if (object) {
+    const drawing = readObject(object, base, Object.keys(readBorders(graphic.attributes)).length ? look : NO_LOOK, () => readImage(images, frame, graphic, input), input);
+    return drawing?.type === 'object' && integer(graphic.attributes['draw:ole-draw-aspect']) === 4 ? { ...drawing, icon: true } : drawing;
+  }
   const image = readImage(images, frame, graphic, input);
   if (plugin) {
     const playback = readPlayback(plugin, input);

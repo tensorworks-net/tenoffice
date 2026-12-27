@@ -11,13 +11,12 @@ import { phoneticsOf } from '../../biff/phonetics.ts';
 import type { Tokens } from '../../biff/formula/write.ts';
 import { errorCode, toRk } from '../../../core/ole/biff/values.ts';
 import { RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
-import { writeLong } from '../../../core/ole/biff/text.ts';
 import type { RichString } from '../text.ts';
 import type { LinkTable } from './links.ts';
 import { usualHeight } from '../../widths.ts';
 import type { Losses } from './losses.ts';
 import { LAST_COLUMN, LAST_ROW } from './ranges.ts';
-import { richString, type StringTable } from './strings.ts';
+import { richString, writeFormulaString, type StringTable } from './strings.ts';
 import type { StyleTable } from './styles.ts';
 
 const ROOM: CellRange = { top: 0, left: 0, bottom: LAST_ROW, right: LAST_COLUMN };
@@ -201,7 +200,7 @@ export class CellWriter {
   #string(value: Extract<CellValue, string | object>, format: CellFormat | undefined): ReturnType<typeof richString> {
     const { styles, workbook } = this.#target;
     return richString(value as Parameters<typeof richString>[0],
-      isRichText(value) ? resolveFormat(workbook, format).font ?? {} : {}, (font) => styles.font(font));
+      isRichText(value) ? resolveFormat(workbook, format).font ?? {} : {}, (font) => styles.font(font), { losses: this.#target.losses });
   }
 
   // ---- formulas ----
@@ -225,7 +224,7 @@ export class CellWriter {
       token = table ? PART_OF_TABLE : PART_OF_ARRAY;
       if (range.top !== range.bottom || range.left !== range.right) this.#filled.push({ range, at: first, token });
     }
-    const text = typeof value === 'string' ? value : isRichText(value) ? richString(value, {}, () => 0).text : undefined;
+    const text = typeof value === 'string' || isRichText(value) ? richString(value, {}, () => 0, { losses }).text : undefined;
     const isPart = range !== undefined || isIn !== undefined;
     records.record(RECORD.Formula, (out) => {
       writeResult(out.u16(row).u16(column).u16(xf), text ?? (value as Exclude<CellValue, string | object>));
@@ -238,7 +237,7 @@ export class CellWriter {
       records.record(RECORD.Array,
         (out) => writeEdges(out, range).u16(0).u32(0).u16(tokens.tokens.length).bytes(tokens.tokens).bytes(tokens.extra));
     }
-    if (text) records.record(RECORD.String, (out) => writeLong(out, text.slice(0, 0x7fff)));
+    if (text) writeFormulaString(records, text);
     return true;
   }
 }

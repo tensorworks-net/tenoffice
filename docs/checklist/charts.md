@@ -56,6 +56,9 @@ Where LibreOffice and Excel differ, Excel is followed, except in charts of OpenD
   keep their errors. PowerPoint 2021 opened all 64 generated test files after the change, up from 52, and another twelve cases.
   Separately, we checked chart type and series count for 59 kinds in both PPT and PPTX. We left out maps, which may use online data.
 - [x] Axes: category, date, value and series axes with everything they have
+- [~] OpenDocument's 3D scatter charts become 2D scatter charts in Office. Both value axes and the data survive,
+  as in slides 10 and 29 of the [OpenOffice benchmark](../../test/interop/slides-charts.ts).
+  [PowerPoint checks](../../tools/office/slides.ps1) verify the chart type, axes and points after a native save.
 - [x] Titles, legend and its entries, data table, manual layouts, walls and floor, 3-D view, up and down bars, all kinds of lines
 - [x] [Leader lines with the default stroke](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-odrawxml/80e97775-804a-4f7e-90a1-8e87e1734d83)
   use only the visibility flag in the 2012 extension, checked against the Excel chart in `tdf81396.xlsx`.

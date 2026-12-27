@@ -83,7 +83,12 @@ function text8(data: Uint8Array, at: number, count: number): string {
 
 function text16(view: DataView, at: number, count: number): string {
   if (count >= LONG) {
-    return new TextDecoder('utf-16le', { ignoreBOM: true }).decode(new Uint8Array(view.buffer, view.byteOffset + at, count * 2));
+    // Excel can split a surrogate pair across records. TextDecoder would replace either half by U+FFFD.
+    const first = view.getUint16(at, true), last = view.getUint16(at + count * 2 - 2, true);
+    const left = (first & 0xfc00) === 0xdc00 ? String.fromCharCode(first) : '';
+    const right = (last & 0xfc00) === 0xd800 ? String.fromCharCode(last) : '';
+    const middle = new Uint8Array(view.buffer, view.byteOffset + at + left.length * 2, (count - left.length - right.length) * 2);
+    return left + new TextDecoder('utf-16le', { ignoreBOM: true }).decode(middle) + right;
   }
   let text = '';
   for (let i = 0; i < count; i++) text += String.fromCharCode(view.getUint16(at + i * 2, true));

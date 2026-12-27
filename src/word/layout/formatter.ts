@@ -5,7 +5,7 @@ import { equal } from '../../core/equal.ts';
 import type { Rgba } from '../../core/color.ts';
 import type { PageEnvironment } from '../../core/paint/pages.ts';
 import { solid } from '../../core/paint/scene.ts';
-import type { LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
+import { contentWidth, type LayoutInline, type LayoutLabel, type LayoutParagraph, type TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { blockLength, isParagraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { frameOf, type RowProps, type Table, type TableRow, type WordDocument } from '../model.ts';
@@ -32,6 +32,7 @@ export interface SourceOptions extends PageEnvironment {
 export interface Around {
   readonly labels: TextLabels | undefined;
   readonly place?: Place | undefined;      // the cell it is in
+  readonly fitText?: true;
   readonly given: (index: number) => Given;
   readonly ownNumber?: string;             // of the note it is
   readonly notes?: NoteNumbers;            // of the notes in it
@@ -75,7 +76,7 @@ export class Formatter {
   }
 
   story(text: RichText, around: Around): Story {
-    const stamp = [around.ownNumber, around.given(0).key, around.beside?.before, around.beside?.after, ...stampsOf(text, around.labels, around.notes)].join('\n');
+    const stamp = [around.ownNumber, around.fitText, around.given(0).key, around.beside?.before, around.beside?.after, ...stampsOf(text, around.labels, around.notes)].join('\n');
     const known = this.#stories.get(text);
     if (known && known.place === around.place && known.stamp === stamp) return known.story;
     const story = new TextStory(this, text, around);
@@ -98,7 +99,7 @@ export class Formatter {
     const links = plainLinksOf(this.sheet.document, text);
     const stamps = group.map((one, i) => stampOf(one, index + i, labels) + linksStamp(links, index + i) + notesStamp(one, notes));
     const { before, after } = this.#beside(blocks, index, index + group.length, around.beside);
-    const stamp = [around.ownNumber, given.key, before, after, ...stamps].join('\n');
+    const stamp = [around.ownNumber, around.fitText, given.key, before, after, ...stamps].join('\n');
     let known = this.#formats.get(block);
     if (!known) this.#formats.set(block, (known = []));
     const found = known.find((entry) => entry.place === place && entry.stamp === stamp && entry.group.length === group.length
@@ -156,7 +157,7 @@ export class Formatter {
       && (embed ? TAKES_ROOM.has(embed.type) : !!text));
   }
 
-  #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels, beside }: Around, { grid: around, turn: turnAround }: Given,
+  #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels, beside, fitText }: Around, { grid: around, turn: turnAround }: Given,
     links: PlainLinks): ParagraphFormat {
     const { sheet, options } = this, { document } = sheet, { pageless } = options, inWord = document.settings.textRules !== 'writer';
     // Several shown as one look like the first in Word, with its indents, tabs, borders and the space above it
@@ -197,13 +198,14 @@ export class Formatter {
     let depends: Dependence = 'nothing';
     const made: { key: string; text: LayoutParagraph }[] = [];
     const text = (facts: PageFacts, width: number): LayoutParagraph => {
-      const known = depends !== 'text' && made.find((entry) => entry.key === keyOf(depends, facts, width));
+      const known = depends !== 'text' && made.find((entry) => entry.key === keyOf(depends, facts, width, fitText));
       if (known) return known.text;
       const built = buildInlines(group, context, facts, width),
-        result = { ...base, inlines: built.inlines, ...(built.noIndent && { indentFirst: 0 }), ...(parts && { parts }) };
+        paragraph = { ...base, inlines: built.inlines, ...(built.noIndent && { indentFirst: 0 }), ...(parts && { parts }) };
+      const result = fitText && width > 0 ? fittedCellText(paragraph, width, fonts) : paragraph;
       depends = built.depends;
       if (made.length >= REMEMBERED) made.shift();
-      made.push({ key: keyOf(depends, facts, width), text: result });
+      made.push({ key: keyOf(depends, facts, width, fitText), text: result });
       return result;
     };
     const { floats, notes, clears } = contentsOf(group, (own) => !own.hidden && isShown(own, options.markup));
@@ -273,6 +275,8 @@ export class Formatter {
     const known = this.#rows.get(resolved);
     if (known?.stamp === stamp) return known.format;
     const { props } = resolved, { markup } = this.options, base = this.#linesInCells ? grid : gridInCells(grid);
+    // In Word even w:start and w:end are physical left and right for cell margins.
+    const reverseMargins = rtl && this.sheet.document.settings.textRules === 'writer';
     const { cells } = source, styleOf = (c: number, at: 0 | -1): string | undefined => (cells[c] ? this.#styleOf(cells[c].content.blocks.at(at)) : this.sheet.paragraphStyle);
     const format: RowFormat = {
       props: !isShown(props, markup) ? { ...props, hidden: true } : this.#rowProps(props.hidden && this.#showsAnything(source, resolved) ? { ...props, hidden: false } : props),
@@ -284,10 +288,11 @@ export class Formatter {
         const given = givenOf(base, vertical !== undefined, direction ? turnOf(direction) : turn);
         return {
           props: cell.props, ...(vertical && { vertical }), story: this.story(source.cells[c]!.content,
-            { place: cell.place, labels: labels?.[c], given: () => given, ...(notes && { notes }), beside: { before: c ? styleOf(c - 1, -1) : before, after: styleOf(c + 1, 0) } }),
+            { place: cell.place, labels: labels?.[c], given: () => given, ...(cell.props.fitText && { fitText: true }), ...(notes && { notes }),
+              beside: { before: c ? styleOf(c - 1, -1) : before, after: styleOf(c + 1, 0) } }),
           ...(shading && { shading: solid(shading) }), ...(cell.parted && { parted: cell.parted }),
-          margins: { top: margins.top ?? 0, bottom: margins.bottom ?? 0, left: (rtl ? margins.end : margins.start) ?? 0,
-            right: (rtl ? margins.start : margins.end) ?? 0 },
+          margins: { top: margins.top ?? 0, bottom: margins.bottom ?? 0, left: (reverseMargins ? margins.end : margins.start) ?? 0,
+            right: (reverseMargins ? margins.start : margins.end) ?? 0 },
         };
       }),
     };
@@ -327,9 +332,24 @@ export const stampOf = (block: Block, index: number, labels: TextLabels | undefi
   return (block as unknown as Table).rows.map((row, r) => row.cells.map(({ content }, c) => stampIn(content, r, c)).join('\t')).join('\n');
 };
 
+// Word leaves about a point at the end of a fitted cell. It spreads short text and narrows
+// long text to fill that width. At about 15% of the original width the text wraps again.
+function fittedCellText(paragraph: LayoutParagraph, width: number, fonts: SourceOptions['fonts']): LayoutParagraph {
+  const { inlines, indentStart = 0, indentEnd = 0, indentFirst = 0 } = paragraph;
+  if (paragraph.label || !inlines.length) return paragraph;
+  // A bookmark beside the text takes no room. An object between runs would split the fitted range.
+  const first = inlines.findIndex((part) => 'text' in part), last = inlines.findLastIndex((part) => 'text' in part);
+  if (first < 0 || inlines.some((part, i) => 'text' in part ? part.hidden || part.style.fit || part.text.includes('\t')
+    : (i > first && i < last) || 'width' in part || 'tab' in part || 'shows' in part)) return paragraph;
+  const indents = indentStart + indentEnd + indentFirst, fit = { width: Math.max(1, width - indents - 1) };
+  const wraps = (contentWidth(paragraph, fonts).max - indents) * 0.15 > fit.width;
+  return { ...paragraph, inlines: inlines.map((part) => ({ ...part, style: wraps
+    ? { ...part.style, scale: (part.style.scale ?? 1) * 0.15 } : { ...part.style, fit } })) };
+}
+
 // What a text that shows something of its page is remembered by. One that quotes other text is made anew every time.
-const keyOf = (depends: Dependence, facts: PageFacts, width: number): string => {
-  if (depends === 'nothing') return '';
+const keyOf = (depends: Dependence, facts: PageFacts, width: number, fitText?: true): string => {
+  if (depends === 'nothing') return fitText ? String(width) : '';
   const page = `${facts.number.value} ${facts.number.text} ${facts.section} ${width}${facts.styled ? ' header' : ''}`;
   return depends === 'page' ? page : `${page} ${facts.pages} ${facts.sectionPages}`;
 };

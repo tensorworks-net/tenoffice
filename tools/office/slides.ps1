@@ -4,7 +4,20 @@
 $ErrorActionPreference = 'Stop'
 function Test-PowerPointDeck($deck, $case) {
   if ($deck.Slides.Count -ne $case.slides) { throw 'Unexpected slide count' }
+  if ($case.name -like 'scatter-*') {
+    $shape = $deck.Slides.Item(1).Shapes.Item(1)
+    if (!$shape.HasChart) { throw 'Missing scatter chart' }
+    $chart = $shape.Chart
+    if ($chart.ChartType -ne 74 -or $chart.Axes().Count -ne 2 -or $chart.SeriesCollection(1).Points().Count -ne 4) {
+      throw 'Incorrect XY chart type, axes or points'
+    }
+  }
   if ($case.name -like 'bounds-*' -and $deck.Slides.Item(1).Shapes.Count -ne 10) { throw 'Missing shape or group' }
+  if ($case.name -eq 'embedded-sheet') {
+    # Check msoEmbeddedOLEObject without activating the workbook.
+    $shapes = $deck.Slides.Item(1).Shapes
+    if ($shapes.Count -ne 1 -or $shapes.Item(1).Type -ne 7) { throw 'Lost embedded worksheet' }
+  }
   if ($case.name -like 'cuts-*') {
     $effects = foreach ($slide in $deck.Slides) { $slide.SlideShowTransition.EntryEffect }
     $speeds = foreach ($slide in $deck.Slides) { $slide.SlideShowTransition.Speed }

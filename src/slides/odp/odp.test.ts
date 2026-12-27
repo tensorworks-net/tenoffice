@@ -197,6 +197,17 @@ const file = (automatic: string, shapes: string, generator = '', common = ''): U
   <office:body><office:presentation><draw:page draw:name="page1" draw:master-page-name="Default">${shapes}</draw:page></office:presentation></office:body></office:document>`);
 const firstText = ({ slides: [slide] }: Presentation) => { const [shape] = slide!.shapes, sheet = [shape?.type === 'shape' && shape.text?.blocks[0], shape?.type === 'shape' && shape.listStyle?.base]; return sheet; };
 
+test('an OLE icon stays distinct from an object showing its contents in ODP and PPTX', async () => {
+  const styles = [4, 1].map((aspect) => `<style:style style:name="s${aspect}" style:family="graphic"><style:graphic-properties draw:ole-draw-aspect="${aspect}"/></style:style>`);
+  const frames = [4, 1].map((aspect) => `<draw:frame draw:style-name="s${aspect}" svg:width="1cm" svg:height="1cm"><draw:object-ole><office:binary-data>AQID</office:binary-data></draw:object-ole></draw:frame>`);
+  const doc = await fodp.read!(file(styles.join(''), frames.join('')));
+  for (const copy of [doc, await again(doc), await pptx.read!(await pptx.write!(doc))]) {
+    const [icon, content] = copy.slides[0]!.shapes;
+    expect(icon).toMatchObject({ type: 'object', icon: true });
+    expect(content?.type === 'object' && content.icon).toBeUndefined();
+  }
+});
+
 test('the suffix of an Impress layout gives its type, and speaker notes cannot fill the slide', async () => {
   const read = (name: string, slots: string[]) => {
     const layout = `<style:presentation-page-layout style:name="${name}">${slots.map((slot) => `<presentation:placeholder presentation:object="${slot}"/>`).join('')}</style:presentation-page-layout>`;

@@ -27,6 +27,8 @@ import { slideCharts } from './slides-charts.ts';
 import { slideFields } from './slides-fields.ts';
 import { slideHistory } from './slides-history.ts';
 import { slidesMore } from './slides-more.ts';
+import { slideObjects } from './slides-objects.ts';
+import { slideOle } from './slides-ole.ts';
 import { slideOnline } from './slides-online.ts';
 import { slideOverflow, slidePixels } from './slides-pixels.ts';
 import { slidePlaceholders } from './slides-placeholders.ts';
@@ -45,17 +47,20 @@ import { wordForms } from './word-forms.ts';
 import { wordLayout } from './word-layout.ts';
 import { wordLegacy } from './word-legacy.ts';
 import { wordNotes } from './word-notes.ts';
+import { wordTableArchive } from './word-table-archive.ts';
 import { wordTables } from './word-tables.ts';
+import { wordUno } from './word-uno.ts';
 import { wordXml } from './word-xml.ts';
 
 export const cases: ReadonlyMap<string, Example<AnyDocument>[]> = Map.groupBy<string, Example<AnyDocument>>(
   [...word, ...wordArt, ...wordBoxes, ...wordColumns, ...wordControls, ...wordForms, ...wordHeaders,
-    ...wordLayout, ...wordNotes, ...wordLegacy, ...wordTables, ...wordXml,
+    ...wordLayout, ...wordNotes, ...wordLegacy, ...wordTableArchive, ...wordTables, ...wordUno, ...wordXml,
     pieLabels, errorBars, pictures, ...openoffice,
     ...sheets, ...csv, ...addin, ...sheetArchive, ...arrays, ...excelFunctions, ...sheetCse, ...sheetDatabase, ...sheetDeleted,
     ...sheetHistory, ...sheetLayout, ...sheetObjects, ...sheetOdsExcel, ...sheetStrict, ...sheetTypes, ...sheetXml,
     ...sheetOpenFormula, ...conversions, ...slides, ...slideAnchors, ...slideArchive, ...slideCharts, ...slideFields, ...slideHistory, ...slidesMore, ...slideSmartArt,
-    ...slideStyle, ...slideTiming, ...slideTargets, ...slideOnline, ...slideOverflow, ...slidePixels, ...slidePlaceholders, ...fitting],
+    ...slideStyle, ...slideTiming, ...slideTargets, ...slideObjects, ...slideOle, ...slideOnline, ...slideOverflow, ...slidePixels,
+    ...slidePlaceholders, ...fitting],
   (example) => example.file);
 
 // Require the specific diagnostic after hash verification, never an arbitrary failure.

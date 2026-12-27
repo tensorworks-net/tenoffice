@@ -384,8 +384,9 @@ class Flow {
       if (placed === 'again') return 'again';
       if (placed) laid = this.#lines(format, text, offset, textTop, space);
       if (this.#occupied && (this.#lowest() > this.#room.height + TOLERANCE || (!offset && this.#floatsHangOver()))) { count = laid.first; break; }
-      // In a split row Word keeps the space below the last paragraph on each page, even in the middle of a cell.
-      const end = this.#room.isParted && (!following || context.document.settings.textRules !== 'writer') && !format.automaticAfter
+      // In a split row Word keeps the space below the last paragraph on each page.
+      // Automatic spacing vanishes only at the actual end of the cell.
+      const end = this.#room.isParted && (following ? context.document.settings.textRules !== 'writer' : !format.automaticAfter)
         ? this.#cellEnd(format.after, 0) : 0;
       ({ count, stop } = this.#fit(index, format, laid, offset > opening, textTop, below + end));
       // Those of lines that do not go in go on with them. If none does, it may be because of those of the first (word-floats2.docx G12).
@@ -447,7 +448,8 @@ class Flow {
   // it. That is less also by a space below that is not there, as between paragraphs of the same style (word-rules2.docx Q1).
   #gap(format: ParagraphFormat, line: () => Line): number {
     const { above, spaceAbove, spaceTaken = 0, context } = this.#room;
-    if (!this.#started && !above) return !context.olderSpacing.noneAtStart && ((spaceAbove && !format.automaticBefore) || (format.props.pageBreakBefore && context.spacesAfterBreaks))
+    const inCell = this.#room.isCell && this.#from.block > 0;
+    if (!this.#started && !above) return !context.olderSpacing.noneAtStart && ((spaceAbove && (!format.automaticBefore || inCell)) || (format.props.pageBreakBefore && context.spacesAfterBreaks))
       ? Math.max(format.before - spaceTaken, 0) : 0;
     return this.#between(this.#above, format, line);
   }

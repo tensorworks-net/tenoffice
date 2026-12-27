@@ -4,20 +4,29 @@ import { isParagraph, isRichText, type RichText } from '../../../core/text/text.
 import { equal } from '../../../core/equal.ts';
 import type { Theme } from '../../../core/drawing/theme.ts';
 import type { CellFont } from '../../model.ts';
+import { LONGEST_TEXT, textEnd } from '../../text-limit.ts';
 import { isLatin } from '../../../core/ole/biff/text.ts';
 import { Writer } from '../../../core/ole/biff/bytes.ts';
 import { writePhonetics } from '../../biff/phonetics.ts';
 import { MOST, RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
 import type { RichString } from '../text.ts';
+import type { Losses } from './losses.ts';
 
 const NOTHING = new Uint8Array();
-export const LONGEST_TEXT = 32_767;        // that a cell can hold
 export type FontNumber = (font: CellFont) => number;
 
 // Rich text as a string and the fonts from some of its characters on. `base` is the font of the cell, which holds for
 // what runs do not say.
-export function richString(value: string | RichText, base: CellFont, fontNumber: FontNumber, most = LONGEST_TEXT): RichString {
-  if (!isRichText(value)) return { text: value.slice(0, most) };
+export function richString(
+  value: string | RichText, base: CellFont, fontNumber: FontNumber,
+  { most = LONGEST_TEXT, losses }: { most?: number; losses?: Losses } = {},
+): RichString {
+  const fit = (text: string): string => {
+    if (text.length <= most) return text;
+    losses?.add('text');
+    return text.slice(0, textEnd(text, most));
+  };
+  if (!isRichText(value)) return { text: fit(value) };
   const runs: (readonly [at: number, font: number])[] = [];
   let text = '', last: CharacterProps | undefined;
   const add = (part: string, props: CharacterProps): void => {
@@ -33,8 +42,25 @@ export function richString(value: string | RichText, base: CellFont, fontNumber:
     for (const { text: part, props } of block.content) if (part) add(part.replaceAll('\v', '\n'), props);
     if (i < value.blocks.length - 1) add('\n', block.mark ?? block.content.at(-1)?.props ?? {});
   });
-  const kept = runs.filter(([at]) => at < most);
-  return kept.length ? { text: text.slice(0, most), runs: kept } : { text: text.slice(0, most) };
+  text = fit(text);
+  const kept = runs.filter(([at]) => at < text.length);
+  return kept.length ? { text, runs: kept } : { text };
+}
+
+// The length is only in String. Each Continue starts with its own character width flag.
+export function writeFormulaString(records: RecordWriter, text: string): void {
+  const wide = !isLatin(text);
+  for (let at = 0; at < text.length; ) {
+    const room = MOST - (at ? 1 : 3);
+    const end = textEnd(text, at + (wide ? room >> 1 : room));
+    records.record(at ? RECORD.Continue : RECORD.String, (out) => {
+      if (!at) out.u16(text.length);
+      const part = text.slice(at, end);
+      if (wide) out.u8(1).utf16(part);
+      else out.u8(0).latin(part);
+    });
+    at = end;
+  }
 }
 
 export function fontOf(props: CharacterProps, base: CellFont): CellFont {
@@ -95,7 +121,7 @@ export class StringTable {
     strings.forEach(({ text, runs = [], phonetics }, i) => {
       const wide = isLatin(text) ? 0 : 1, sounds = phonetics && new Writer(), head = 3 + (runs.length ? 2 : 0) + (sounds ? 4 : 0);
       if (sounds) writePhonetics(sounds, phonetics);
-      if (room() < head + (text ? 2 : 0)) next();
+      if (room() < head + (text ? text.codePointAt(0)! > 0xffff ? 4 : 2 : 0)) next();
       if (i % inSet === 0) sets.push({ at: out.length, from: out.length - start });
       out.u16(text.length).u8(wide | (sounds ? 4 : 0) | (runs.length ? 8 : 0));
       if (runs.length) out.u16(runs.length);
@@ -103,7 +129,7 @@ export class StringTable {
       for (let at = 0; at < text.length; ) {
         if (at && room() < 3) next();
         if (at && out.length === start + 4) out.u8(wide);
-        const part = text.slice(at, at + (wide ? room() >> 1 : room()));
+        const part = text.slice(at, textEnd(text, at + (wide ? room() >> 1 : room())));
         if (wide) out.utf16(part);
         else out.latin(part);
         at += part.length;

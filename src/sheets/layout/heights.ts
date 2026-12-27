@@ -7,7 +7,7 @@ import { cut } from '../stretches.ts';
 import type { Axis } from './axis.ts';
 import type { SheetEnvironment } from './environment.ts';
 import { columnLines, isAutomatic, type HeightRule, heightRule, rangeRect, type SheetGeometry, widthIfShown } from './geometry.ts';
-import { neededHeight, neededWidth } from './place.ts';
+import { measuredHeight, neededHeight, neededWidth } from './place.ts';
 import { type Looks, looksOf } from './look.ts';
 import { memoize } from './memo.ts';
 import { mergeAt } from './merges.ts';
@@ -91,12 +91,13 @@ const forBorders = ({ thickTop, thickBottom }: RowInfo = {}): number => ((thickT
 // but where it cannot be right: one line for a text that takes several. If the columns themselves set the height,
 // a text in smaller letters can take an extra line even in a row that has several already.
 const TWO_LINES = 1.5;
-function minimumHeight({ grid, defaults }: Sheet, row: number, { normal, rules }: Looks, rule: HeightRule): number {
+function minimumHeight({ grid, defaults }: Sheet, row: number, { normal, rules }: Looks, rule: HeightRule): { height: number; measured?: boolean } | undefined {
   const { height, custom, hidden } = grid.row(row) ?? {};
-  if (rules.measuresAgain !== 'elsewhere' || custom || hidden || height === undefined || rule.holds) return 0;
-  if (rule.usual !== undefined && rule.usual !== normal.height) return height;
+  if (rules.measuresAgain !== 'elsewhere' || custom || hidden || height === undefined || rule.holds) return undefined;
+  if (rule.usual !== undefined && rule.usual !== normal.height) return { height };
   // In particular an optimal row from an OpenDocument can be a quarter of a pixel short of the usual one.
-  return Math.abs(height - (defaults?.rowHeight ?? normal.height)) <= PIXEL / 4 ? height : 0;
+  if (Math.abs(height - (defaults?.rowHeight ?? normal.height)) <= PIXEL / 4) return { height };
+  return height > TWO_LINES * normal.height ? { height, measured: true } : undefined;
 }
 function mayNeedMore({ value, format }: Cell, looks: Looks): boolean {
   if (typeof value !== 'string' || !value) return false;
@@ -138,17 +139,18 @@ export function measureRows(
     if (automatic) heights.set(row, usualAt(row, present));
     return automatic;
   };
-  let row = -1, automatic = false, minimum = 0;
+  let row = -1, automatic = false, minimum: ReturnType<typeof minimumHeight>;
   for (const [at, column, cell] of cellsThatCount(sheet, area, geometry.rows)) {
     if (at !== row) {
       [row, automatic] = [at, begin(at)];
-      minimum = automatic ? 0 : minimumHeight(sheet, row, looks, rule);
-      if (minimum) heights.set(row, minimum);
+      minimum = automatic ? undefined : minimumHeight(sheet, row, looks, rule);
+      if (minimum) heights.set(row, minimum.height);
     }
     const width = automatic || (minimum && mayNeedMore(cell, looks)) ? widthForText(sheet, row, column, geometry, looks) : 0;
     if (width === 0) continue;
-    const height = heights.get(row)!, needed = neededHeight(view.at(row, column), width, looks, view.options, height);
-    if (needed > line && needed > height * (automatic || again ? 1 : TWO_LINES)) heights.set(row, needed);
+    const height = heights.get(row)!, visible = view.at(row, column);
+    const needed = minimum?.measured ? measuredHeight(visible, width, looks) : neededHeight(visible, width, looks, view.options, height);
+    if (needed > line && needed > height * (automatic || again || minimum?.measured ? 1 : TWO_LINES)) heights.set(row, needed);
   }
   // Of the rows without cells, those that are not in the file keep the height that somebody chose for all.
   if (again) {

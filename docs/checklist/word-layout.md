@@ -75,7 +75,16 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Lines thinner than half a point take no height (not in documents from OpenDocument)
 - [x] When a row splits between paragraphs the space after the last one must fit on that page. Only the remainder of
   the gap goes above the next one. Measured in Word 2021 with six combinations of spacing in modes 11, 14 and 15.
+- [x] Automatic spacing vanishes at the start and end of the cell. It still counts at a page break inside the cell
+  (0412-docx.docx). Compared 1,090 line positions in 22 generated documents with Word 2021.
 - [x] Cell margins, cell spacing, vertical alignment, shading, conditional formats
+- [x] In spaced tables, columns grow without changing the gaps. In compatibility modes through 14 the
+  outside gaps count toward the width for percentages and toward the horizontal position (0412-docx.docx).
+  In right-to-left tables Word keeps physical left and right margins even when the file says start and end.
+  Checked in Word 2021 against 792 cell positions within ¼ point and 198 saved grids within 0.06 point.
+- [~] Fitted text in a table cell spreads short lines and compresses long ones. All 106 generated
+  strings broke on the same lines as Word 2021 in compatibility modes 14 and 15. Glyph widths can
+  differ slightly. Lists, tabs, hidden runs and objects between runs use ordinary wrapping.
 - [x] Which border wins between two cells, by the corrected rules of [MS-OI29500] 2.1.169; diagonal borders as plain lines
 - [x] Header rows on every page with their own lines, together at least where they begin; rows that break across pages, and that may not. Header rows are not divided, before Word 2013 also those further down; since then they stay together where the table begins, and with the row below them (tdf58944-repeating-table-header.docx, and 220 tables asked).
   Pages with no room beside them are without them; Word 2010 lets the rows run off the page there, which is not copied. Widow control in cells from Word 2013 on
@@ -197,7 +206,7 @@ tdf58944-repeating-table-header and floattable-wrap-on-all-pages. Both rules wer
 - [ ] A word alone in the only gap of a justified line, right of an object, stands at its end in Word (word-stops-drawings.docx page 29); ours does so only for the last of several gaps
 - [ ] An object placed above the top of the page's text by its paragraph (DR9), beside notes (DR10c), an indented table beside an object (DR11b), a VML box as high as its text (DR1c)
 - [ ] An object higher than the page (word-floats2.docx G16: one line on the page), word-floats3.docx H9, H10, H14b
-- [ ] Tables with room between their cells stand out by it too below mode 15, twice the spacing on each side: 90 twips for margins and spacing of 15 in paragraph_run_hyperlink.docx, 0071-docx.docx, 023_fdo#59882.docx and tdf106724.docx, 296 in all_gaps_word.docx. `overhang` in `measure-table.ts` takes only the margins, so lines there end earlier than Word's
+- [ ] For unstyled tables with no explicit indent, Word may supply a different indent when the margins or spacing change.
 - [ ] Other probes: stops-tables RW6 (48 pages for 52), stops-rows2 (33 for 36), rules2 Q5 to Q7 (23 for 24), notes-across-pages (8 for 10), watertight-stops (39 for 42), table-widths TW11 to TW15, KE8b, KE9a, HD4b, HD7 to HD9a, CO1a, GT1, VM4, VM8, VM14, NT21, GR13
 - [ ] Without a common cause: 0047-docx.docx, 0075-docx.docx, 435413.docx, 45690.docm, "Merged table.docx", test_segfault_while_save.docx, tdf115719b.docx, 236054, 409409, 649344
 - [ ] Lines of `mongolianVert` run left to right in Word, ours right to left (tdf149551_mongolianVert.docx); syncfusion Find-and-replace-text-with-page-break/Data/Input.docx: Word's first page ends after "Mountain-200"

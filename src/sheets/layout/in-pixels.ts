@@ -8,8 +8,7 @@ import { memoize } from './memo.ts';
 import { type Digit, PIXEL } from './sizes.ts';
 
 // Regular, 8 through 12 pt, from space through ~, in pixels, one base 36 digit each (tools/office/letters.ps1).
-// Arial was measured for the one-line AutoFit limit. Its multiline paragraphs
-// break differently in Excel, so keep the provider's widths for those.
+// Arial was measured for AutoFit. On paper the line breaks follow the printer's widths.
 const ARIAL = [
   '32466a72444634336666666666336666b8777668725768786877678a7873335646666646622528666646366a6664246',
   '33477b82445734337777777777337777c7899879936879998998797b777333574776773773363b77774737595554347',
@@ -64,17 +63,39 @@ function advances(fonts: Fonts, { family, size, bold, italic }: Font): string | 
 
 // With seven- and eight-pixel digits, AutoFit reserves at least seven pixels. For long lines
 // it takes four plus one per four digits of text. Convert the column back from printer points first.
-export function wrappingRoom(width: number, digit: Digit, fonts: Fonts, font: Font, text: string): { room?: number; fits?: boolean } | undefined {
+export function wrappingRoom(width: number, digit: Digit, fonts: Fonts, font: Font, text: string): { room?: number; lines?: number; exact?: boolean } | undefined {
   const family = (entryOf(SAME_FONTS, font.family) ?? font.family).toLowerCase();
   const arial = digit.pixels === 7 && font.family.toLowerCase() === 'arial' && !font.bold && !font.italic && ARIAL[font.size - 8];
   if (!arial && !(digit.pixels === 7 && family === 'calibri') && !(digit.pixels === 8 && family === 'ms pgothic')) return undefined;
-  if (!(arial || advances(fonts, font)) || !/^[ -~]+$/.test(text)) return undefined;
-  if (arial && text.trim().length < 2) return undefined; // a single letter can be clipped, never split
+  if (!(arial || advances(fonts, font)) || !(arial ? /^[ -~\n]+$/ : /^[ -~]+$/).test(text)) return undefined;
   // Arial 12 needs two more pixels even for short text with Calibri 11 as the default.
   const pixels = Math.round(width / digit.points) - (arial && font.size === 12 ? 2 : 0), four = digit.pixels * 4;
   const room = Math.min(pixels - 7, Math.floor((pixels - 4) * four / (four + 1)));
-  // AutoFit ignores spaces at the end of the line. Leading spaces still count.
-  return arial ? { fits: countPixels(text.trimEnd(), arial) <= room } : { room: room * PIXEL };
+  if (!arial) return { room: room * PIXEL };
+  // AutoFit wraps each paragraph separately. When the breaks within one are uncertain
+  // it still takes at least two lines. Keep the provider's estimate if it needs more.
+  let lines = 0, exact = true;
+  for (const paragraph of text.split('\n')) {
+    const count = linesOf(paragraph.trimEnd(), arial, room);
+    if (count === undefined) exact = false;
+    lines += count ?? 2;
+  }
+  return { lines, exact };
+}
+
+// Words separated by a single space, with no breaks within a word or at punctuation.
+function linesOf(text: string, widths: string, room: number): number | undefined {
+  if (text.trimStart().length < 2 || countPixels(text, widths) <= room) return 1;
+  if (!/^[a-zA-Z0-9.,]+(?: [a-zA-Z0-9.,]+)*$/.test(text)) return undefined;
+  const space = countPixels(' ', widths);
+  let lines = 1, used = 0;
+  for (const word of text.split(' ')) {
+    const width = countPixels(word, widths);
+    if (width > room) return undefined;
+    if (used + width > room) { lines++; used = 0; }
+    used += width + space;
+  }
+  return lines;
 }
 
 function countPixels(text: string, widths: string): number {

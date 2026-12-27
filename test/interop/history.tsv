@@ -9116,6 +9116,10 @@ eff69ca00b5591c68b6c0b84e0af105649d2c0403528472806ca2b7342baca55	sheets	xls	-	-	
 a6d4008b4d2d0f619b18ed014d0865b6c8be62b6c1c3bb182a57f679dc8f6b3d	sheets	xlsx	-	-	-	openoffice-org/assets/sc/testdocs/writeprotection_import_xml_12.xlsx
 1ecbab0da2f98a0815727e6471e11b209e0c55ed06c71597e6b19a51acb1620d	sheets	xls	i#4070,i#4485	-	-	openoffice-org/assets/specs/calc/compatibility/cac/conditional_array_calculation_test_cases.xls
 e49579a0cf535e36eee8fb57f6b9ecfdf3bcad437798343ea8862af4e89319fd	sheets	xls	i#4070,i#16989	-	-	openoffice-org/assets/specs/calc/compatibility/cac/i4070_i16989_example.xls
+87db049484d957c20ebfa309f3e5076d57cfa1f18aaff755488242c31ddcff64	sheets	dif	-	-	-	openoffice/main/filter/qa/complex/filter/detection/typeDetection/documents/Calc/DIF.DIF
+e4c22fdbecf3a197046b15ea26e1ba40ce97198c875c7d03f5ba329813fc5029	sheets	slk	-	-	-	openoffice/main/filter/qa/complex/filter/detection/typeDetection/documents/Calc/SYLK.SLK
+9284ed4fd7fe1346904656f329db6cc49c0e7ae5b8279bff37f96bc6eb59baad	sheets	csv	-	-	-	openoffice/main/filter/qa/complex/filter/detection/typeDetection/documents/Calc/Text_CSV.csv
+86dea9142e7ca5318f5fef245efe6d9b4bd00d113b72d0eb35ad759d1cfa8b5b	word	rtf	-	-	-	openoffice/main/filter/qa/complex/filter/detection/typeDetection/documents/Writer/RTF.rtf
 ca37bc3e9a7d5ae340bca41d1c403af4aef7566c0e939338122034cec866aa93	word	odt	-	-	-	openoffice/main/sw/qa/complex/writer/testdocuments/CheckCrossReferences.odt
 ba39483b3be948075920c84137500b8755e8cedef6d1c271b254643e26d12eea	word	odt	-	-	-	openoffice/main/sw/qa/complex/writer/testdocuments/CheckFlies.odt
 698ad80b4d69f1afdd1e61ca0f0072f51ec2e0f2430c1c72100623b69292900b	word	odt	-	-	-	openoffice/main/sw/qa/complex/writer/testdocuments/TESTMETA.odt
@@ -9188,6 +9192,71 @@ ae40a5d18bbdeb00e7ed206fa2c881c7cf78567a44d0ad411f257b8b8f2d1a3a	word	doc	-	-	-	
 2b831fddf4016df9eec6a15a7a82328cbb59738cf160e4f01f23c7dfdaf23323	word	doc	-	-	-	openoffice/main/writerfilter/qa/documents/table_4_4.doc
 9255b4a2a18be1eda4da6ab5030aa458ad95a60f1a61e4e30a2545f66efe7b71	word	docx	-	-	-	openoffice/main/writerfilter/qa/documents/table_4_4.docx
 f6f17589c817072585c5d5d0e72e0c5b302953222e2e157e4109834286aa440a	word	docx	-	-	-	openoffice/main/writerfilter/qa/documents/table_style.docx
+458bfba0318cff10cdaad871a3a6c7cec2075ab6bab07b70ad81837ac2cf1649	word	odt	-	-	test/testgui/source/bvt/gui/BasicFunctionTest.java#L313	openoffice/test/testgui/data/bvt/find.odt
+b6ece86851c53fa196ea99000ae11deec77d45028659791132392dd9b90ff3a4	sheets	ods	-	-	test/testgui/source/bvt/gui/BasicFunctionTest.java#L172	openoffice/test/testgui/data/bvt/macro.ods
+6eb6c7d3c2349d18af1b5432cd59217319c7d4e8d8e8bafd4a94d032fcbcac00	word	odt	-	-	test/testgui/source/bvt/gui/BasicFunctionTest.java#L95	openoffice/test/testgui/data/bvt/pdf.odt
+f8aa59ccee41d5dac8b0d85277996ea27c50a9d9d29428399c38ecd500f4596e	sheets	ods	-	-	test/testgui/source/bvt/gui/BasicFunctionTest.java#L339	openoffice/test/testgui/data/bvt/searchFormulasValues.ods
+958510715d1b415d08e9683519539ebc7ab53a386833be74d95e747f2c1526f5	slides	odp	-	-	-	openoffice/test/testgui/data/bvt/slideshow.odp
+0158d90f5aa893e2a42e80c1d7f914a8b6b928c2e4979625875c4db8d357b9c5	sheets	ods	-	-	test/testgui/source/bvt/gui/BasicFunctionTest.java#L430	openoffice/test/testgui/data/bvt/sort.ods
+c388217c6748c46659282c62c72983bbaf0ce540221a46cff2ad759ff586b341	slides	ppt	-	-	test/testgui/source/pvt/gui/Benchmark.java#L285	openoffice/test/testgui/data/pvt/complex_100p.ppt
+9bfd3ff7fa21aefb815be0a5ba3fc4579e6457e7444d3971d00dc44d2f1bc73b	slides	pptx	-	-	test/testgui/source/pvt/gui/Benchmark.java#L290	openoffice/test/testgui/data/pvt/complex_100p.pptx
+9703b3ba03cf15ecb42a7eb3e373d99b4737561ef1f5b89af9cd52e9fbbc537b	slides	odp	-	-	test/testgui/source/pvt/gui/Benchmark.java#L280	openoffice/test/testgui/data/pvt/complex_150p.odp
+43a61989e6dcf4c0623de96290847a5a70d8c2cce77171270987488a0830ff2f	sheets	ods	-	-	test/testgui/source/pvt/gui/Benchmark.java#L265	openoffice/test/testgui/data/pvt/complex_19s.ods
+8c126d5aa7ecbaad69eddef3c40296a718f9eb2e9eeb2747976b4cb5242da6b5	sheets	xls	-	-	test/testgui/source/pvt/gui/Benchmark.java#L270	openoffice/test/testgui/data/pvt/complex_29s.xls
+2fd89c031cd5fa2049f03606f9b74b2520f25fa5438cbfd5837891a1eeac1680	sheets	xlsx	-	-	test/testgui/source/pvt/gui/Benchmark.java#L275	openoffice/test/testgui/data/pvt/complex_29s.xlsx
+e4b30e54219f29b1e26e667ca96941f0db8f0ed39981f3ee0ebd86e7f2285786	word	doc	-	-	test/testgui/source/pvt/gui/Benchmark.java#L250	openoffice/test/testgui/data/pvt/complex_300p.doc
+b3a19f4ad85a7b6e4e73070f0509937138debd66a49994bfad581d5e56673f79	word	docx	-	-	test/testgui/source/pvt/gui/Benchmark.java#L255	openoffice/test/testgui/data/pvt/complex_400p.docx
+07c76a5ac11828005399dd4787244892ef6241211e467a61d5b409d0218488d1	word	odt	-	-	test/testgui/source/pvt/gui/Benchmark.java#L260	openoffice/test/testgui/data/pvt/complex_800p.odt
+e5fb833597669333e1244f16990a93e475f0aabf220e11d14b4e8a719f1d1c41	sheets	ods	-	-	test/testgui/source/pvt/gui/Benchmark.java#L220	openoffice/test/testgui/data/pvt/plain_11s.ods
+564d1cd413a58a7637769850e289ae99d38f033a3e544fa97a5c8ffcf5e60a58	sheets	xls	-	-	test/testgui/source/pvt/gui/Benchmark.java#L225	openoffice/test/testgui/data/pvt/plain_11s.xls
+2a1b84b2c5c423511a4fdad7fa31d75b801787b40baada091a9b54191ee907cb	sheets	xlsx	-	-	test/testgui/source/pvt/gui/Benchmark.java#L230	openoffice/test/testgui/data/pvt/plain_11s.xlsx
+23058488a7129ed231f2bee1eb5b2effbbbc208572dee1f465ea672588ecf0c9	word	docx	-	-	test/testgui/source/pvt/gui/Benchmark.java#L215	openoffice/test/testgui/data/pvt/plain_200p.docx
+848be552e150e8d7b32177389b580741a32c67060bf26e01044529ea4e30a849	slides	odp	-	-	test/testgui/source/pvt/gui/Benchmark.java#L235	openoffice/test/testgui/data/pvt/plain_200p.odp
+25fe2e45e776dce1443eae483dc631aa622cd8a8718e95ff8882eda7df834ef9	word	odt	-	-	test/testgui/source/pvt/gui/Benchmark.java#L205	openoffice/test/testgui/data/pvt/plain_200p.odt
+2b8a2f21f270fe00bf07d3c64d0602bad8044c6eebe9d1e7532e505bb4f0dce2	slides	ppt	-	-	test/testgui/source/pvt/gui/Benchmark.java#L240	openoffice/test/testgui/data/pvt/plain_200p.ppt
+8d90ee9a7f5c32320e464370523a8e3ff1ff4af6c89f80e2af1d39d6fad4c733	slides	pptx	-	-	test/testgui/source/pvt/gui/Benchmark.java#L245	openoffice/test/testgui/data/pvt/plain_200p.pptx
+8ca0c5fa83f1895f6335b0d932e3cb433fd70dd5aa277f21d1f5788af4fd0367	word	doc	-	-	test/testgui/source/pvt/gui/Benchmark.java#L210	openoffice/test/testgui/data/pvt/plain_50p.doc
+ff7b94d47167da4570577882285eb95921b3b88128cc9c3f2d13c06519cd109e	slides	odp	-	-	-	openoffice/test/testgui/data/pvt/slideshow.odp
+7618a61cc293e33801a4017ba8cb7638f1d9c2e4c49975a53542bd93bfce971c	sheets	xls	-	-	test/testgui/source/fvt/gui/sc/validity/ValiditySampleFile.java#L82	openoffice/test/testgui/data/sc/FFC252FFCSC_XML_Datarange0205.xls
+1865fc79b12170d939cc36c75b3381f58a84565a815ca3acdbec7e8d19f7e1e2	sheets	xls	-	-	test/testgui/source/fvt/gui/sc/validity/ValiditySampleFile.java#L61	openoffice/test/testgui/data/sc/FFC252FFCSC_XML_Datarange0235.xls
+d807dd90495cf77f3192c66e6c2b92e4b87a77fad811d5d7249ea060a6c0d51f	sheets	ods	-	-	test/testgui/source/fvt/gui/sc/sort/SortDialogSetting.java#L644	openoffice/test/testgui/data/sc/SortOptionsIncludeFormats.ods
+05b7a755973d2894661838215404264c9809eb4c77c2ba532a426d2742c2b53e	sheets	ods	-	-	test/testgui/source/fvt/gui/sc/subtotals/SubtotalsFunctions.java#L48	openoffice/test/testgui/data/sc/SubtotalsSampleFile.ods
+b1006f80fed58683b9bb4b8cd0b31d288836b65956091509adde32a695ceafd4	sheets	ods	-	-	-	openoffice/test/testgui/data/sc/sample_topN3.ods
+35b5d15e649c6c498210e6eb25db7f2ae5bf3d23fce811dfbd528414470dcaaf	sheets	ods	-	-	test/testgui/source/fvt/gui/sc/validity/ValiditySampleFile.java#L100	openoffice/test/testgui/data/sc/sampledata.ods
+9eec78afb5e83abda0fc73148e1b67d8fa81fa734e51ef37a7af19b617777cfc	slides	odp	-	-	test/testgui/source/fvt/gui/sd/headerandfooter/DocumentWithHeaderFooter.java#L65	openoffice/test/testgui/data/sd/AOO3.4HeaderFooter.odp
+d3ae9476f030e1149861899fa93cedfa307bdd09d0e235fa40867666b96531d9	slides	ppt	-	-	test/testgui/source/fvt/gui/sd/headerandfooter/DocumentWithHeaderFooter.java#L100	openoffice/test/testgui/data/sd/gfdd.ppt
+3708ab1a4bcc72ca40064c1d47ab681e8a10ce82f186940b74b276b59ae0118d	sheets	ods	-	-	-	openoffice/test/testgui/data/source_data01.ods
+0b1fbd3e8c3d41ab7f7a635d5d5d6847d8b1ba93f1bbb612902a9c31acad87bc	sheets	ods	-	-	test/testgui/source/svt/gui/sc/BasicFuncOnCalc.java#L379	openoffice/test/testgui/data/svt/64K_Chart1.ods
+0b1fbd3e8c3d41ab7f7a635d5d5d6847d8b1ba93f1bbb612902a9c31acad87bc	sheets	ods	-	-	test/testgui/source/svt/gui/sc/BasicFuncOnCalc.java#L380	openoffice/test/testgui/data/svt/64K_Chart2.ods
+0b1fbd3e8c3d41ab7f7a635d5d5d6847d8b1ba93f1bbb612902a9c31acad87bc	sheets	ods	-	-	test/testgui/source/svt/gui/sc/BasicFuncOnCalc.java#L381	openoffice/test/testgui/data/svt/64K_Chart3.ods
+0b1fbd3e8c3d41ab7f7a635d5d5d6847d8b1ba93f1bbb612902a9c31acad87bc	sheets	ods	-	-	test/testgui/source/svt/gui/sc/BasicFuncOnCalc.java#L382	openoffice/test/testgui/data/svt/64K_Chart4.ods
+0b1fbd3e8c3d41ab7f7a635d5d5d6847d8b1ba93f1bbb612902a9c31acad87bc	sheets	ods	-	-	test/testgui/source/svt/gui/sc/BasicFuncOnCalc.java#L383	openoffice/test/testgui/data/svt/64K_Chart5.ods
+0b1fbd3e8c3d41ab7f7a635d5d5d6847d8b1ba93f1bbb612902a9c31acad87bc	sheets	ods	-	-	test/testgui/source/svt/gui/sc/BasicFuncOnCalc.java#L384	openoffice/test/testgui/data/svt/64K_Chart6.ods
+e5ab28ea2152d1de64505d3181ae205957ee31b8dd3210e76e6c150056a15768	slides	otp	-	-	test/testgui/source/svt/gui/sd/BasicFuncOnImpress.java#L252	openoffice/test/testgui/data/svt/DarkBlue.otp
+6ced1c400f7954c624e3cc9309936639eddf42175511c9ac7d1b244de335527b	slides	odp	-	-	-	openoffice/test/testgui/data/svt/OlEinODP.odp
+731a4cb5f57e45652ed0bbe1318ef6d2d85a902d9217a105321be9b8f5a49181	word	odt	-	-	test/testgui/source/svt/gui/sw/BasicFuncOnWriter.java#L474	openoffice/test/testgui/data/svt/howtouse.odt
+e8829e5dffbede4e42bd114c2a12ae8607e0451bdcd3df727fc98124a952bb23	word	odt	-	-	test/testgui/source/svt/gui/sw/BasicFuncOnWriter.java#L459	openoffice/test/testgui/data/svt/sickness_self-certification_meory issue.odt
+c710a7f100cf1d78bb713692b307b493d2139b62784feccd4e796600082ccaed	word	odt	-	-	test/testgui/source/svt/gui/sw/BasicFuncOnWriter.java#L297	openoffice/test/testgui/data/svt/swdesign.odt
+9220d11cbd1234390c9ca7057f2ba6c6e98ed0341e7ea479b96ae47bb3a50735	sheets	xls	-	-	test/testuno/source/fvt/uno/sc/data/AdvanceFilter.java#L55	openoffice/test/testuno/data/FilterTest.xls
+3a22397fc2e2cc68236d6078f717a75ca17c7c5a9cb4bd99d03cdba7c5179ec0	sheets	ods	-	-	test/testuno/source/fvt/uno/sc/cell/DeleteContents.java#L60	openoffice/test/testuno/data/uno/sc/cell/TestDeleteContents.ods
+67429cd280d11fef5e7d03d8d6cf4f7c3c25e774aa418383cacc83d72c1120c7	sheets	ods	-	-	-	openoffice/test/testuno/data/uno/sc/fvt/Basic Line as variable and Line Input.ods
+ac5c4074bfa00baedf26787e09e46a10c2ef9402a3c0cad0f419ae68db3f3409	sheets	ods	-	-	-	openoffice/test/testuno/data/uno/sc/fvt/DGET on formulas.ods
+6566c8269ba381126688a907143f0820b8377509539126fbf8bad8cec2edd1b8	sheets	ods	-	-	-	openoffice/test/testuno/data/uno/sc/fvt/FormulaTest1.ods
+32610650c005c4b61ca938c34951d147733bf43d5ef7ced0477606078c04edd3	sheets	ods	-	-	-	openoffice/test/testuno/data/uno/sc/fvt/StarBasicCLng.ods
+5f7ee944f4a8582d044a1b896f50535549e022ebb2b42fce16dae4fee901f198	sheets	ods	-	-	-	openoffice/test/testuno/data/uno/sc/fvt/StarBasicTab.ods
+67ec5ffb75814091910b40a53740e0a8a7ab6ed5de9fd651e11228f09b128082	sheets	ods	-	-	-	openoffice/test/testuno/data/uno/sc/fvt/StarBasicYearMonthDateHourMinuteSecondTests.ods
+bc249c694e36ab9ff75b19e0aaeb22153e9d69e638f0112fe60843ae637d19ba	sheets	ods	-	-	-	openoffice/test/testuno/data/uno/sc/fvt/comment-in-single-line-if-then-else.ods
+ca37bc3e9a7d5ae340bca41d1c403af4aef7566c0e939338122034cec866aa93	word	odt	-	-	test/testuno/source/fvt/uno/sw/crossreference/CheckCrossReferences.java#L64	openoffice/test/testuno/data/uno/sw/CheckCrossReferences.odt
+ba39483b3be948075920c84137500b8755e8cedef6d1c271b254643e26d12eea	word	odt	-	-	test/testuno/source/fvt/uno/sw/frame/CheckFrames.java#L52	openoffice/test/testuno/data/uno/sw/CheckFlies.odt
+1ca9305a99c5e02aec199b05398bc172b20fe50254de896f8d3f468c4b581a7f	word	odt	-	-	test/testuno/source/fvt/uno/sw/DocumentTest.java#L63	openoffice/test/testuno/data/uno/sw/DocumentTest.odt
+e9d216a6c675fa7fc2d9c4a2ca3a800efa0ea7eea8f71cce344858d3371f0a79	word	ott	-	-	test/testuno/source/fvt/uno/sw/DocumentTest.java#L64	openoffice/test/testuno/data/uno/sw/DocumentTest.ott
+ce46be732ad4ec90fb38a9f1fa8f676d7211f8ee52b1c4ba2eae9d28cf35cd75	word	doc	-	-	test/testuno/source/fvt/uno/sw/field/PageCountField.java#L52	openoffice/test/testuno/data/uno/sw/field/PageCountField.doc
+12a3769f24a55998acef2b34e0aa2f331805695260325b793c14cc301396f544	word	odt	-	-	test/testuno/source/fvt/uno/sw/field/PageCountField.java#L51	openoffice/test/testuno/data/uno/sw/field/PageCountField.odt
+cd05326a69fc1ff5b88ff3916e7c4c3cc61e62bbc8305755442b4b925e586b5a	word	doc	-	-	test/testuno/source/fvt/uno/sw/field/PageNumberField.java#L52	openoffice/test/testuno/data/uno/sw/field/PageNumberFieldTest.doc
+0a11ae026ed1eb6a785fb3d51cd7f3e2bdb1c7067610d939795b3f067085f6ad	word	odt	-	-	test/testuno/source/fvt/uno/sw/field/PageNumberField.java#L51	openoffice/test/testuno/data/uno/sw/field/PageNumberFieldTest.odt
+0ae0e309867f559a4b767a9a466d292bf3df93b22bec274af8b15095872fd41f	word	odt	-	-	test/testuno/source/fvt/uno/sw/field/SubjectField.java#L48	openoffice/test/testuno/data/uno/sw/field/SubjectField.odt
+7e52f851c73cc6c49be792a201d2a3deb01b41703015f3899f37287b64a68290	word	doc	-	-	test/testuno/source/fvt/uno/sw/field/SubjectField.java#L49	openoffice/test/testuno/data/uno/sw/field/Test_Sample.doc
+33ab8df7aac074e4c3fb4a15261454174bea8882fd35ee1ea34ef1af5ef095fd	word	odt	-	-	test/testuno/source/fvt/uno/sw/field/TitleField.java#L49	openoffice/test/testuno/data/uno/sw/field/Test_Sample.odt
 78a06f6143c8cb4126637ab26ddff843962f4b1ea954ff9ec52b667adc128a0b	sheets	xls	-	-	-	sheetjs-libreoffice/calc/cell-value-validation.xls	2010-04-15	5cb84467a2c813568f4760370a4e473d29c67c45
 150fb72c9e64fa060e250eb4077853703112dd32c6075c45fcf1d8d47d215622	sheets	xls	-	-	-	sheetjs-libreoffice/calc/chart-percent-stacked-with-line-chart.xls	2009-10-02	41a218cffa63acd119f3858f6875893578cad57d
 8c6865342cc730cfc4ab965be14a7b41fcb76b73ba5097083dc3ec0b3ea666f9	sheets	xls	-	-	-	sheetjs-libreoffice/calc/chart-update-invisible-cells.xls	2009-10-19	b7e6bdc9351919037ca37cec8de9b8c9b7ce1644

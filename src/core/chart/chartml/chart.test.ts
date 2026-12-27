@@ -245,6 +245,22 @@ test('bubbles without sizes are written as alike, for Office draws none otherwis
   expect(again.series[0]).not.toHaveProperty('sizes');
 });
 
+test('a three-dimensional ODF scatter plot becomes XY while surface and 3D bar plots keep depth', () => {
+  const axes: Chart['axes'] = [
+    { id: 'x', type: 'value', crosses: 'y' }, { id: 'y', type: 'value', crosses: 'x' },
+    { id: 'z', type: 'series', crosses: 'x' },
+  ];
+  for (const type of ['scatter', 'surface', 'bar'] as const) {
+    const plot: Plot = { id: '1', type, threeD: type !== 'surface', axes: ['x', 'y', 'z'] };
+    const { chart, xml } = written({ chart: { plots: [plot], axes, series: [] }, media: {} });
+    const count = type === 'scatter' ? 2 : 3;
+    expect(chart.plots[0]!.axes).toHaveLength(count);
+    expect(chart.axes.map(({ type }) => type)).toEqual(['value', 'value', 'series'].slice(0, count));
+    expect(xml.match(/<c:axId /g)).toHaveLength(count * 2);
+    expect(plot.axes).toHaveLength(3);
+  }
+});
+
 test('a pie is written without the axes it may still have from what it was before', () => {
   const { xml } = written({ chart: { plots: [{ id: '1', type: 'pie', axes: ['c', 'v'] }], series: [], axes: [{ id: 'c', type: 'category', crosses: 'v' }, { id: 'v', type: 'value', crosses: 'c' }] }, media: {} });
   expect(xml).not.toMatch(/axId|catAx|valAx/);

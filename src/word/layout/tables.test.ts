@@ -52,6 +52,20 @@ test('cell margins keep the text off the edge of the cell', () => {
     end])).toEqual([['16,12 a', '66,12 b', '10,25 end']]);
 });
 
+test('fitted cells spread and compress each paragraph to the cell width, with room for its margins', () => {
+  const fit = { fitText: true }, text = [paragraph('AB'), paragraph('CDEFGHIJKL')];
+  const block = table([40, 60], [[{ text, props: fit }, { text, props: fit }], [text, text]], { cellMargins: { start: 2, end: 2 } });
+  const widths = tableOf([block, end]).rows.map(({ cells }) => cells.map(({ content }) =>
+    content.blocks.flatMap((part) => part.type === 'paragraph' ? part.layout.lines.map((line) => line.width) : [])));
+  expect(widths).toEqual([[[35, 35], [55, 55]], [[10, 35, 15], [10, 50]]]);
+});
+
+test('fitted cell text wraps at the smallest scale and breaks remain breaks', () => {
+  const fit = { fitText: true };
+  const block = table([30, 70], [[{ text: 'a'.repeat(45), props: fit }, { text: 'AB' + LINE_BREAK + 'CDEF', props: fit }]]);
+  expect(places([block, end])).toEqual([['10,10 ' + 'a'.repeat(40), '10,20 aaaaa', '40,10 AB', '40,20 CDEF', '10,30 end']]);
+});
+
 test('what counts below the text of a cell', () => { // in Word all that is there, in older documents of OpenOffice less
   const props = { spaceAfter: 5, lineSpacing: { multiple: 2 } }, blocks = [table([50], [[[paragraph('a', props)]], ['b']]), end];
   const second = (belowCellText?: 'space' | 'nothing') => places(blocks, { settings: { ...(belowCellText && { olderSpacing: { belowCellText } }) } })[0]![1];
@@ -132,6 +146,35 @@ test('space between cells, and as much at the edges of the table', () => {
   const [page] = places([table([30, 40], [['a', 'b'], ['c', 'd']], { cellSpacing: 2 }), end]);
   expect(page).toEqual(['14,14 a', '42,14 b', '14,28 c', '42,28 d', '10,42 end']);
   expect(places([table([20, 20], [['wwwwww', 'b']], { cellSpacing: 2, layout: 'auto' }), end])[0]!.slice(0, 2)).toEqual(['14,14 wwwwww', '48,14 b']);
+});
+
+test('Word leaves the space between cells out of their share of a wider or narrower table', () => {
+  const columns = [60, 120, 180], row = columns.map((width) => ({ text: 't', props: { width } }));
+  const placed = (props: TableProps, compatibilityMode = '15') => tableOf([table(columns, [row],
+    { cellMargins: { start: 5, end: 10 }, cellSpacing: 6, ...props }), end], 0,
+  { section: { width: 488 }, settings: { compatibility: { compatibilityMode } } });
+  const widths = (props: TableProps) => {
+    const { edges } = placed(props).grid;
+    return edges.slice(1).map((x, i) => x - edges[i]!);
+  };
+  // Word 2021's saved grid, to the nearest twip.
+  expect(widths({})).toEqual([78, 132, 198]);
+  expect(widths({ width: 360 })).toEqual([expect.closeTo(71.25, 1), 116, expect.closeTo(172.75, 1)]);
+  for (const layout of ['fixed', 'auto'] as const) {
+    const props = { layout, width: { percent: 1 } };
+    expect(widths(props)).toEqual([88, 152, 228]);
+    expect(placed(props, '14')).toMatchObject({ x: -17, width: 507 });
+    expect(placed({ ...props, rtl: true }, '14')).toMatchObject({ x: -16, width: 495 });
+  }
+  expect(placed({ align: 'end' }, '14')).toMatchObject({ x: 77, width: 408 });
+});
+
+test('right-to-left columns keep physical left and right cell margins', () => {
+  const positions = (compatibilityMode: string, align: 'start' | 'end') => places([table([30, 30], [['a', 'b']],
+    { rtl: true, align, cellMargins: { start: 2, end: 6 } }), end], { settings: { compatibility: { compatibilityMode } } })[0]!.slice(0, 2);
+  expect(positions('15', 'start')).toEqual(['82,10 a', '52,10 b']);
+  expect(positions('14', 'start')).toEqual(['84,10 a', '54,10 b']);
+  expect(positions('14', 'end')).toEqual(['40,10 a', '10,10 b']);
 });
 
 test('text at the middle or bottom of a cell', () => {
@@ -228,6 +271,19 @@ test('a split row takes the space below the last paragraph on each page, the res
   const pages = places([above, table([25, 25, 25, 25], [row]), end]);
   expect(pages[0]!.slice(7)).toEqual(['10,85 a', '35,88 a', '60,88 a', '85,90 a']);
   expect(pages[1]!.filter((line) => line.endsWith(' b'))).toEqual(['10,10 b', '35,13 b', '60,10 b', '85,13 b']);
+});
+
+test.each(['14', '15'])('a split inside a cell preserves automatic spacing in mode %s', (compatibilityMode) => { // 0412-docx.docx
+  const auto = { spaceBefore: 'auto', spaceAfter: 'auto' } as const;
+  const above = paragraph(Array.from({ length: 6 }, () => 'x').join('\v'));
+  const row = [
+    [paragraph('a'), paragraph('b', auto), paragraph('c')],
+    [paragraph('d', auto), paragraph('e', auto), paragraph('f')],
+    [paragraph('g'), paragraph('h', auto)],
+  ];
+  const [first, second] = places([above, table([30, 30, 30], [row]), end], { settings: { compatibility: { compatibilityMode } } });
+  expect(first!.slice(6)).toEqual(['10,70 a', '40,70 d', '70,70 g', '70,94 h']);
+  expect(second!.slice(0, 4)).toEqual(['10,24 b', '10,48 c', '40,10 e', '40,34 f']);
 });
 
 const IN_TEXT: TableProps['floating'] = { x: { relativeTo: 'margin', align: 'right' },

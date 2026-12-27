@@ -632,6 +632,21 @@ test('a control of 2007 has its picture and its place in the VML beside the slid
   expect(others[0]!.id).not.toBe(first!.id);
 });
 
+test('a worksheet without a preview has the empty picture PowerPoint requires and no image relationship', async () => {
+  const sheet = { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', data: Uint8Array.of(1, 2, 3) };
+  const frame = box('7').frame!, slide = '/ppt/slides/slide1.xml';
+  const doc = withSlide({ shapes: [{ type: 'object', id: '7', frame, program: 'Excel.Sheet.12', data: 'a.xlsx' }] }, { media: { 'a.xlsx': sheet } });
+  const file = await parts(doc), ole = child(file.xml(slide), 'p:cSld', 'p:spTree', 'p:graphicFrame', 'a:graphic', 'a:graphicData', 'p:oleObj');
+  const pic = child(ole, 'p:pic');
+  expect(child(pic, 'p:nvPicPr', 'p:cNvPr')?.attributes).toMatchObject({ name: '', descr: '' });
+  expect(child(pic, 'p:blipFill')?.children).toEqual([]);
+  expect(child(pic, 'p:spPr')).toBeDefined();
+  expect(file.relationships(slide).some(({ type }) => type === 'image')).toBe(false);
+  const saved = await back(await pptx.read!(file.write())), item = saved.slides[0]!.shapes[0];
+  expect(item?.type === 'object' && item.image).toBeUndefined();
+  expect(item?.type === 'object' && saved.media[item.data!]!.data).toEqual(sheet.data);
+});
+
 test('the legacyDrawing relationship supplies the preview of an older embedded worksheet', async () => {
   const data = Uint8Array.of(3, 4), preview = Uint8Array.of(5, 6);
   const file = await parts(withSlide({ shapes: [{ type: 'object', id: '7', program: 'Excel.Sheet.8', data: 'sheet', frame: box('7').frame! }] },

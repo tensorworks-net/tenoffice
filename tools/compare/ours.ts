@@ -10,7 +10,7 @@ import type { PageEnvironment } from '../../src/core/paint/pages.ts';
 import { toPdf } from '../../src/core/paint/pdf.ts';
 import type { Page } from '../../src/core/paint/scene.ts';
 import { DOT, SCREEN } from '../../src/sheets/layout/sizes.ts';
-import type { Workbook } from '../../src/sheets/model.ts';
+import type { PageSetup, Workbook } from '../../src/sheets/model.ts';
 import { accessSlide } from '../../src/slides/layout/access/index.ts';
 import { accessPage } from '../../src/word/layout/access/index.ts';
 import { type OpenedDocument, pagesOf } from '../documents.ts';
@@ -60,6 +60,15 @@ function printable(given: typeof USUAL_MARGINS, paper: number | undefined, lands
     top: Math.max(given.top, (landscape ? narrow : side) * DOT), bottom: Math.max(given.bottom, (landscape ? side : 96) * DOT),
   };
 }
+// On Letter and Legal the lab printer reserves eight dots and one per whole half inch of
+// margin across the short side, one per whole inch along the long side. Excel 2021 needs
+// another dot where there is no repeated title. Other papers have different limits.
+function printEdges({ paper, landscape, margins }: PageSetup) {
+  if (!margins || (paper !== 1 && paper !== 5)) return undefined;
+  const { left, right, top, bottom } = margins;
+  const reserve = (before: number, after: number, step: number) => (8 + Math.floor(before / step) + Math.floor(after / step)) * DOT;
+  return { width: reserve(left, right, landscape ? 72 : 36), height: reserve(top, bottom, landscape ? 36 : 72), extra: DOT };
+}
 // Excel 2021 keeps the A4 page breaks before scaling to Letter. Measured at both sides
 // of the last row with 90 combinations of heights and scales. The short side varies by
 // a few dots with the margins. Use the limit near one inch on either side.
@@ -91,12 +100,13 @@ async function laidOut(opened: OpenedDocument, most: number, { likeLibreOffice, 
   const pages: Page[] = [], own = fontsOf(opened.document), environment = { fonts: own, fileName: `doc.${opened.format}`, ...(against() && { hyphenate: (hyphens ??= labHyphens()), locale: 'en-US' }), ...more };
   const like = likeLibreOffice && !against() && opened.app === 'sheets', asThere = { ...environment, ...(like && { paper: SCREEN, emptyPages: false }), access: tagged ? READERS[opened.app] : undefined };
   const paginateFor: PaperBreaks = new Map();
-  if (against() && opened.app === 'sheets') opened = { ...opened, document: onItsPapers(opened.document as Workbook, paginateFor) };
+  const printer = against() && opened.app === 'sheets' ? { paginateFor, printEdges } : undefined;
+  if (printer) opened = { ...opened, document: onItsPapers(opened.document as Workbook, paginateFor) };
   if (like) opened = { ...opened, document: asInLibreOffice(opened.document as Workbook, own, opened.format) };
   if (likeLibreOffice && opened.app === 'word' && !against()) opened = { ...opened, document: linesAsInLibreOffice(opened.document as WordDocument) };
   // Word makes its PDFs of the content without its markup (tools/office/check.ps1), and so tracked changes are in them as if accepted.
   if (against() && opened.app === 'word') opened = { ...opened, document: withoutMarkup(opened.document as WordDocument) };
-  for (const page of await pagesOf(opened, (paginateFor.size ? { ...asThere, paginateFor } : asThere) as PageEnvironment)) {
+  for (const page of await pagesOf(opened, { ...asThere, ...printer } as PageEnvironment)) {
     pages.push(page);
     ofPages.set(page, own);
     if (pages.length >= most) break;

@@ -17,7 +17,8 @@ import { needsArrayEntry, readFormula, writeReadable } from './formula.ts';
 import { backup, recover } from './formula-backup.ts';
 import { QuickCell } from './quick-cell.ts';
 import { readPhonetics, readText } from './strings.ts';
-import { backupText, LONGEST_TEXT, recoverText, visibleText } from './text-backup.ts';
+import { LONGEST_TEXT, visibleText } from '../text-limit.ts';
+import { backupText, recoverText } from './text-backup.ts';
 
 // Where the cells of a sheet go to. The numbers in cells are places in these lists.
 export interface CellSink {

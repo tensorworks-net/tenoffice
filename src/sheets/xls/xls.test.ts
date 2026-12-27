@@ -55,6 +55,28 @@ test('texts longer than a record, in both widths', async () => {
   expect(texts.map((_, i) => grid.cell(i, 0)?.value)).toEqual(texts);
 });
 
+test('a cached string starts every Continue with its width and does not split a character', async () => {
+  const texts = ['x'.repeat(8221), 'ÿ'.repeat(8222), '中'.repeat(4111), 'x' + '😀'.repeat(16_383)];
+  const { grid } = await sheetAgain((grid) => texts.forEach((value, i) => {
+    grid.cell(i, 0, { value });
+    grid.cell(i, 1, { value, formula: 'A' + (i + 1) });
+  }));
+  for (const column of [0, 1]) expect(texts.map((_, i) => grid.cell(i, column)?.value)).toEqual(texts);
+});
+
+test('a cell and a cached formula result over the limit stop before a surrogate pair and warn once per sheet', async () => {
+  const prefix = 'a'.repeat(32_766), value = prefix + '😀', warnings: string[] = [];
+  const file = await xls.write!(book((grid) => {
+    grid.cell(0, 0, { value });
+    grid.cell(0, 1, { value, formula: 'A1' });
+    grid.cell(0, 2, { value: richText([paragraph([run(prefix), run('😀', { bold: true })])]) });
+  }), { onWarning: ({ where, message }) => warnings.push(where + ' ' + message) });
+  expect(warnings).toEqual([expect.stringMatching(/^One .*32,767.*: 3$/)]);
+  expect(strictXls(file)).toEqual([]);
+  const { grid } = (await xls.read!(file)).sheets[0]!;
+  for (const column of [0, 1, 2]) expect(grid.cell(0, column)?.value).toBe(prefix);
+});
+
 test('how a text is pronounced', async () => {
   const extra = '<x:rPh sb="0" eb="2"><x:t>トウキョウ</x:t></x:rPh><x:phoneticPr fontId="0"/>';
   const { grid } = await sheetAgain((grid) => grid.cell(0, 0, { value: '東京', extra }));

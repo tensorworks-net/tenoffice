@@ -19,12 +19,12 @@ Word documents, spreadsheets and presentations are read, laid out, drawn, edited
 
 | | documents | score | by format |
 | --- | --- | --- | --- |
-| Word | 200 | 95.5 | docx 97, doc 96, rtf 94. All have the right number of pages |
-| Sheets | 241 | 92.8 | xlsx 95, xlsb 93, xls 91. All have the right number of pages |
+| Word | 200 | 95.6 | docx 97, doc 96, rtf 94. All have the right number of pages |
+| Sheets | 241 | 93.0 | xlsx 95, xlsb 93, xls 92. All have the right number of pages |
 | Slides | 116 | 96.7 | pptx 97, ppt 96. All have the right number of pages |
 
 All 557 scored documents had the expected page count and dimensions. The visual comparison classified
-262 as the same and 283 as near. It flagged 11 spreadsheets and one presentation. In `PPTX_Group.pptx`, PowerPoint drew
+263 as the same and 283 as near. It flagged 10 spreadsheets and one presentation. In `PPTX_Group.pptx`, PowerPoint drew
 two rotated labels as outlines in its PDF, which kept the text comparison from finding them.
 In `Presentation%20Schedu#A7C79.xls`, the Office PDF uses 0.96 pt letters. The usual extractor
 missed many of them. An independent extraction with `pdftotext -raw` matched all 18,364 non-space
@@ -119,14 +119,14 @@ Further checks on 2026-12-26
 - Two editors reconnected after network loss and server restarts in Chromium, Firefox and WebKit. All three recovered the
   Word document, spreadsheet and presentation in `test/together.browser.ts`.
 
-On 2026-12-27 all 8,818 tests in 678 files passed on server2 with two workers and a 6 GB job limit.
+On 2026-12-27 all 8,834 tests in 678 files passed on server2 with two workers and a 6 GB job limit.
 Type checking and building declarations also passed.
 
-The [historical compatibility suite](interop.md) includes 9,478 paths and tests 19 specific error responses.
-The 9,459 readable inputs completed 15,157 save-and-reopen cycles.
-Its 720 specific cases passed 1,825 checks across import, saving and conversion. All 79 historical documents with
-Office 2021 PDF measurements matched the page count and size. The 30 runner tests and ten validator tests passed separately.
-The full run applied 16,079 independent checks to 5,509 Word, 2,839 Excel and 1,111 PowerPoint packages. The report
+The [historical compatibility suite](interop.md) includes 9,547 paths and tests 19 specific error responses.
+The 9,528 readable inputs completed 15,289 save-and-reopen cycles.
+Its 761 specific cases passed 1,923 checks across import, saving and conversion. All 79 historical documents with
+Office 2021 PDF measurements matched the page count and size. The 31 runner tests and ten validator tests passed separately.
+The full run applied 16,183 independent checks to 5,532 Word, 2,873 Excel and 1,123 PowerPoint packages. The report
 lists three findings that also occurred in the original packages and one empty stock chart verified against Excel 2021.
 There were no other findings.
 

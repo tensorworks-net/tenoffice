@@ -17,7 +17,6 @@ await mkdir(dir, { recursive: true });
 const archives = ['sheetjs-libreoffice', 'libreoffice-online'];
 const projects = ['libreoffice', 'openoffice', 'openoffice-org', ...archives];
 const revisions = projects.map((name) => sources.sources.find((s) => s.name === name)!.git!);
-const revision = revisions[0]!.commit;
 const history = new Map(archives.flatMap((project) => [...changes(dir, project, revisions[projects.indexOf(project)]!)]));
 type Link = [path: string, line: number, name: string, test: string | null];
 interface Bug { id: number; summary: string; creation_time: string; component: string; resolution: string }
@@ -39,16 +38,18 @@ async function get(url: string): Promise<Response> {
 }
 
 // Keep only the test's location, any issue number in its name and the document it names.
-async function locations(roots: string[], extension: string): Promise<Link[]> {
+async function locations(roots: string[], extension: string, project = 'libreoffice'): Promise<Link[]> {
+  const { commit: revision, url } = revisions[projects.indexOf(project)]!;
+  const base = url.replace('https://github.com/', 'https://raw.githubusercontent.com/');
   const paths = execFileSync('git', ['--no-lazy-fetch', 'ls-tree', '-r', '--name-only', revision, '--', ...roots],
-    { cwd: join(LAB, 'cache/git/libreoffice.git'), encoding: 'utf8', maxBuffer: 4_000_000 });
+    { cwd: join(LAB, 'cache/git/' + project + '.git'), encoding: 'utf8', maxBuffer: 4_000_000 });
   const links: Link[] = [];
   let count = 0;
   for (const path of paths.split('\n').filter((p) => p.endsWith(extension))) {
     // Earlier scans omitted the XML Spreadsheet 2003 filter tests.
     const key = path.startsWith('sc/qa/unit/') ? 'links-xml-' : 'links-';
     const tests = await cached<Link[]>(key + path.replaceAll('/', '_'), async () => {
-      const code = await (await get('https://raw.githubusercontent.com/LibreOffice/core/' + revision + '/' + path)).text();
+      const code = await (await get(base + '/' + revision + '/' + path)).text();
       await wait(200);
       return mentions(path, code);
     });
@@ -60,6 +61,7 @@ async function locations(roots: string[], extension: string): Promise<Link[]> {
 }
 
 const python = await cached('qa-python', () => locations(['sw/qa', 'sc/qa', 'sd/qa'], '.py'));
+const java = await cached('qa-apache', () => locations(['test/testgui/source', 'test/testuno/source'], '.java', 'openoffice'));
 const cpp = await cached('qa-expanded', () => locations([
   'sw/qa', 'sd/qa/unit', 'sc/qa/unit', 'chart2/qa/extras', 'oox/qa/unit', 'xmloff/qa/unit', 'svx/qa/unit',
   'vcl/qa/cppunit/pdfexport', 'sd/qa/filter/eppt',
@@ -71,6 +73,7 @@ function mentions(path: string, code: string): Link[] {
   const script = path.endsWith('.py');
   let test: string | null = null;
   for (const [i, line] of code.split('\n').entries()) {
+    if (path.endsWith('.java') && /^\s*(?:\/\/|\/\*|\*)/.test(line)) continue;
     if (script) {
       if (/^\s*def\s+/.test(line)) test = line.match(/(?:tdf|fdo|bnc|ooo)\d{4,6}/i)?.[0]?.toLowerCase() ?? null;
       if (/^\s*#/.test(line)) continue;
@@ -89,7 +92,7 @@ function mentions(path: string, code: string): Link[] {
   return links;
 }
 
-const byName = Map.groupBy([...cpp, ...python], (row) => row[2]);
+const byName = Map.groupBy([...cpp, ...python, ...java], (row) => row[2]);
 const candidates = (await corpus()).flatMap(({ path, copies = [], flags, sha256, app, format }) =>
   [path, ...copies].filter((p) => projects.includes(p.split('/')[0]!)).map((file) => ({ file, name: basename(file), sha256, app, format, flags })));
 const paths = Map.groupBy(candidates, ({ name }) => name);
@@ -105,6 +108,7 @@ for (const { file, name, sha256, app, format, flags } of candidates) {
   if (file === 'sheetjs-libreoffice/calc/external-ref/internal-ref-error-loaded-as-external.ods') ids.push('fdo#31741');
   // Do not assign a test just because another module also has an empty.docx.
   const links = byName.get(name)?.filter(([path]) => {
+    if (path.endsWith('.java')) return file.startsWith('openoffice/' + path.split('/source/')[0] + '/data/');
     // Python UI tests read from their own module's data directory. Do not
     // attribute their matching filenames to unrelated filter test inputs.
     const scope = path.endsWith('.py') ? path.split('/').slice(0, 3).join('/') : path.split('/')[0];
@@ -112,6 +116,10 @@ for (const { file, name, sha256, app, format, flags } of candidates) {
   }) ?? [];
   const siblings = paths.get(name)!.filter((other) => other.file.split('/')[1] === file.split('/')[1]);
   const link = siblings.length === 1 ? links[0] : links.find(([path]) => {
+    if (path.endsWith('.java')) {
+      const root = 'openoffice/' + path.split('/source/')[0] + '/data/';
+      return siblings.filter((other) => other.file.startsWith(root)).length === 1;
+    }
     const folder = 'libreoffice/' + (path.endsWith('.py') ? path.split('/').slice(0, 3).join('/') : path.slice(0, path.lastIndexOf('/'))) + '/';
     return file.startsWith(folder) && siblings.filter((other) => other.file.startsWith(folder)).length === 1;
   });

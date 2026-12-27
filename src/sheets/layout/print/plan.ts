@@ -80,10 +80,10 @@ function planOf(workbook: Workbook, index: number, isFitted: boolean, environmen
     const { left, right, top, bottom } = marginsAt(scale);
     return { width: Math.max(1, width - left - right), height: Math.max(1, height - top - bottom) };
   };
-  const edges = isExcels ? EDGES : 0;
+  const custom = isExcels ? environment.printEdges?.(page) : undefined, edges = isExcels ? EDGES : 0;
   const roomAt = (scale: number): Room => {
     const { width, height } = innerAt(scale);
-    return { width: width - heads.width * scale - edges, height: height - heads.height * scale - edges };
+    return { width: width - heads.width * scale - (custom?.width ?? edges), height: height - heads.height * scale - (custom?.height ?? edges) };
   };
   const breaks = { rows: page.rowBreaks ?? [], columns: page.columnBreaks ?? [] };
   const areas = ranges.map((range): Area => ({ rows: geometry.rows, columns: geometry.columns, range, titles, breaks, reach: (place) => { rows.reach(range.top, place); } }));
@@ -104,8 +104,10 @@ function planOf(workbook: Workbook, index: number, isFitted: boolean, environmen
   const again = { width: titles.columns ? lengthOf(geometry.columns, titles.columns) : 0, height: titles.rows ? lengthOf(geometry.rows, titles.rows) : 0 };
   const fittedInto = (scale: number): Room => {
     const { width, height } = roomAt(scale);
-    // Excel needs one more dot below the rows to choose a scale than to print at that same fixed scale.
-    return { width: width - again.width * scale, height: height - again.height * scale - DOT };
+    // A repeated title already includes the space for the line. On the default printer
+    // keep the extra dot below the rows that the scales saved by Excel imply.
+    const beside = custom && !titles.columns ? custom.extra : 0, below = custom ? (titles.rows ? 0 : custom.extra) : DOT;
+    return { width: width - again.width * scale - beside, height: height - again.height * scale - below };
   };
   return { areas: areas.map((area) => ({ ...area, titles: {} })), roomAt: fittedInto, laidOut };
 }

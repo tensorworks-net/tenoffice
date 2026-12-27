@@ -47,7 +47,8 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Fill: solid, gradients of all kinds with several colors and transparency (`draw:gradient`, `draw:opacity`, `loext:gradient-stop`), hatches, pictures (stretched, tiled, placed),
   patterns
 - [x] A pair of `loext:opacity-stop` entries at one offset keeps a sharp edge, including where the color also changes.
-  Six generated gradients retained all 30 sampled colors after an ODP save in Impress and conversion to PPTX in PowerPoint 2021.
+  Impress showed the same 30 sampled colors before and after TenOffice resaved six gradients in ODP.
+  PowerPoint 2021 matched all 30 samples in the corresponding PPTX files with and without the ODP round trip.
 - [~] Patterns of DrawingML that are not lines become pictures of 8 × 8 pixels. Reading them again gives a picture
 - [x] Lines: width, dashes, arrowheads, ends and joints, transparency; shadows, glow, soft edges
 - [x] Bullets and numbers (§16.30): both ways of placing them (`label-width-and-position`, `label-alignment`), characters, pictures, numbers with levels
@@ -176,6 +177,8 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
   PowerPoint click groups keep their start types separately from their effects. Effects on an empty line's text stay attached to that line.
   A referenced object with no data or preview retains its frame and animation target with a warning.
   Impress keeps these through a save when the frame has an empty text box.
+- [x] Embedded and linked objects carry the icon setting (`draw:ole-draw-aspect="4"`) into PPTX.
+  PowerPoint 2021 kept the setting and the worksheet bytes in six generated presentations with or without previews.
 - [~] `smil:keySplines` (in one document of the corpus), filters of times, effects that follow physics (`libo-physics-…`), and the old `presentation:animations` of
   OpenOffice 1 (in none): not played
 - [x] Films and sounds begin with their slide, as LibreOffice plays them (seen in the states of its players); `Loop`, `Mute` and `VolumeDB` both ways. Here those with an effect that

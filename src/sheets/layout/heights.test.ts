@@ -158,6 +158,28 @@ test('Excel AutoFit uses Arial screen widths and reserves two extra pixels for 1
   }
 });
 
+test('Arial AutoFit counts the minimum lines of each paragraph between manual breaks', () => {
+  const sample = 'a'.repeat(167), font = { font: { latin: 'Arial' }, size: 10 };
+  const at = (pixels: number) => {
+    const cells = { A1: { value: [sample, '', sample, '', sample, '', sample].join('\n'), format: { ...WRAP, font } } };
+    return heightsOf({ cells, columns: { A: { width: pixels / 7 } } }, 1)[0]!;
+  };
+  // Excel 2021 gives each of the four paragraphs one extra line at 1,214 pixels.
+  expect(at(1214)).toBe(11 * 12.75);
+  expect(at(1215)).toBe(7 * 12.75);
+});
+
+test('Arial AutoFit breaks a paragraph at spaces using the screen widths of whole words', () => {
+  const value = 'space Terms fees space Current Monday Example Current Note Terms Terms Note';
+  const cells = { A1: { value, format: { ...WRAP, font: { font: { latin: 'Arial' }, size: 10 } } } };
+  for (const [pixels, lines] of [[120, 5], [181, 4], [221, 3], [291, 2]] as const) {
+    expect(heightsOf({ cells, columns: { A: { width: pixels / 7 } } }, 1)).toEqual([lines * 12.75]);
+  }
+  const rows = { 1: { height: 3 * LINE }, 2: { height: 3 * LINE, custom: true }, 3: { height: 6 * LINE } };
+  expect(heightsOf({ cells: { ...cells, A2: cells.A1, A3: cells.A1 }, columns: { A: { width: 181 / 7 } }, rows }))
+    .toEqual([4 * LINE, 3 * LINE, 6 * LINE]);
+});
+
 test('AutoFit wraps Latin text in MS PGothic at Excel screen widths before printing', () => {
   const styles = { Normal: { format: { font: { font: { latin: 'ＭＳ Ｐゴシック' }, size: 11 } } } };
   for (const [size, value, pixels] of [

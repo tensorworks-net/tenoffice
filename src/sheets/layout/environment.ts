@@ -5,7 +5,7 @@ import { isRichText, plainText } from '../../core/text/text.ts';
 import type { CellAddress } from '../formula/calculation.ts';
 import type { Area, Matrix, Value } from '../formula/values.ts';
 import type { CellRange } from '../grid.ts';
-import type { CellValue, Scalar, Sheet, Workbook } from '../model.ts';
+import type { CellValue, PageSetup, Scalar, Sheet, Workbook } from '../model.ts';
 import { memoize } from './memo.ts';
 import type { Paper } from './sizes.ts';
 
@@ -16,6 +16,9 @@ export interface SheetEnvironment extends PageEnvironment, Pick<PaintEnvironment
   // A printer can substitute another paper but keep the page breaks. For each sheet id, the original
   // printable area in points (after margins and edges) and the scale used to choose the breaks.
   readonly paginateFor?: ReadonlyMap<string, { readonly width: number; readonly height: number; readonly scale: number }>;
+  // Room in points reserved inside the margins for the edges of the grid. When choosing a
+  // scale the printer also reserves `extra` in each direction without repeated titles.
+  readonly printEdges?: (page: PageSetup) => { readonly width: number; readonly height: number; readonly extra: number } | undefined;
   readonly pageCount?: number | string;    // what headers say for the number of pages: the one of an earlier run, or '?' for now. Absent: they are counted, which the first page waits for
   readonly emptyPages?: boolean;           // that come before others with something on them. Absent: Excel prints them, LibreOffice does not
 }

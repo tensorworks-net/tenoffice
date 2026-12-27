@@ -28,7 +28,7 @@ import { isTextEnough } from './enough.ts';
 import { asOlder, besideShape } from './newer.ts';
 import type { Palette } from './palette.ts';
 import { sized, writeObject, type ControlParts, type ObjectParts, type PictureParts } from './objects.ts';
-import { LONGEST_TEXT, richString, withNames } from './strings.ts';
+import { richString, withNames } from './strings.ts';
 import type { StyleTable } from './styles.ts';
 
 export interface DrawingTarget {
@@ -272,7 +272,7 @@ function writeText(
 ): void {
   const { body = {}, formula, style } = shape, text = textOf(shape)!;
   const base: CellFont = { ...styles.normal, ...(style?.font?.color && { color: style.font.color }) };
-  const { text: characters, runs = [] } = richString(withNames(text, theme), base, (font) => styles.font(font), LONGEST_TEXT);
+  const { text: characters, runs = [] } = richString(withNames(text, theme), base, (font) => styles.font(font));
   const first = text.blocks.find(isParagraph);
   const all = characters ? [...(runs[0]?.[0] === 0 ? [] : [[0, styles.font(base)] as const]), ...runs] : [];
   const { flags, turn } = writePlace(first?.props.align, body);
