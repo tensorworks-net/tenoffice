@@ -37,7 +37,8 @@ const server = createServer(({ url = '/' }, response) => {
   const script = scripts.get(url);
   if (script) response.setHeader('content-type', 'text/javascript').end(script);
   else if (url === '/office') response.setHeader('content-type', 'text/html').end(example);
-  else response.setHeader('content-type', 'text/html').end(`<!doctype html><meta charset=utf-8><body><script type=module src=${url}.js></script>`);
+  // An application may keep an interface in a frame that can neither submit forms, open windows nor ask. All of it has to work there.
+  else response.setHeader('content-type', 'text/html').setHeader('content-security-policy', 'sandbox allow-scripts allow-same-origin allow-downloads').end(`<!doctype html><meta charset=utf-8><body><script type=module src=${url}.js></script>`);
 }).listen(0, '127.0.0.1');
 await new Promise((done) => server.once('listening', done));
 

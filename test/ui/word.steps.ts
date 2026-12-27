@@ -1,5 +1,6 @@
 import type { Trying } from '../ui.browser.ts';
 import { asFiles } from './file.ts';
+import { arrows } from './menus.ts';
 
 export default async (trying: Trying): Promise<void> => {
   const { page, ask, check, act, press, settle } = trying;
@@ -119,6 +120,7 @@ export default async (trying: Trying): Promise<void> => {
   await check('a chart in the text, selected', true, 'ui.chart !== undefined');
   await press('Control+z');
 
+  await arrows(trying);
   await asFiles(trying, 'Document', [['PDF', 'pdf'], ['Word', 'docx'], ['OpenDocument', 'odt'], ['Rich text', 'rtf']]);
 
   // ---- toolbars as somebody wants them ----

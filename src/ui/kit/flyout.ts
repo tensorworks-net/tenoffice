@@ -1,7 +1,7 @@
 // What hangs from a button: a menu, a list, a palette. It is in the browser's top layer, so nothing cuts it off, and one shape with its
 // button. Those opened from within another stay with it. A press anywhere else closes all of them, and still does what it does there.
 import { clamp, h, newId, onPress, setAttribute, setStyle } from './dom.ts';
-import { beside, type Corner, GAP, hung } from './joined.ts';
+import { beside, type Corner, GAP, hung, type Way, wayOf } from './joined.ts';
 
 export interface FlyoutOptions {
   readonly anchor: HTMLElement | { readonly x: number; readonly y: number }; // or where the pointer is, for the menu of what is under it
@@ -174,15 +174,20 @@ function place(element: HTMLElement, anchor: FlyoutOptions['anchor'], side: bool
   setStyle(element, { 'max-height': undefined, 'min-width': undefined });
   const { width: wide, height } = element.getBoundingClientRect(), size = { width: Math.ceil(wide), height }; // in whole pixels, or a line is seen where two shapes meet
   if (!(anchor instanceof HTMLElement)) {
-    setStyle(element, { left: `${clamp(anchor.x, GAP, window.width - size.width - GAP)}px`, top: `${Math.max(GAP, Math.min(anchor.y, window.height - size.height - GAP))}px`, 'max-height': `${window.height - 2 * GAP}px` });
+    const left = clamp(anchor.x, GAP, window.width - size.width - GAP);
+    setAttribute(element, 'data-way', wayOf({ left, right: left + size.width }, window));
+    setStyle(element, { left: `${left}px`, top: `${Math.max(GAP, Math.min(anchor.y, window.height - size.height - GAP))}px`, 'max-height': `${window.height - 2 * GAP}px` });
     return () => {};
   }
   const around = anchor.closest<HTMLElement>(AROUND) ?? undefined, depth = around ? Number(around.dataset['depth'] ?? 0) + 1 : 0, from = anchor.getBoundingClientRect();
-  const { left, top, width, room, corners, curves: wanted, square, menuSquare } = side && around ? beside(from, around.getBoundingClientRect(), size, window) : hung(from, size, window);
+  const { left, top, width, room, corners, curves: wanted, square, menuSquare } = side && around ? beside(from, around.getBoundingClientRect(), size, window, around.dataset['way'] as Way | undefined) : hung(from, size, window);
   setStyle(element, { left: `${left}px`, top: `${top}px`, 'min-width': `${width}px`, 'max-height': `${room}px`, 'border-radius': CORNERS.map((corner) => `${corners[corner]}px`).join(' ') });
   if (scrollTop) element.scrollTop = scrollTop; // it was as high as all that is in it for a moment
   setAttribute(element, 'data-depth', String(depth));
-  setAttribute(element, 'data-at', !square.length ? undefined : side ? (left < from.left ? 'left' : 'right') : top < from.top ? 'top' : 'bottom');
+  const to = side && square.length ? (left < from.left ? 'left' : 'right') : undefined;
+  setAttribute(element, 'data-at', to ?? (!square.length ? undefined : top < from.top ? 'top' : 'bottom'));
+  setAttribute(element, 'data-way', wayOf({ left, right: left + width }, window, to));
+  setAttribute(anchor, 'data-way', to);
   setAttribute(anchor, 'data-joined', String(depth));
   squared(anchor, square);
   if (side) squared(around, menuSquare);
@@ -200,6 +205,7 @@ function place(element: HTMLElement, anchor: FlyoutOptions['anchor'], side: bool
   });
   return () => {
     setAttribute(anchor, 'data-joined', undefined);
+    setAttribute(anchor, 'data-way', undefined);
     squared(anchor);
     if (side) squared(around);
     curves.splice(0).forEach((curve) => { curve.remove(); });

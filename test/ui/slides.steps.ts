@@ -1,5 +1,6 @@
 import type { Trying } from '../ui.browser.ts';
 import { asFiles } from './file.ts';
+import { arrows } from './menus.ts';
 
 export default async (trying: Trying): Promise<void> => {
   const { page, ask, check, act, press, settle } = trying;
@@ -234,6 +235,7 @@ export default async (trying: Trying): Promise<void> => {
   await ask('app.open()');
   await check('or with the interface', false, `document.querySelector('.to-show') !== null`);
 
+  await arrows(trying);
   await asFiles(trying, 'Slideshow', [['PDF', 'pdf'], ['PowerPoint', 'pptx'], ['OpenDocument', 'odp'], ['This slide as a picture', 'png', 'picture']]);
 
   // ---- a phone, and nobody who may change it ----

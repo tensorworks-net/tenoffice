@@ -58,11 +58,18 @@ export function hung(from: Box, { width: wanted, height }: Size, window: Size): 
   };
 }
 
-// Beside a row, which is halfway down its side as far as the window lets it. Where there is room on neither side, as on a phone, it lies
-// over the menu and is a shape of its own.
-export function beside(row: Box, menu: Box, { width, height }: Size, window: Size): Joined {
-  const isRight = row.right + width + GAP <= window.width, room = window.height - 2 * GAP;
-  if (!isRight && row.left - width < GAP) {
+// To which side of a menu those of its rows open, which their arrows say before any is open. To the right, unless there may not be room
+// for one and there is more on the left. What is beside a menu itself goes on in the same direction, for the other is where that menu is.
+export type Way = 'left' | 'right';
+const WIDE = 320;                          // about the widest of them
+export const wayOf = ({ left, right }: Pick<Box, 'left' | 'right'>, window: Size, before?: Way): Way =>
+  before ?? (window.width - right - GAP >= Math.min(WIDE, left - GAP) ? 'right' : 'left');
+
+// Beside a row, on the side that its menu's arrows show if it fits there, and else on the other. The row is halfway down its side as far as the
+// window lets it. Where there is room on neither side, as on a phone, it lies over the menu and is a shape of its own.
+export function beside(row: Box, menu: Box, { width, height }: Size, window: Size, way: Way = wayOf(menu, window)): Joined {
+  const fits = { right: row.right + width + GAP <= window.width, left: row.left - width >= GAP }, isRight = fits[way] ? way === 'right' : fits.right, room = window.height - 2 * GAP;
+  if (!fits.right && !fits.left) {
     return {
       left: Math.max(GAP, window.width - width - GAP), top: clamp(row.top, GAP, Math.max(GAP, window.height - Math.min(height, room) - GAP)), width, room,
       corners: { 'top-left': ROUND, 'top-right': ROUND, 'bottom-right': ROUND, 'bottom-left': ROUND }, curves: [], square: [], menuSquare: [],
@@ -76,7 +83,7 @@ export function beside(row: Box, menu: Box, { width, height }: Size, window: Siz
   // Level with the menu's edge it is one edge. Past it, the menu's edge curves into its side as the row's does.
   const isLevel = (past: number): boolean => Math.abs(past) < 1;
   const own = (reach: number, past: number): number => (reach <= 1 || isLevel(past) ? 0 : past > 0 ? curveOf(past) : Math.min(ROUND, reach));
-  const [near, far]: readonly ['left' | 'right', 'left' | 'right'] = isRight ? ['left', 'right'] : ['right', 'left'];
+  const [near, far]: readonly [Way, Way] = isRight ? ['left', 'right'] : ['right', 'left'];
   const curve = (size: number, y: 'above' | 'below', at: number, ofMenu?: true): Curve => ({
     left: isRight ? row.right - size : row.left, top: y === 'above' ? at - size : at, size, around: `${y === 'above' ? 'top' : 'bottom'}-${near}`, ...(ofMenu && { ofMenu }),
   });

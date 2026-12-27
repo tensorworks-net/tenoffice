@@ -82,7 +82,9 @@ export class TextField {
       const i = starts.findLastIndex((start) => start <= offset), node = element.childNodes[i]!;
       return [node.firstChild ?? node, offset - starts[i]!];
     };
-    if (!isSame || now.from !== from || now.to !== to) page.getSelection()?.setBaseAndExtent(...at(from), ...at(to));
+    // The focus alone does not bring the selection here, and without it nothing that is typed arrives.
+    const selection = page.getSelection(), isHere = [selection?.anchorNode, selection?.focusNode].every((node) => node && element.contains(node));
+    if (!isSame || !isHere || now.from !== from || now.to !== to) selection?.setBaseAndExtent(...at(from), ...at(to));
     this.#reveal(...at(to));
   }
 

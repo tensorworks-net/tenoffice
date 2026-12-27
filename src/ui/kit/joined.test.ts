@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { beside, type Box, hung } from './joined.ts';
+import { beside, type Box, hung, wayOf } from './joined.ts';
 
 const WINDOW = { width: 1000, height: 800 }, box = (left: number, top: number, width: number, height: number): Box => ({ left, top, right: left + width, bottom: top + height });
 
@@ -47,6 +47,17 @@ test('past the end of the menu, whose edge then curves into it, or level with th
   expect(level.top + 60).toBe(300);
   expect(level.corners['bottom-right']).toBe(0);
   expect(level.menuSquare).toEqual(['bottom-left']);
+});
+
+test('all rows of a menu open to one side, whether what they open is wide or not', () => {
+  expect(wayOf(box(100, 0, 200, 0), WINDOW)).toBe('right');
+  expect(wayOf(box(560, 0, 200, 0), WINDOW)).toBe('left'); // where a narrow one would fit on the right, but not a wide one
+  expect(wayOf(box(10, 0, 200, 0), { width: 400, height: 800 })).toBe('right');
+  expect(wayOf(box(300, 0, 200, 0), WINDOW, 'left')).toBe('left'); // for on its right is the menu that it is beside
+  const menu = box(560, 100, 200, 400), row = box(566, 250, 188, 36);
+  expect(beside(row, menu, { width: 100, height: 100 }, WINDOW).left).toBe(466);
+  expect(beside(row, menu, { width: 100, height: 100 }, WINDOW, 'right').left).toBe(754);
+  expect(beside(box(106, 250, 188, 36), box(100, 100, 200, 400), { width: 180, height: 100 }, WINDOW, 'left').left).toBe(294); // it does not fit there
 });
 
 test('on a phone it lies over the menu, and is by itself', () => {

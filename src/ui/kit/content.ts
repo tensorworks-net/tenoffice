@@ -90,7 +90,8 @@ function rowElement<A>({ label, icon: path, note, off, on }: Item<A>, more?: Nod
 
 // A row with something of its own beside it, for which having the pointer over it will do.
 function opening<A>(desk: Desk<A>, item: Item<A>, content: () => Promise<Content | undefined>): HTMLElement {
-  const row = rowElement(item, item.note ? undefined : icon(right, 16)), { kit } = desk;
+  const arrow = icon(right, 16), row = rowElement(item, item.note ? undefined : arrow), { kit } = desk;
+  setAttribute(arrow, 'class', 'to-way');
   setAttribute(row, 'aria-haspopup', 'true');
   let wanted = 0;
   const open = async (byKeys: boolean, isOver = false): Promise<void> => {

@@ -35,7 +35,7 @@ export interface FormOptions<F extends Fields> {
   readonly more?: Node;
 }
 
-export function formOf<const F extends Fields>(kit: Kit, { fields, done = 'Apply', check, changed, more }: FormOptions<F>, finish: (values: Values<F>) => void): HTMLFormElement {
+export function formOf<const F extends Fields>(kit: Kit, { fields, done = 'Apply', check, changed, more }: FormOptions<F>, finish: (values: Values<F>) => void): HTMLElement {
   const readers: [string, () => unknown][] = [], unit = lengthUnit();
   const parts = Object.entries(fields).map(([name, field]) => {
     const [element, read] = fieldOf(kit, field, unit, () => { changed?.(values()); });
@@ -46,13 +46,20 @@ export function formOf<const F extends Fields>(kit: Kit, { fields, done = 'Apply
   const values = (): Values<F> => Object.fromEntries(readers.map(([name, read]) => [name, read()])) as Values<F>;
   const saying = h('div', { class: 'to-saying', role: 'alert' });
   saying.hidden = true;
-  const form = h('form', { class: 'to-form', novalidate: true }, ...parts, more, saying, h('div', { class: 'to-actions' }, h('button', { class: 'to-do to-primary', type: 'submit' }, done)));
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
+  // Not a form to the browser, which submits none in a frame that may not (`sandbox`), and does not even say so to us.
+  const button = h('button', { class: 'to-do to-primary', type: 'button' }, done);
+  const form = h('div', { class: 'to-form', role: 'form' }, ...parts, more, saying, h('div', { class: 'to-actions' }, button));
+  const enter = (): void => {
     const given = values(), wrong = form.querySelector('[aria-invalid=true]') ? 'One of the values cannot be used' : check?.(given);
     saying.hidden = wrong === undefined;
     if (wrong === undefined) finish(given);
     else saying.textContent = wrong;
+  };
+  button.addEventListener('click', enter);
+  form.addEventListener('keydown', (event) => { // Enter does it from any field of one line, but not while it ends a word of Chinese or Japanese
+    if (event.key !== 'Enter' || event.isComposing || event.defaultPrevented || !(event.target instanceof HTMLInputElement)) return;
+    event.preventDefault();
+    enter();
   });
   return form;
 }

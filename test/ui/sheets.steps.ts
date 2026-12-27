@@ -1,5 +1,6 @@
 import type { Trying } from '../ui.browser.ts';
 import { asFiles } from './file.ts';
+import { arrows } from './menus.ts';
 
 export default async (trying: Trying): Promise<void> => {
   const { page, ask, check, act, press, settle } = trying;
@@ -185,6 +186,14 @@ export default async (trying: Trying): Promise<void> => {
   await flyout.getByRole('menuitem', { name: 'Values', exact: true }).click();
   await check('only the value', [13400, null], `[app.value('E20'), app.formula('E20')]`);
 
+  await select('B2', 'B3');
+  await page.locator('.to-foot button').filter({ hasText: 'Sum' }).click();
+  await flyout.getByRole('menuitem', { name: /^Sum/ }).click();
+  await check('the sum is copied', 'Copied', `document.querySelector('.to-toast')?.textContent`);
+  await click('G20');
+  await press('Control+v');
+  await check('and pasted', 8710, `app.value('G20')`);
+
   // ---- charts, comments, rules ----
   await select('A1', 'B5');
   await button('Chart').click();
@@ -243,6 +252,7 @@ export default async (trying: Trying): Promise<void> => {
   await keyboard.type('5');
   await press('Enter');
   await check('until it is opened', 5, `app.value('B4')`);
+  await arrows(trying);
   await asFiles(trying, 'Spreadsheet', [['PDF', 'pdf'], ['Excel', 'xlsx'], ['OpenDocument', 'ods']]);
   await ask('app.open(undefined, { readOnly: true })');
   await click('B4');

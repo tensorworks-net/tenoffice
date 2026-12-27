@@ -67,6 +67,8 @@ export const STYLES = `
 .to-item > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .to-item > kbd { font: inherit; font-size: 12px; color: #ffffffb8; }
 .to-item > svg, .to-item > i { flex: none; width: 18px; }
+.to-flyout[data-way=left] .to-way, .to-item[data-way=left] > .to-way { transform: scaleX(-1); } /* the way it opens */
+.to-flyout .to-item[data-way=right] > .to-way { transform: none; }
 .to-plain > .to-item > i:first-child { display: none; }
 @media (hover: hover) { .to-item:hover { background: #ffffff1a; } }
 .to-item:focus-visible, .to-item[data-active] { background: #ffffff26; }
