@@ -14,6 +14,7 @@
 // that we have, reading stopped it for 110 ms at most in ten, and for 183 and 244 in two; on the page it takes 160 to 4,700
 // (`test/worker.browser.ts`). Laying out a document is better done on the page, where every click asks for it: `finishLater` of
 // word/layout does it in the pauses.
+export { keepFor, keptIn, type Followed, type Kept } from './kept.ts';
 import type { WriteOptions } from '../core/document/document.ts';
 import type { OpenOptions } from '../core/document/files.ts';
 import { DocumentError } from '../core/error.ts';

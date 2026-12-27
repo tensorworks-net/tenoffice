@@ -111,7 +111,8 @@ Its `fonts` may also be what `webFonts` gives, and then those that are needed ar
 gives the first page as PNG, JPEG, WebP or SVG, and with `drawings: [id]` a chart or some shapes.
 
 A large file takes seconds to open. `worker` does it beside the page: `serve()` in a worker of yours, and on the page
-`officeIn(worker)`, which has the same `read` and `write`.
+`officeIn(worker)`, which has the same `read` and `write`. With `keepFor` and `keptIn` the worker keeps the document that is edited on
+the page and hears of every change, so that saving it takes no time there, and nothing is lost if the page is closed first.
 
 ## What there is
 
@@ -134,7 +135,7 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/slides/input` | 192 | keys, pointer and clipboard on a slide. `/slides/input/overview` lists the slides |
 | `/slides/show` | 127 | plays a presentation, with transitions and animations |
 | `/ui/word` | 233 | a document with toolbars around it, to write in. The pages are seen with that, and 120 KB more come for what edits them |
-| `/worker` | 1 | opens and saves in a worker |
+| `/worker` | 7 | opens and saves in a worker, or keeps there what is edited on the page |
 | `/collab` | 44 | a room for a document on your server, and the link to it in every page |
 | `/core/paint` | 21 | draws pages on a canvas or as SVG |
 | `/core/paint/pdf` | 55 | writes them as PDF |
