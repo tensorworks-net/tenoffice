@@ -1,6 +1,6 @@
 // Opens an interface in a browser, does what a file says and takes pictures, to see how it is.
 //
-//   ./dev light node tools/ui/look.ts word tmp-look.ts --out out/look [--browser firefox] [--width 1280] [--height 800] [--dark]
+//   ./dev light node tools/ui/look.ts word tmp-look.ts --out out/look [--browser firefox] [--width 1280] [--height 800] [--density 2] [--dark]
 //
 // The file exports `default async ({ page, shot, app }) => { … }`.
 import { mkdir } from 'node:fs/promises';
@@ -19,8 +19,8 @@ export interface Looking {
   readonly app: <T>(code: string) => Promise<T>; // code that has `app`
 }
 
-const { values: { browser: name, out, width, height, dark, touch }, positionals: [kind = 'word', steps] } = parseArgs({
-  allowPositionals: true, options: { browser: { type: 'string', default: 'chromium' }, out: { type: 'string', default: 'out/look' }, width: { type: 'string', default: '1280' }, height: { type: 'string', default: '800' }, dark: { type: 'boolean', default: false }, touch: { type: 'boolean', default: false } },
+const { values: { browser: name, out, width, height, dark, touch, density }, positionals: [kind = 'word', steps] } = parseArgs({
+  allowPositionals: true, options: { browser: { type: 'string', default: 'chromium' }, out: { type: 'string', default: 'out/look' }, width: { type: 'string', default: '1280' }, height: { type: 'string', default: '800' }, dark: { type: 'boolean', default: false }, touch: { type: 'boolean', default: false }, density: { type: 'string', default: '1' } },
 });
 if (!isBrowser(name)) throw new Error(`There is no browser ${name}`);
 const { outputFiles } = await build({
@@ -36,7 +36,7 @@ await new Promise((done) => server.once('listening', done));
 await mkdir(out, { recursive: true });
 const browser = await openBrowser(name);
 try {
-  const context = await browser.newContext({ viewport: { width: Number(width), height: Number(height) }, colorScheme: dark ? 'dark' : 'light', hasTouch: touch, ...(name === 'chromium' && { permissions: ['clipboard-read', 'clipboard-write'] }) }), page = await context.newPage();
+  const context = await browser.newContext({ viewport: { width: Number(width), height: Number(height) }, deviceScaleFactor: Number(density), colorScheme: dark ? 'dark' : 'light', hasTouch: touch, ...(name === 'chromium' && { permissions: ['clipboard-read', 'clipboard-write'] }) }), page = await context.newPage();
   page.setDefaultTimeout(8000);
   page.on('pageerror', (error) => { console.log('ERROR in the page:', error.stack ?? error.message); });
   page.on('console', (message) => { if (['error', 'warning'].includes(message.type())) console.log('console:', message.text()); });

@@ -1,6 +1,7 @@
 // What hangs from a button: a menu, a list, a palette. It is in the browser's top layer, so nothing cuts it off, and one shape with its
 // button. Those opened from within another stay with it. A press anywhere else closes all of them, and still does what it does there.
 import { clamp, h, newId, onPress, setAttribute, setStyle } from './dom.ts';
+import { beside, type Corner, GAP, hung } from './joined.ts';
 
 export interface FlyoutOptions {
   readonly anchor: HTMLElement | { readonly x: number; readonly y: number }; // or where the pointer is, for the menu of what is under it
@@ -9,6 +10,7 @@ export interface FlyoutOptions {
   readonly role?: 'menu' | 'listbox' | 'dialog';
   readonly width?: number;
   readonly side?: boolean;                 // beside a row of a menu
+  readonly isOver?: boolean;               // only because the pointer is over it: not where it would cover that row, and take the press meant for it
   readonly byKeys?: boolean;               // opened with the keyboard: its first item has the focus
   readonly keepsFocus?: boolean;           // the focus stays in the field that it belongs to
   readonly closed?: () => void;
@@ -20,7 +22,6 @@ export interface Flyout {
   place(): void;
 }
 
-const GAP = 8;
 const ITEMS = ':is(button, input, select, textarea, [tabindex="0"]):not([disabled], [hidden])';
 
 export class Kit {
@@ -40,16 +41,18 @@ export class Kit {
   focus(): void { this.#focus(); }
   get isOpen(): boolean { return this.#open.length > 0; }
 
-  open({ anchor, content, label, role = 'dialog', width, side, byKeys, keepsFocus, closed }: FlyoutOptions): Flyout {
+  open({ anchor, content, label, role = 'dialog', width, side, isOver, byKeys, keepsFocus, closed }: FlyoutOptions): Flyout {
     const isElement = anchor instanceof HTMLElement, inside = isElement ? this.#open.findIndex(({ element }) => element.contains(anchor)) : -1;
     this.#closeFrom(inside + 1);
     this.untip();
-    const element = h('div', { class: 'to-flyout', id: newId(), role, 'aria-label': label, tabindex: '-1', popover: 'manual', 'data-side': side, 'data-free': !isElement });
+    const element = h('div', { class: 'to-flyout', id: newId(), role, 'aria-label': label, tabindex: '-1', popover: 'manual' });
     if (width) setStyle(element, { width: `${width}px` });
     element.append(content);
     element.addEventListener('keydown', (event) => { keys(event, element, side ? () => { flyout.close(); if (isElement) anchor.focus(); } : undefined); });
     this.root.append(element);
     element.showPopover?.();
+    const curves: HTMLElement[] = [];
+    let part = (): void => {};
     const flyout: Flyout = {
       element, anchor,
       close: (refocus = false) => {
@@ -58,16 +61,20 @@ export class Kit {
         this.#closeFrom(at);
         if (refocus) this.focus();
       },
-      place: () => { place(element, anchor, side); },
+      place: () => { part = place(element, anchor, side ?? false, curves); },
     };
+    element.addEventListener('scroll', () => { for (const inner of this.#open) if (inner !== flyout && inner.anchor instanceof HTMLElement && element.contains(inner.anchor)) inner.place(); }, { passive: true });
     if (isElement) {
       setAttribute(anchor, 'aria-expanded', 'true');
       setAttribute(anchor, 'aria-controls', element.id);
     }
-    this.#closed.set(flyout, closed);
+    this.#closed.set(flyout, () => { watch.disconnect(); part(); closed?.(); });
     this.#open.push(flyout);
     flyout.place();
+    const watch = new ResizeObserver(() => { flyout.place(); }); // a list that gets shorter as somebody writes
+    watch.observe(element);
     this.#listen();
+    if (isOver && !element.dataset['at']) { flyout.close(); return flyout; }
     if (!keepsFocus) (byKeys ? element.querySelector<HTMLElement>(`[aria-checked=true], [aria-selected=true]`) ?? element.querySelector<HTMLElement>(ITEMS) ?? element : element.querySelector<HTMLElement>('[data-first]') ?? element).focus({ preventScroll: true });
     return flyout;
   }
@@ -156,30 +163,47 @@ export class Kit {
   }
 }
 
-// Under its button from the same edge on, or from the other one where there is more room, and above it where there is none below.
-function place(element: HTMLElement, anchor: FlyoutOptions['anchor'], side = false): void {
-  const { innerWidth, innerHeight } = window;
-  setStyle(element, { 'max-height': undefined });
-  const { width, height } = element.getBoundingClientRect();
+const CORNERS = ['top-left', 'top-right', 'bottom-right', 'bottom-left'] as const;
+// What a menu may be opened from within, on whose color it is seen: it is a shade lighter there.
+const AROUND = '.to-flyout, .to-dialog, .to-float';
+const squared = (element: Element | undefined, corners: readonly Corner[] = []): void => { if (element) setAttribute(element, 'data-square', corners.join(' ') || undefined); };
+
+// Puts it where it belongs, as one shape with what it hangs from (`joined.ts`). What is done to that is undone by what this gives.
+function place(element: HTMLElement, anchor: FlyoutOptions['anchor'], side: boolean, curves: HTMLElement[]): () => void {
+  const window = { width: innerWidth, height: innerHeight }, { scrollTop } = element;
+  setStyle(element, { 'max-height': undefined, 'min-width': undefined });
+  const { width: wide, height } = element.getBoundingClientRect(), size = { width: Math.ceil(wide), height }; // in whole pixels, or a line is seen where two shapes meet
   if (!(anchor instanceof HTMLElement)) {
-    setStyle(element, { left: `${clamp(anchor.x, GAP, innerWidth - width - GAP)}px`, top: `${Math.max(GAP, Math.min(anchor.y, innerHeight - height - GAP))}px`, 'max-height': `${innerHeight - 2 * GAP}px` });
-    return;
+    setStyle(element, { left: `${clamp(anchor.x, GAP, window.width - size.width - GAP)}px`, top: `${Math.max(GAP, Math.min(anchor.y, window.height - size.height - GAP))}px`, 'max-height': `${window.height - 2 * GAP}px` });
+    return () => {};
   }
-  const at = anchor.getBoundingClientRect();
-  if (side) {
-    const isRight = at.right + width + GAP <= innerWidth || at.left - width < GAP;
-    setStyle(element, {
-      left: `${isRight ? Math.min(at.right, innerWidth - width - GAP) : at.left - width}px`, top: `${clamp(at.top - 6, GAP, Math.max(GAP, innerHeight - Math.min(height, innerHeight - 2 * GAP) - GAP))}px`, 'max-height': `${innerHeight - 2 * GAP}px`,
+  const around = anchor.closest<HTMLElement>(AROUND) ?? undefined, depth = around ? Number(around.dataset['depth'] ?? 0) + 1 : 0, from = anchor.getBoundingClientRect();
+  const { left, top, width, room, corners, curves: wanted, square, menuSquare } = side && around ? beside(from, around.getBoundingClientRect(), size, window) : hung(from, size, window);
+  setStyle(element, { left: `${left}px`, top: `${top}px`, 'min-width': `${width}px`, 'max-height': `${room}px`, 'border-radius': CORNERS.map((corner) => `${corners[corner]}px`).join(' ') });
+  if (scrollTop) element.scrollTop = scrollTop; // it was as high as all that is in it for a moment
+  setAttribute(element, 'data-depth', String(depth));
+  setAttribute(element, 'data-at', !square.length ? undefined : side ? (left < from.left ? 'left' : 'right') : top < from.top ? 'top' : 'bottom');
+  setAttribute(anchor, 'data-joined', String(depth));
+  squared(anchor, square);
+  if (side) squared(around, menuSquare);
+  while (curves.length < wanted.length) curves.push(h('i', { class: 'to-curve', popover: 'manual', 'aria-hidden': 'true' }));
+  curves.splice(wanted.length).forEach((curve) => { curve.remove(); });
+  wanted.forEach(({ left, top, size, around, ofMenu }, i) => {
+    const curve = curves[i]!;
+    // It goes a pixel further on, over what has its color, for the same reason.
+    const across = ofMenu ? 0 : 1;
+    setStyle(curve, {
+      left: `${left - (around.endsWith('right') ? across : 0)}px`, top: `${top - (around.startsWith('bottom') ? 1 : 0)}px`, width: `${size + across}px`, height: `${size + 1}px`, '--size': `${size}px`, '--around': around.replace('-', ' '),
     });
-    return;
-  }
-  const isUp = at.bottom + Math.min(height, 200) > innerHeight && at.top > innerHeight - at.bottom, fits = at.left + width + GAP <= innerWidth;
-  const left = fits ? at.left : Math.max(GAP, Math.min(at.right - width, innerWidth - width - GAP));
-  const room = (isUp ? at.top : innerHeight - at.bottom) - GAP;
-  setStyle(element, { left: `${left}px`, top: `${isUp ? at.top - Math.min(height, room) : at.bottom}px`, 'max-height': `${room}px` });
-  const reach = left < at.left - 1 ? (left + width > at.right + 1 ? 'both' : 'left') : 'right';
-  setAttribute(element, 'data-reach', reach);
-  setAttribute(element, 'data-up', isUp);
+    setAttribute(curve, 'data-depth', String(ofMenu ? depth - 1 : depth));
+    if (!curve.isConnected) { element.after(curve); curve.showPopover?.(); }
+  });
+  return () => {
+    setAttribute(anchor, 'data-joined', undefined);
+    squared(anchor);
+    if (side) squared(around);
+    curves.splice(0).forEach((curve) => { curve.remove(); });
+  };
 }
 
 // Arrows go from one to the next, in a palette also up and down; letters to what begins with them.

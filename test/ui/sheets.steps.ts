@@ -141,6 +141,28 @@ export default async (trying: Trying): Promise<void> => {
   await press('Control+z');
   await check('and gone again', 'February', `app.value('A3')`);
 
+  // ---- a menu and its button are one shape ----
+  const radii = (of: string, ...corners: string[]): string => `[${corners.map((corner) => `getComputedStyle(document.querySelector('${of}')).border${corner}Radius`).join()}]`, row = flyout.getByRole('menuitem', { name: 'Rows and columns' });
+  await button('More').click();
+  await check('a button is square where its menu hangs from it', ['0px', '0px', '7px'], radii('[data-joined="0"]', 'BottomLeft', 'BottomRight', 'TopLeft'));
+  await check('the menu too, and round elsewhere', ['0px', '8px', '8px'], radii('.to-flyout', 'TopRight', 'TopLeft', 'BottomLeft'));
+  await check('and the corner between them curves in', ['top left'], `[...document.querySelectorAll('.to-curve')].map((curve) => curve.style.getPropertyValue('--around'))`);
+  await row.hover();
+  await check('a row is square where a menu goes on from it', ['0px', '0px', '4px'], radii('[data-joined="1"]', 'TopLeft', 'BottomLeft', 'TopRight'));
+  await press('Escape');
+  await press('Escape');
+  await check('and is what it was once that is closed', [0, 0], `['.to-curve', '[data-square]'].map((of) => document.querySelectorAll(of).length)`);
+  await page.setViewportSize({ width: 330, height: 780 });
+  await button('More').click();
+  await row.hover();
+  await page.waitForTimeout(100);
+  await check('in a narrow window nothing opens over what the pointer is on', 1, `document.querySelectorAll('.to-flyout').length`);
+  await row.click();
+  await check('until that is pressed', 2, `document.querySelectorAll('.to-flyout').length`);
+  await press('Escape');
+  await press('Escape');
+  await page.setViewportSize({ width: 1280, height: 800 });
+
   // ---- scrolling ----
   await page.mouse.move(400, 400);
   await mouse.wheel(0, 600);

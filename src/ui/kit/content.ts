@@ -93,12 +93,12 @@ function opening<A>(desk: Desk<A>, item: Item<A>, content: () => Promise<Content
   const row = rowElement(item, item.note ? undefined : icon(right, 16)), { kit } = desk;
   setAttribute(row, 'aria-haspopup', 'true');
   let wanted = 0;
-  const open = async (byKeys: boolean): Promise<void> => {
+  const open = async (byKeys: boolean, isOver = false): Promise<void> => {
     if (kit.isOpenAt(row)) return;
     const now = ++wanted, made = await content();
-    if (made && now === wanted && row.isConnected) kit.open({ anchor: row, content: made.node, role: made.role, label: item.label, side: true, byKeys, ...(made.width && { width: made.width }) });
+    if (made && now === wanted && row.isConnected) kit.open({ anchor: row, content: made.node, role: made.role, label: item.label, side: true, isOver, byKeys, ...(made.width && { width: made.width }) });
   };
-  row.addEventListener('pointerenter', ({ pointerType }) => { if (pointerType === 'mouse' && !item.off) void open(false); });
+  row.addEventListener('pointerenter', ({ pointerType }) => { if (pointerType === 'mouse' && !item.off) void open(false, true); });
   row.addEventListener('pointerleave', () => { wanted++; });
   onPress(row, ({ type, detail }) => { void open(type === 'click' && !detail); }, 'touch'); // what a finger has opened would be under it, and take the rest of its press
   return row;
