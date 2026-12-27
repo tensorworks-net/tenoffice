@@ -3,7 +3,7 @@ import type { ColorMap, ThemeSlot } from '../../core/drawing/theme.ts';
 import type { ThemeColorName } from '../../core/color.ts';
 import { fromTwips } from '../../core/units.ts';
 import { escapeCharacters, unescapeCharacters } from '../../core/package/xstring.ts';
-import { elements, isElement, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
+import { child, elements, isElement, serialize, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { NoteProps, Settings, WordDocument } from '../model.ts';
 import { flag, ignored, isOn, property, readProps, single, value, words, writeChildren, writeFlag, type Codec, type Codecs } from './codec.ts';
 import { keepRaw, restoreRaw, type ReadContext, type WriteContext } from './context.ts';
@@ -171,6 +171,17 @@ export function readSettings(root: XmlElement | undefined, context: ReadContext)
 
 const SILENT = new Set(['<w:defaultTabStop w:val="720"/>', '<w:compat/>']);
 
+// Word supplies the two required choices when a document only names
+// a mail-merge query (tdf#67207). Preserve any explicit choices and links.
+function mergeSettings(node: XmlNode): XmlNode {
+  if (!isElement(node) || node.name !== 'w:mailMerge' || !child(node, 'w:query')) return node;
+  const main = child(node, 'w:mainDocumentType'), data = child(node, 'w:dataType');
+  if (main && data) return node;
+  const link = child(node, 'w:linkToQuery');
+  return xml(node.name, node.attributes, main ?? xml('w:mainDocumentType', { 'w:val': 'formLetters' }), link,
+    data ?? xml('w:dataType', { 'w:val': 'textFile' }), node.children.filter((item) => item !== main && item !== link && item !== data));
+}
+
 // `separators`: the ids of the notes that are the lines above notes. Settings that say nothing are not written, as in most
 // files that have none: LibreOffice adds up the space between paragraphs if there are no settings.
 export function writeSettings({ settings }: WordDocument, separators: Readonly<Record<'footnote' | 'endnote', readonly number[]>>, context: WriteContext): XmlElement | undefined {
@@ -178,7 +189,7 @@ export function writeSettings({ settings }: WordDocument, separators: Readonly<R
     const props = settings[`${type}s`];
     return props || separators[type].length ? writeNoteProps(props ?? {}, `w:${type}Pr`, ...separators[type].map((id) => xml(`w:${type}`, { 'w:id': id }))) : undefined;
   });
-  const children = writeChildren(settings, SETTINGS, context, notes);
+  const children = writeChildren(settings, SETTINGS, context, notes).map(mergeSettings);
   return children.every((element) => SILENT.has(serialize(element))) ? undefined : xml('w:settings', null, children);
 }
 

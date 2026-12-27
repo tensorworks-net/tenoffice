@@ -13,6 +13,7 @@ import type { ParagraphProps } from '../../core/text/properties.ts';
 import type { WordDocument } from '../model.ts';
 import { styleSheet } from '../resolve/styles.ts';
 import { Stores } from './bindings.ts';
+import { controlNumbers } from './control-ids.ts';
 import { NONE } from './flow.ts';
 import { isFixedPart } from './parts.ts';
 import { spacesBelow, StyleSpaces, type Spaces, type SpacesBelow } from './spacing.ts';
@@ -36,6 +37,7 @@ export interface ReadContext extends DrawingReader {
 export interface WriteContext extends DrawingWriter {
   readonly rgb: (color: Color) => string;  // 'RRGGBB', whatever the color is made of
   readonly nextId: () => number;           // for markers and tracked changes
+  readonly controlNumber: (id: string) => number;
   readonly stories: Map<string, string>;   // the ids of headers and footers in use, and the parts they go to
   readonly listNumber: (id: string) => number; // the w:numId of a list
   readonly isRtl: (props: ParagraphProps) => boolean;
@@ -98,6 +100,7 @@ export function writeContext(file: Package, source: string, document: WordDocume
     place: (part) => keptAt(part) ?? (part === source || part === MAIN_TARGET ? source : media.place(part)),
     rgb: (color) => toHex(resolveColor(color, colors)),
     nextId: () => ++id,
+    controlNumber: controlNumbers(document),
     stories: new Map(),
     flows: new ShapeNumbers([]),           // in small numbers: Word does not open a document with another id
     listNumber: (list) => lists.get(list) ?? integer(list) ?? 0, // even if there is no such list

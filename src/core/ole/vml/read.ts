@@ -54,7 +54,13 @@ export class VmlReader {
     for (const element of elements(parent)) {
       if (element.name === 'v:shapetype') this.#types.set(attribute(element, 'id') ?? '', element);
       if (!SHAPES.has(element.name)) continue;
-      const one = this.#readTop(element), object = objects.find((each) => attribute(each, 'ShapeID') === attribute(element, 'id')) ?? (objects.length === 1 ? objects[0] : undefined);
+      // A lone object often describes a picture without a matching ID. It must not replace
+      // an unrelated group, which can have text and pictures of its own (fdo61343.docx).
+      const one = this.#readTop(element), id = attribute(element, 'id'), spid = attribute(element, 'o:spid');
+      const object = objects.find((each) => {
+        const target = attribute(each, 'ShapeID');
+        return target && (target === id || target === spid);
+      }) ?? (objects.length === 1 && one.drawing.type !== 'group' ? objects[0] : undefined);
       found.push(object ? { ...one, drawing: this.#toObject(one.drawing, object) } : one);
     }
     return found;

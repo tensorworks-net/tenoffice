@@ -20,6 +20,7 @@ import type { RichText } from '../../core/text/text.ts';
 import type { Background, Presentation } from '../model.ts';
 import { backgroundOf, resolveDrawing, stylesOf, type Sheet } from '../resolve/index.ts';
 import { isEdge } from './arrangements.ts';
+import { writePageField } from './fields.ts';
 import { isBlank } from './texts.ts';
 import type { NamedStyle, TextWriter } from './write-texts.ts';
 
@@ -92,6 +93,7 @@ export class PageWriter {
     this.target = {
       out, book, theme, idOf: (id) => ids?.get(id), drawing: (id) => this.#drawings.get(id),
       anchorOf: (id) => nameOf(id).replaceAll('%', '%25'), // Only links interpret percent escapes in a page name.
+      field: (field) => writePageField(field, sheet),
       tableStyle: (id) => entryOf(presentation.tableStyles, id), templateOf: (table) => this.#templateOf(table), text: (text, target, owner) => this.#text(text, target, owner),
       lineHeight: (drawing, cell) => this.#lineHeight(drawing, cell), textSize: (shape) => cascadeCharacter(this.#stylesOf(shape, {}), 0).size, ...(diagram && { diagram }), ...(playedAs && { playedAs }),
     };

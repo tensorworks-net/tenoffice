@@ -52,7 +52,7 @@ export class LinkTable {
 
   // A formula of a sheet, or undefined if this format has no way to say it.
   formula(text: string, sheet: number, options: WriteFormulaOptions): Tokens | undefined {
-    return this.#registry.formula(fileFormula(text), sheet, options);
+    return this.#registry.formula(fileFormula(text, { binary: true }), sheet, options);
   }
 
   write(records: RecordWriter): void {

@@ -17,7 +17,7 @@ import { editedTable } from './edited-table.ts';
 import { quoteOf } from './facts.ts';
 import type { SourceOptions } from './formatter.ts';
 import { allLines, linesOn, linesTo, placeAfter, type Place } from './guess.ts';
-import { firstPage, layPage } from './pages.ts';
+import { firstNumber, firstPage, layPage } from './pages.ts';
 import type { Sections } from './sections.ts';
 import { Source } from './source.ts';
 import { firstStretch, layStretch, type Pageless } from './stretch.ts';
@@ -115,7 +115,7 @@ export class WordLayout {
     const { list, starts } = this.context.source.sections, before = this.pageOf(at);
     let first = sectionAt(this.context.source.sections, at.block);
     while (first > 0 && list[first]!.props.pageNumbers?.start === undefined) first--;
-    const number = (list[first]!.props.pageNumbers?.start ?? 1) + before - this.pageOf({ block: starts[first]! });
+    const number = firstNumber(list[first]!.props) + before - this.pageOf({ block: starts[first]! });
     return new WordLayout(this.context, { totals: this.#totals, from: { at, before, number } });
   }
 

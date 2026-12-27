@@ -19,6 +19,12 @@ const PARTS = /(?<space>\s+)|(?<text>"(?:[^"]|"")*")|\[(?<place>(?:'[^']*'|[^\]'
 const PARAMETER = /^_xlpm\./i;            // what LET and LAMBDA name, as Excel and LibreOffice mark it in files
 const OPTIONAL = /^_xlop\./i;             // a LAMBDA argument that can be omitted, shown as [x]
 
+// Calc permits a completely empty argument list here. Excel requires at least
+// one argument, so supply the value that gives Calc's result (tdf#170565).
+const EMPTY_CALL: Readonly<Record<string, string>> = {
+  SUM: '0', MIN: '#VALUE!', MAX: '#VALUE!', AVERAGE: '#DIV/0!', COUNT: '""', PRODUCT: '0',
+};
+
 // The functions that have another name in the standard, or come from an add-in of long ago.
 const NAMES: Readonly<Record<string, string>> = {
   'COM.MICROSOFT.CEILING': 'CEILING', CEILING: 'CEILING.MATH', 'COM.MICROSOFT.FLOOR': 'FLOOR', FLOOR: 'FLOOR.MATH', 'LEGACY.CHIDIST': 'CHIDIST', 'LEGACY.CHIINV': 'CHIINV',
@@ -68,9 +74,14 @@ export function parseOpenFormula(source: string): Node {
 }
 
 // The formula in Excel's grammar. What cannot be read is given back as it is.
-export function fromOpenFormula(source: string): string {
+export function fromOpenFormula(source: string, nameOf?: (name: string) => string): string {
   if (/^msoxl:/i.test(source)) return source.replace(/^msoxl:=?/i, '');
-  return withArguments(withOperators(tokenizeOpenFormula(source))).map((token) => token.text).join('');
+  return withArguments(withOperators(tokenizeOpenFormula(source))).map(({ type, text }, i, tokens) => {
+    // A bare name can look like a cell address. Preserve the distinction from
+    // a bracketed cell or a range (Calc also accepts NUM1:NUM2 without brackets).
+    if (type !== 'name' || !nameOf || tokens[i - 1]?.text === ':' || tokens[i + 1]?.text === ':') return text;
+    return nameOf(text);
+  }).join('');
 }
 
 // Some old functions have other arguments in the standard. Those that are not the usual ones make them Excel's newer functions.
@@ -152,7 +163,15 @@ function tokenizeOpenFormula(source: string): Token[] {
     } else if (part.operator !== undefined) add('operator', part.operator, at);
     else if (part.bracket !== undefined) {
       if (part.bracket === '(') lambda?.push(tokens.at(-1)?.type === 'function' && tokens.at(-1)?.text.toUpperCase() === 'LAMBDA');
-      else if (part.bracket === ')') lambda?.pop();
+      else if (part.bracket === ')') {
+        lambda?.pop();
+        const open = tokens.length - (tokens.at(-1)?.type === 'space' ? 2 : 1);
+        const call = tokens[open - 1];
+        if (tokens[open]?.type === '(' && call?.type === 'function') {
+          const value = entryOf(EMPTY_CALL, call.text.toUpperCase());
+          if (value) add(value === '0' ? 'number' : value === '""' ? 'text' : 'error', value, at);
+        }
+      }
       braces += part.bracket === '{' ? 1 : part.bracket === '}' ? -1 : 0;
       add(part.bracket as TokenType, part.bracket, at);
     } else if (part.separator === ';') add(',', ',', at);

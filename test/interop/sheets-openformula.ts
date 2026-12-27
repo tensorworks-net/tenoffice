@@ -1,0 +1,81 @@
+// Generated equivalents of these Calc files were exported to XLSX and opened
+// in Excel 2021. Recalculate from the actual inputs on every pass.
+import assert from 'node:assert/strict';
+import type { Workbook } from '../../src/sheets/model.ts';
+import { recalculate } from './calc.ts';
+import type { Example } from './example.ts';
+
+const folder = 'libreoffice/sc/qa/unit/data/ods/';
+const qa = 'https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/';
+const source = qa + 'unit/';
+
+export const sheetOpenFormula: readonly Example<Workbook>[] = [
+  {
+    file: 'libreoffice/sc/qa/uitest/data/tdf139974.ods', issue: 'tdf#139974',
+    source: qa + 'uitest/calc_tests3/tdf139974_more_16367_chars_in_cell_edit_mode.py#L19-L47', office: true,
+    title: 'A formula beyond 16,367 characters keeps every term through editing and XLSX conversion',
+    async check(book) {
+      const sheet = book.sheets[0]!, original = sheet.grid.cell(0, 0)?.formula;
+      assert.equal(original, Array(1564).fill('1234567890').join('+'));
+      // Make the copied formula one character longer, with a leading unary plus.
+      const grid = sheet.grid.edited({ cells: [[1, 0, { formula: '+' + original }]] });
+      const calc = await recalculate({ ...book, sheets: [{ ...sheet, grid }, ...book.sheets.slice(1)] });
+      for (const row of [0, 1]) {
+        assert.equal(calc.value(0, row, 0), 1930864179960);
+        assert.equal(calc.value(0, row, 1), 17204 + row);
+      }
+    },
+  },
+  {
+    file: folder + 'tdf170565_empty_functions.ods', issue: 'tdf#170565',
+    source: source + 'subsequent_export_test5.cxx#L1489', office: true,
+    title: 'Empty aggregate calls keep their results in Excel and omitted arguments still count',
+    async check(book) {
+      const calc = await recalculate(book);
+      const rows = [0, 1, 2, 3, 4, 5];
+      assert.deepEqual(rows.map((row) => book.sheets[0]!.grid.cell(row, 0)?.formula), [
+        'SUM(0)', 'MIN(#VALUE!)', 'MAX(#VALUE!)', 'AVERAGE(#DIV/0!)', 'COUNT("")', 'PRODUCT(0)',
+      ]);
+      assert.deepEqual(rows.map((row) => calc.value(0, row, 0)), [
+        0, { error: '#VALUE!' }, { error: '#VALUE!' }, { error: '#DIV/0!' }, 0, 0,
+      ]);
+      assert.equal(book.sheets[0]!.grid.cell(4, 1)?.formula, 'COUNT(,)');
+      assert.equal(calc.value(0, 4, 1), 2);
+      assert.deepEqual([0, 1, 2].map((row) => calc.value(0, row, 3)), [200, -100, 200]);
+    },
+  },
+  {
+    file: folder + 'tdf170292.ods', issue: 'tdf#170292',
+    source: source + 'subsequent_export_test3.cxx#L2093', office: true,
+    title: 'OFFSET refers to the renamed array constant instead of the grid address CAT1',
+    check(book) {
+      assert.equal(book.names.find(({ name }) => name === '_cat1')?.formula, '{1,2,3}');
+      assert.equal(book.names.find(({ name }) => name === '_cat2')?.formula, 'OFFSET(_cat1,0,2,,)');
+    },
+  },
+  {
+    file: folder + 'tdf151046.ods', issue: 'tdf#151046',
+    source: source + 'subsequent_filters_test4.cxx#L1099', office: true,
+    title: 'Excel resolves the original name MIN1 but INDIRECT with that text reads the blank cell',
+    async check(book) {
+      const calc = await recalculate(book);
+      assert.equal(book.sheets[0]!.grid.cell(1, 0)?.formula, '_MIN1');
+      assert.equal(book.sheets[0]!.grid.cell(2, 0)?.formula, 'INDIRECT("MIN1")');
+      // Calc gives 1 in A3 as well. Excel reads the text as the original address.
+      assert.deepEqual([0, 1, 2].map((row) => calc.value(0, row, 0)), [1, 1, 0]);
+    },
+  },
+  {
+    file: folder + 'named-range-conflict.ods', issue: 'Calc jumbo sheets',
+    source: source + 'jumbosheets-test.cxx#L201', office: true,
+    title: 'Workbook and local names coexist with the actual cell range NUM1 to NUM2',
+    async check(book) {
+      const calc = await recalculate(book);
+      const { grid } = book.sheets[0]!;
+      assert.equal(grid.cell(0, 0)?.formula, '_num1');
+      assert.equal(grid.cell(1, 0)?.formula, 'Sheet2!_num2');
+      assert.equal(grid.cell(2, 0)?.formula?.toUpperCase(), 'SUM(NUM1:NUM2)');
+      assert.deepEqual([0, 1, 2].map((row) => calc.value(0, row, 0)), [2, 3, 0]);
+    },
+  },
+];

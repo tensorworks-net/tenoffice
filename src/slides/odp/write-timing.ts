@@ -13,7 +13,7 @@ import { transitionSeconds } from '../animate/transition.ts';
 import type { TimeCondition, TimeNode, TimeTarget, TimeValue, Timing, Transition } from '../model.ts';
 import { fromFormula, nameOfAttribute, nameOfEffect } from './effects.ts';
 import { writePreset } from './presets.ts';
-import { ADDITIVES, EVENTS, FILLS, ITERATES, MASTER, NODE_TYPES, RESTARTS, startedIn, STEPS } from './timing.ts';
+import { ADDITIVES, EVENTS, FILLS, GROUP_TYPES, ITERATES, MASTER, NODE_TYPES, RESTARTS, startedIn, STEPS } from './timing.ts';
 import { writeTime } from './times.ts';
 import { namesOf } from './transitions.ts';
 import { allOf } from './write-pages.ts';
@@ -31,6 +31,8 @@ function keysOf({ shape, background, paragraphs }: TimeTarget, counts: ReadonlyM
   if (count === undefined) return [];
   if (background) return [[shape!, 'background']];
   if (!paragraphs) return [[shape!]];
+  // The text of a line can be animated even when its empty paragraph has no ID to write.
+  if (!count && paragraphs[0] === 0 && paragraphs[1] === 0) return [[shape!, 'text']];
   const [first, last] = [paragraphs[0], Math.min(paragraphs[1], count - 1)];
   return first === 0 && last === count - 1 && count > 1 ? [[shape!, 'text']] : Array.from({ length: Math.max(0, last - first + 1) }, (_item, i) => [`${shape}/${first + i}`]);
 }
@@ -180,7 +182,7 @@ class TimingWriter {
     return {
       'xml:id': this.#names.get(id ?? ''), 'smil:begin': this.#conditions(start), 'smil:end': this.#conditions(end), 'smil:dur': duration === undefined ? undefined : writeTime(duration), 'smil:fill': FILLS.write(fill), 'smil:restart': RESTARTS.write(restart),
       'smil:repeatCount': repeat === undefined ? undefined : String(repeat), 'smil:repeatDur': repeatDuration === undefined ? undefined : writeTime(repeatDuration), 'smil:accelerate': accelerate ? String(accelerate) : undefined,
-      'smil:decelerate': decelerate ? String(decelerate) : undefined, 'smil:autoReverse': autoReverse ? 'true' : undefined, 'presentation:node-type': preset ? NODE_TYPES.write(nodeType) : undefined,
+      'smil:decelerate': decelerate ? String(decelerate) : undefined, 'smil:autoReverse': autoReverse ? 'true' : undefined, 'presentation:node-type': preset ? NODE_TYPES.write(nodeType) : GROUP_TYPES.write(nodeType),
       ...(preset && writePreset(preset)), 'presentation:group-id': preset && group ? String(group) : undefined,
     };
   }

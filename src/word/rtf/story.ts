@@ -4,7 +4,7 @@ import { equal } from '../../core/equal.ts';
 import { append } from '../../core/lists.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { embedded, isParagraph, paragraph, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
-import type { Note, Table } from '../model.ts';
+import type { Note, Table, TableRow } from '../model.ts';
 import type { RawCharacter } from './character.ts';
 import type { Group } from './destination.ts';
 import type { RawParagraph } from './paragraph.ts';
@@ -15,8 +15,10 @@ import { buildTable, type ReadRow } from './tables.ts';
 interface Level {
   blocks: Block[];                         // of the cell that is open, or of the text itself at the bottom
   cells: (readonly Block[])[];
-  rows: ReadRow[];
+  rows: (ReadRow & { extra?: number })[];
 }
+// Extra row marks show only if a damaged header has to become paragraphs.
+const repeated = new WeakMap<TableRow, number>();
 const newLevel = (): Level => ({ blocks: [], cells: [], rows: [] });
 // A mark that says nothing has the defaults of the file, not what the style has: that it is there matters.
 const rawParagraph = (content: readonly Inline[], props: RawParagraph, mark?: RawCharacter): Paragraph => ({ ...paragraph(content, props as ParagraphProps), ...(mark && { mark }) });
@@ -102,20 +104,34 @@ export class Story {
     level.blocks = [];
   }
 
-  endRow(definition: RawRow, mark: RawCharacter, depth: number): void {
+  endRow(definition: RawRow, mark: RawCharacter, depth: number, extra = 0): void {
     this.rowOpen = false;
     while (this.#levels.length > depth + 1) this.#close();
     if (this.#levels.length <= depth) return;
     const level = this.#levels.at(-1)!;
-    if (!level.cells.length) return;
+    if (!level.cells.length) {
+      const previous = level.rows.at(-1);
+      if (previous) previous.extra = (previous.extra ?? 0) + 1;
+      return;
+    }
+    // Text after the last cell and before the row mark belongs to a final cell of its own.
+    if (this.#hasText) {
+      this.endCell(this.#context.useParagraph(), mark, depth);
+      const cells = [...definition.cells];
+      while (cells.length < level.cells.length) cells.push({});
+      definition = { ...definition, cells };
+    }
     // A row that begins again with number 0 is another table's.
     if (level.rows.at(-1)?.definition.last && definition.index === 0) this.#finishTable(level, this.#levels.at(-2)!);
-    level.rows.push({ definition, cells: level.cells, mark });
+    level.rows.push({ definition, cells: level.cells, mark, extra });
     level.cells = [];
   }
 
   #finishTable(level: Level, below: Level): void {
-    if (level.rows.length) below.blocks.push(buildTable(level.rows, this.#context));
+    if (!level.rows.length) return;
+    const table = buildTable(level.rows, this.#context);
+    level.rows.forEach(({ extra }, i) => { if (extra) repeated.set(table.rows[i]!, extra); });
+    below.blocks.push(table);
     level.rows = [];
   }
 
@@ -140,7 +156,8 @@ export class Story {
     const inside = level && (isParagraph(end) ? (end.props as RawParagraph).inTable : level.cells.length > 0);
     while (this.#levels.length > 1) this.#close();
     if (inside) this.#levels[0]!.blocks = this.#levels[0]!.blocks.flatMap((block) => block.type === 'table'
-      ? (block as Table).rows.flatMap(({ cells }) => [...cells.flatMap(({ content }) => content.blocks), paragraph()]) : [block]);
+      ? (block as Table).rows.flatMap((row) => [...row.cells.flatMap(({ content }) => content.blocks),
+        ...Array.from({ length: 1 + (repeated.get(row) ?? 0) }, () => paragraph())]) : [block]);
     const { blocks } = this.#levels[0]!, last = blocks.at(-1), isOpen = isFragment && (hasText || last?.type === 'table');
     if (!isParagraph(last)) {
       blocks.push(rawParagraph(this.#content, props.inTable ? {} : props, mark));
@@ -155,5 +172,22 @@ export class Story {
     const { blocks } = this.#levels[0]!;
     if (this.#content.length || !blocks.length) blocks.push({ ...paragraph(this.#content), open: true });
     return { blocks };
+  }
+
+  // An incomplete field's code may even finish the row in which it started.
+  recover({ blocks }: RichText, depth = 0): void {
+    for (const block of blocks) {
+      if (isParagraph(block)) {
+        append(this.#content, block.content);
+        this.#hasText ||= !!block.content.length;
+        if (depth && block === blocks.at(-1)) this.endCell(block.props as RawParagraph, block.mark ?? {}, depth);
+        else if (!block.open) this.endParagraph(block.props as RawParagraph, block.mark, depth || undefined);
+      } else if (block.type === 'table') {
+        for (const row of (block as Table).rows) {
+          for (const cell of row.cells) this.recover(cell.content, depth + 1);
+          this.endRow(this.#context.row, {}, depth + 1, repeated.get(row));
+        }
+      }
+    }
   }
 }

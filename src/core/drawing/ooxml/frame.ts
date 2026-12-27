@@ -2,15 +2,16 @@
 // embedded object, or something that is only kept.
 import { entryOf } from '../../entries.ts';
 import type { ChartFrame, DiagramFrame, Drawing, Frame, ObjectFrame, TableFrame } from '../model.ts';
-import { attribute, child, elements, isElement, parseXml, xml, type XmlElement } from '../../package/xml.ts';
+import { attribute, child, decodeXml, elements, isElement, parseXml, xml, type XmlElement } from '../../package/xml.ts';
 import { parseLength } from '../../units.ts';
 import { forPart, readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from './context.ts';
 import { isControl } from './controls.ts';
 import { digestOfShapes, drawnFrom, isEdited } from '../diagram-shapes.ts';
 import { NO_FRAME } from '../geometry/transform.ts';
 import type { DrawnDiagram } from '../diagram/write.ts';
-import { dataOf, openDiagram, readContent } from './diagram-data.ts';
+import { dataOf, modelData, openDiagram, readContent } from './diagram-data.ts';
 import { readDrawn } from './diagram-drawing.ts';
+import { withFormulaPoints, withFormulaShapes } from './diagram-text.ts';
 import { readDrawings, writeDrawing, writeProperties, type Vocabulary } from './drawing.ts';
 import { leftover } from './extra.ts';
 import { readImageFill, writeImageFill } from './fill.ts';
@@ -123,13 +124,14 @@ const DIAGRAM_DRAWING = `${MS}2007/relationships/diagramDrawing`;
 function readDiagram(element: XmlElement, id: string, context: ReadContext): Pick<DiagramFrame, 'parts' | 'shapes' | 'content' | 'background'> {
   const parts: Record<string, string | undefined> = Object.fromEntries(DIAGRAM_PARTS.map(([key, name]) => [key, readTarget(attribute(element, name), context).media]));
   const source = context.package.relationship(context.source, attribute(element, 'r:dm'))?.target;
-  const data = source === undefined ? undefined : tryXml(source, context);
-  const relationship = [...elements(child(data, 'dgm:extLst'))].map((extension) => attribute(child(extension, 'dsp:dataModelExt'), 'relId')).find((found) => found);
+  const raw = source === undefined ? undefined : tryXml(source, context);
+  const relationship = [...elements(child(raw, 'dgm:extLst'))].map((extension) => attribute(child(extension, 'dsp:dataModelExt'), 'relId')).find((found) => found);
   const said = context.package.relationship(context.source, relationship);
   // Where the data does not say it, the only one is meant, or the one with the same number.
   const all = context.package.relationships(context.source), drawings = all.filter(({ type }) => type === 'diagramDrawing'), isOnly = drawings.length === 1 && all.filter(({ type }) => type === 'diagramData').length === 1;
   const drawn = (said?.type === 'diagramDrawing' ? said : drawings.find(({ target }) => isOnly || lastNumber(target) === lastNumber(source ?? '')))?.target;
   const drawing = drawn === undefined ? undefined : tryXml(drawn, context);
+  const data = raw && modelData(raw, () => drawing).data;
   if (drawn !== undefined && drawing) parts['drawing'] = context.media.add(drawn);
   const [layout, colors] = ['r:lo', 'r:cs'].map((name) => context.package.relationship(context.source, attribute(element, name))?.target)
     .map((part) => (drawing && part !== undefined ? tryXml(part, context) : undefined));
@@ -154,12 +156,31 @@ function writeDiagram(diagram: DiagramFrame, context: WriteContext): XmlElement 
   // Without a drawing that is right Office lays it out by itself.
   const isRight = !isEdited(diagram), { drawing: old, ...others } = diagram.parts, parts = isRight ? diagram.parts : others;
   // Copies of a diagram are written with files of their own, as Office does: what the data names is on one slide only.
-  for (const media of new Set(Object.values(parts))) context.media.own(media);
+  for (const media of new Set(Object.values(parts))) {
+    const part = context.media.own(media);
+    if (part) writeDiagramPart(part, context);
+  }
   const data = parts.data === undefined ? undefined : context.media.add(parts.data);
   const made = isRight || data === undefined ? undefined : context.diagram?.(diagram);
   const drawing = made ? writeDiagramDrawing(made, data!, context) : isRight ? relateMedia(old, context, 'diagramDrawing', DIAGRAM_DRAWING) : undefined;
   if (data !== undefined) writeDiagramData(diagram, data, drawing, context, made);
   return xml('dgm:relIds', Object.fromEntries(DIAGRAM_PARTS.map(([key, name, type]) => [name, relateMedia(parts[key], context, type)])));
+}
+
+// The package writer emits Transitional OOXML. Normalize the names in Strict
+// SmartArt parts too, without rewriting arbitrary text, IDs or link addresses.
+function writeDiagramPart(part: string, { package: file, warn }: WriteContext): void {
+  const bytes = file.data(part);
+  if (!bytes) return;
+  try {
+    const text = decodeXml(bytes);
+    const strict = /\sxmlns(?::[^\s=]+)?\s*=\s*["']http:\/\/purl\.oclc\.org\/ooxml\//.test(text);
+    if (!strict && !text.includes('http://schemas.microsoft.com/office/drawing/2010/main')) return;
+    const root = parseXml(text), fixed = root.name === 'dsp:drawing' ? withFormulaShapes(root) : root;
+    if (strict || fixed !== root) file.set(part, file.type(part), fixed);
+  } catch (error) {
+    warn?.({ where: part, message: 'Kept the original diagram part. ' + String(error) });
+  }
 }
 
 function writeDiagramDrawing(made: DrawnDiagram, data: string, context: WriteContext): string {
@@ -175,12 +196,13 @@ function writeDiagramDrawing(made: DrawnDiagram, data: string, context: WriteCon
 function writeDiagramData(diagram: DiagramFrame, part: string, drawing: string | undefined, context: WriteContext, made: DrawnDiagram | undefined): void {
   const media = Object.fromEntries(Object.values(diagram.parts).flatMap((id) => { const medium = context.media.get(id); return medium ? [[id, medium]] : []; }));
   const type = context.package.type(part), open = openDiagram(diagram, media), now = dataOf(diagram, { ...open, write: forPart(context, part) });
-  if (now && made) return context.package.set(part, type, made.withBoxes(now, drawing!));
+  if (now && made) return context.package.set(part, type, withFormulaPoints(made.withBoxes(now, drawing!)));
   if (now && now !== open.parts.data) {
     // The boxes in it go by a layout that is no longer theirs, and it names a drawing that is gone.
     const rest = now.children.map((one) => (isElement(one) && one.name === 'dgm:extLst' ? { ...one, children: [...elements(one)].filter((extension) => !child(extension, 'dsp:dataModelExt')) } : one));
-    return context.package.set(part, type, { ...now, children: rest.filter((one) => !isElement(one) || one.name !== 'dgm:extLst' || one.children.length > 0) });
+    return context.package.set(part, type, withFormulaPoints({ ...now, children: rest.filter((one) => !isElement(one) || one.name !== 'dgm:extLst' || one.children.length > 0) }));
   }
+  if (open.repaired) context.package.set(part, type, open.repaired);
   const text = new TextDecoder().decode(context.package.data(part));
   if (drawing !== undefined && text.includes('dataModelExt') && !text.includes(`relId="${drawing}"`)) context.package.set(part, type, text.replace(/\brelId="[^"]*"/, `relId="${drawing}"`));
 }

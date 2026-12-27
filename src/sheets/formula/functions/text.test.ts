@@ -37,6 +37,12 @@ test('numbers as text and back', () => check({
   'LEN(VALUETOTEXT(REPT("a",32765),1))': 32767, 'VALUETOTEXT(REPT("a",32766),1)': '#CALC!', 'VALUE(REPT("0",254)&"1")': 1, 'VALUE(REPT("0",255)&"1")': '#VALUE!', '(REPT("0",255)&"1")+0': '#VALUE!', 'VALUE("1"&REPT(" ",255))': '#VALUE!',
 }));
 
+test('ARRAYTOTEXT propagates an error in a single cell but writes errors within arrays as text', () => check({
+  'TYPE(ARRAYTOTEXT(A1))': 16, 'ERROR.TYPE(ARRAYTOTEXT(A1:A1,1))': 2, 'TYPE(ARRAYTOTEXT(NA()))': 16,
+  'TYPE(ARRAYTOTEXT({#DIV/0!}))': 2, 'ARRAYTOTEXT({#DIV/0!},1)': '{#DIV/0!}',
+  'ARRAYTOTEXT(A1:B1)': '#DIV/0!, 1', 'ARRAYTOTEXT(A1:B1,1)': '{#DIV/0!,1}', 'TYPE(VALUETOTEXT(A1))': 2,
+}, { A1: '=1/0', B1: 1 }));
+
 test('TEXT writes all the digits of a mixed fraction and rejects an overflowing numerator', () => check({
   'LEN(TEXT(1E250,"# ?/?"))': 255, 'TEXT(1E251,"# ?/?")': '#VALUE!', 'TEXT(1E300,"# ?/?")': '#VALUE!',
   'TEXT(16384,"?/2")': '#VALUE!', 'TEXT(2147483647,"?/?")': '#VALUE!', 'TEXT(12,"[<10]0")': '12',

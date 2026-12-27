@@ -1,6 +1,6 @@
 // What the readers and writers of drawings, tables and charts need of the document around them.
 import type { ShapeText } from '../drawing/ooxml/text.ts';
-import type { DiagramFrame, Drawing, DrawingTable, DrawingTableStyle, Shape, TableFrame } from '../drawing/model.ts';
+import type { DiagramFrame, Drawing, DrawingTable, DrawingTableStyle, Shape, TableFrame, TextField } from '../drawing/model.ts';
 import type { Theme } from '../drawing/theme.ts';
 import type { DataValue } from '../chart/model.ts';
 import type { Controls } from './controls.ts';
@@ -62,6 +62,7 @@ export interface OdfTarget {
   readonly drawing?: (id: string) => Drawing | undefined; // one that a connector is joined to
   readonly diagram?: ((diagram: DiagramFrame) => { readonly shapes: readonly Drawing[] } | undefined) | undefined; // one that was edited, as it is now
   readonly anchorOf?: (anchor: string) => string; // what a link to a place in the document says: slides go by their names
+  readonly field?: (field: TextField) => XmlElement | undefined; // a field known to the application
   readonly textSize?: (shape: Shape) => number | undefined; // of letters in it that do not say theirs, nor its list style
   readonly lineHeight?: (drawing: TextOwner['drawing'], cell?: TextOwner['cell']) => ParagraphProps['lineHeight']; // of its text, if its style has to say it; else what its list style says
   readonly inSheets?: boolean;             // charts find their data in the cells of the workbook

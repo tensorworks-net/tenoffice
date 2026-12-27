@@ -148,8 +148,13 @@ function givesCells(node: Node): boolean {
 
 // What stands for a formula that Excel cannot read: a function that nobody has, with the formula as a text. Excel shows the value that
 // it had, and we find the formula again. Google's spreadsheets do the same.
-const NOBODY = '_xludf.DUMMYFUNCTION', seen = new Map<string, boolean>();
+export const DUMMY = '_xludf.DUMMYFUNCTION';
+const seen = new Map<string, boolean>();
 export function readable(formula: string, onReplaced?: (formula: string) => void, macros = false): string {
+  if (formula.length > LONGEST) {
+    onReplaced?.(formula);
+    return DUMMY + '()';
+  }
   if (/"(?:[^"]|""){256}/.test(formula)) formula = inPieces(formula);
   // Formulas of a column only differ in their digits; what depends on those is a number with an exponent, and the names in LET.
   const shape = macros || /\dE[-+]?\d{3}|\bLET\(/i.test(formula) ? undefined : formula.replace(/\d/g, '0');
@@ -162,9 +167,9 @@ export function readable(formula: string, onReplaced?: (formula: string) => void
   if (isGood) return formula;
   onReplaced?.(formula);
   const text = asText(formula);
-  return `${NOBODY}(${text.length < LONGEST - 100 ? text : ''})`;
+  return DUMMY + '(' + (text.length < LONGEST - 100 ? text : '') + ')';
 }
-const asText = (text: string): string => (text.match(/[^]{1,120}/g) ?? ['']).map((part) => `"${part.replaceAll('"', '""')}"`).join('&');
+const asText = (text: string): string => (text.match(/[^]{1,120}/gu) ?? ['']).map((part) => `"${part.replaceAll('"', '""')}"`).join('&');
 
 // A text that is too long, as several that are joined. In an array there can be none of those.
 function inPieces(formula: string): string {
@@ -177,8 +182,20 @@ function inPieces(formula: string): string {
   }).join('');
 }
 
+export function dummyArgument(formula: string): string | undefined {
+  // Excel drops the _xludf prefix. Only recognize a bare call or an IFERROR
+  // with a literal fallback. Preserve edits such as a reference or a +1.
+  const match = /^(IFERROR\()?(?:_xludf\.)?DUMMYFUNCTION\(("(?:[^"]|"")*"(?:&"(?:[^"]|"")*")*)?\)(.*)$/is.exec(formula);
+  if (!match) return;
+  const [, wrapped, encoded = '', tail = ''] = match;
+  if (wrapped ? !/^,(?:TRUE|FALSE|-?\d+(?:\.\d+)?(?:E[+-]?\d+)?|"(?:[^"]|"")*")\)$/i.test(tail) : tail) return;
+  return encoded;
+}
+
 export function original(formula: string): string {
-  const [name] = /^(?:_xludf\.)?DUMMYFUNCTION(?=\()/i.exec(formula) ?? [''], inner = formula.slice(name.length);
-  if (!name) return formula;
-  return /^\((?:"(?:[^"]|"")*"&?)+\)$/.test(inner) ? [...inner.matchAll(/"((?:[^"]|"")*)"/g)].map(([, part]) => part!.replaceAll('""', '"')).join('') : formula;
+  const encoded = dummyArgument(formula);
+  if (!encoded) return formula;
+  const source = [...encoded.matchAll(/"((?:[^"]|"")*)"/g)].map(([, part]) => part!.replaceAll('""', '"')).join('');
+  if (!/^_xludf\./i.test(formula) && readable(source) !== DUMMY + '(' + encoded + ')') return formula;
+  return source;
 }

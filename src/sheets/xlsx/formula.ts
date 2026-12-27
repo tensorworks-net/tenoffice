@@ -58,7 +58,7 @@ function withoutPrefix({ type, text }: Token): string {
 // From a file to the model.
 export function readFormula(source: string): string {
   const formula = source[0] === '=' ? source.slice(1) : source;
-  if (!/_xl|\.analysis\.get/i.test(formula)) return formula;
+  if (!/_xl|\.analysis\.get|^(?:IFERROR\()?DUMMYFUNCTION\(/i.test(formula)) return formula;
   const own = original(formula);
   if (own !== formula) return own;
   const tokens = tokenize(formula), out = tokens.map(withoutPrefix);
@@ -114,6 +114,7 @@ export const writeReadable = (
 export interface FormulaPlace {
   readonly table?: string | undefined;     // the one that the formula's cell is in, for [@Column]
   readonly tables?: ReadonlySet<string> | undefined; // see `tableNames`
+  readonly binary?: boolean;               // BIFF can retain the address after a deleted sheet
 }
 
 // The names of all tables, in capitals.
@@ -124,7 +125,7 @@ export const tableNames = ({ sheets }: Pick<Workbook, 'sheets'>): ReadonlySet<st
 const ALONE = /[\p{L}_\\][\p{L}\p{N}_.\\]*(?![\p{L}\p{N}_.\\[(!'])/gu;
 
 // From the model to a file.
-export function writeFormula(formula: string, { table, tables }: FormulaPlace = {}): string {
+export function writeFormula(formula: string, { table, tables, binary }: FormulaPlace = {}): string {
   const isTable = (name: string): boolean => tables !== undefined && tables.has(name.toUpperCase());
   if (!/[#@[]/.test(formula) && !(tables?.size && formula.match(ALONE)?.some(isTable)) && !(formula.match(/(?<![A-Z\d.])[A-Z][A-Z\d.]*(?=\()/gi) ?? []).some((name) => isLate(name.toUpperCase())))
     return formula;
@@ -145,8 +146,9 @@ export function writeFormula(formula: string, { table, tables }: FormulaPlace = 
     if (type === 'name')
       return parameters.has(text.toUpperCase()) ? `_xlpm.${text}` : passed.has(i) ? `_xleta.${text.toUpperCase()}`
         : isTable(text) ? `${text}[]` : text;
-    // Behind the #REF! of a sheet that is gone we have what was looked for there. Excel shows that too, but does not open a file with it.
-    if (type === 'error') return text.startsWith('#REF!') ? '#REF!' : text;
+    // Excel stores a deleted sheet's former address in BIFF's 3D tokens.
+    // In SpreadsheetML it writes only #REF!, even for a range.
+    if (type === 'error') return !binary && /^#REF!/i.test(text) ? '#REF!' : text;
     if (type !== 'table') return text;
     if (parseArea(text.slice(0, text.indexOf('[')))) return '#REF!'; // no table can have the name of a cell, and Excel does not open a file with this
     const optional = OPTIONAL.exec(text)?.[1];
@@ -168,6 +170,29 @@ export function writeFormula(formula: string, { table, tables }: FormulaPlace = 
     }
   });
   return out.join('');
+}
+
+// Excel intersects a range inside these calls with the formula's row or column
+// unless the enclosing expression is entered as an array. Calc uses the whole
+// range, even when the single result has no matrix span in the ODS.
+export function needsArrayEntry(formula: string): boolean {
+  if (!/^\s*(SUMPRODUCT|TEXTJOIN|CONCAT)\s*\(/i.test(formula) || !/\b(IF(ERROR|NA)?|TRANSPOSE)\s*\(/i.test(formula)) return false;
+  const tokens = tokenize(formula.trim());
+  if (closing(tokens, 1) !== tokens.length - 1) return false;
+  const product = tokens[0]!.text.toUpperCase() === 'SUMPRODUCT';
+  for (let i = 2; i < tokens.length - 1; i++) {
+    if (tokens[i]!.type !== '(') continue;
+    const end = closing(tokens, i), call = tokens[i - 1]!.text.toUpperCase();
+    if (end < 0) return false;
+    if (call === 'TRANSPOSE' || (product && ['IF', 'IFERROR', 'IFNA'].includes(call))) {
+      for (let j = i + 1; j < end; j++) {
+        const { type, text } = tokens[j]!;
+        if (type === 'name' || (type === 'area' && text.includes(':'))) return true;
+      }
+    }
+    i = end;
+  }
+  return false;
 }
 
 // The bracket that closes the one at an index, or -1.

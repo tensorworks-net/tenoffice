@@ -187,7 +187,14 @@ export const lineRoom = ({ document: { settings } }: Context, thick: number): nu
 function* lineWidths(context: Context, format: TableFormat): Generator<void, number[]> {
   const { above } = tableLines(format, context.source.formatter.sheet.colors), widths: number[] = [];
   for (let r = 0; r <= format.rows.length; r++) {
-    widths.push(spacingOf(format, Math.min(r, format.rows.length - 1)) ? 0 : lineRoom(context, above(r))); // see `spaceAround`
+    let width = spacingOf(format, Math.min(r, format.rows.length - 1)) ? 0 : lineRoom(context, above(r)); // see `spaceAround`
+    // A shared border occupies the next row's top margin to the extent it exceeds that row's
+    // own border. Word 2021 does this in both old and new documents (tdf121623.rtf).
+    if (width && r > 0 && r < format.rows.length && context.document.settings.textRules !== 'writer') {
+      const margin = Math.max(0, ...format.rows[r]!.cells.map(({ margins }) => margins.top));
+      if (margin) width = Math.max(width - margin, Math.min(width, lineRoom(context, above(r, -1))));
+    }
+    widths.push(width);
     yield;
   }
   return widths;

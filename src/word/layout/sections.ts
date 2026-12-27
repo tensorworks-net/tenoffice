@@ -79,6 +79,7 @@ export function marginBox(props: SectionProps, number: number, settings: Setting
 export interface ColumnBox {
   readonly x: number;
   readonly width: number;
+  readonly missing?: boolean;
 }
 
 // The columns in the order they are filled: from the right in a section that runs that way.
@@ -91,7 +92,7 @@ export function columnBoxes(props: SectionProps, { x, width }: Pick<Rect, 'x' | 
   let left = 0;
   for (let i = 0; i < number; i++) {
     const columnWidth = Math.max(own?.[i]?.width ?? even, 1);
-    boxes.push({ x: props.rtl ? x + width - left - columnWidth : x + left, width: columnWidth });
+    boxes.push({ x: props.rtl ? x + width - left - columnWidth : x + left, width: columnWidth, ...(i > 0 && own?.[i]?.missing && { missing: true }) });
     left += columnWidth + (own?.[i]?.gap ?? gap);
   }
   return boxes;

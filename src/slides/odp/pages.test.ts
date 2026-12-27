@@ -164,6 +164,49 @@ test('an effect that a click plays', async () => {
   expect(effectsOf(slide!)).toMatchObject([{ nodeType: 'clickEffect', preset: { class: 'entr', id: 10 }, children: [{ type: 'set', target: { shape: id }, to: 'visible' }, { type: 'effect', effect: 'fade', transition: 'in', duration: 0.5 }] }]);
 });
 
+test('PowerPoint click groups keep their start types separately from the effects inside', async () => {
+  const slide = played([]), root = slide.timing!.root!, sequence = root.children![0]!, click = sequence.children![0]!, group = click.children![0]!;
+  const groups = ['withGroup', 'afterGroup'].map((nodeType) => ({ ...group, nodeType }));
+  const tree = { ...root, children: [{ ...sequence, children: [{ ...click, nodeType: 'clickPar', children: groups }] }] };
+  const file = await odp.write!(withSlides([{ ...slide, timing: { root: tree } }]));
+  const content = new TextDecoder().decode(readZip(file).get('content.xml')!.read());
+  expect([...content.matchAll(/presentation:node-type="([^"]+)"/g)].map((match) => match[1])).toEqual([
+    'timing-root', 'main-sequence', 'on-click', 'with-previous', 'on-click', 'after-previous', 'on-click',
+  ]);
+  const back = (await odp.read!(file)).slides[0]!.timing!.root!.children![0]!.children![0]!;
+  expect(back).toMatchObject({ nodeType: 'clickPar', start: [{ delay: 'indefinite' }] });
+  expect(back.children!.map((node) => [node.nodeType, node.children![0]!.nodeType])).toEqual([['withGroup', 'clickEffect'], ['afterGroup', 'clickEffect']]);
+});
+
+test('an effect on the empty text of a line keeps that sub-item, while a missing target is skipped', async () => {
+  const slide = played([]), root = slide.timing!.root!, sequence = root.children![0]!;
+  const show = (shape: string): TimeNode => ({
+    type: 'set', attribute: ['style.visibility'], to: 'visible', target: { shape, paragraphs: [0, 0] },
+  });
+  const step: TimeNode = { type: 'parallel', children: [show('2'), show('missing')] };
+  const timing = { root: { ...root, children: [{ ...sequence, children: [step] }] } };
+  const [back] = (await again(withSlides([{ shapes: [{ type: 'shape', id: '2', frame: BOX, geometry: { preset: 'line' } }], timing }]))).slides;
+  expect(back!.timing!.root!.children![0]!.children![0]!.children).toMatchObject([
+    { type: 'set', to: 'visible', target: { shape: back!.shapes[0]!.id, paragraphs: [0, 0] } },
+  ]);
+});
+
+test('a missing object still gives animations a target, beside an embedded and a linked object', async () => {
+  const object = { type: 'object', frame: BOX } as const, warnings: string[] = [], data = new Uint8Array([1, 2, 3]);
+  const shapes = [
+    { ...object, id: '2', name: 'Missing', title: 'Chart', description: 'Budget' },
+    { ...object, id: '3', data: 'amounts' }, { ...object, id: '4', url: '../linked.ods' },
+  ];
+  const deck = withSlides([{ ...played([], [], []), shapes }], { media: { amounts: { type: 'application/vnd.sun.star.oleobject', data } } });
+  const saved = await odp.write!(deck, { onWarning: ({ message }) => warnings.push(message) });
+  expect(warnings).toContainEqual(expect.stringContaining('empty frame'));
+  const back = await odp.read!(saved), slide = back.slides[0]!, [empty, embedded, linked] = slide.shapes;
+  expect(empty).toMatchObject({ type: 'shape', frame: BOX, name: 'Missing', title: 'Chart', description: 'Budget', fill: { type: 'none' } });
+  expect(embedded?.type === 'object' && back.media[embedded.data!]!.data).toEqual(data);
+  expect(linked).toMatchObject({ type: 'object', url: '../linked.ods' });
+  expect(effectsOf(slide).map((effect) => effect.children![0]!.target?.shape)).toEqual(slide.shapes.map(({ id }) => id));
+});
+
 test('what becomes of shapes after their effects', async () => {
   const hide = { type: 'set', attribute: ['style.visibility'], to: 'hidden', afterEffect: true }, dim = { type: 'color', colorSpace: 'rgb', attribute: ['ppt_c'], to: { color: { rgb: 'FF0000' } }, afterEffect: true };
   const wanted = [[{ ...hide, follows: 'sameClick' }], [{ ...hide, follows: 'nextClick' }], [{ ...dim, follows: 'nextClick' }]], [slide] = (await again(withSlides([played(...wanted)]))).slides, clicks = slide!.timing!.root!.children![0]!.children!;

@@ -36,9 +36,10 @@ diagnostic mode because some workbooks deliberately exercise differences with Ex
 ./dev node test/interop.corpus.ts --attachments --app slides
 ./dev node test/interop.corpus.ts --references
 ./dev node test/interop.corpus.ts --only "Apache Calc"
+./dev node test/interop.corpus.ts --only '.py#' --strict --schemas
 ./dev node test/interop.corpus.ts --app sheets --format ods --only filesave
 ./dev small node test/interop.corpus.ts --sample 30 --format rtf
-./dev light node --test test/interop/runner.spec.ts test/interop/cells.spec.ts
+./dev light node --test test/interop/*.spec.ts
 ./dev light bash -c '"$HOME/tenoffice/venv/bin/python" -I test/interop/schemas.spec.py'
 ```
 
@@ -48,7 +49,7 @@ diagnostic mode because some workbooks deliberately exercise differences with Ex
 - Retry the failing inputs with `./dev node test/interop.corpus.ts --strict --failed /path/to/results.json`.
   This matches file paths and hashes against the current inventory, repeats failed optional checks and
   rejects an empty selection. Review the new report, then run the complete release check again.
-- `--only` searches filenames, hashes, source collections, issue labels, attachment links, years, tags and case titles by substring.
+- `--only` searches filenames, hashes, source collections, upstream tests, issue labels, attachment links, years, tags and case titles by substring.
   Combine it with `--app word|sheets|slides`, `--format`, `--examples` for hand-checked behavior or `--attachments`
   for exact public attachment matches. `--references` selects inputs with Office PDF measurements.
   `--sample N` selects evenly spaced entries after filtering.
@@ -61,15 +62,16 @@ diagnostic mode because some workbooks deliberately exercise differences with Ex
 
 ## Coverage and interpretation
 
-The December 2026 inventory has **8,893 paths** with **8,767 distinct file contents** in 31 formats.
-Of these paths, 4,870 carry an issue reference and 7,467 point to an upstream C++ test. The sets overlap.
+The December 2026 inventory has **8,970 paths** with **8,836 distinct file contents** in 31 formats.
+Of these paths, 4,881 carry an issue reference, 7,467 point to an upstream C++ test and 352 to a Python test.
+The issue and test sets overlap. The Python search added 77 paths and located tests for 275 existing entries.
 
 | Application | Paths | Reopens | Specific cases | Checks across stages | Attachment links |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Word | 5,321 | 8,272 | 137 | 352 | 776 |
-| Sheets | 2,499 | 4,338 | 171 | 444 | 260 |
-| Slides | 1,073 | 1,532 | 161 | 389 | 130 |
-| Total | 8,893 | 14,142 | 469 | 1,185 | 1,166 |
+| Word | 5,371 | 8,362 | 171 | 422 | 776 |
+| Sheets | 2,524 | 4,386 | 202 | 536 | 260 |
+| Slides | 1,075 | 1,535 | 195 | 477 | 130 |
+| Total | 8,970 | 14,283 | 568 | 1,435 | 1,166 |
 
 Every file is checked against its SHA-256 and opened with TenOffice. Each readable input is saved and reopened in its own
 format (XLT uses XLS). Non-OOXML inputs are also saved as DOCX, XLSX or PPTX and reopened. CSV uses full numeric values
@@ -82,12 +84,18 @@ five binary fragments without RTF headers, six damaged compound files, one unsup
 and five BIFF password challenges. The last five are tested without a password. Their companion workbooks
 using the built-in password must open. A missing input, a crash or a different error always fails.
 
-[Common comparisons](../test/interop/compare.ts) cover Word body and table text, body note order and text,
-top-level table counts, sheet order, names, merged ranges, scalar values and formula locations, slide counts and
-slide text. New formulas and nonempty scalar cells also fail, except for new cached results in an existing
-array formula's output range. Text comparisons normalize Unicode and ignore whitespace and soft breaks. A formula's presence alone
-does not establish the correctness of its expression or recalculated value. These comparisons can catch data loss
-on save but cannot detect every issue already present on import.
+[Common comparisons](../test/interop/compare.ts) cover Word body and table text, notes, active headers and
+footers, sheet order and names, merged ranges, scalar values, formula locations, slide text and speaker notes.
+They also check drawing text, chart series counts, comments and sheet or slide visibility. Extra formulas and
+nonempty scalar cells fail the check, except for new cached results in an existing array formula's output range.
+Text comparisons normalize Unicode and ignore whitespace and soft breaks.
+
+[Formula comparisons](../test/interop/expressions.ts) check parsed expressions when the spelling changes.
+They distinguish a changed cell reference, string literal, operator or argument from formatting, case changes in
+function names, equivalent ODF function names, explicit default bounds and Excel's whole-table brackets.
+Generated workbooks verified that Excel 2021 drops the cell address after a deleted sheet's `#REF!` in
+XLSX and keeps it in XLS and XLSB. A live reference becoming `#REF!` still fails.
+A round trip can miss an issue that already occurred on import, and a matching formula can still give a wrong result.
 
 [Specific cases](../test/interop/cases.ts) assert independently expected behavior on import and after saving.
 Cases marked `office` repeat the check on conversion to modern Office XML. This stage still runs in TenOffice.
@@ -105,14 +113,14 @@ establish visual fidelity. Four [Impress examples](https://github.com/LibreOffic
 also provide PowerPoint overlays. The tests compare rendered letter positions with the ink in the embedded images.
 
 The separate [Office comparison](state.md) examined text and appearance. Of the 76 historical documents,
-49 were classified as the same, 25 as near and one as wrong. The damaged RTF `forcepoint-105.rtf` still differs
-in its footer and metadata text. One workbook, `pagesettings_import_biff12_12.xlsb`, varies with time or random
+51 were classified as the same and 24 as near. The damaged RTF `forcepoint-105.rtf` now has the expected
+page count and improved column positions. Some footer and metadata text still differs. One workbook, `pagesettings_import_biff12_12.xlsb`, varies with time or random
 numbers and was omitted from visual scoring. Its page dimensions were checked at the recorded export time.
 
 ### Package validation
 
-`--all-schemas` checks all 8,874 Office XML saves, including templates and macro-enabled formats. The faster
-`--schemas` option limits validation to the 468 packages with specific expectations. Two cases share the SORT
+`--all-schemas` checks all 8,951 Office XML saves, including templates and macro-enabled formats. The faster
+`--schemas` option limits validation to the 567 packages with specific expectations. Two cases share the SORT
 workbook. Use `--examples --schemas` to run only the specific cases and expected rejections. Both modes validate
 the exact bytes reopened, then delete the staged copies. The checks cover XML schemas and relationships,
 as well as extra Word and PowerPoint constraints. Select at least one applicable package when using these flags.
@@ -141,7 +149,7 @@ use B3 of the first sheet to summarize checks in the workbook. The release run c
 results in memory and recalculates all 520 workbooks on import and after each save. The JSON report records the
 actual B3 values at each stage and counts workbooks returning TRUE or 1 throughout. A lost B3 formula,
 failed calculation run or change from success to failure on save blocks a release.
-[290 workbooks](../test/interop/calc-expected.txt) have established agreement and must pass from the first read.
+[295 workbooks](../test/interop/calc-expected.txt) have established agreement and must pass from the first read.
 The aggregate count includes the upstream placeholder `fake_test_file.fods`, which compares blank cells.
 That workbook is outside the required set.
 
@@ -161,10 +169,32 @@ with Calc, including on initial import. This diagnostic intentionally reports di
 regular expressions, dates before 1900 or conventions that differ from Excel. The aggregate only covers the cells
 the author's formula references. A passing B3 cannot establish that every calculation agrees.
 
-The December run returned TRUE throughout on 292 workbooks. For the other 228 the first result was FALSE
-in 108, `#VALUE!` in 65, `#NUM!` in 25, `#N/A` in 10, `#DIV/0!` in eight, `#NAME?` in six and `#REF!` in six.
+The December run returned TRUE throughout on 296 workbooks. For the other 224 the first result was FALSE
+in 107, `#VALUE!` in 64, `#NUM!` in 25, `#N/A` in 10, `#DIV/0!` in eight, `#NAME?` in six and `#REF!` in four.
 The workbook-level JSON includes the result for every stage. Review these differences against Excel before
 changing formula behavior.
+
+## Optional checks in Microsoft Office
+
+These commands are separate from both test suites. Use WSL with Office 2021 installed, close the relevant Office
+application first and use only the generated examples below. Each probe removes its temporary files.
+
+```sh
+set -o pipefail
+powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/word-limits.ps1)"
+./dev light node tools/office/slides.ts | powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/slides.ps1)"
+./dev node tools/office/deleted-sheets.ts | powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/deleted-sheets.ps1)"
+./dev node tools/office/formula-length.ts | powershell.exe -NoProfile -NonInteractive -Command "$(cat tools/office/formula-length.ps1)" | ./dev node tools/office/formula-length.ts --check
+```
+
+The Word checks exercise content controls, table grids, styles and section columns. Unequal widths require
+one entry per column. Omitting a width differs from setting it to zero. The PowerPoint
+checks cover binary and XML presentations, including transitions, SmartArt and connector endpoints.
+The Excel probes compare deleted-sheet references with native saves and exercise a generated counterpart to
+[tdf#139974](https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/uitest/calc_tests3/tdf139974_more_16367_chars_in_cell_edit_mode.py#L19-L47).
+Excel cannot calculate expressions beyond [its length limit](https://support.microsoft.com/en-gb/excel/excel-specifications-and-limits).
+TenOffice retains the original source in an XLSX cell extension and can display a cached scalar answer in Excel.
+The probe checks that recalculation keeps the displayed answer and that editing the cell replaces the original.
 
 ## Where the examples came from
 
@@ -172,13 +202,13 @@ changing formula behavior.
 application, detected format, issue labels, search tags, QA source location and corpus path. A dash means absent.
 The sources are pinned in [sources.json](../tools/corpus/sources.json).
 
-- The discovery tool scanned 413 C++ QA files at the [LibreOffice revision](https://github.com/LibreOffice/core/tree/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c).
+- The discovery tool scanned 413 C++ and 662 Python QA files at the [LibreOffice revision](https://github.com/LibreOffice/core/tree/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c).
   It matched document references within their module and recognized issue numbers in filenames and test names.
-  Public Bugzilla metadata for 3,970 reports supplied dates and search terms from 2010 through 2026.
+  Public Bugzilla metadata for 3,981 reports supplied dates and search terms from 2010 through 2026.
   Discovery excluded 43 paths marked `encrypted` or `expected-fail` in the corpus index. The five early BIFF
   files that request passwords are unflagged in that index. Directory-based tests also include 220 filter
   inputs and the [Calc function workbooks](https://github.com/LibreOffice/core/tree/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/unit/data/functions).
-- The 4,122 issue labels resolve to 4,119 tracker URLs. Some old fdo and tdf numbers refer to the same report.
+- The 4,133 issue labels resolve to 4,130 tracker URLs. Some old fdo and tdf numbers refer to the same report.
   An issue label describes upstream attribution. A QA example may be a reduced or adapted reproduction.
   [Reviewed exceptions](../test/interop/origins.ts) record the original commits when names are misleading.
 - [attachments.tsv](../test/interop/attachments.tsv) records SHA-256, report number and attachment ID for 1,166 byte-for-byte

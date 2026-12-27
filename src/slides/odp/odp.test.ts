@@ -264,6 +264,27 @@ test('fonts in the file and what is known of them come back', async () => {
 const box = (text: string): string => `<draw:frame svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="4cm"><draw:text-box>${text}</draw:text-box></draw:frame>`;
 const runsOf = (presentation: Presentation): unknown => { const [block] = firstText(presentation); return block && 'content' in block ? block.content : undefined; };
 
+test('presentation fields keep their roles and PowerPoint gets the current slide count and name after editing', async () => {
+  const fields = '<text:page-count>9</text:page-count><text:page-name>Old</text:page-name>'
+    + '<text:file-name text:display="name">Deck</text:file-name><text:author-name text:fixed="false">Editor</text:author-name>'
+    + '<text:author-name text:fixed="true">Previous</text:author-name>';
+  const source = await fodp.read!(file('', box(`<text:p>${fields}</text:p>`))), first = source.slides[0]!;
+  const edited = { ...source, slides: [{ ...first, name: 'Overview' }, { ...first, id: '302' }] };
+  const expected = (count: string, name: string) => [
+    { embed: { field: 'slidecount', text: count } }, { embed: { field: 'slidename', text: name } },
+    { embed: { field: 'file2', text: 'Deck' } }, { embed: { field: 'author', text: 'Editor' } }, { text: 'Previous' },
+  ];
+  expect(runsOf(source)).toMatchObject(expected('1', 'Slide 1'));
+  const office = await pptx.read!(await pptx.write!(edited));
+  for (const doc of [await again(edited), await fodp.read!(await fodp.write!(edited)), office]) {
+    expect(runsOf(doc)).toMatchObject(expected('2', 'Overview'));
+    expect(firstText({ ...doc, slides: [doc.slides[1]!] })[0]).toMatchObject({ content: expected('2', 'Slide 2') });
+  }
+  // PowerPoint retains the displayed text in these non-native fields when a slide changes.
+  const renamed = { ...office, slides: [{ ...office.slides[0]!, name: 'Changed' }] };
+  expect(runsOf(await pptx.read!(await pptx.write!(renamed)))).toMatchObject(expected('2', 'Overview'));
+});
+
 test('a text link has a name of its own, separate from the visible label', async () => {
   const link = '<text:a xlink:type="simple" xlink:href="https://example.org/" office:name="Home page">Visit</text:a>';
   const opened = await fodp.read!(file('', box(`<text:p>${link}</text:p>`)));

@@ -9,7 +9,7 @@ import { keepReferences, restoreReferences } from '../../package/references.ts';
 import { serialize, type XmlElement } from '../../package/xml.ts';
 import type { RichText } from '../../text/text.ts';
 import type { DrawnDiagram } from '../diagram/write.ts';
-import type { DiagramFrame } from '../model.ts';
+import type { DiagramFrame, TextField } from '../model.ts';
 import type { ShapeIds } from './ids.ts';
 
 export interface ReadContext {
@@ -38,6 +38,7 @@ export interface WriteContext {
   readonly flows?: { write(id: string): number };            // numbers for texts that go on from box to box, in Word
   readonly part?: (anchor: string) => string | undefined;    // the part that an anchor means, when it is not a place in one
   readonly action?: (action: string) => string | undefined;  // PowerPoint links may name a renumbered or deleted custom show
+  readonly fieldText?: (field: TextField) => string | undefined; // current text for fields the reader cannot update
   readonly textBox?: (text: RichText) => XmlElement;         // gives w:txbxContent
   readonly beside?: boolean;                                 // it goes beside the record of an old format, for newer versions
   readonly place?: (part: string) => string | undefined;     // where a part is now that kept XML leads to; default: among the media

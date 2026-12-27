@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { formatAt } from '../../src/sheets/format.ts';
 import { geometryOf, onPaper } from '../../src/sheets/layout/geometry.ts';
 import { measureRows } from '../../src/sheets/layout/heights.ts';
+import { forPaper, layoutOf } from '../../src/sheets/layout/print/plan.ts';
 import { DOT, paperOf } from '../../src/sheets/layout/sizes.ts';
 import type { Workbook } from '../../src/sheets/model.ts';
 import type { Example } from './example.ts';
@@ -39,6 +40,21 @@ function fractionalHeight(id: number, name: string, line: number, count: number)
 }
 
 export const sheetLayout: readonly Example<Workbook>[] = [
+  {
+    file: data + 'xlsx/tdf135828_Shape_Rect.xlsx', issue: 'tdf#135828', source: exported + 675,
+    title: 'The rotated arrow retains its tall frame and prints the tip in column D',
+    async check(book) {
+      const { officeFonts } = await import('../../tools/lab-fonts.ts');
+      const shape = book.sheets[0]!.drawings?.[0]?.drawing;
+      assert.ok(shape?.type === 'shape' && shape.frame);
+      assert.ok(shape.geometry && 'preset' in shape.geometry && shape.geometry.preset === 'upArrow');
+      assert.ok(Math.abs(shape.frame.width * 12700 - 294840) <= 10000);
+      assert.ok(Math.abs(shape.frame.height * 12700 - 1988280) <= 10000);
+      assert.ok(Math.abs((shape.frame.rotation ?? 0) - 76.9362) < 0.001);
+      const plan = layoutOf(book, 0, forPaper(book, { fonts: officeFonts(), locale: 'en-US' }));
+      assert.equal([...plan.cells][0]?.columns.to, 3);
+    },
+  },
   fractionalHeight(144642, 'RowHeight_10mm_SavedByCalc', 1175, 26),
   fractionalHeight(144642, 'RowHeight_28.35pt_SavedByExcel', 1184, 26),
   fractionalHeight(145129, 'DefaultRowHeight_28.35pt_SavedByExcel', 1196, 52),

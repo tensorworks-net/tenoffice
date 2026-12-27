@@ -15,6 +15,9 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] Cells, whole rows and columns, other sheets, several sheets (`Jan:Dec!A1`), other workbooks, names, errors, arrays, arguments left out
 - [x] Calls to deleted functions keep their arguments, including `#REF!(SUM(A1:A2))` in XLS and XLSX.
   Checked against Excel 2021 and the [Calc regression for cool#16026](https://github.com/LibreOffice/core/commit/f806ff98be1f6ee6795c70311502f0cf9d98cf6b).
+- [x] A deleted sheet's address (`#REF!$E$59`) survives XLS and XLSB export. Excel 2021 and TenOffice both
+  write `#REF!` in XLSX. Checked with [generated workbooks](../../tools/office/deleted-sheets.ps1) and
+  [four historical examples](../../test/interop/sheets-deleted.ts).
 - [x] Tables: `Table1[[#Totals],[Price]]`, `[@Price]`, columns from one to another, signs behind `'`
 - [x] `@` and `#`, LET, LAMBDA, calling what an expression gives (`LAMBDA(x,x+1)(2)`)
 - [x] A formula that is read and printed is the same to the letter, white space included. What is wrong is said with its place (`FormulaError`)
@@ -23,6 +26,11 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] R1C1, in INDIRECT and ADDRESS
 - [x] What Excel cannot read (too few arguments, values where it wants cells, texts over 255 characters) does not get into an .xlsx as it is, for Excel
   refuses the whole file: `readable.ts` splits texts and writes the rest as `_xludf.DUMMYFUNCTION("…")`, which is the formula again when we read it
+- [~] [tdf#139974](https://bugs.documentfoundation.org/show_bug.cgi?id=139974) has a 17,203-character sum.
+  Beyond Excel's 8,192-character limit, TenOffice can recover the source from an XLSX cell extension after an
+  [Excel save](../../tools/office/formula-length.ps1). A changed cell formula takes precedence. For unreadable formulas
+  with cached finite numbers, Booleans or short text, an IFERROR fallback can retain the displayed result after
+  Excel recalculates. It cannot calculate a new answer in Excel. Other programs may discard the extension.
 - [x] Sums of thousands of terms, functions within functions far deeper than the 64 of Excel. What is nested too deep to be read is refused as wrong, not a crash
 - [x] Names that mean the sheet they are used in (`!$A$1`), and `[0]!Name` for the workbook's where a sheet has one of its own
 - [ ] LibreOffice's names relative to the sheet, but not on the one they are used in
@@ -36,8 +44,13 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 
 - [x] From it and to it: `of:=SUM([.A1:.B2])`, `[$Sheet1.A1]`, `~` and `!`, inline arrays, functions with other names, `oooc:`, `msoxl:`, workbooks by address
 - [x] Table references, which it does not have, are written as the places they are now
-- [-] `AND` and `OR` written between two values, as old StarOffice files have them: cannot be read, so the result in the file stays
-- [ ] Names that are cells in Excel (`VAT20`, from when LibreOffice had 1024 columns) are taken for the cells. xls files get `_VAT20`; here the names come after the formulas in the file
+- [x] Calc's infix AND and OR are translated to function calls. [Array tests](../../test/interop/sheets-arrays.ts) recalculate the results.
+- [x] Old Calc defined names that now look like Excel cells (`VAT20`, `cat1`) get an unambiguous name, even when the definition
+  appears after its uses. Explicit cell references keep their meaning. Checked with [tdf#170292](https://bugs.documentfoundation.org/show_bug.cgi?id=170292).
+- [x] Empty SUM, PRODUCT, MIN, MAX, COUNT and AVERAGE calls have an explicit argument in Excel. The argument preserves the Calc
+  result while keeping omitted arguments in calls like `COUNT(,)`. See [tdf#170565](https://bugs.documentfoundation.org/show_bug.cgi?id=170565).
+- [~] In XLSX export, a single-cell array entry can preserve whole-range evaluation of selected SUMPRODUCT, CONCAT and TEXTJOIN
+  formulas from ODS. [Examples](../../test/interop/sheets-ods-excel.ts) cover IF, IFERROR and TRANSPOSE. More complex nesting may differ.
 
 ## Values (`values.ts`, `coerce.ts`, `input.ts`)
 
@@ -56,6 +69,9 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] Formulas filled down share one program, and so do cells that all have the same text
 - [x] In formulas that are neither for arrays nor spill, all values of an array count (`COUNT(ABS(FREQUENCY(…)))`), but IF goes one way where a single value is wanted (`SUM(IF(FREQUENCY(…),1)*2)`), and VLOOKUP looks up
   once (`SUM(VLOOKUP(…,{2,3}))`), as in Excel's files
+- [x] ROW() and COLUMN() expand over the fixed result range of an array formula. ROW and COLUMN can also return the coordinates
+  of a reference in an external workbook without fetching cell data. See [array examples](../../test/interop/sheets-cse.ts).
+- [x] ARRAYTOTEXT propagates a single error and prints errors in an array or multi-cell range.
 - [x] Whole columns and rows compute with what is in use. An array may have 8 million computed values and 33 million read ones, more is `#NUM!`
 - [x] Names: of the workbook and of a sheet, relative ones, names for constants and for lambdas
 - [x] Recursion with LAMBDA; too deep gives `#NUM!`

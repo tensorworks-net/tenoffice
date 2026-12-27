@@ -157,10 +157,49 @@ test('dates that never were are left out, for Word would refuse the file', () =>
 });
 
 test('content controls around blocks and in lines', () => {
-  const control = (content: string): string => `<w:sdt><w:sdtPr><w:alias w:val="Name"/><w:id w:val="12"/><w:text/></w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
-  const document = same(`${p(control(r('a')))}${control(p(r('b')))}${p('')}`);
+  const control = (id: number, content: string): string => `<w:sdt><w:sdtPr><w:alias w:val="Name"/><w:id w:val="${id}"/><w:text/></w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
+  const document = same(`${p(control(12, r('a')))}${control(13, p(r('b')))}${p('')}`);
   expect(shapes(document)).toBe('[controlStart]a[controlEnd]|<controlStart>|b|<controlEnd>|');
   expect(embedOf(document, 'controlStart')).toEqual({ type: 'controlStart', kind: 'text', alias: 'Name', id: '12' });
+});
+
+test('the first control to close keeps a shared ID without taking another control’s number', () => {
+  const control = (id: string, content = r('text')) =>
+    `<w:sdt><w:sdtPr><w:id w:val="${id}"/></w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
+  const doc = documentOf(p(control('7', control('07')) + control('1') + control('4294967295') + control('-1') + control('0')));
+  const saved = bodyOf(doc);
+  expect([...saved.matchAll(/<w:id w:val="(-?\d+)"/g)].map((match) => Number(match[1]))).toEqual([2, 7, 1, -1, 3, 4]);
+  expect(bodyOf(doc)).toBe(saved);
+  expect(bodyOf(documentOf(saved))).toBe(saved);
+});
+
+test('row and cell control IDs are claimed in the same order as nested text, across parts', () => {
+  const control = (id: number, content: string) =>
+    '<w:sdt><w:sdtPr><w:id w:val="' + id + '"/></w:sdtPr><w:sdtContent>' + content + '</w:sdtContent></w:sdt>';
+  const row = (n: number, cell: number, inner: number) => control(n, '<w:tr>' + control(cell, '<w:tc>' + p(control(inner, r('x'))) + '</w:tc>') + '</w:tr>');
+  const doc = documentOf('<w:tbl>' + row(7, 7, 7) + row(1, 2, 7) + '</w:tbl><w:p/>'
+    + '<w:sectPr><w:headerReference w:type="default" r:id="header"/></w:sectPr>',
+    { header: '<w:hdr>' + p(control(3, r('header'))) + '</w:hdr>' });
+  const saved = bodyOf(doc);
+  expect([...saved.matchAll(/<w:id w:val="(-?\d+)"/g)].map((m) => Number(m[1]))).toEqual([5, 4, 7, 1, 2, 6]);
+  expect(partOf(doc, '/word/header.xml')).toContain('<w:id w:val="3"/>');
+  expect(bodyOf(readPackage(written(doc)))).toBe(saved);
+});
+
+test('empty control references and negative tab indices drop out while valid ones survive', () => {
+  const control = (props: string) =>
+    `<w:sdt>${props ? `<w:sdtPr>${props}</w:sdtPr>` : '<w:sdtPr/>'}<w:sdtContent>${r('item')}</w:sdtContent></w:sdt>`;
+  const valid = '<w:placeholder><w:docPart w:val="Name"/></w:placeholder><w:tabIndex w:val="2"/>';
+  expect(bodyOf(documentOf(p(control('<w:placeholder/><w:tabIndex w:val="-1"/>') + control(valid)))))
+    .toBe(p(control('') + control(valid)));
+});
+
+test('Word keeps the last page number gallery and a valueless unique flag (tdf#91095)', () => {
+  const gallery = (name: string) => `<w:docPartGallery w:val="${name}"/><w:docPartUnique w:val=""/>`;
+  const body = p(`<w:sdt><w:sdtPr><w:docPartObj>${gallery('bottom')}${gallery('top')}</w:docPartObj></w:sdtPr><w:sdtContent>${r('1')}</w:sdtContent></w:sdt>`);
+  const saved = bodyOf(documentOf(body));
+  expect(saved).toContain('<w:docPartObj><w:docPartGallery w:val="top"/><w:docPartUnique/></w:docPartObj>');
+  expect(bodyOf(documentOf(saved))).toBe(saved);
 });
 
 // Word 2021 says that a file is corrupted in which it is otherwise.
@@ -212,6 +251,18 @@ test('math, in the line and on lines of its own', () => {
   const document = same(p(`${math('a')}<m:oMathPara><m:oMathParaPr><m:jc m:val="left"/></m:oMathParaPr>${math('b')}${math('c')}</m:oMathPara>`));
   expect(inlines(document.body)).toHaveLength(3);
   expect(inlines(document.body)[1]!.embed).toMatchObject({ type: 'math', display: 'left' });
+});
+
+test('equations accept Word color names and ignore malformed overrides even on operators', () => {
+  const math = (color: string) => '<m:oMath><m:rad><m:radPr><m:ctrlPr><w:rPr>' + color
+    + '<w:sz w:val="24"/></w:rPr></m:ctrlPr></m:radPr><m:deg/><m:e><m:r><m:t>x</m:t></m:r></m:e></m:rad></m:oMath>';
+  const ink = (value: string) => '<w:color w:val="' + value + '"/>';
+  const row = (a: string, b: string, c: string) => p(math(a) + '<m:oMathPara><m:oMathParaPr><m:jc m:val="left"/></m:oMathParaPr>'
+    + math(b) + math(c) + '</m:oMathPara>');
+  const doc = documentOf(row(ink('FF000G'), ink('red'), ink('#ff00ff')));
+  expect(bodyOf(doc)).toBe(row('', ink('FF0000'), ink('FF00FF')));
+  const theme = '<w:color w:val="1cE003" w:themeColor="accent2" w:themeTint="20"/>';
+  same(row(ink('auto'), ink('000000'), theme), { theme: '<a:theme name="Office"><a:themeElements/></a:theme>' });
 });
 
 test('phonetic guides', () => {

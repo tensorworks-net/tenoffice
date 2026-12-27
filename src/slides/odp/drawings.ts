@@ -1,7 +1,6 @@
 // The shapes of one page: a slide, a master or a notes page. Each gets a number for an id, and connectors, links and
 // animations that refer to it by the file's id are led there. A placeholder says of its look only what differs from the
 // placeholders that it stands for, as LibreOffice has given each all of it.
-import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { Drawing, Frame, ListStyle, Placeholder, Shape, ShapeLook, TextBody } from '../../core/drawing/model.ts';
 import type { OdfInput, PlayedAs, ShapeText } from '../../core/odf/context.ts';
@@ -15,6 +14,7 @@ import { elements, type XmlElement } from '../../core/package/xml.ts';
 import { richText } from '../../core/text/text.ts';
 import type { ReadOptions } from '../../core/document/document.ts';
 import { inkIn, type Ink } from '../../core/odf/ink.ts';
+import { readPageField } from './fields.ts';
 import { paragraphsIn, SlideTexts, wordsOf } from './texts.ts';
 
 // What all pages share.
@@ -45,7 +45,7 @@ export class PageReader {
   readonly played = new Map<string, PlayedAs>(); // the films and sounds on the page
   readonly paragraphs = new Map<string, { readonly shape: string; readonly paragraph: number }>();
   readonly #book: Book;
-  readonly #shown: Readonly<Record<string, string>>;
+  readonly #name: string;
   #next = 2;
   #below: readonly (ListStyle | undefined)[] | undefined;
   #fields: ShapeTextOptions['fields'];
@@ -59,7 +59,7 @@ export class PageReader {
     const known = book.texts.get(styles);
     this.texts = known ?? new SlideTexts(this.input);
     if (!known) book.texts.set(styles, this.texts);
-    this.#shown = { 'text:page-count': String(book.count), 'loext:page-name': name, 'text:page-name': name };
+    this.#name = name;
   }
 
   // A shape that is no placeholder.
@@ -112,7 +112,7 @@ export class PageReader {
   #text(element: XmlElement, style: OdfStyle | undefined, input: OdfInput): ShapeText {
     if (input !== this.input) return readShapeText(element, style, input);
     const { defaultText } = this.#book, below = style?.family === 'table-cell' ? [defaultText] : this.#below ?? [defaultText], own = this.#fields;
-    return this.texts.read(element, style, below, { ink: inkIn(style, input.styles) ?? this.ink, words: this.#words, fields: (field) => own?.(field) ?? entryOf(this.#shown, field.name) });
+    return this.texts.read(element, style, below, { ink: inkIn(style, input.styles) ?? this.ink, words: this.#words, fields: (field) => own?.(field) ?? readPageField(field, this.#book.count, this.#name) });
   }
 }
 

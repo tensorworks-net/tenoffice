@@ -49,6 +49,51 @@ test('names count with their namespace, and what cannot be found is left alone',
   expect(said(open(bound('/root/a', '<w:text/>', 'x', { store: '{other}' }), '<root><a>z</a></root>'))).toBe('z');
 });
 
+test('name() matches the literal prefix and an attribute predicate selects the right record (tdf#147724)', () => {
+  const item = '<f:fields xmlns:f="urn:test" xmlns:g="urn:test"><g:field ref="a" text="other"/><f:field ref="b" text="first"/><f:field ref="a" text="right"/></f:fields>';
+  const path = "/*[name()='f:fields']/*[name() = &quot;f:field&quot; and @ref = 'a']/@text";
+  const doc = open(bound(path, '<w:text/>', 'old', { prefixes: "xmlns:f='urn:older'" }), item);
+  expect(said(doc)).toBe('right');
+  expect(itemOf(typed(doc, 'A & B'))).toBe(item.replace('text="right"', 'text="A &amp; B"'));
+  expect(said(open(bound(path + '[1]', '<w:text/>', 'old'), item))).toBe('right');
+  for (const unsupported of [path.replace('and', 'or'), path.replace("'a'", "'missing'"), path + '[2]', path + '[unknown()]']) {
+    const same = open(bound(unsupported, '<w:text/>', 'old'), item);
+    expect(said(same)).toBe('old');
+    expect(itemOf(typed(same, 'changed'))).toBe(item);
+  }
+});
+
+test('a positional predicate of zero never displays or replaces the first record', () => {
+  const item = '<root><a id="1">first</a><a id="2">second</a></root>';
+  for (const path of ['/root/a[0]', '/root/a[00]', '/root/a/@id[0]']) {
+    const doc = open(bound(path, '<w:text/>', 'cached'), item);
+    expect(said(doc)).toBe('cached');
+    expect(itemOf(typed(doc, 'edit'))).toBe(item);
+  }
+});
+
+test('equal XPath expressions in two data stores stay independent on edit and reopen', () => {
+  const path = "/*[name()='doc']/*[name()='item' and @key='1']/@v";
+  const one = bound(path, '<w:text/>', 'stale'), two = bound(path, '<w:text/>', 'stale', { store: '{TWO}' });
+  const file = fileOf('<w:p>' + one + two + '</w:p>');
+  for (const [i, store] of [STORE, '{TWO}'].entries()) {
+    const name = '/customXml/item' + i + '.xml', props = '/customXml/itemProps' + i + '.xml';
+    file.set(name, 'application/xml', `<doc><item key="1" v="value${i}"/></doc>`);
+    file.set(props, 'application/vnd.openxmlformats-officedocument.customXmlProperties+xml',
+      `<ds:datastoreItem ds:itemID="${store}" xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"/>`);
+    file.relate('/word/document.xml', 'customXml', name);
+    file.relate(name, 'customXmlProps', props);
+  }
+  const doc = readPackage(file);
+  expect(said(doc)).toBe('value0value1');
+  const edited = apply(doc, { path: ['body'], delta: [{ retain: 1 }, { insert: 'first' }, { delete: 6 }] } as never);
+  const saved = written(edited);
+  expect(serialize(saved.xml('/customXml/item0.xml')!)).toContain('v="first"');
+  expect(serialize(saved.xml('/customXml/item1.xml')!)).toContain('v="value1"');
+  expect(said(readPackage(saved))).toBe('firstvalue1');
+  expect(said(doc)).toBe('value0value1');
+});
+
 test('properties of the document, as on cover pages', () => {
   const path = '/ns1:coreProperties[1]/ns0:title[1]', prefixes = "xmlns:ns0='http://purl.org/dc/elements/1.1/' xmlns:ns1='http://schemas.openxmlformats.org/package/2006/metadata/core-properties' ";
   const document = open(bound(path, '<w:text/>', 'old', { store: CORE, prefixes }));

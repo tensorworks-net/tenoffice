@@ -187,6 +187,7 @@ export interface PageStart {
   readonly hard?: boolean;                 // in a new section, or after a break: the space above the first paragraph stays
   readonly spaceTaken?: number;            // so much of that is there already, below the text before the break
   readonly number: number;
+  readonly afterBlank?: number;            // on a blank page before a section, the number the section will start at
   readonly lineNumber: number;             // the last one given
   readonly notes: readonly NoteRest[];     // footnotes that did not fit on the page before,
   readonly tables?: readonly Cursor[];     // and floating tables beside which the text goes on

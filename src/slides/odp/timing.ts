@@ -19,6 +19,8 @@ export const TYPES: Readonly<Record<string, TimeNode['type']>> = {
 export const NODE_TYPES = words<string>({
   'timing-root': 'tmRoot', 'main-sequence': 'mainSeq', 'interactive-sequence': 'interactiveSeq', 'on-click': 'clickEffect', 'with-previous': 'withEffect', 'after-previous': 'afterEffect',
 });
+// The same start types apply to the groups around the effects (PowerPoint's click and timing groups).
+export const GROUP_TYPES = words<string>({ 'on-click': 'clickPar', 'with-previous': 'withGroup', 'after-previous': 'afterGroup' });
 export const EVENTS = words<string>({ click: 'onClick', dblclick: 'onDblClick', begin: 'onBegin', end: 'onEnd', mouseover: 'onMouseOver', mouseout: 'onMouseOut', next: 'onNext', prev: 'onPrev', 'stop-audio': 'onStopAudio' });
 export const RESTARTS = words<NonNullable<TimeNode['restart']>>({ always: 'always', whenNotActive: 'whenNotActive', never: 'never' });
 export const FILLS = words<NonNullable<TimeNode['fill']>>({ remove: 'remove', freeze: 'freeze', hold: 'hold', transition: 'transition' });
@@ -156,10 +158,12 @@ class TimingReader {
       return node && !this.#isFollower(inner, node) ? [node] : [];
     });
     if (this.#moved > moved && !children.length) return undefined;
+    const groupType = name === 'anim:par' && !preset && children.some((child) => child.type === 'parallel' && child.nodeType)
+      ? GROUP_TYPES.read(nodeType) : undefined;
     const node: TimeNode = defined<TimeNode>({
       type, id: this.#numbers.get(element), duration: readTime(get('smil:dur')), repeat: count === 'indefinite' ? count : number(count), repeatDuration: readTime(get('smil:repeatDur')),
       accelerate: fraction('smil:accelerate'), decelerate: fraction('smil:decelerate'), autoReverse: get('smil:autoReverse') === 'true' || undefined, restart: RESTARTS.read(get('smil:restart')), fill: FILLS.read(get('smil:fill')),
-      start: start.length ? start : undefined, end: end.length ? end : undefined, nodeType: NODE_TYPES.read(nodeType), preset, group: preset && (number(get('presentation:group-id')) ?? 0),
+      start: start.length ? start : undefined, end: end.length ? end : undefined, nodeType: groupType ?? NODE_TYPES.read(nodeType), preset, group: preset && (number(get('presentation:group-id')) ?? 0),
       iterate: isIterate ? { by: ITERATES.read(get('anim:iterate-type')) ?? 'element', delay: typeof interval === 'number' ? interval : 0, ...(get('anim:iterate-direction') === 'backwards' && { backwards: true }) } : undefined,
       target: type === 'parallel' || type === 'sequence' ? undefined : own, children: children.length ? children : undefined, extra: this.#extra(element, preset?.id === 0), ...what,
     });

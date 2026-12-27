@@ -505,7 +505,10 @@ class Flow {
     let count = first;
     for (; count < lines.length; count++) {
       const line = lines[count]!, ended = count === lines.length - 1 ? below : 0, referred = notes ? this.#notesOn(index, format, line) : [];
-      const top = textTop + line.top - origin, bottom = top + line.height + ended - (referred.length ? 0 : this.#hangs(line, ended));
+      // In Word 2013 and later the space after the paragraph must clear the page's footnotes,
+      // even when their references were earlier (review-for-word-word15-accepted.docx).
+      const gap = count === lines.length - 1 && !context.notesByColumn && (referred.length || notes?.isUsed) ? format.after : 0;
+      const top = textTop + line.top - origin, bottom = top + line.height + ended + gap - this.#hangs(line, ended, !!referred.length);
       marks.push(notes?.count ?? 0);
       const ending = breaks === true && breaksHere(line), afterTable = lines.length === 1 && this.#blocks.at(-1)?.type === 'table'
         && format.props.section !== undefined;
@@ -532,9 +535,13 @@ class Flow {
     return { count: kept };
   }
 
-  // What a multiple of the line height or a grid adds below the last line on a page need not go in, unless there is something
-  // below: a border, or notes (word-stops-text2.docx PB7e, word-stops-text3.docx PB7h).
-  #hangs({ added = 0 }: Line, below: number): number { return below || this.#room.isCell || this.#room.notes?.isUsed ? 0 : added; }
+  // Extra leading on the last line needs room above a border and, since Word 2013, above footnotes
+  // (word-stops-text2.docx PB7e, word-stops-text3.docx PB7h, 968262.rtf).
+  #hangs({ added = 0 }: Line, below: number, refers = false): number {
+    const { isCell, context, notes } = this.#room;
+    if (!added || below || isCell) return 0;
+    return (refers || notes?.isUsed) && (!context.notesByColumn || context.document.settings.textRules === 'writer') ? 0 : added;
+  }
 
   #notesOn(block: number, format: ParagraphFormat, line: Line): NoteReference[] {
     return format.notes.filter(({ offset }) => offset >= line.start && offset < line.end)

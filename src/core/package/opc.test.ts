@@ -23,6 +23,18 @@ test('addresses have no spaces, which Office takes for damage', () => {
   expect(Package.read(pack.write()).relationships('/a.xml').map(({ target }) => target)).toEqual(['https://example.com/power%20cut.gif', 'file:///C:\\My%20files\\a.doc', '?a=[1]']);
 });
 
+test('Mac workbook links keep their colons without implying a URI scheme (tdf#127720, tdf#122226)', () => {
+  const pack = new Package();
+  pack.set('/chart.xml', 'application/xml', '<x/>');
+  const others = ['mailto:one@example.org', 'ms-excel:ofe|u|file:///A.xlsx', 'folder/name:2.xlsx', '#name:1', '?id=1:2'];
+  for (const target of ['Mac HD:Documents:Data.xlsx', "Owner's%20Disk:One.xlsx", ...others])
+    pack.relate('/chart.xml', 'oleObject', target, { external: true });
+  const back = Package.read(Package.read(pack.write()).write());
+  expect(back.relationships('/chart.xml').map(({ target }) => target)).toEqual([
+    './Mac%20HD:Documents:Data.xlsx', "./Owner's%20Disk:One.xlsx", ...others.map((s) => s.replaceAll('|', '%7C')),
+  ]);
+});
+
 test('a package survives writing and reading', () => {
   const pack = Package.read(sample().write());
   expect(pack.names.sort()).toEqual(['/_rels/.rels', '/docProps/core.xml', '/word/_rels/document.xml.rels', '/word/document.xml', '/word/media/image1.png']);

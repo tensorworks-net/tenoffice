@@ -12,6 +12,9 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Columns of equal length before a continuous break. All of them begin below the space after the text above
 - [x] Vertical alignment: top, center, bottom, justified. Only on pages that hold one section
 - [x] Page numbers: start, format, going on from section to section
+- [x] Even and odd section starts round the first number up to the required side. A document that begins
+  on an even page has no leading blank. When numbering restarts, Word inserts a blank to keep the right side
+  only for mirrored margins or different even and odd headers. Checked against 84 generated Word 2021 PDFs.
 - [x] Page numbers with the chapter in them (`chapStyle`): that of the heading the page begins with, or the last one before it
 - [x] Headers and footers for the first page, even and other pages, from the section before if there are none; they push the text away when they grow. Where one is missing (a first page of its own without a header) it takes no room; LibreOffice keeps an empty line for it
 - [x] Page borders, measured from the page or the text, on all, the first or all but the first page, before or behind the text

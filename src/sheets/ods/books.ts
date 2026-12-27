@@ -3,7 +3,7 @@
 import { setEntry } from '../../core/entries.ts';
 import type { ExternalBook, Scalar } from '../model.ts';
 import type { Grid } from '../grid.ts';
-import { cellName, prefixName } from '../refs.ts';
+import { cellName, parseCell, prefixName } from '../refs.ts';
 import { plainValue } from '../xlsx/strings.ts';
 import { fromOpenFormula } from '../formula/openformula.ts';
 
@@ -13,6 +13,16 @@ const IN_FORMULA = /"[^"]*"|(?<!')'((?:[^'[]|'')*)\[((?:[^'\]]|'')+)\]((?:[^']|'
 
 export class Books {
   readonly #found = new Map<string, { readonly number: number; readonly sheets: { readonly name: string; readonly cells: Record<string, Scalar> }[] }>();
+  hasCellNames = false;
+
+  // Names are declared after the rows. As Excel does when reading ODS,
+  // distinguish a name like MIN1 from a real cell until we know its definition.
+  readonly #nameOf = (text: string): string => {
+    const part = /(?:^|!)([A-Z]{1,3}\d{1,7})$/i.exec(text)?.[1];
+    if (!part || !parseCell(part)) return text;
+    this.hasCellNames = true;
+    return text.slice(0, -part.length) + '_xlnm.' + part;
+  };
 
   #of(target: string): { readonly number: number; readonly sheets: { readonly name: string; readonly cells: Record<string, Scalar> }[] } {
     let book = this.#found.get(target);
@@ -22,7 +32,7 @@ export class Books {
 
   // A formula of the file in our grammar.
   formula(source: string): string {
-    const formula = fromOpenFormula(source.replaceAll('#ref!', '#REF!')); // so LibreOffice writes names that lead nowhere
+    const formula = fromOpenFormula(source.replaceAll('#ref!', '#REF!'), this.#nameOf); // so LibreOffice writes names that lead nowhere
     return source.includes("'#") ? formula.replace(IN_FORMULA, (all, folder = '', quoted?: string, after?: string, plain?: string, rest = after ?? '') => {
       const name = quoted ?? plain;
       if (name === undefined) return all;

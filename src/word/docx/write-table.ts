@@ -15,22 +15,23 @@ export function writeTable(table: Table, writer: TextWriter): XmlElement | undef
   return xml('w:tbl', null,
     writeTableProps(props, context) ?? xml('w:tblPr'),
     xml('w:tblGrid', null, columns.map((width) => xml('w:gridCol', { 'w:w': Math.max(0, fromTwips(width)) }))),
-    within(filled.map((row) => [row.props.controls, xml('w:tr', null,
+    within(filled, context, (row) => xml('w:tr', null,
       row.props.exceptions && writeTableProps(row.props.exceptions, context, 'w:tblPrEx'),
       writeRowProps(row.props, context),
-      within(row.cells.map((cell) => [cell.props.controls, xml('w:tc', null, writeCellProps(cell.props, context), writer.text(cell.content))]), context))]), context));
+      within(row.cells, context, (cell) => xml('w:tc', null, writeCellProps(cell.props, context), writer.text(cell.content))))));
 }
 
 // Rows or cells with the controls around them. Those that are never ended end with the last one.
-function within(parts: readonly (readonly [Controls | undefined, XmlElement])[], context: WriteContext): XmlElement[] {
+function within<T extends { props: { controls?: Controls } }>(parts: readonly T[], context: WriteContext, write: (part: T) => XmlElement): XmlElement[] {
   const result: XmlElement[] = [], open: { readonly control: ControlStart; readonly content: XmlElement[] }[] = [];
   const close = (): void => {
     const { control, content } = open.pop()!;
     (open.at(-1)?.content ?? result).push(writeControl(control, content, context));
   };
-  for (const [controls, part] of parts) {
+  for (const part of parts) {
+    const { controls } = part.props;
     for (const control of controls?.start ?? []) open.push({ control, content: [] });
-    (open.at(-1)?.content ?? result).push(part);
+    (open.at(-1)?.content ?? result).push(write(part));
     for (let i = Math.min(controls?.end ?? 0, open.length); i > 0; i--) close();
   }
   while (open.length) close();

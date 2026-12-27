@@ -25,6 +25,15 @@ test('every fixture has a safe, unique path under a pinned project', () => {
   for (const path of ['../x', 'a/../b', 'a\\b', '/absolute']) assert.throws(() => inventory(header + row.replace('test doc.doc', path)));
 });
 
+test('Python tests can be located by their upstream test module', () => {
+  const selected = command('--list', '--only', 'tdf139974_more_16367_chars_in_cell_edit_mode.py');
+  assert.equal(selected.status, 0, selected.stderr);
+  const entry = JSON.parse(selected.stdout);
+  assert.deepEqual(entry.issues, ['tdf#139974']);
+  assert.match(entry.test, /sc\/qa\/uitest\/calc_tests3\/tdf139974_more_16367_chars_in_cell_edit_mode\.py#L19$/);
+  assert.deepEqual(entry.planned, ['ods', 'xlsx']);
+});
+
 test('the release command resolves attachment and QA links offline and refuses an empty selection', () => {
   const match = command('--list', '--attachments', '--only', 'attachment.cgi?id=162579');
   assert.equal(match.status, 0, match.stderr);

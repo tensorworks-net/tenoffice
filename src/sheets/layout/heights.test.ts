@@ -143,6 +143,21 @@ test('the last pixel at which AutoFit breaks a line in Calibri, measured in Exce
   }
 });
 
+test('Excel AutoFit uses Arial screen widths and reserves two extra pixels for 12 pt', () => {
+  const only = { value: 'W', format: { ...WRAP, font: { font: { latin: 'Arial' }, size: 10 } } };
+  expect(heightsOf({ cells: { A1: only }, columns: { A: { width: 1.5 } } }, 1)).toEqual([LINE]);
+  for (const [size, value, pixels] of [
+    [8, 'abc'.repeat(20), 377], [9, 'QAQ Validation yyyy Supply Plan LXLX', 216], [10, 'Book-125'.repeat(10), 574],
+    [10, 'a'.repeat(25) + '     ', 186], [10, ' ' + 'a'.repeat(25), 190],
+    [11, '0'.repeat(40), 336], [12, 'i'.repeat(20), 89], [12, 'Book-125'.repeat(5), 364],
+  ] as const) {
+    const cell = { value, format: { ...WRAP, font: { font: { latin: 'Arial' }, size } } };
+    const at = (width: number) => heightsOf({ cells: { A1: cell }, columns: { A: { width: width / 7 } } }, 1)[0]!;
+    expect(at(pixels - 1)).toBeGreaterThan(at(pixels));
+    expect(at(pixels)).toBe(at(pixels * 2));
+  }
+});
+
 test('AutoFit wraps Latin text in MS PGothic at Excel screen widths before printing', () => {
   const styles = { Normal: { format: { font: { font: { latin: 'ＭＳ Ｐゴシック' }, size: 11 } } } };
   for (const [size, value, pixels] of [

@@ -255,6 +255,25 @@ test.each(['drawing1', 'image8'])('a diagram is drawn from the shapes that Power
   expect(readDrawing(frame, read(frame))).toMatchObject({ type: 'diagram', shapes: [{ type: 'shape', frame: { width: 10 } }] });
 });
 
+test('a Strict diagram uses the namespace of the saved package without changing its text or ID', () => {
+  const path = '/ppt/diagrams/data1.xml', strict = 'http://purl.oclc.org/ooxml/drawingml/';
+  const { read, write, written } = open((pack) => {
+    pack.set(path, 'application/vnd.openxmlformats-officedocument.drawingml.diagramData+xml',
+      `<dgm:dataModel xmlns:dgm="${strict}diagram" xmlns:a="${strict}main"><dgm:ptLst><dgm:pt modelId="42">` +
+      `<dgm:t><a:p><a:r><a:t>${strict}main</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst></dgm:dataModel>`);
+    pack.relate(PART, 'diagramData', path);
+  });
+  const frame = element('<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="D"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>' +
+    '<a:graphic><a:graphicData uri="u"><dgm:relIds r:dm="rId1"/></a:graphicData></a:graphic></p:graphicFrame>');
+  const diagram = readDrawing(frame, read(frame))!;
+  writeDrawing(diagram, 'p', write([diagram]));
+  const data = new TextDecoder().decode(written.data(path));
+  expect(data).toContain(`xmlns:dgm="${namespaces['dgm']}"`);
+  expect(data).toContain(`xmlns:a="${namespaces['a']}"`);
+  expect(data).toContain('modelId="42"');
+  expect(data).toContain(`<a:t>${strict}main</a:t>`);
+});
+
 test('the texts of a diagram have the colors that its color part has for their boxes', () => {
   const point = (id: string, name: string, label: string): string =>
     `<dgm:pt modelId="${id}" type="pres"><dgm:prSet presAssocID="${name.slice(0, 5)}" presName="${name}" presStyleLbl="${label}" presStyleIdx="1"/></dgm:pt>`;

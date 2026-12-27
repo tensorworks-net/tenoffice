@@ -19,21 +19,28 @@ import { columnBoxes, continues, continuesInColumn, marginBox, noteBoxes, propsO
 import { turnedRect, turnMatrix, turnOf, verticalOf } from './turn.ts';
 import type { Band, Cursor, HeaderFragment, LaidPage, NoteFragment, NoteRest, PageStart, StoryFragment, Totals } from './types.ts';
 
+// Word rounds a conflicting first number up to the side requested by the section.
+// This also applies to the first section, where there is never a blank page before it.
+export function firstNumber({ start, pageNumbers }: SectionProps, next = 1): number {
+  const number = pageNumbers?.start ?? next;
+  return (start === 'evenPage' && number % 2 !== 0) || (start === 'oddPage' && number % 2 === 0) ? number + 1 : number;
+}
+
 export const firstPage = ({ list }: Sections): PageStart =>
-  ({ section: 0, at: { block: 0 }, fresh: true, hard: true, number: list[0]!.props.pageNumbers?.start ?? 1, lineNumber: 0, notes: [] });
+  ({ section: 0, at: { block: 0 }, fresh: true, hard: true, number: firstNumber(list[0]!.props), lineNumber: 0, notes: [] });
 
 // `totals`: how many pages there are, as far as it is known, for the fields that say so.
 export function layPage(context: Context, sections: Sections, start: PageStart, index: number, totals: Totals | undefined): LaidPage {
   const section = sections.list[start.section]!, { settings } = context.document, props = propsOn(section, start.fresh === true);
   const { width, height } = props, number = context.source.pageNumber(start.number, props, start.at.block);
   const margins = marginBox(props, start.number, settings);
-  const parity = start.fresh && index > 0 ? props.start : undefined;
   const facts = new Facts(context, section, number, totals, start);
-  if ((parity === 'evenPage' && start.number % 2 !== 0) || (parity === 'oddPage' && start.number % 2 === 0)) {
+  if (start.afterBlank !== undefined) {
+    const { afterBlank, ...rest } = start;
     return {
       index, number, section, facts, width, height, blank: true, body: margins, bands: [], notes: [], separators: [],
       lineNumbers: [], start, reach: start.at.block,
-      next: { ...start, number: start.number + 1 },
+      next: { ...rest, number: afterBlank },
     };
   }
   const page = { x: 0, y: 0, width, height };
@@ -185,7 +192,7 @@ class PageFiller {
         if (!laid) return undefined;
         this.#settle(section, boxes, laid, goesOn || hasNotes);
         before = laid.flows.at(-1)!.above;
-        if (!laid.next && following && laid.flows.length < boxes.length && continuesInColumn(following, section)) {
+        if (!laid.next && following && laid.flows.length < boxes.length && !boxes[laid.flows.length]?.missing && continuesInColumn(following, section)) {
           // It goes on in this page's columns, and has its own on the next (word-next-column.docx).
           [columnsLeft, taken, at, this.#y] = [boxes.slice(laid.flows.length), this.#taken(before, to), { block: to }, top];
           lowest = Math.max(lowest, top + heightOf(laid));
@@ -212,9 +219,13 @@ class PageFiller {
       }
       if (!following) return this.#done();
       if (!goesOn || broken || (restsOnly && !this.#context.spacesColumns)) {
-        const { start: number } = following.props.pageNumbers ?? {};
+        // At a restart Word inserts a blank page to keep recto and verso only for
+        // mirrored margins or separate even-page headers (including a plain next-page break).
+        const next = this.#numberAfter(index), number = firstNumber(following.props, next);
+        const { mirrorMargins, evenAndOddHeaders } = this.#context.document.settings;
+        const blank = (following.props.pageNumbers?.start === undefined || mirrorMargins || evenAndOddHeaders) && (number - next) % 2 !== 0;
         return this.#goOn(index, { section: index + 1, at, fresh: true, hard: true, ...(before && this.#taken(before, to)),
-          ...(number !== undefined && { number }) });
+          ...(blank ? { afterBlank: number } : { number }) });
       }
     }
   }
@@ -273,7 +284,7 @@ class PageFiller {
     const lay = (most: number): Columns | undefined => this.#fillColumns(section, boxes, at, to, lead, most);
     this.#area.begin(noteBoxes(section.props, this.#across(section)), height, beside);
     const laid = isAbove ? aboveNotes(this.#area, height, boxes.length, lay) : lay(height);
-    if (!laid || !goesOn || boxes.length === 1 || laid.next || laid.tables.length) return laid;
+    if (!laid || !goesOn || boxes.length === 1 || laid.next || laid.tables.length || boxes.some((box) => box.missing)) return laid;
     if (laid.flows.slice(0, -1).some((flowed) => flowed.stop === 'column')) return laid;
     // The section ends here and another follows below: its columns are made equally long.
     const total = laid.flows.reduce((sum, flowed) => sum + flowed.bottom, 0);
@@ -307,9 +318,17 @@ class PageFiller {
       from = flowed.next ?? (flowed.tables.length ? { block: to } : undefined);
       ({ stop, tables } = flowed);
       if (!from || stop === 'page') break;
+      // Without a width for the next column Word 2021 keeps the text, but prints
+      // nothing more in this section, even below the bottom of the page.
+      if (boxes[i + 1]?.missing) {
+        this.#reach = Math.max(this.#reach, to);
+        from = undefined;
+        tables = [];
+        break;
+      }
       this.#obstacles.settle({ x, y: this.#y, width, height: flowed.bottom });
     }
-    return { flows, areas, tables: [...waiting, ...tables], ...(flows.at(-1)!.next && { next: from!, stop: stop! }) };
+    return { flows, areas, tables: [...waiting, ...tables], ...(from && flows.at(-1)!.next && { next: from, stop: stop! }) };
   }
 
   // Takes over what was laid out.

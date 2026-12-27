@@ -98,7 +98,7 @@ function index(at: At, source: Result, place?: number, column?: number, area = 1
 
 const place = <T>(param: Param<T>): Param<T> => ({ ...param, place: true });
 const firstArea = (at: At, where: Reference | undefined): Area =>
-  where?.areas[0] ?? { sheet: at.sheet, top: at.row, left: at.column, bottom: at.row, right: at.column };
+  where?.areas[0] ?? at.fixed ?? { sheet: at.sheet, top: at.row, left: at.column, bottom: at.row, right: at.column };
 
 function indirect(at: At, source: string, a1 = true): Result {
   const name = source.trim();

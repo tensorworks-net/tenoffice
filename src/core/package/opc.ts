@@ -263,7 +263,12 @@ function decodeName(name: string): string {
 }
 
 // Office has no spaces and the like in addresses, and takes a file that has some for a damaged one.
-const encodeAddress = (address: string): string => address.replace(/[\s"<>^`{|}]/g, encodeURIComponent);
+function encodeAddress(address: string): string {
+  const uri = address.replace(/[\s"<>^`{|}]/g, encodeURIComponent);
+  // Old Mac chart links use colons between folders. If the first segment
+  // has a colon but no scheme, make the relative path explicit (RFC 3986 §4.2).
+  return /^[^:/?#]*:/.test(uri) && !/^[a-z][a-z0-9+.\-]*:/i.test(uri) ? './' + uri : uri;
+}
 const encodeName = (name: string): string => (name.startsWith('#') ? name : encodeURI(name).replace(/[#?]/g, encodeURIComponent));
 
 function relativeTarget(source: string, target: string): string {

@@ -46,6 +46,7 @@ export function pageSize(setup: PageSetup = {}, locale?: string, landscape = set
 export interface Titles {
   readonly rows?: readonly [first: number, last: number];
   readonly columns?: readonly [first: number, last: number];
+  readonly afterRows?: number;
 }
 
 // Ranges in a name such as "Sheet1!$A$1:$C$9,Sheet1!$E$1".
@@ -71,11 +72,15 @@ export function withEnd(area: CellRange, contents: CellRange | undefined): CellR
   }];
 }
 
-export function printTitles(workbook: Workbook, sheet: Sheet): Titles {
+export function printTitles(workbook: Workbook, sheet: Sheet, line?: number): Titles {
   const areas = areasOf(workbook, sheet, 'Print_Titles');
   const rows = areas.find(({ whole }) => whole === 'rows'), columns = areas.find(({ whole }) => whole === 'columns');
+  // On pages where Excel repeats titles, a heavy bottom border takes a line of
+  // its own. At 35%, 60% and 100% it is always eight printer dots.
+  const last = rows && sheet.grid.row(rangeOf(rows).bottom);
   return {
     ...(rows && { rows: [rangeOf(rows).top, rangeOf(rows).bottom] as const }),
+    ...(line && last?.thickBottom && !last.hidden && { afterRows: line }),
     ...(columns && { columns: [rangeOf(columns).left, rangeOf(columns).right] as const }),
   };
 }

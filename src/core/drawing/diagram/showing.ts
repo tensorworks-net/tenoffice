@@ -2,6 +2,7 @@
 // is the point's, and the shape only shows it, often with those of the points below.
 import type { Media } from '../../document/document.ts';
 import { textLength } from '../../text/text.ts';
+import { drawnShapes } from '../diagram-shapes.ts';
 import type { DiagramFrame } from '../model.ts';
 import { boxesOf, type Box } from './boxes.ts';
 import { within } from './constraints.ts';
@@ -28,9 +29,15 @@ export function pointsShown(diagram: DiagramFrame, media: Readonly<Record<string
   if (!root) return new Map();
   const boxes: readonly Box[] = [root, ...within(root)], isText = ({ shape, algorithm, texts }: Box): boolean => shape !== undefined && algorithm === 'tx' && texts.length > 0;
   const captions = captionsOf(boxes, isText, ({ algorithm }) => algorithm === 'conn'), spoken = new Set(captions.values()); // these are no shapes of their own
+  // A saved drawing can give the caption its own shape. When the layout runs again it will
+  // combine them, so follow the separate caption only while the saved drawing is still used.
+  const labels = new Map(drawnShapes(diagram)?.flatMap((shape) => shape.type === 'shape' && shape.text ? [[shape.id, textLength(shape.text) > 1] as const] : []));
+  const id = (box: Box) => idOf(box, `${diagram.id}/`);
   return new Map(boxes.flatMap((box) => {
     const speaker = captions.get(box) ?? box;
-    return isText(speaker) && !spoken.has(box) ? [[idOf(box, `${diagram.id}/`), speaker.texts.map(({ id }) => id)] as const] : [];
+    if (!isText(speaker) || spoken.has(box)) return [];
+    const shown = speaker !== box && labels.has(id(speaker)) && !labels.get(id(box)) ? speaker : box;
+    return [[id(shown), speaker.texts.map(({ id }) => id)] as const];
   }));
 }
 

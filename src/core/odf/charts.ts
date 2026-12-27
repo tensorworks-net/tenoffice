@@ -364,11 +364,19 @@ class ChartReader {
     }
     return this.#data(this.#sources?.categories);
   }
-  // Categories in groups: the outer ones are in the columns before, or all of them are in a list in the cell.
+  // Outer levels occupy the preceding columns, or the preceding rows when series run across the table.
+  // LibreOffice also writes the levels as a list in one cell.
   #leveled(address: string): ChartData | undefined {
     const range = parseAddress(address), match = this.#isOwn(range?.sheet) ? /^\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)$/i.exec(range?.cells ?? '') : null, [from, to] = match ? [columnOf(match[1]!), columnOf(match[3]!)] : [0, 0], { groups } = this.#cells;
-    if (!match || to - from > 20) return undefined;
-    const top = Number(match[2]) - 1, rows = this.#cells.rows.slice(top, Number(match[4])), depth = maxOf(rows.map((_, i) => groups.get(top + i)?.length ?? 0), 0);
+    if (!match) return undefined;
+    const top = Number(match[2]) - 1, bottom = Number(match[4]) - 1;
+    if (to > from && this.#properties(this.#area)['chart:series-source'] === 'rows') {
+      if (top >= bottom || bottom - top > 20 || to - from > 10_000) return undefined;
+      const row = (at: number): DataValue[] => Array.from({ length: to - from + 1 }, (_, i) => this.#cells.rows[at]?.[from + i] ?? null);
+      return { values: row(bottom), levels: Array.from({ length: bottom - top }, (_, i) => row(bottom - 1 - i)) };
+    }
+    if (to - from > 20) return undefined;
+    const rows = this.#cells.rows.slice(top, bottom + 1), depth = maxOf(rows.map((_, i) => groups.get(top + i)?.length ?? 0), 0);
     if (from === 0 && to === 0 && depth > 1) {
       const level = (at: number): DataValue[] => rows.map((_, i) => groups.get(top + i)?.[at] ?? null);
       return { values: level(depth - 1), levels: Array.from({ length: depth - 1 }, (_, i) => level(depth - 2 - i)) };

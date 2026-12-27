@@ -235,8 +235,19 @@ export class PageBook {
     const { attributes } = shown.element, name = xml('style:master-page', { 'style:name': attributes['style:name'] ?? 'Standard', 'style:display-name': attributes['style:display-name'], ...(differs && { 'style:next-style-name': next.name }) });
     const frame = { ...this.#frame(shown), ...(laterPages && { laterPages }) }, variants = (kind: Kind): PageVariants | undefined => {
       const { stories } = main;
-      const first = turns ? stories[kind].first : differs ? master.stories[kind].first ?? master.stories[kind].default ?? this.empty(master.name, kind, 'first', frame) : stories[kind].first ?? (this.#hasFirst(stories) ? this.empty(main.name, kind, 'first', frame) : undefined);
-      const found = defined<PageVariants>({ default: stories[kind].default, first, even: turns ? left!.stories[kind].default ?? this.empty(left!.name, kind, 'even', frame) : stories[kind].even });
+      // With two masters that alternate sides, each page is the first of its style (tdf#135216).
+      // On a left page its own left variant wins over the default when it has no first one.
+      const alternating = turns && left?.layout.usage === 'left' && right?.layout.usage === 'right';
+      let first = stories[kind].first;
+      if (alternating) first = undefined;
+      else if (differs) first = master.stories[kind].first ?? master.stories[kind].default ?? this.empty(master.name, kind, 'first', frame);
+      else if (!turns && first === undefined && this.#hasFirst(stories)) first = this.empty(main.name, kind, 'first', frame);
+      const onLeft = alternating ? left.stories[kind].first ?? left.stories[kind].even : undefined;
+      const found = defined<PageVariants>({
+        default: alternating ? stories[kind].first ?? stories[kind].default : stories[kind].default,
+        first,
+        even: turns ? onLeft ?? left!.stories[kind].default ?? this.empty(left!.name, kind, 'even', frame) : stories[kind].even,
+      });
       return Object.values(found).some((id) => !this.#empty.has(id)) ? found : undefined;
     };
     const headers = variants('header'), footers = variants('footer'), room = page.direction === 'down' ? page.width - page.marginLeft - page.marginRight : page.height - Math.abs(frame.marginTop) - Math.abs(frame.marginBottom);

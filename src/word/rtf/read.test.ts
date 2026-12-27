@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { isParagraph, plainText, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { frameOf } from '../model.ts';
 import type { FieldStart, InlineDrawing, MathEmbed, Note, Ruby, SectionProps, Table, WordDocument } from '../model.ts';
-import { labelsOf, resolveParagraph, resolveRun } from '../resolve/index.ts';
+import { labelsOf, resolveParagraph, resolveRun, resolveTable } from '../resolve/index.ts';
 import { read as readFile, readFragment } from './read.ts';
 import { write } from './write.ts';
 
@@ -53,6 +53,11 @@ test('Unicode with what stands in for it', () => {
 
 test('signs and breaks', () => {
   expect(texts(read("a\\tab b\\line c\\~d\\_e\\-f\\emdash\\ldblquote\\page\\column\\{\\}\\\\").body)).toEqual(['a\tb\vc\u00a0d\u2011e\u00adf—“\f\x0e{}\\']);
+});
+
+test('stray control bytes in text, quoted line ends and literal tabs', () => { // Word 2021, forcepoint-105.rtf
+  expect(texts(read("a\x1cb\\'1cc\\'00d\tE\\'09F\\'0aG\\'0dH").body)).toEqual(['a_b_c_d\tE_F', 'G', 'H']);
+  expect(texts(read("\\u65\\'1c\\u66\\'0a\\u67\\'09X").body)).toEqual(['ABCX']);
 });
 
 test('the script of the next font, and that of the text', () => {
@@ -246,11 +251,14 @@ test('a second header or footer word in the same group still lets the section en
 
 test('a footer ending in an unfinished row turns its tables into paragraphs', () => { // Word 2021
   const row = '\\trowd\\cellx1000\\cellx2000\\pard\\intbl A\\cell B\\cell\\row\\pard After\\par';
-  const parts = (end: string) => {
-    const { section, headers } = read('{\\footer ' + row + '\\trowd\\cellx1000\\pard\\intbl C\\cell' + end + '}Body');
+  const parts = (end: string, start = row) => {
+    const { section, headers } = read('{\\footer ' + start + '\\trowd\\cellx1000\\pard\\intbl C\\cell' + end + '}Body');
     return headers[section.footers!.default!]!;
   };
   expect(texts(parts(''))).toEqual(['A', 'B', '', 'After', 'C']);
+  const repeated = row.replace('\\row', '\\row\\row');
+  expect(texts(parts('', repeated))).toEqual(['A', 'B', '', '', 'After', 'C']);
+  expect(texts(parts('\\row', repeated))).toEqual(['After', '']);
   expect(parts('\\row').blocks.map((block) => block.type)).toEqual(['table', 'paragraph', 'table', 'paragraph']);
   expect(parts('\\pard End\\par').blocks.map((block) => block.type)).toEqual(['table', 'paragraph', 'paragraph', 'paragraph']);
 });
@@ -259,15 +267,26 @@ test('a label outside an old list is not part of the text', () => {
   expect(texts(read('A{\\pntxta after}{\\pntxtb before}B').body)).toEqual(['AB']);
 });
 
+test('text before a row mark stays in that row, even after its last declared cell', () => {
+  const row = '\\trowd\\cellx2900\\cellx8000\\pard\\intbl a\\cell b\\cell\\pard\\intbl X\\row\\pard Y\\par';
+  const document = read(row);
+  expect((document.body.blocks[0] as Table).rows[0]!.cells.map(({ content }) => texts(content))).toEqual([['a'], ['b'], ['X']]);
+  expect(texts(document.body)).toEqual(['Y']);
+});
+
 test('incomplete columns keep valid widths and Word supplies the first missing width', () => { // forcepoint-105.rtf
   const columns = (words: string) => read('\\sectd\\cols3' + words + ' a').section.columns!.widths;
   expect(columns('\\colno1\\colno2')).toBeUndefined();
   expect(columns('\\colno1\\colsr20\\colno3\\colw31681')).toEqual([
-    { width: 468, gap: 1 }, { width: 468, gap: 0 }, { width: 31681 / 20, gap: 0 },
+    { width: 468, gap: 1 }, { width: 468, gap: 0, missing: true }, { width: 31681 / 20, gap: 0 },
   ]);
   expect(columns('\\colw1800\\colw0\\colno2\\colw100\\colw31682\\colsr32767\\colno3\\colw60')).toEqual([
     { width: 90, gap: 0 }, { width: 5, gap: 0 }, { width: 3, gap: 0 },
   ]);
+  const incomplete = read('\\sectd\\cols2\\colno1\\colw4000 A\\column B');
+  const saved = readFile(write(incomplete));
+  expect(texts(saved.body)).toEqual(['A\x0eB']);
+  expect(saved.section.columns?.widths).toEqual([{ width: 200, gap: 0 }, { width: 468, gap: 0, missing: true }]);
 });
 
 // ---- what is in the text ----
@@ -277,6 +296,28 @@ test('fields, links and bookmarks', () => {
   expect(embedIn<FieldStart>('{\\field{\\*\\fldinst{PAGE }}{\\fldrslt 3}}', 'fieldStart').instruction.trim()).toBe('PAGE');
   expect(first('{\\field{\\*\\fldinst HYPERLINK "https://a.org/" \\\\l "x" \\\\o "tip"}{\\fldrslt b}}').content).toMatchObject([{ text: 'b', props: { link: { url: 'https://a.org/', anchor: 'x', tooltip: 'tip' } } }]);
   expect(first('{\\*\\bkmkstart n}a{\\*\\bkmkend n}').content.map(({ embed }) => embed?.type)).toEqual(['bookmarkStart', undefined, 'bookmarkEnd']);
+});
+
+test('field instructions without their own field are text', () => {
+  const orphan = '{\\*\\fldinst {page}}{\\fldrslt 1}';
+  expect(textOf(first('a' + orphan + 'b'))).toBe('apage1b');
+  expect(textOf(first('{\\field{\\*\\fldinst {if }' + orphan + '}}'))).toBe('if page1');
+  const intact = '{\\field{\\*\\fldinst {if }' + orphan + '}{\\fldrslt Yes}}';
+  expect(textOf(first(intact))).toBe('<fieldStart>Yes<fieldEnd>');
+  expect(embedIn<FieldStart>(intact, 'fieldStart').instruction).toBe('if page1');
+  expect(textOf(first('{\\field{\\*\\fldinst {if }{\\field' + orphan + '}}}'))).toBe('<fieldStart><fieldEnd>');
+});
+
+test('the instruction of a broken field can end a row and still contain live fields', () => { // Word 2021, forcepoint-105.rtf
+  const row = '\\trowd\\cellx4000\\cellx8100\\pard\\intbl Alpha\\cell\\pard\\intbl ';
+  const bad = '{\\field{\\*\\fldinst {if }{\\unknown{\\*\\fldinst {page}}{\\fldrslt 1}}={\\field{\\*\\fldinst numpages}{\\fldrslt 1}}\\cell\\row\\pard end}}';
+  const document = read(row + bad + '\\par Stop\\par');
+  for (const { body } of [document, readFile(write(document))]) {
+    const { cells } = (body.blocks[0] as Table).rows[0]!;
+    expect(cells.map(({ content }) => texts(content))).toEqual([['Alpha'], ['if page1=<fieldStart>1<fieldEnd>']]);
+    expect(paragraphs(cells[1]!.content)[0]!.content.find(({ embed }) => embed?.type === 'fieldStart')?.embed).toMatchObject({ instruction: 'numpages' });
+    expect(texts(body)).toEqual(['end', 'Stop']);
+  }
 });
 
 test('a form field', () => {
@@ -491,6 +532,18 @@ test('where a table begins, with or without a style that says it otherwise', () 
   expect(indents(styles(''))).toEqual([undefined, undefined, 5, 10]);
   expect(indents(styles('\\tblind200\\tblindtype3'))).toEqual([0, 0, 5, undefined]);
   expect(indents()).toEqual([0, 0, 5, 10]); // tables of a document without any style for them begin a little further in
+});
+
+test('the first cell sets the distance from trleft to the text when there is no table indent', () => { // tdf121623.rtf
+  const indent = (cell: string, row = '') => {
+    const doc = read(`\\trowd\\trleft40\\trpaddfl3\\trpaddl0${row}${cell}\\cellx2198\\pard\\intbl a\\cell\\row\\pard b`);
+    return resolveTable(doc, doc.body.blocks[0] as Table).props.indent;
+  };
+  const pad = '\\clpadft3\\clpadt125', line = '\\clbrdrl\\brdrs\\brdrw40';
+  expect(indent(pad)).toBe(8.25);
+  expect(indent(pad, '\\tblind10\\tblindtype3')).toBe(0.5);
+  expect(indent(line + '\\clpadft3\\clpadt0')).toBe(3);
+  expect(indent(line + pad)).toBe(8.25);
 });
 
 test('runs of blanks are widened, in files of Word 2002 and later only if their styles begin with a font of East Asia', () => {

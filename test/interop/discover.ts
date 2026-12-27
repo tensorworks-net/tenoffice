@@ -36,27 +36,42 @@ async function get(url: string): Promise<Response> {
 }
 
 // Keep only the test's location, any issue number in its name and the document it names.
-const qa = await cached<Link[]>('qa-complete', async () => {
-  const paths = execFileSync('git', ['--no-lazy-fetch', 'ls-tree', '-r', '--name-only', revision, '--',
-    'sw/qa', 'sd/qa/unit', 'sc/qa/unit', 'chart2/qa/extras', 'oox/qa/unit', 'xmloff/qa/unit', 'svx/qa/unit',
-    'vcl/qa/cppunit/pdfexport', 'sd/qa/filter/eppt'],
+async function locations(roots: string[], extension: string): Promise<Link[]> {
+  const paths = execFileSync('git', ['--no-lazy-fetch', 'ls-tree', '-r', '--name-only', revision, '--', ...roots],
     { cwd: join(LAB, 'cache/git/libreoffice.git'), encoding: 'utf8', maxBuffer: 4_000_000 });
   const links: Link[] = [];
-  for (const path of paths.split('\n').filter((p) => p.endsWith('.cxx'))) {
+  let count = 0;
+  for (const path of paths.split('\n').filter((p) => p.endsWith(extension))) {
     const tests = await cached<Link[]>('links-' + path.replaceAll('/', '_'), async () => {
       const code = await (await get('https://raw.githubusercontent.com/LibreOffice/core/' + revision + '/' + path)).text();
       await wait(200);
       return mentions(path, code);
     });
     links.push(...tests);
+    if (++count % 100 === 0) console.log(extension, count, 'sources scanned');
   }
+  console.log(extension, count, 'sources,', links.length, 'document references');
   return links;
-});
+}
+
+const python = await cached('qa-python', () => locations(['sw/qa', 'sc/qa', 'sd/qa'], '.py'));
+const cpp = await cached('qa-complete', () => locations([
+  'sw/qa', 'sd/qa/unit', 'sc/qa/unit', 'chart2/qa/extras', 'oox/qa/unit', 'xmloff/qa/unit', 'svx/qa/unit',
+  'vcl/qa/cppunit/pdfexport', 'sd/qa/filter/eppt',
+], '.cxx'));
 
 function mentions(path: string, code: string): Link[] {
   const links: Link[] = [];
+  const script = path.endsWith('.py');
   let test: string | null = null;
   for (const [i, line] of code.split('\n').entries()) {
+    if (script) {
+      if (/^\s*def\s+/.test(line)) test = line.match(/(?:tdf|fdo|bnc|ooo)\d{4,6}/i)?.[0]?.toLowerCase() ?? null;
+      if (/^\s*#/.test(line)) continue;
+      for (const match of line.matchAll(/(['"])([^'"\n]+\.(?:do[ct][xm]?|rtf|xl[st][xmb]?|p(?:pt|ot|ps)[xm]?|o[dt][stp]|fod[stp]|csv|slk|dif))\1/ig))
+        links.push([path, i + 1, basename(match[2]!), test]);
+      continue;
+    }
     if (/^(?:CPPUNIT_TEST_FIXTURE|DECLARE_\w+_TEST|void )/.test(line)) test = line.match(/(?:tdf|fdo|bnc|ooo)\d{4,6}/i)?.[0]?.toLowerCase() ?? null;
     for (const match of line.matchAll(/"([^"\n]+\.(?:do[ct][xm]?|rtf|xl[st][xmb]?|p(?:pt|ot|ps)[xm]?|o[dt][stp]|fod[stp]|csv|slk|dif))"/ig)) links.push([path, i + 1, basename(match[1]!), test]);
     if (/^\}/.test(line)) test = null;
@@ -64,7 +79,7 @@ function mentions(path: string, code: string): Link[] {
   return links;
 }
 
-const byName = Map.groupBy(qa, (row) => row[2]);
+const byName = Map.groupBy([...cpp, ...python], (row) => row[2]);
 const candidates = (await corpus()).flatMap(({ path, copies = [], flags, sha256, app, format }) =>
   [path, ...copies].filter((p) => projects.includes(p.split('/')[0]!)).map((file) => ({ file, name: basename(file), sha256, app, format, flags })));
 const paths = Map.groupBy(candidates, ({ name }) => name);
@@ -78,10 +93,17 @@ for (const { file, name, sha256, app, format, flags } of candidates) {
   if (name === 'conditional_array_calculation_test_cases.xls' && file.startsWith('openoffice-org/')) ids.push('i#4070', 'i#4485');
   if (name === 'bug171781_delete_object_chart_area.ods') ids.push('tdf#171781');
   // Do not assign a test just because another module also has an empty.docx.
-  const links = byName.get(name)?.filter(([path]) => file.startsWith('libreoffice/' + path.split('/')[0] + '/')) ?? [];
+  const links = byName.get(name)?.filter(([path]) => {
+    // Python UI tests read from their own module's data directory. Do not
+    // attribute their matching filenames to unrelated filter test inputs.
+    const scope = path.endsWith('.py') ? path.split('/').slice(0, 3).join('/') : path.split('/')[0];
+    return file.startsWith('libreoffice/' + scope + '/');
+  }) ?? [];
   const siblings = paths.get(name)!.filter((other) => other.file.split('/')[1] === file.split('/')[1]);
-  const link = siblings.length === 1 ? links[0] : links.find(([path]) => file.startsWith('libreoffice/' + path.slice(0, path.lastIndexOf('/') + 1)) &&
-    siblings.filter((other) => other.file.startsWith('libreoffice/' + path.slice(0, path.lastIndexOf('/') + 1))).length === 1);
+  const link = siblings.length === 1 ? links[0] : links.find(([path]) => {
+    const folder = 'libreoffice/' + (path.endsWith('.py') ? path.split('/').slice(0, 3).join('/') : path.slice(0, path.lastIndexOf('/'))) + '/';
+    return file.startsWith(folder) && siblings.filter((other) => other.file.startsWith(folder)).length === 1;
+  });
   if (!ids.length && link?.[3]) ids.push(...idsOf(link[3]));
   if (!ids.length && !link && !collection(file) && !origins.has(file)) continue;
   if (flags.includes('encrypted') || flags.includes('expected-fail')) { console.error('Excluded', flags, file); continue; }

@@ -3,7 +3,7 @@
 import { child, elements, xml, type XmlElement } from '../../package/xml.ts';
 import type { Drawing, Frame, Shape } from '../model.ts';
 import type { ReadContext, WriteContext } from './context.ts';
-import { changed, withTextColors, type DiagramColors } from './diagram-text.ts';
+import { changed, formulaText, withTextColors, type DiagramColors } from './diagram-text.ts';
 import { readDrawings, writeProperties } from './drawing.ts';
 import { writeFrame } from './geometry.ts';
 import { ShapeIds } from './ids.ts';
@@ -27,7 +27,7 @@ export const writeDrawnShape = (shape: Shape, box: string, place: Frame | undefi
   changed(writeProperties('shape', shape, 'dsp', context), 'dsp:cNvPr', (own) => ({ ...own, attributes: { ...own.attributes, id: '0' } })),
   writeLook(shape, 'dsp:spPr', context, shape.frame),
   writeStyle(shape.style ?? {}, 'dsp:style'),
-  shape.text && writeText(shape, 'dsp:txBody', context),
+  shape.text && formulaText(writeText(shape, 'dsp:txBody', context)),
   shape.text && place && writeFrame(place, 'dsp:txXfrm'));
 
 export const writeDrawn = (shapes: readonly XmlElement[]): XmlElement =>

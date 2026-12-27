@@ -50,6 +50,17 @@ test('values of every type', async () => {
   expect(cells(sheet).map(([, , { value }]) => value)).toEqual([1.5, 'a  b\nc', true, 0.25, 45293.5, 1.5, { error: '#N/A' }]);
 });
 
+test('Excel reads numeric boolean cells written by Calc as logical values', async () => {
+  const values = ['true', '1', '10', '-2', '17.7517604760767', 'false', 'FALSE', '0', '0.0', 'off', '', undefined];
+  const table = values.map((value) => `<table:table-cell office:value-type="boolean"${value === undefined ? '' : ` office:boolean-value="${value}"`}/>`).join('');
+  const original = await read({ table: `<table:table-row>${table}</table:table-row>` });
+  for (const book of [original, await again(original)]) {
+    expect(cells(book.sheets[0]).map(([, , cell]) => cell.value)).toEqual([
+      true, true, true, true, true, false, false, false, true, true, true, false,
+    ]);
+  }
+});
+
 test('values, formulas and formats are the same after writing', async () => {
   const workbook = withGrid((grid) => {
     grid.cell(0, 0, { value: 1 });
@@ -359,6 +370,30 @@ test('validations', async () => {
 test('filters: values, wildcards and comparisons', async () => {
   const filter = { range: 'A1:C9', columns: { 0: { type: 'values', values: ['a', 'b'], blanks: true }, 1: { type: 'custom', conditions: [{ operator: 'equal', value: 'x?*z' }] }, 2: { type: 'custom', and: true, conditions: [{ operator: 'greaterThan', value: '1' }, { operator: 'lessThan', value: '5' }] } } } as const;
   expect((await again(withGrid(() => {}, { filter }))).sheets[0]!.filter).toEqual(filter);
+});
+
+test('a name beyond the old grid is distinct from a bracketed reference or an address in text', async () => {
+  const original = await read({
+    table: `<table:table-row><table:table-cell office:value-type="float" office:value="1"/>
+      <table:table-cell table:formula="of:=min1"/><table:table-cell table:formula="of:=[.MIN1]"/>
+      <table:table-cell table:formula="of:=INDIRECT(&quot;MIN1&quot;)"/><table:table-cell table:formula="of:=SUM(MIN1:MIN2)"/>
+      <table:table-cell table:formula="of:=_MIN1"/><table:table-cell table:formula="of:=One.MIN2"/></table:table-row>
+      <table:named-expressions><table:named-expression table:name="MIN2" table:base-cell-address="$One.$A$1" table:expression="of:=MIN1+2"/></table:named-expressions>`,
+    after: `<table:named-expressions>
+      <table:named-range table:name="MIN1" table:base-cell-address="$One.$A$1" table:cell-range-address="$One.$A$1"/>
+      <table:named-expression table:name="_MIN1" table:base-cell-address="$One.$A$1" table:expression="of:=9"/>
+      <table:named-expression table:name="next" table:base-cell-address="$One.$A$1" table:expression="of:=OFFSET(MIN1;0;2;;)"/>
+      </table:named-expressions>`,
+  });
+  for (const book of [original, await again(original)]) {
+    expect(book.names.find(({ name }) => name === 'next')?.formula).toBe('OFFSET(_MIN1_1,0,2,,)');
+    expect(book.sheets[0]!.grid.cell(0, 1)?.formula).toBe('_MIN1_1');
+    expect(book.sheets[0]!.grid.cell(0, 2)?.formula).toBe('MIN1');
+    expect(book.sheets[0]!.grid.cell(0, 3)?.formula).toBe('INDIRECT("MIN1")');
+    const calc = new Calculation(book, { all: true });
+    await calc.finish();
+    expect([1, 2, 3, 4, 5, 6].map((column) => calc.value(0, 0, column))).toEqual([1, 0, 0, 0, 9, 3]);
+  }
 });
 
 test('names of the sheet, print area and titles are not said twice', async () => {

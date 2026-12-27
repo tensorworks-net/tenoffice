@@ -1,11 +1,14 @@
 // Named ranges and expressions (§9.4.11), of the document and of single sheets, and what sheets say as attributes and we as
 // names: which ranges are printed, and which rows and columns on every page.
+import { applyAll } from '../../core/document/op.ts';
 import { quoteSheet, splitAddresses, parseAddress, toAddresses, toFormula } from '../../core/odf/addresses.ts';
 import { parseKept } from '../../core/odf/kept.ts';
 import { child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
-import type { DefinedName, Sheet } from '../model.ts';
-import { columnName, sameName } from '../refs.ts';
+import { rewriteFormulas } from '../edit/table-cells.ts';
+import type { DefinedName, Sheet, Workbook } from '../model.ts';
+import { columnName, parseCell, prefixName, sameName } from '../refs.ts';
 import { inName } from '../formula/rewrite.ts';
+import { rewrite } from '../formula/tokens.ts';
 import type { Books } from './books.ts';
 import { originOf } from './conditions.ts';
 import { movedFormula, toOpenFormula, type FormulaPlace } from './formulas.ts';
@@ -16,6 +19,37 @@ const FIRST = { row: 0, column: 0 };
 const DOUBLED = /^_?FilterDatabase$|^(?:Excel_BuiltIn_|_xlnm\.)/i;
 // What Excel writes of a sheet instead of the attributes
 const PRINTED = /^Print_(?:Area|Titles)$/i;
+
+// Old Calc files may have names in columns beyond the old grid. Give them
+// names Excel can open without a conflict, across all scopes (tdf#170292).
+export function safeNames(workbook: Workbook, books: Books): Workbook {
+  const taken = new Set(workbook.names.map(({ name }) => name.toLowerCase()));
+  const aliases = new Map<string, string>();
+  for (const { name } of workbook.names) {
+    if (!/^[A-Z]{1,3}\d{1,7}$/i.test(name) || !parseCell(name) || aliases.has(name.toLowerCase())) continue;
+    let safe = '_' + name, suffix = 1;
+    while (taken.has(safe.toLowerCase())) safe = '_' + name + '_' + suffix++;
+    aliases.set(name.toLowerCase(), safe);
+    taken.add(safe.toLowerCase());
+  }
+  if (!aliases.size && !books.hasCellNames) return workbook;
+  const names = workbook.names.map((one) => ({ ...one, name: aliases.get(one.name.toLowerCase()) ?? one.name }));
+  const book = { ...workbook, names };
+  const sheets = new Set(workbook.sheets.map((sheet) => sheet.name.toLowerCase()));
+  const ops = rewriteFormulas(book, (formula) => !formula.includes('.') ? formula : rewrite(formula, ({ type, text }) => {
+    if (type !== 'name') return text;
+    const mark = text.lastIndexOf('_xlnm.');
+    if (mark === 0 || (mark > 0 && text[mark - 1] === '!')) {
+      const raw = text.slice(mark + 6);
+      if (parseCell(raw)) return text.slice(0, mark) + (aliases.get(raw.toLowerCase()) ?? raw);
+    }
+    // Calc also writes a local name as Sheet2.num2.
+    const dot = text.lastIndexOf('.'), sheet = text.slice(0, dot);
+    const alias = dot > 0 && aliases.get(text.slice(dot + 1).toLowerCase());
+    return alias && !taken.has(text.toLowerCase()) && sheets.has(sheet.toLowerCase()) ? prefixName({ sheet }) + alias : text;
+  }));
+  return applyAll(book, ops);
+}
 
 export function readNames(parent: XmlElement | undefined, books: Books, sheet?: Pick<Sheet, 'id' | 'name'>): DefinedName[] {
   return [...elements(child(parent, 'table:named-expressions'))].flatMap((element): DefinedName[] => {

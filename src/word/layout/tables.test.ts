@@ -362,6 +362,16 @@ test('a row has room for the thickest border a cell asks for, also if another on
   expect(rows.map(({ height }) => height)).toEqual([10, 13]);
 });
 
+test('a bottom border can share the next row’s top margin, but its own top border cannot', () => { // tdf121623.rtf
+  const first = [{ text: 'a', props: { borders: { bottom: { style: 'single', width: 2 } } } }];
+  const second = (top: number, width: number) => [{ text: 'b', props: { margins: { top }, borders: { top: { style: 'single', width } } } }];
+  for (const [top, width, room] of [[3, 0, 3], [3, 0.5, 3.5], [0.75, 0.5, 2], [0.75, 2, 2.75]] as const) {
+    const row = tableOf([table([50], [first, second(top, width)]), end]).rows[1]!;
+    expect(row.height).toBe(10 + room);
+    expect(row.cells[0]!.content.y).toBe(room);
+  }
+});
+
 test('the mark at the end of a cell counts for nothing if the cell says so', () => { // word-table-formats.docx HM1 and HM3
   const cell = (text: string) => ({ text, props: { hideMark: true, margins: { top: 2, bottom: 1 } } });
   const { rows } = tableOf([table([50], [[cell('')], [cell('a')]]), end]);

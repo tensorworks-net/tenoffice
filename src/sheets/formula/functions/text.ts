@@ -7,7 +7,7 @@ import { LONGEST_NUMBER, toNumber, toText } from '../coerce.ts';
 import { readNumber } from '../input.ts';
 import { roundTo } from '../shown.ts';
 import {
-  any, type At, eachValue, firstCell, type Functions, fn, fnAt, integer, logical, matrix, noLogical, number, omittable, optional, range, raw, scalar, text, toMatrix,
+  any, type At, dereference, eachValue, firstCell, type Functions, fn, fnAt, integer, logical, matrix, noLogical, number, omittable, optional, type Param, range, raw, scalar, text, toMatrix,
   variadic, variadicAt,
 } from '../signature.ts';
 import { CALC, hasCells, isError, Matrix, NA, Reference, type Result, VALUE, type Value } from '../values.ts';
@@ -190,6 +190,9 @@ function split(source: string, delimiters: Matrix | undefined, ignoreCase: boole
 
 const exact = (value: Value): string => (typeof value === 'string' ? constantText(value) : String(toText(value === null ? '' : isError(value) ? value.error : value)));
 const concise = (value: Value): string => (isError(value) ? value.error : String(toText(value)));
+// ARRAYTOTEXT propagates a single cell's error. Errors in an array, even a
+// one-element array constant, are part of the text.
+const textArray: Param<Matrix> = { takes: 'array', convert: (result, at) => toMatrix(dereference(result, at), at) };
 
 const proper = (source: string): string => source.replaceAll('İ', 'i').replace(/(\p{L})(\p{L}*)/gu,
   (_, first: string, rest: string) => upper(first) + lower(rest));
@@ -315,7 +318,7 @@ export const functions: Functions = {
       return lines.length && lines.some((line) => line.length) ? Matrix.from(lines, padding) : CALC;
     }),
   VALUETOTEXT: fn([any, omittable(integer)], (value, format = 0) => (format === 1 ? joining(exact(value)) : format === 0 ? concise(value) : VALUE)),
-  ARRAYTOTEXT: fn([matrix, omittable(integer)], (values, format = 0) => {
+  ARRAYTOTEXT: fn([textArray, omittable(integer)], (values, format = 0) => {
     if (format !== 0 && format !== 1) return VALUE;
     if (values.size > LONGEST) return CALC; // there is a comma after each
     const all = values.stored();

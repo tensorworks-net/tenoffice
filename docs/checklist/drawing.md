@@ -69,6 +69,10 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] Tables: spans, borders with diagonals, insets, anchoring, direction, the style by id or in the table
 - [x] Charts (by `core/chart/`), embedded and linked objects with their picture
 - [x] SmartArt: its data kept, drawn from the shapes that Office saved with it (`dsp:drawing`)
+- [x] Equations in SmartArt remain editable with a text alternative for readers before Office 2010.
+  When a node lacks `dgm:t`, the labels in the preview also supply the outline text if the `presOf` connections
+  identify one box for that node or one paragraph per node in a shared box. The preview keeps its own formatting.
+  An invalid node ID can be restored from a single missing child, and a transition can recover its connection ID.
 - [~] SmartArt without those shapes, as PowerPoint 2007 writes it: laid out by its definition (`diagram/`), with what somebody moved, turned or resized by hand.
   Where files have PowerPoint's own shapes to compare with, 90 % of the boxes in 160 diagrams are where PowerPoint has them and 88 % of the texts have its size.
   What differs without a fault of ours: drawings that were stretched, are older than their data or their frame, or were saved by other programs. What is ours: letters
@@ -77,6 +81,7 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] What is changed on the single shapes of SmartArt, and not on its outline, is in the file: texts, how they stand and sizes chosen for their
   letters (`custT`) go to the points, looks, places, sizes and turns to the boxes, and
   the saved drawing says the same (`diagram/settle.ts`; `test/smartart-shapes.test.ts` in docx, pptx, xlsx and xlsb, `test/smartart-shapes.corpus.ts` with real files).
+  When the saved drawing puts a caption in a shape of its own, that shape edits the points it labels, even after clearing the text and reopening.
   What it cannot say (a shape is gone or hidden, two points have become one) makes ordinary shapes of it. If the outline was edited too, both are merged, and what
   cannot be is lost with a warning
 - [x] The diagrams of PowerPoint 2002 and 2003 (`com:legacyDrawing`: VML, and texts in the form of .ppt files) become groups of shapes (`slides/pptx/old-diagrams.ts`)

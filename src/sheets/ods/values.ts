@@ -71,7 +71,9 @@ export function readValue(attributes: Attributes, text: () => string, date1904: 
       const value = timeNumber(attributes['office:time-value']);
       return value === undefined ? undefined : { value, kind: 'time' };
     }
-    case 'boolean': return { value: /^(true|1)$/.test(attributes['office:boolean-value'] ?? '') };
+    // Calc sometimes stores numbers such as 10 here. Excel reads any present
+    // value except 0 or false (in any case) as TRUE.
+    case 'boolean': return { value: !/^(?:false|0)$/i.test(attributes['office:boolean-value'] ?? '0') };
     default: return undefined;
   }
 }

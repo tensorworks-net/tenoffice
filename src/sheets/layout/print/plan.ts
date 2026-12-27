@@ -9,7 +9,7 @@ import { geometryOf, onPaper, type SheetGeometry } from '../geometry.ts';
 import { type HeadingSizes, headingSizes } from '../headings.ts';
 import { measureRows } from '../heights.ts';
 import type { Axis } from '../axis.ts';
-import { DOT, EDGES, paperOf, PIXEL, printedRow, SCREEN } from '../sizes.ts';
+import { DOT, EDGES, OUTER_LINE, paperOf, PIXEL, printedRow, SCREEN } from '../sizes.ts';
 import { type Area, fittingScale, type PageCells, pagesOfArea, type Room } from './breaks.ts';
 import { printsEmptyPages, SheetContents } from './contents.ts';
 import { isEndless, type PageSize, pageSize, printAreas, printTitles, withEnd } from './setup.ts';
@@ -49,7 +49,7 @@ export function layoutOf(workbook: Workbook, index: number, given: PrintEnvironm
 // broken there, and what has no room goes on beside it.
 function planOf(workbook: Workbook, index: number, isFitted: boolean, environment: PrintEnvironment, isCut: boolean) {
   const sheet = workbook.sheets[index]!, { page = {}, grid: { used } } = sheet, paper = pageSize(page, environment.locale), { width, height } = paper;
-  const chosen = printAreas(workbook, sheet), titles = printTitles(workbook, sheet), { printer } = environment.paper, isExcels = printer !== undefined;
+  const chosen = printAreas(workbook, sheet), { printer } = environment.paper, isExcels = printer !== undefined;
   const headsOf = (last: number): HeadingSizes => {
     if (!page.headings) return { width: 0, height: 0 };
     const { width, height } = headingSizes(workbook, environment.fonts, last), across = isExcels ? geometryOf(workbook, sheet, environment.fonts).digit.points * environment.paper.columns : PIXEL;
@@ -59,6 +59,7 @@ function planOf(workbook: Workbook, index: number, isFitted: boolean, environmen
   // When the printer substitutes another paper, Excel breaks pages at the original scale. Even
   // one row can differ by a dot at the two scales, so keep both sets of positions as rows are measured.
   const source = isExcels && !isFitted ? environment.paginateFor?.get(sheet.id) : undefined;
+  const titles = printTitles(workbook, sheet, isExcels ? OUTER_LINE / (source?.scale ?? printer) : undefined);
   const original = source ? { ...environment, paper: { ...environment.paper, printer: source.scale } } : environment;
   const limit = source ? (source.width + EDGES) / source.scale - headsOf(used?.bottom ?? 0).width : widest;
   const rows = new PrintedRows(workbook, index, original, limit), { geometry } = rows, emptyPages = printsEmptyPages(workbook, environment);

@@ -86,6 +86,9 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 
 - [x] Page styles as sections: size, margins, borders, background, columns with a line between them, gutter, numbering, footnote lines, grid, line numbers, right-to-left and vertical text
 - [x] Headers and footers for all pages, left ones, first ones; a first page with a page style of its own, also with other margins; left and right pages by turns
+- [~] When left and right page styles alternate, every page begins its own style. The active first-page
+  and left-page variants survive saving as ODT and DOCX ([tdf#135216](https://bugs.documentfoundation.org/show_bug.cgi?id=135216)).
+  Unused variants can be lost when combining the pair into one section.
 - [x] Headers are as high as what is in them, at least as high as they say, with the gap to the text that they say; or of a fixed height (`svg:height`)
 - [~] What does not fit in a header of a fixed height is not cut off
 - [~] Whether the grid of a page is Word's or LibreOffice's own (`style:layout-grid-standard-mode`) is read and written; that lines of the latter begin at its lines is not laid out
@@ -150,6 +153,7 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 ## Presentations (`slides/odp`)
 
 - [x] Slides, notes, masters and the arrangements of placeholders on them ↔ our masters and layouts; sizes, backgrounds, hidden slides, names
+- [x] Impress numbered layouts use the type after `T`. A slide with a notes layout uses a blank PowerPoint layout.
 - [x] Placeholders take their text's look from the master's styles, level by level; what a placeholder says itself is only what differs
 - [x] Headers, footers, dates and numbers, on the master and by slide; those with a look or a place of their own on a slide keep both
 - [~] Dates have the formats that LibreOffice knows for them, in the language of their text
@@ -158,6 +162,9 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
   Opening a slide with a transition sound outside the file gives a warning and leaves the sound out.
 - [x] Animations: entrances, exits, emphasis, motion paths, text by paragraph, word or letter, triggers, repeats, sounds, media; presets keep their names; what becomes of a
   shape after its effect (hidden, or in another color)
+  PowerPoint click groups keep their start types separately from their effects. Effects on an empty line's text stay attached to that line.
+  A referenced object with no data or preview retains its frame and animation target with a warning.
+  Impress keeps these through a save when the frame has an empty text box.
 - [~] `smil:keySplines` (in one document of the corpus), filters of times, effects that follow physics (`libo-physics-…`), and the old `presentation:animations` of
   OpenOffice 1 (in none): not played
 - [x] Films and sounds begin with their slide, as LibreOffice plays them (seen in the states of its players); `Loop`, `Mute` and `VolumeDB` both ways. Here those with an effect that
@@ -167,6 +174,8 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Pictures with cropping, tiles and mirroring, and changes of color, video and sound with their settings, links and actions, comments, custom shows, how the show runs
 - [x] An `office:name` on a text link stays separate from its label and destination and becomes a tooltip in PPTX.
   The clickable area of a link on a group or one of its pictures follows the linked object through conversion.
+- [x] Links to shapes retain the name in ODP. If the name identifies a single slide, the show jumps there.
+  PowerPoint 2021 reported the expected destination slide ID in generated PPT and PPTX files for both text and shape links.
 - [x] Comment text keeps spans, repeated spaces, tabs and line breaks. Replies preceding their parent stay linked even after resolving the thread. PowerPoint 2021 ignored
   comments in the generated .odp with either `office:annotation` or `officeooo:annotation`. LibreOffice read both comments of the latter.
 - [x] A start page overrides a named show (ODF 1.4 §19.423). A range ending before the last slide is written as a named show, as checked with PowerPoint 2021
@@ -175,7 +184,9 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
   On 2026-12-26 all 954 readable presentations and templates kept their comment texts, replies, resolved state and play order when saved, both as opened and
   after adding a thread and a shorter show where possible (345 shows). One more archive had no OpenDocument content.
 - [x] Text in shapes: columns, autofit, vertical text, insets, bullets, hyphenation, automatic color by what is behind it; fitted and curved text (Fontwork)
-- [~] Hanging paragraphs in lists of LibreOffice's kind, equations within a line of text (written as linear text), counts of pages and names as fields: text
+- [x] Slide numbers, slide counts, slide names, author and four file-name formats remain fields in ODP and PPTX.
+  PowerPoint 2021 displayed the saved values of the slide name, count, author and file name in a generated PPTX.
+- [~] Hanging paragraphs in lists of LibreOffice's kind, equations within a line of text (written as linear text)
 - [-] Named graphic styles: shapes get what they say. Layers of the user are left out, and that is said; what is on a hidden one is hidden. Glue points of the user's own are lost
 - [x] Guides of slides and notes (`SnapLinesDrawing`, `SnapLinesNotes`); shadows of letters
 - [-] Handout pages are kept, not shown
@@ -211,6 +222,7 @@ Of 198 presentations, templates and flat files 100 are as good as the same, 71 n
 
 ## Shapes and charts, wherever they are (§10, §11)
 
+- [x] Single-path connectors keep both attachments, labels and bends or curves when saved to OpenDocument, including paths whose ends are inside the bounding box.
 - [x] Rectangles, ellipses and their parts, lines, polylines, polygons, paths, regular polygons, connectors with glue points, captions, measures (written as paths), custom shapes with their formulas
   (`draw:enhanced-geometry`), groups, frames, page thumbnails; turned, sheared and mirrored; names, titles and descriptions
 - [x] Custom shapes turn about the same center when mirrored. A single reflection reverses the angle between Impress
@@ -225,6 +237,7 @@ Of 198 presentations, templates and flat files 100 are as good as the same, 71 n
 - [x] Titles and labels of charts in several looks and lines, labels with fields or with the words of cells (written as the words they show), entries that the legend leaves out, colors and fonts of a
   chart's own theme, shapes in charts
 - [x] Charts of files before OpenOffice 3, whose series are only said by a range
+- [x] Categories for series in rows run across the table. Repeated labels keep their positions and several header rows supply levels, as columns do for series in columns.
 - [~] Not taken over: `chart:symbol-image`, `chart:mean-value`, steps between points, `chart:group-bars-per-axis`, series without a name where LibreOffice makes one up; axes with 'auto' whose
   dates are texts; a subtitle is a second line of the title; the places that titles and subtitles say for themselves (`tdf108022.odt`, `tdf107626.odt`: the subtitle stands too high)
 - [-] Series and categories that the filter of a chart hides, bars between lines, titles over the plot area, round corners, shadows, and the kinds that Office has had since 2016 (written as columns): said when it is saved. A pie with a second one beside it is written with LibreOffice's `loext:sub-pie` and `loext:sub-bar`; not seen yet that it takes how they are split

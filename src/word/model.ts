@@ -377,7 +377,9 @@ export interface SectionProps {
     readonly count: number;
     readonly gap: number;
     readonly separator?: boolean;
-    readonly widths?: readonly { readonly width: number; readonly gap: number }[]; // when they differ
+    // Incomplete unequal columns in Word files use a fallback width for editing.
+    // Word stops laying out that section at the first missing width after column one.
+    readonly widths?: readonly { readonly width: number; readonly gap: number; readonly missing?: boolean }[];
   };
   readonly headers?: PageVariants;         // absent ones are those of the section before
   readonly footers?: PageVariants;

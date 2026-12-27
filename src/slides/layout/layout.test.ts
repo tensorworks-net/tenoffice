@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { Drawing, Shape, TableFrame } from '../../core/drawing/model.ts';
+import type { Drawing, Shape, TableFrame, TextField } from '../../core/drawing/model.ts';
 import { loadPresets } from '../../core/drawing/geometry/presets.ts';
 import { painters } from '../../core/drawing/paint/testing.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
@@ -123,6 +123,17 @@ test('fields show the number of their slide, and today where that is known', () 
   expect(['da-DK', 'de-DE', 'en-GB', 'x'].map(said)).toEqual([
     ['12.10.2027', '12. oktober 2027', '12. oktober 2027'], ['12.10.2027', '12. Oktober 2027', '12. Oktober 2027'], ['12/10/2027', '12 October 2027', '12 October 2027'], ['10/12/2027', '12 October 2027', 'October 12, 2027'],
   ]);
+});
+
+test('a drawing shared between slides reflects page name, order and slide count changes', () => {
+  const field = (field: string) => embedded({ type: 'field', field, text: 'Old' } as TextField);
+  const label = box('2', { text: richText([paragraph([field('slidename'), { text: '/', props: {} }, field('slidecount')])]) });
+  const deck = withShapes(label), first = deck.slides[0]!;
+  const changed = { ...deck, slides: [{ ...first, name: 'Here' }, { ...first, id: '257' }] };
+  expect(texts(paint(deck)).join('')).toBe('Slide 1/1');
+  expect(texts(paint(changed)).join('')).toBe('Here/2');
+  expect(texts(paint(changed, 1)).join('')).toBe('Slide 2/2');
+  expect(texts(paint({ ...changed, slides: [{ ...first, name: 'There' }, changed.slides[1]!] })).join('')).toBe('There/2');
 });
 
 test('pages are the slides that are not hidden', () => {

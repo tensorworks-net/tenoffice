@@ -95,6 +95,24 @@ test('formulas of before arrays spilled take the value of their row or column', 
   expect(bench.range('D1', 'D4')).toEqual([[10], [20], [30], ['#N/A']]);
 });
 
+test('ROW and COLUMN without arguments enumerate the cells of a fixed array formula', async () => {
+  const bench = await Bench.of({ Sheet1: {
+    F9: { formula: 'COLUMN()', array: 'F9:H11' },
+    A15: { formula: 'ROW()', array: 'A15:A17' },
+    B15: { formula: 'ROW()+COLUMN()', array: 'B15:C17' },
+    D15: { formula: 'SUM(ROW())', array: 'D15:D17' },
+    E15: { formula: 'ROW(A1)', array: 'E15:E17' },
+    F15: { formula: 'ROW(C4:C6)', array: 'F15:F17' },
+    G15: '#=SEQUENCE(3)+ROW()',
+  } });
+  expect(bench.range('F9', 'H11')).toEqual([[6, 7, 8], [6, 7, 8], [6, 7, 8]]);
+  expect(bench.range('A15', 'G17')).toEqual([
+    [15, 17, 18, 48, 1, 4, 16],
+    [16, 18, 19, 48, 1, 5, 17],
+    [17, 19, 20, 48, 1, 6, 18],
+  ]);
+});
+
 test('@ takes the value beside a range, and the first of an array', async () => {
   const bench = await Bench.of({ Sheet1: { A1: 4, A2: 7, A3: 8, B2: '=@A1:A3', C2: '=@(A1:A3+0)', D2: '=@SEQUENCE(3)*2' } });
   expect(bench.range('B2', 'D2')).toEqual([[7, 4, 2]]);
@@ -423,6 +441,20 @@ test('what is not known of another workbook is empty, or #REF! if that was not f
     externals: [{ target: 'other.xlsx', sheets: [{ name: 'There', cells: { A1: 5 } }, { name: 'Gone', cells: { A1: 6 }, lost: true }] }],
   });
   expect(['A1', 'A2', 'B1', 'B2', 'B3', 'B4'].map((at) => bench.at(at))).toEqual([5, 0, 6, '#REF!', '#REF!', 6]);
+});
+
+test('ROW and COLUMN can locate an external reference without a sheet cache', async () => {
+  const bench = await Bench.of({ Sheet1: {
+    A1: { formula: 'ROW([1]Source!B3:D5)', array: 'A1:A3' },
+    B1: { formula: 'COLUMN([1]Source!B3:D5)', array: 'B1:D1' },
+    B2: '=[1]Source!B3', C2: '=ROW([2]Source!B3)', D2: '=COLUMN(Missing!B3)',
+    B3: '=ROW([1]Source!B3)', C3: '=COLUMN([1]Source!B3)', D3: '=SUM([1]Source!B3:D5)',
+  } }, { externals: [{ target: 'other.xlsx', sheets: [] }] });
+  expect(bench.range('A1', 'D3')).toEqual([
+    [3, 2, 3, 4],
+    [4, '#REF!', '#REF!', '#REF!'],
+    [5, 3, 2, '#REF!'],
+  ]);
 });
 
 test('what crosses the row of a formula is another value when rows above it go', async () => {

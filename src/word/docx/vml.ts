@@ -144,12 +144,15 @@ const withoutTexts = (element: XmlElement): XmlElement =>
 
 // `shapes` are those with a text that have not had their turn.
 function withTexts(element: XmlElement, shapes: Shape[], context: WriteContext): XmlElement {
-  const isArt = shapes[0]?.body?.fromWordArt === true;
-  if (element.name === 'w:txbxContent' && !isArt && shapes.length) return context.textBox?.(shapes.shift()!.text!) ?? element;
-  if (element.name === 'v:textpath' && isArt && attribute(element, 'string') !== undefined) {
+  if (element.name === 'v:shapetype') return element;
+  if (element.name === 'w:txbxContent' && shapes.length) return context.textBox?.(shapes.shift()!.text!) ?? element;
+  if (element.name === 'v:textpath' && shapes[0]?.body?.fromWordArt && attribute(element, 'string') !== undefined) {
     return { ...element, attributes: { ...element.attributes, string: plainText(shapes.shift()!.text!).replaceAll(LINE_BREAK, '\n') } };
   }
-  return { ...element, children: element.children.map((node) => (isElement(node) ? withTexts(node, shapes, context) : node)) };
+  // Some shapes carry both texts. Word keeps them independently, and the text box is the
+  // editable one in our model. Leave the path alone so it does not consume the box's text.
+  const path = child(child(element, 'v:textbox'), 'w:txbxContent') && child(element, 'v:textpath');
+  return { ...element, children: element.children.map((node) => (node !== path && isElement(node) ? withTexts(node, shapes, context) : node)) };
 }
 
 const textsIn = (drawing: Drawing): Shape[] => [...drawingsIn(drawing)].filter((each): each is Shape => each.type === 'shape' && each.text !== undefined);

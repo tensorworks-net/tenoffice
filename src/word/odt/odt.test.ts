@@ -343,6 +343,22 @@ test('a first page with other margins than those after it', async () => {
   expect((await again(document)).section).toEqual(document.section);
 });
 
+test('with alternating left and right page styles every page begins its style', async () => { // tdf#135216
+  const automatic = '<style:page-layout style:name="L" style:page-usage="left"/><style:page-layout style:name="R" style:page-usage="right"/>'
+    + '<style:style style:name="P" style:family="paragraph" style:master-page-name="L"/>';
+  const masters = '<style:master-page style:name="L" style:page-layout-name="L" style:next-style-name="R">'
+    + '<style:footer><text:p>unused</text:p></style:footer><style:footer-left><text:p>left</text:p></style:footer-left></style:master-page>'
+    + '<style:master-page style:name="R" style:page-layout-name="R" style:next-style-name="L">'
+    + '<style:footer><text:p>right</text:p></style:footer><style:footer-first><text:p>first right</text:p></style:footer-first></style:master-page>';
+  const doc = await flat('<text:p text:style-name="P">body</text:p>', { automatic, masters });
+  for (const { section, headers } of [doc, await again(doc)]) {
+    expect(section.start).toBe('evenPage');
+    expect(section.firstPageDiffers).toBeUndefined();
+    expect(plainText(headers[section.footers!.even!]!)).toBe('left');
+    expect(plainText(headers[section.footers!.default!]!)).toBe('first right');
+  }
+});
+
 test('each page style has its own background, and the document that of the first', async () => {
   const page = (name: string, attributes: string, inner = ''): string => `<style:page-layout style:name="${name}"><style:page-layout-properties fo:page-width="200pt" fo:page-height="300pt" fo:margin="20pt" ${attributes}>${inner}</style:page-layout-properties></style:page-layout>`;
   const master = (name: string, next = ''): string => `<style:master-page style:name="${name}" style:page-layout-name="${name}"${next && ` style:next-style-name="${next}"`}/>`, on = (name: string): string => `<text:p text:style-name="${name}">a</text:p>`;

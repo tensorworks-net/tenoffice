@@ -11,6 +11,7 @@ import { chooseAlternates } from '../../package/opc.ts';
 import { attribute, child, elements, isElement, textContent, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import { EMPTY_TEXT, isParagraph, type RichText } from '../../text/text.ts';
 import { readTarget, relateMedia, type ReadContext, type WriteContext } from './context.ts';
+import { powerPointConnector } from './connectors.ts';
 import { leftover, withExtra } from './extra.ts';
 import { readImageFill, writeImageFill } from './fill.ts';
 import { readFrameDrawing, readGraphicData, requiredBy, writeFrameDrawing, type FrameDrawing } from './frame.ts';
@@ -283,9 +284,11 @@ function write(drawing: Drawing, words: Vocabulary, context: WriteContext): XmlE
 function writeShape(shape: Shape, words: 'p' | 'xdr' | 'cdr', context: WriteContext): XmlElement {
   const { connector } = shape;
   if (connector) {
+    const routed = words === 'p' ? powerPointConnector(shape) : shape;
+    if (routed !== shape) context.warn?.({ message: 'PowerPoint connectors use the nearest standard route' });
     return xml(`${words}:cxnSp`, null,
       writeProperties('connector', shape, words, context, undefined, ...writeEnds(connector, context)),
-      writeLook(shape, `${words}:spPr`, context, shape.frame),
+      writeLook(routed, `${words}:spPr`, context, routed.frame),
       shape.style && writeStyle(shape.style, `${words}:style`));
   }
   return xml(`${words}:sp`, words === 'p' ? { useBgFill: shape.backgroundFill } : { textlink: shape.formula },

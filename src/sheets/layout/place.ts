@@ -262,18 +262,21 @@ export function neededHeight(cell: CellView, width: number, looks: Looks, option
   if (isLine) return single;
   const screen = isPlain && look.wrap && rotation === 0 && isWord(value) && rules.measuresAgain === 'elsewhere' && around.longer === undefined
     ? wrappingRoom(width, looks.digit, looks.fonts, look.font, value) : undefined;
-  const side = sideOf(cell), room = Math.max(1, (screen ?? width - around.before - around.after) - (side === 'center' ? 0 : look.indent));
+  const side = sideOf(cell), indent = side === 'center' ? 0 : look.indent, room = Math.max(1, (screen?.room ?? width - around.before - around.after) - indent);
+  const fits = indent ? undefined : screen?.fits;
+  if (fits) return single;
+  const least = fits === false ? rules.several(2 * look.line.height, around) : single;
   if (rotation === 'stacked') {
     return rules.several(stackedText(lineOf(value, look, looks, options).shown.text, look, looks, Infinity).height, around);
   }
   if (rotation === 0 && isWord(value) && isPlain) {
     const count = mostLines(value, look, looks, room), most = count === 1 ? single : rules.several(count * look.line.height, around);
-    if (most <= Math.max(known, single)) return most;
+    if (most <= Math.max(known, single)) return Math.max(least, most);
   }
   const content = rotation === 0 ? contentOf(cell, look, looks, acrossText(look, side), room, Infinity, options)
     : contentOf(cell, look, looks, 'left', Infinity, Infinity, options);
   if (!content) return single;
-  if (rotation === 0) return isPlain && ('line' in content || content.block.lines.length === 1) ? single : rules.several(content.height, around);
+  if (rotation === 0) return isPlain && ('line' in content || content.block.lines.length === 1) ? least : rules.several(content.height, around);
   return rules.turned(content.width * Math.sin(Math.abs(rotation) * RADIANS) + content.height * Math.cos(rotation * RADIANS), around);
 }
 

@@ -19,10 +19,10 @@ const SPARE = 1.002;                       // the scales that Excel has saved le
 
 // One direction: rows down the pages, or columns across them. `reach` makes sure that the lines up to a place have been measured.
 export function* breakAxis(
-  axis: Axis, first: number, last: number, room: number, breaks: readonly number[] = [], titles?: Stretch, reach?: (place: number) => void,
+  axis: Axis, first: number, last: number, room: number, breaks: readonly number[] = [], titles?: Stretch, reach?: (place: number) => void, afterTitles = 0,
 ): Generator<PageStretch> {
   const forced = new Set(breaks);
-  const titleSize = titles ? axis.end(titles[1]) - axis.start(titles[0]) : 0;
+  const titleSize = titles ? axis.end(titles[1]) - axis.start(titles[0]) + afterTitles : 0;
   const repeats = titles !== undefined && titleSize > 0 && titleSize < room;
   let from = axis.visible(first, 1);
   while (from !== undefined && from <= last) {
@@ -65,7 +65,7 @@ export interface PageCells {
 
 type Broken = (area: Area, room: Room, scale: number, own: boolean) => Iterable<PageStretch>;
 const down: Broken = ({ rows, range, titles, breaks, reach }, { height }, scale, own) =>
-  breakAxis(rows, range.top, range.bottom, height / scale, own ? breaks.rows : [], titles.rows, reach);
+  breakAxis(rows, range.top, range.bottom, height / scale, own ? breaks.rows : [], titles.rows, reach, titles.afterRows);
 const across: Broken = ({ columns, range, titles, breaks }, { width }, scale, own) =>
   breakAxis(columns, range.left, range.right, width / scale, own ? breaks.columns : [], titles.columns);
 

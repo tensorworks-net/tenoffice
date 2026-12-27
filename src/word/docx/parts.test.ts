@@ -12,6 +12,26 @@ import { documentOf, fileOf, partOf, readPackage, written } from './testing.ts';
 const again = (parts: Parameters<typeof createDocument>[1]): WordDocument => readPackage(written(createDocument('x', parts)));
 const P = '<w:p/>';
 
+test('Word supplies the missing mail merge settings without changing the query (tdf#67207)', () => {
+  const query = '<w:query w:val="SELECT * FROM Sheet1"/>';
+  const save = (before: string) => partOf(documentOf(P, { settings: `<w:settings><w:mailMerge>${before}${query}</w:mailMerge></w:settings>` }), '/word/settings.xml');
+  const defaults = '<w:mainDocumentType w:val="formLetters"/><w:dataType w:val="textFile"/>';
+  expect(save('')).toContain(defaults + query);
+  const labels = '<w:mainDocumentType w:val="mailingLabels"/><w:linkToQuery/>';
+  expect(save(labels)).toContain(labels + '<w:dataType w:val="textFile"/>' + query);
+  const given = labels + '<w:dataType w:val="spreadsheet"/>';
+  expect(save(given)).toContain(given + query);
+});
+
+test('list codes occupy four bytes even when imported with leading zeroes missing (tdf#57589)', () => {
+  const definitions = ['1', 'abcdef1', 'F123ABCD', 'broken'].map((id, i) =>
+    `<w:abstractNum w:abstractNumId="${i}"><w:nsid w:val="${id}"/></w:abstractNum>`).join('');
+  const doc = documentOf(P, { numbering: '<w:numbering>' + definitions + '</w:numbering>' });
+  const ids = (d: WordDocument) => Object.values(d.listDefinitions).map(({ code }) => code);
+  expect(ids(readPackage(written(doc)))).toEqual(['00000001', '0abcdef1', 'F123ABCD', undefined]);
+  expect(ids(doc)).toEqual(['1', 'abcdef1', 'F123ABCD', 'broken']);
+});
+
 test('styles of every kind', () => {
   const styles: Record<string, Style> = {
     Normal: { type: 'paragraph', name: 'Normal', default: true, quick: true },
@@ -136,6 +156,19 @@ test('a header or footer moved out of a subfolder cannot replace the document or
 test('letters closer together on a grid, whichever way a file writes a negative number', () => {
   const spaceOf = (value: string) => documentOf(`<w:p/><w:sectPr><w:docGrid w:type="linesAndChars" w:linePitch="360" w:charSpace="${value}"/></w:sectPr>`).section.grid;
   expect([spaceOf('-2048'), spaceOf('4294965248'), spaceOf('2048')].map((grid) => grid!.characterSpace)).toEqual([-0.5, -0.5, 0.5]);
+});
+
+test('missing unequal column widths survive a save without writing a negative measure', () => {
+  const part = (width: string, equal = 0) => documentOf(`<w:p/><w:sectPr><w:cols w:num="2" w:equalWidth="${equal}"><w:col w:w="4000"/><w:col${width}/></w:cols></w:sectPr>`);
+  const missing = [{ width: 200, gap: 0 }, { width: 468, gap: 0, missing: true }];
+  for (const w of ['', ' w:w="-1"']) {
+    const doc = part(w);
+    expect(doc.section.columns?.widths).toEqual(missing);
+    expect(partOf(doc, MAIN)).toContain('<w:col w:space="0"/>');
+    expect(readPackage(written(doc)).section.columns?.widths).toEqual(missing);
+  }
+  expect(part(' w:w="0"').section.columns?.widths?.[1]).toEqual({ width: 0, gap: 0 });
+  expect(part('', 1).section.columns?.widths).toBeUndefined();
 });
 
 test('footnotes in columns of their own, or in as many as the text', () => {

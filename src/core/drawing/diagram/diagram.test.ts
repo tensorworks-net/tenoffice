@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { fixedFonts } from '../../fonts/fixed-fonts.ts';
 import { Package } from '../../package/opc.ts';
 import { parseXml } from '../../package/xml.ts';
-import { isParagraph } from '../../text/text.ts';
+import { isParagraph, richText } from '../../text/text.ts';
 import { loadPresets } from '../geometry/presets.ts';
 import type { Frame, Shape } from '../model.ts';
 import { OFFICE_THEME } from '../office-theme.ts';
@@ -11,6 +11,7 @@ import type { DrawingEnvironment } from '../paint/environment.ts';
 import { asListStyle, shapeParagraphs } from '../paint/paragraphs.ts';
 import { layOutDiagram, type DiagramSource } from './layout.ts';
 import { readLooks } from './looks.ts';
+import { pointsShown } from './showing.ts';
 
 const environment: DrawingEnvironment = {
   fonts: fixedFonts(), theme: OFFICE_THEME, colors: { theme: OFFICE_THEME.colors }, presets: await loadPresets(),
@@ -493,6 +494,19 @@ test('a text beside the shape it belongs to has the color of its own box', () =>
   const picture = '<dgm:layoutNode name="card" styleLbl="node1">' + algorithm('sp') + RECT + SELF + '</dgm:layoutNode>', caption = '<dgm:layoutNode name="words" styleLbl="plain">' + algorithm('tx') + '<dgm:shape type="rect" hideGeom="1"/>' + SELF + '</dgm:layoutNode>';
   const shapes = layOut(box('row', algorithm('lin'), each('ch', 'node', box('pair', algorithm('composite'), picture, caption))), 'A', 400, 200, {}, {}, undefined, { colors: `<dgm:colorsDef>${label('node1', 'lt1')}${label('plain', 'dk1')}</dgm:colorsDef>`, style });
   expect(shapes.map((shape) => [words(shape), shape.style?.font?.color])).toEqual([['A', { theme: 'dk1' }]]);
+});
+
+test('editing a saved caption uses its shape, while the fresh layout puts the text in the card', () => {
+  const picture = box('card', algorithm('sp'), RECT, SELF), caption = box('words', algorithm('tx'), '<dgm:shape type="rect" hideGeom="1"/>', SELF);
+  const layout = box('row', algorithm('lin'), each('ch', 'node', box('pair', algorithm('composite'), picture, caption)));
+  const part = (source: string) => ({ type: 'application/xml', data: new TextEncoder().encode(source) });
+  const media = { data: part(data('A')), layout: part(`<dgm:layoutDef>${layout}</dgm:layoutDef>`) };
+  const diagram = { type: 'diagram', id: 'd', parts: { data: 'data', layout: 'layout' } } as const;
+  const shapes: Shape[] = [{ type: 'shape', id: 'd/card/A', text: richText() }, { type: 'shape', id: 'd/words/A', text: richText('A') }];
+  expect([...pointsShown({ ...diagram, shapes }, media)]).toEqual([['d/words/A', ['A']]]);
+  expect([...pointsShown({ ...diagram, shapes: shapes.map((shape) => ({ ...shape, text: richText() })) }, media)]).toEqual([['d/words/A', ['A']]]);
+  expect([...pointsShown({ ...diagram, shapes: shapes.map((shape) => ({ ...shape, text: richText('A') })) }, media)]).toEqual([['d/card/A', ['A']]]);
+  expect([...pointsShown(diagram, media)]).toEqual([['d/card/A', ['A']]]);
 });
 
 test('what somebody gave a point is the look of the box that shows it first, and not of one beside it', () => {

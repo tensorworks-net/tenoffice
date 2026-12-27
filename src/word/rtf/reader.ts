@@ -174,6 +174,8 @@ export class Reader implements ReadContext {
 
   #byte(byte: number): void {
     if (this.#skip > 0) this.#skip--;
+    else if (this.group.destination.symbols && (byte === 10 || byte === 13)) this.#word('par', undefined);
+    else if (this.group.destination.symbols && byte === 9) this.#pending.push(0x5f);
     else this.#pending.push(byte);
   }
 
@@ -229,7 +231,11 @@ export class Reader implements ReadContext {
   // ---- text ----
 
   #flush(): void {
-    if (this.#pending.length) this.#say(decode(this.#pending.take(), this.#codepage()));
+    if (!this.#pending.length) return;
+    const text = decode(this.#pending.take(), this.#codepage());
+    // In text Word shows stray control bytes as underscores. A literal tab remains a tab,
+    // unlike \'09. This does not apply to Unicode escapes or bytes in a list template.
+    this.#say(this.group.destination.symbols ? text.replace(/[\0-\x08\x0a-\x1f]/g, '_') : text);
   }
 
   // Characters that were not given as bytes.

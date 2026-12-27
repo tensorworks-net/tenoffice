@@ -186,11 +186,11 @@ class Compiler {
     };
   }
 
-  // `matters`: what is in the cells, not only where they are.
-  #area(node: AreaNode, matters = true): Run {
+  // `placeFor`: a function asking where the cells are, without reading them.
+  #area(node: AreaNode, placeFor?: string): Run {
     const from = this.#place(node.from), to = node.to && this.#place(node.to);
     const whole = node.whole;
-    const sheets = this.#sheets(node.sheet);
+    const sheets = this.#sheets(node.sheet, placeFor === 'ROW' || placeFor === 'COLUMN');
     if (sheets === null) {
       this.lost = true;
       this.foreign ||= node.sheet?.book !== undefined;
@@ -205,14 +205,14 @@ class Compiler {
       return whole === 'rows' ? { ...area, left: 0, right: MAX_COLUMNS - 1 } : whole === 'columns' ? { ...area, top: 0, bottom: MAX_ROWS - 1 } : area;
     };
     const all: Locate = sheets ? (_, row, column) => sheets.map((sheet) => locate(sheet, row, column)) : (sheet, row, column) => [locate(sheet, row, column)];
-    if (matters) this.precedents.push(all);
+    if (!placeFor) this.precedents.push(all);
     return (at) => new Reference(all(at.sheet, at.row, at.column)!);
   }
 
   // undefined: the sheet the formula is on. null: there is no such sheet.
-  #sheets(prefix: SheetPrefix | undefined): readonly number[] | undefined | null {
+  #sheets(prefix: SheetPrefix | undefined, coordinatesOnly: boolean): readonly number[] | undefined | null {
     if (!prefix || (prefix.sheet === undefined && prefix.book === undefined)) return undefined;
-    const { directory } = this.#context, first = directory.sheetIndex(prefix.sheet ?? '', prefix.book);
+    const { directory } = this.#context, first = directory.sheetIndex(prefix.sheet ?? '', prefix.book, coordinatesOnly && !prefix.last);
     if (first === undefined) return null;
     if (prefix.last === undefined) return [first];
     const last = directory.sheetIndex(prefix.last, prefix.book);
@@ -422,7 +422,7 @@ class Compiler {
     const params = node.args.map((_, i) => paramAt(definition, i));
     const args = node.args.map((arg, i) => {
       const { takes, place, refusesRanges } = params[i]!, count = this.precedents.length;
-      if (place && arg.type === 'area') return this.#area(arg, false);
+      if (place && arg.type === 'area') return this.#area(arg, name);
       const run = takes === 'value' ? this.value(arg, array, refusesRanges) : this.compile(arg, array || takes === 'array');
       if (reaches) places[i] = this.precedents.slice(count);
       if (takes !== 'value' || !ONCE.has(name) || isForAll(arg)) return run;

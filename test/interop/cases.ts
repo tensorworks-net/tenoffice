@@ -1,28 +1,47 @@
 import type { AnyDocument, DocumentError } from '../../src/index.ts';
 import type { Example } from './example.ts';
+import { errorBars, pieLabels } from './charts.ts';
 import { conversions, pictures } from './conversions.ts';
 import { openoffice } from './openoffice.ts';
 import { sheets } from './sheets.ts';
 import { addin } from './sheets-addin.ts';
 import { arrays } from './sheets-arrays.ts';
 import { csv } from './sheets-csv.ts';
+import { sheetCse } from './sheets-cse.ts';
+import { sheetDeleted } from './sheets-deleted.ts';
 import { excelFunctions } from './sheets-excel.ts';
 import { sheetHistory } from './sheets-history.ts';
 import { sheetLayout } from './sheets-layout.ts';
 import { sheetObjects } from './sheets-objects.ts';
+import { sheetOdsExcel } from './sheets-ods-excel.ts';
+import { sheetOpenFormula } from './sheets-openformula.ts';
 import { slides } from './slides.ts';
+import { slideCharts } from './slides-charts.ts';
+import { slideFields } from './slides-fields.ts';
 import { slideHistory } from './slides-history.ts';
 import { slidesMore } from './slides-more.ts';
+import { slideSmartArt } from './slides-smartart.ts';
+import { slideTiming } from './slides-timing.ts';
+import { slideTargets } from './slides-targets.ts';
 import { fitting } from './slides-fitting.ts';
 import { word } from './word.ts';
 import { wordArt } from './word-art.ts';
+import { wordBoxes } from './word-boxes.ts';
+import { wordColumns } from './word-columns.ts';
+import { wordControls } from './word-controls.ts';
+import { wordHeaders } from './word-headers.ts';
 import { wordLayout } from './word-layout.ts';
 import { wordLegacy } from './word-legacy.ts';
 import { wordNotes } from './word-notes.ts';
+import { wordXml } from './word-xml.ts';
 
 export const cases: ReadonlyMap<string, Example<AnyDocument>[]> = Map.groupBy<string, Example<AnyDocument>>(
-  [...word, ...wordArt, ...wordLayout, ...wordNotes, ...wordLegacy, pictures, ...openoffice, ...sheets, ...csv, ...addin, ...arrays, ...excelFunctions,
-    ...sheetHistory, ...sheetLayout, ...sheetObjects, ...conversions, ...slides, ...slideHistory, ...slidesMore, ...fitting],
+  [...word, ...wordArt, ...wordBoxes, ...wordColumns, ...wordControls, ...wordHeaders, ...wordLayout, ...wordNotes, ...wordLegacy, ...wordXml,
+    pieLabels, errorBars, pictures, ...openoffice,
+    ...sheets, ...csv, ...addin, ...arrays, ...excelFunctions, ...sheetCse, ...sheetDeleted,
+    ...sheetHistory, ...sheetLayout, ...sheetObjects, ...sheetOdsExcel,
+    ...sheetOpenFormula, ...conversions, ...slides, ...slideCharts, ...slideFields, ...slideHistory, ...slidesMore, ...slideSmartArt,
+    ...slideTiming, ...slideTargets, ...fitting],
   (example) => example.file);
 
 // Require the specific diagnostic after hash verification, never an arbitrary failure.

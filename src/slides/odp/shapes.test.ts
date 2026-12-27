@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Drawing, Fill, Shape, ShapeLook } from '../../core/drawing/model.ts';
 import { encodePng } from '../../core/image/png.ts';
+import { readZip } from '../../core/package/zip.ts';
 import { paragraph, plainText, richText, run, type Paragraph } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation } from '../model.ts';
@@ -128,10 +129,28 @@ test('connectors stay joined to their shapes', async () => {
   expect(joint).toMatchObject({ connector: { start: { shape: first!.id, site: 3 }, end: { shape: second!.id, site: 1 } } });
 });
 
+test('a labelled connector that doubles back keeps its path endpoints and both attachments', async () => {
+  const paths = [{ width: 200, height: 100, fill: 'none', commands: [
+    ['moveTo', 0, 20], ['lineTo', 0, 0], ['lineTo', 80, 0], ['lineTo', 80, 100], ['lineTo', 200, 100], ['lineTo', 200, 80],
+  ] }] as const;
+  const line = shape({ geometry: { custom: { paths } }, connector: { start: { shape: '2', site: 0 }, end: { shape: '3', site: 2 } }, text: richText('Next') }, '4');
+  const blank = createPresentation(), slides = [{ ...blank.slides[0]!, shapes: [line, shape(), shape({}, '3')] }];
+  const saved = await odp.write!({ ...blank, slides });
+  const content = new TextDecoder().decode(readZip(saved).get('content.xml')!.read());
+  expect(content).toContain('svg:x1="50pt" svg:y1="60pt" svg:x2="250pt" svg:y2="120pt"');
+  const [back, first, second] = (await odp.read!(saved)).slides[0]!.shapes;
+  expect(back).toMatchObject({ connector: { start: { shape: first!.id, site: 0 }, end: { shape: second!.id, site: 2 } } });
+  expect(back?.type === 'shape' && plainText(back.text!)).toBe('Next');
+});
+
 test('a connector of a single curve stays one, and a line has the width that it has if nothing says so', async () => {
   const joint = await lookOf({ geometry: { preset: 'curvedConnector2' }, connector: {}, line: { fill: { type: 'solid', color: red } } });
   expect(joint.geometry && 'custom' in joint.geometry && joint.geometry.custom.paths[0]!.commands.map(([name]) => name)).toEqual(['moveTo', 'cubicTo']);
   expect(joint.line!.width).toBeCloseTo(0.75, 1);
+  const [saved] = await again(joint as Shape);
+  expect(saved).toMatchObject({ connector: {} });
+  const curve = saved?.type === 'shape' && saved.geometry;
+  expect(curve && 'custom' in curve && curve.custom.paths[0]!.commands.map(([name]) => name)).toEqual(['moveTo', 'cubicTo']);
 });
 
 test('pictures with what is cut off of them, their words and a link', async () => {

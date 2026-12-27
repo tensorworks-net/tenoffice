@@ -136,13 +136,15 @@ function paintPage(
   workbook: Workbook, index: number, cells: PageCells, size: PageSize, scale: number, geometry: SheetGeometry, environment: SheetEnvironment,
   heads: HeadingSizes, places?: PagePart[],
 ): Scene {
-  const sheet = workbook.sheets[index]!, { page = {} } = sheet, { margins } = size, { rtl } = geometry, titles = printTitles(workbook, sheet);
+  const sheet = workbook.sheets[index]!, { page = {} } = sheet, { margins } = size, { rtl } = geometry;
+  const isExcels = environment.paper?.printer !== undefined, line = isExcels ? OUTER_LINE / scale : undefined;
+  const titles = printTitles(workbook, sheet, line);
   const parts = ({ from, to, titles }: PageStretch): (readonly [number, number])[] => [...(titles ? [titles] : []), [from, to] as const];
   const rows = parts(cells.rows), columns = parts(cells.columns), options = paintedPrint(page);
   const rects = rows.map(([top, bottom]) => columns.map(([left, right]) => rangeRect(geometry, { top, left, bottom, right })));
   const widths = rects[0]!.map(({ width }) => width), heights = rects.map(([first]) => first!.height);
+  if (cells.rows.titles && titles.afterRows) heights[0]! += titles.afterRows;
   const sum = (list: readonly number[]) => list.reduce((a, b) => a + b, 0);
-  const isExcels = environment.paper?.printer !== undefined, line = isExcels ? OUTER_LINE / scale : undefined;
   const begins = !isExcels ? { x: 0, y: 0 }
     : { x: page.centerHorizontally ? PRINTED_IN_MIDDLE : PRINTED_AT.x, y: page.centerVertically ? PRINTED_IN_MIDDLE : PRINTED_AT.y };
   const width = sum(widths) + heads.width, height = sum(heights) + heads.height;

@@ -6,6 +6,7 @@ from lxml import etree
 HERE = Path(__file__).resolve().parent
 word = runpy.run_path(HERE.parent / 'docx.validate.py')
 excel = runpy.run_path(HERE.parent / 'xlsx.validate.py')
+slides = runpy.run_path(HERE.parent / 'pptx.rules.py')
 MC, W = word['MC'], word['W']
 WP, WP14 = word['WP'], word['WP14']
 C, C15, X, R, DGM = (excel[tag] for tag in ('C', 'C15', 'X', 'R', 'DGM'))
@@ -21,6 +22,41 @@ def findings(script, parts):
         return json.loads(result)[path.name]
 
 class Schemas(unittest.TestCase):
+    def test_column_count_still_applies_when_width_is_omitted(self):
+        marks = runpy.run_path(HERE.parent / 'docx.rules.py')['of_marks']
+        def check(second):
+            cols = f'<w:cols w:num="2" w:equalWidth="0"><w:col w:w="4000"/>{second}</w:cols>'
+            xml = f'<w:document xmlns:w="{W[1:-1]}"><w:body><w:sectPr>{cols}</w:sectPr></w:body></w:document>'
+            return list(marks(etree.fromstring(xml)))
+        self.assertEqual(check('<w:col/>'), [])
+        self.assertEqual(check('<w:col w:w="0"/>'), [])
+        self.assertTrue(any('columns' in msg for msg in check('')))
+        self.assertTrue(any('columns' in msg for msg in check('<w:col/><w:col/>')))
+
+    def test_smartart_formula_point_has_the_same_id_in_every_version(self):
+        def check(choice, fallback):
+            root = etree.fromstring(f'''<dgm:dataModel xmlns:dgm="{DGM[1:-1]}" xmlns:mc="{MC[1:-1]}">
+                <dgm:ptLst><dgm:pt modelId="1" type="doc"/>
+                <mc:AlternateContent><mc:Choice Requires="a14"><dgm:pt modelId="{choice}"/></mc:Choice>
+                <mc:Fallback><dgm:pt modelId="{fallback}"/></mc:Fallback></mc:AlternateContent></dgm:ptLst>
+                <dgm:cxnLst><dgm:cxn srcId="1" destId="2" modelId="3"/></dgm:cxnLst></dgm:dataModel>''')
+            return [what for what, _ in slides['diagram']('data1.xml', root)]
+        self.assertEqual(check(2, 2), [])
+        for ids in [(4, 2), (2, 4), (4, 4)]:
+            self.assertIn('a connection from or to nowhere', check(*ids))
+        self.assertIn('two points or connections of one id', check(3, 3))
+
+    def test_smartart_choice_keeps_the_drawing_for_schema_validation(self):
+        def check(choice):
+            key = 'ppt/diagrams/drawing1.xml'
+            return findings('pptx.validate.py', {key:
+                f'<dsp:drawing xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" xmlns:mc="{MC[1:-1]}">'
+                '<dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr>'
+                f'<mc:AlternateContent><mc:Choice Requires="dsp">{choice}</mc:Choice>'
+                '<mc:Fallback><dsp:grpSpPr/></mc:Fallback></mc:AlternateContent></dsp:spTree></dsp:drawing>'})
+        self.assertEqual(check('<dsp:grpSpPr/>'), [])
+        self.assertTrue(any('grpSpPr' in item['what'] for item in check('<dsp:spPr/>')))
+
     def test_relative_positions_must_be_on_the_right_axis(self):
         def offset(axis, relative, value):
             root = etree.Element(WP + 'position' + axis, nsmap={'wp14': WP14[1:-1]})

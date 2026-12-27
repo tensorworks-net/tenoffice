@@ -51,23 +51,29 @@ export class NoteArea {
     this.#boxes = boxes;
     this.#isContinued = rests.length > 0;
     // What is left of the notes of the page before comes first, and may take all of it (word-notes-across-pages.docx NP1).
-    this.#before = { list: rests, laid: this.#lay(rests, room), column: 0, isFirst: false, bottom: 0 };
+    this.#before = { list: rests, laid: this.#lay(rests, room, true), column: 0, isFirst: false, bottom: 0 };
   }
 
   get isContinued(): boolean { return this.#isContinued; }
   get isUsed(): boolean { return this.#now.list.length > 0; }
   get rests(): readonly NoteRest[] { return this.#now.laid.rests; }
-  // The space after the last paragraph takes no room at the bottom of a page, as in the text.
   get height(): number { return this.#heightOf(this.#now.laid); }
   get #now(): Taken { return this.#taken.at(-1) ?? this.#before; }
   get #separator(): StoryFragment { return this.#context.separator('footnote', this.#isContinued, this.#boxes[0]!.width, this.#facts); }
-  #heightOf({ notes, bottom }: NoteColumns): number { return notes.length ? this.#separator.height + bottom : 0; }
+  // Unlike a body paragraph at the page break, even the final footnote keeps its space after.
+  // Word 2021 reserves it before deciding whether the reference fits (modes 14 and 15).
+  #heightOf({ notes, height, bottom }: NoteColumns): number {
+    return notes.length ? this.#separator.height + (this.#context.document.settings.textRules === 'writer' ? bottom : height) : 0;
+  }
 
   // `most`: the room for them and the line above.
-  #lay(list: readonly NoteRest[], most: number): NoteColumns {
+  #lay(list: readonly NoteRest[], most: number, forced = false): NoteColumns {
     if (!list.length) return NONE;
-    return layNotes({ context: this.#context, facts: this.#facts, vertical: this.#vertical, type: 'footnote', boxes: this.#boxes,
-      tops: [0, 0], height: Math.max(most - this.#separator.height, 0), occupied: !this.#isContinued }, list);
+    const height = Math.max(most - this.#separator.height, 0);
+    const laid = layNotes({ context: this.#context, facts: this.#facts, vertical: this.#vertical, type: 'footnote', boxes: this.#boxes,
+      tops: [0, 0], height, occupied: !this.#isContinued }, list);
+    // If the note cannot move, shorten excess space after it before pushing its text off the page.
+    return forced && laid.height > height ? { ...laid, height: Math.max(height, laid.bottom) } : laid;
   }
 
   // The text of a section follows, in these columns and with so much room, of which text beside it takes some.
@@ -92,12 +98,12 @@ export class NoteArea {
     // A note that goes on leaves the page full, though the lines kept together may leave some room, but for text that has
     // to stay with its line (word-watertight-stops.docx SP4).
     if (isCut && !forced && !(isKept && this.count)) return false;
-    const laid = this.#lay(all, most), [rest, ...others] = laid.rests;
+    const laid = this.#lay(all, most, forced), [rest, ...others] = laid.rests;
     // Only the last note may go on on the next page, and as much of it as has to be together begins here: if not, the line
     // goes with it (word-probes.docx U2a, word-watertight-stops.docx SP3). After one too high for any page there is room for
     // more text, the notes of which come after it (word-watertight-notes.docx FN8).
     const isWell = first ? isCut ? rest!.note === first.note && rest!.from !== undefined : fits
-      : !rest || (!others.length && rest.from !== undefined && rest.note === notes.at(-1)!.note);
+      : !rest ? this.#heightOf(laid) <= most + TOLERANCE : !others.length && rest.from !== undefined && rest.note === notes.at(-1)!.note;
     if (!isWell && !forced) return false;
     this.#taken.push({ list: all, laid, column: 0, isFirst: forced, bottom });
     return true;
@@ -131,7 +137,7 @@ export class NoteArea {
 
   // These notes it is, in so much room.
   settle(room: number): void {
-    this.#before = { ...this.#now, laid: this.#lay(this.#now.list, room) };
+    this.#before = { ...this.#now, laid: this.#lay(this.#now.list, room, true) };
     this.#taken = [];
     this.#columns = { column: 0, most: 0, isDone: true };
   }

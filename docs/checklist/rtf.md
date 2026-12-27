@@ -21,6 +21,7 @@ as many in 121, LibreOffice in 118.
 - [x] Unicode: `\u` with `\uc`, `\upr`, and letters beyond the first 65536, whose halves may be in two groups; a half without the other shows as an unknown letter
 - [x] Symbols of fonts such as Wingdings, and letters that are typed beside them, which stay letters; Word's special characters (dashes, quotes, spaces, marks of direction, optional breaks)
 - [x] Breaks: lines, also those that clear what is beside them (`\lbr`), pages, columns, sections
+- [x] Word 2021 prints stray control bytes as underscores. A literal tab stays a tab, and quoted line ends begin new paragraphs.
 - [x] Entries for the index and the table of contents (`\xe`, `\tc`): fields that show nothing. Their text is part of the document as well, unless some of it is hidden with `\v`; 56 files of the corpus have such entries, and headings were missing in many of them
 - [-] `\urtf`, `\fromhtml`, `\htmltag`, `\htmlrtf`: Outlook's HTML in RTF is read as the RTF that it is too
 
@@ -60,10 +61,13 @@ as many in 121, LibreOffice in 118.
 ## Sections, headers
 
 - [x] Kinds of breaks, columns of equal and different widths, line numbers, page numbers, vertical alignment, page borders, direction, line and character grid, notes of a section
-- [~] Incomplete column definitions keep valid widths. Word accepts widths from 1 to 31681 twips, with 9360 twips
-  for a missing first width. We use that for later missing widths too, where Word saves -1 and may hide the text.
+- [~] Incomplete column definitions keep valid widths. Word accepts widths from 1 to 31681 twips and gives the first
+  column 9360 twips when its width is missing. A later missing width stops printing the rest of the section. The text
+  and the omitted width survive RTF and DOCX saves. Other formats can use the fallback width and show the text.
 - [x] A footer begun inside an unclosed header takes the text of both. When it ends inside a row, its tables become
   paragraphs, including an empty paragraph after each complete row (Word 2021, `forcepoint-105.rtf`).
+- [x] Text before a row mark stays in the row. An extra row mark without cells adds a blank paragraph only
+  when a damaged header or footer turns into paragraphs.
 - [x] What a group says of a section ends with it, as for characters and paragraphs
 - [x] The number of the page at a place of its own (`\pgnx`, `\pgny`, in 206 of 2150 files): a frame in the header, as Word makes it
 - [x] A file that ends with `\sect` has no other section after it: the one that ends there is the last, with its headers (350387.rtf)
@@ -106,6 +110,8 @@ as many in 121, LibreOffice in 118.
 - [x] Comments with author, initials, date, range and answers
 - [-] Whether a comment is resolved: RTF cannot say it, of which the writer warns
 - [x] Fields one in the other, with formatting in their code, locked and dirty ones; links, also around fields; form fields
+- [x] An orphaned instruction contributes text. When a broken inner field puts a result in the outer instruction
+  and there is no outer result, Word displays the instruction and still evaluates any intact nested field.
 - [~] SYMBOL fields become the character that they show; EQ fields that are phonetic guides become these, others stay fields
 - [x] Phonetic guides, two lines in one, horizontal in vertical, fitted text, emphasis marks
 - [x] Pictures: PNG, JPEG, EMF, WMF, DIB, DDB and QuickDraw, cropped and scaled, with looks and descriptions; the older picture beside a newer one; horizontal rules.

@@ -4,7 +4,7 @@ import { ShapeIds } from '../../core/drawing/ooxml/ids.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
 import { richText, paragraph, run, type RichText } from '../../core/text/text.ts';
-import { attribute, child, elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
+import { attribute, child, elements, isElement, textContent, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { instructionOf, labelOf, lookOf } from '../fields/code.ts';
 import type { FieldStart, InlineDrawing, MathEmbed, Note, PositionedTab, Ruby, WordEmbed } from '../model.ts';
 import { chooseContent, innermost } from './alternates.ts';
@@ -17,7 +17,7 @@ import { readForm } from './forms.ts';
 import { outlineOf, type Outline } from './outline.ts';
 import { readMarkOf, readParagraphProps } from './paragraph.ts';
 import { readTable } from './read-table.ts';
-import { halfPoints, integer, readRevision } from './values.ts';
+import { halfPoints, integer, readColor, readRevision } from './values.ts';
 import type { PictReader } from './vml.ts';
 
 // What the text of one part shares with that of the others.
@@ -336,18 +336,37 @@ const INLINES: Handlers = {
   // Direction set by hand, for which there are characters.
   'w:dir': (reader, element, props) => directed(reader, element, props, '\u202a', '\u202b'),
   'w:bdo': (reader, element, props) => directed(reader, element, props, '\u202d', '\u202e'),
-  'm:oMath': (reader, element, props) => reader.embed({ type: 'math', omml: keepRaw(element, reader.context) }, props),
+  'm:oMath': (reader, element, props) => reader.embed({ type: 'math', omml: keepRaw(mathColors(element), reader.context) }, props),
   'm:oMathPara': (reader, element, props) => {
     const align = attribute(child(element, 'm:oMathParaPr', 'm:jc'), 'm:val');
     const display = (['left', 'right', 'center'] as const).find((word) => word === align) ?? 'centerGroup';
     for (const inner of elements(element)) {
-      if (inner.name === 'm:oMath') reader.embed({ type: 'math', omml: keepRaw(inner, reader.context), display } as MathEmbed, props);
+      if (inner.name === 'm:oMath') reader.embed({ type: 'math', omml: keepRaw(mathColors(inner), reader.context), display } as MathEmbed, props);
       else if (inner.name !== 'm:oMathParaPr') entryOf(INLINES, inner.name)?.(reader, inner, props); // tracked changes, line breaks
     }
   },
   'mc:AlternateContent': (reader, element) => reader.inlines(chooseContent(element).content),
   'w:subDoc': (reader, element, props) => reader.raw(element, props),
 };
+
+// Equations keep their XML, including Word properties on operators deep inside them.
+// Accept the same color spellings as for regular text and discard invalid overrides.
+function mathColors(element: XmlElement): XmlElement {
+  let changed: XmlNode[] | undefined;
+  for (const [index, node] of element.children.entries()) {
+    let next: XmlNode | undefined = node;
+    if (isElement(node)) {
+      if (node.name !== 'w:color') next = mathColors(node);
+      else if (!/^(?:[a-fA-F0-9]{6}|auto)$/.test(node.attributes['w:val'] ?? '')) {
+        const color = readColor(node);
+        next = color && { ...node, attributes: { ...node.attributes, 'w:val': 'rgb' in color ? color.rgb : 'auto' } };
+      }
+    }
+    if (next !== node) changed ??= element.children.slice(0, index);
+    if (next !== undefined) changed?.push(next);
+  }
+  return changed ? { ...element, children: changed } : element;
+}
 
 function tracked(read: (reader: TextReader, element: XmlElement) => void): Handlers {
   return Object.fromEntries(REVISION_KINDS.map(([name, kind]): [string, Handler] => [name, (reader, element) => reader.inside({ [kind]: readRevision(element) }, () => read(reader, element))]));

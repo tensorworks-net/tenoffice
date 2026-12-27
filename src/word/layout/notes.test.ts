@@ -21,16 +21,36 @@ test('a footnote is at the bottom of the page its reference is on, with its numb
   expect(page!.notes).toEqual(['10,100 1 first']);
 });
 
-test('the space after the last footnote takes no room at the bottom of the page, that between two does', () => {
-  const spaced = { type: 'footnote', content: richText([paragraph('n', { spaceAfter: 6 })]) } as Note;
-  const [page, ...rest] = pages([paragraph(lines(5)), withNote('ref', spaced, spaced)]);
-  expect(rest).toEqual([]);
-  expect(page!.notes).toEqual(['10,84 n', '10,100 n']);
+test('Word reserves space after the last footnote as well as between two', () => {
+  const spaced = (spaceAfter = 6): Note => ({ type: 'footnote', content: richText([paragraph('n', { spaceAfter })]) }) as Note;
+  for (const compatibilityMode of ['14', '15']) {
+    const parts = { settings: { compatibility: { compatibilityMode } } };
+    const result = (count: number) => pages([paragraph(lines(count)), withNote('ref', spaced(), spaced())], parts);
+    expect(result(4).map(({ notes }) => notes)).toEqual([['10,78 n', '10,94 n']]);
+    expect(result(5).map(({ notes }) => notes)).toEqual([[], ['10,78 n', '10,94 n']]);
+  }
+  const writer = (last: Note) => pages([paragraph(lines(5)), withNote('ref', spaced(), last)], { settings: { textRules: 'writer' } });
+  expect(writer(spaced())).toEqual(writer(spaced(0)));
+  expect(pages([withNote('first', spaced(200))])).toEqual([{ body: ['first1'], notes: ['10,30 n'] }]);
 });
 
 test('a line goes to the next page if there is no room for its note', () => {
   const result = pages([paragraph(lines(8), { widowControl: false }), withNote('ref', note('n'))]);
   expect(result.map(({ body, notes }) => [body.length, notes.length])).toEqual([[8, 0], [1, 1]]);
+});
+
+test.each([{ spaceAfter: 6 }, { lineSpacing: { multiple: 2 } }])('since Word 2013 a paragraph above footnotes must fit its spacing too (%o)', (props) => {
+  const last = (mode: string, reference: 'here' | 'earlier' | 'none') => {
+    const before = reference === 'earlier' ? withNote('first', note('n')) : paragraph('first');
+    const content = reference === 'here' ? [run('last'), embedded(note('n'))] : [run('last')];
+    const blocks = [before, paragraph(lines(reference === 'none' ? 8 : 6)), paragraph(content, props)];
+    return pages(blocks, { settings: { compatibility: { compatibilityMode: mode } } }).map(({ body }) => body.at(-1));
+  };
+  expect(last('15', 'here')).toEqual(['l5', 'last1']);
+  expect(last('15', 'earlier')).toEqual(['l5', 'last']);
+  expect(last('15', 'none')).toEqual(['last']);
+  expect(last('14', 'here')).toEqual(['last1']);
+  expect(last('14', 'earlier')).toEqual(['last']);
 });
 
 test('moving a divided word off the last line takes the footnote on that line with it', () => {

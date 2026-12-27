@@ -32,6 +32,26 @@ test('repeated lines take their room on the pages after them', () => {
   expect([...breakAxis(axisOf(100, 10, []), 0, 9, 50, [], [0, 0])]).toEqual([{ from: 0, to: 4 }, { from: 5, to: 8, titles: [0, 0] }, { from: 9, to: 9, titles: [0, 0] }]);
 });
 
+test('Excel reserves eight dots below a heavy bottom border on repeated titles only', () => {
+  const names = [{ name: '_xlnm.Print_Titles', formula: 'Sheet1!$1:$2', sheet: 'sheet1' }];
+  const dot = 72 / 600, height = 24, paper = { ...SCREEN, printer: 1 };
+  const at = (scale: number, thickBottom: boolean, extra: number) => {
+    const rows = Object.fromEntries(Array.from({ length: 45 }, (_, i) => [i + 1, { height, custom: true, thickBottom: i === 1 && thickBottom }]));
+    const page = { height: 20 + 20 * height * scale + (10 + extra) * dot, scale };
+    return print({ cells: rowsOf(45), rows, page }, { names }, paper).map(({ scene }) => textsIn(scene));
+  };
+  for (const scale of [1, 0.6, 0.35]) {
+    const [first, again] = at(scale, true, 3);
+    expect(first!.at(-1)?.text).toBe('20');
+    expect(again!.at(-1)?.text).toBe('37');
+    expect(again![2]!.y - first![2]!.y).toBeCloseTo(8 * dot);
+    expect(at(scale, true, 9)[1]!.at(-1)?.text).toBe('38');
+    const thin = at(scale, false, 3);
+    expect(thin[1]!.at(-1)?.text).toBe('38');
+    expect(thin[1]![2]!.y).toBeCloseTo(thin[0]![2]!.y);
+  }
+});
+
 test('a line larger than a page has one of its own', () => {
   expect([...breakAxis(axisOf(3, 100, []), 0, 2, 50)]).toHaveLength(3);
 });
@@ -160,6 +180,29 @@ test('a row fill or line prints through the cells of its block of 16 rows, excep
     expect(through(32, { E17: plain }, format)).toBe(11);
   }
   expect(through(20, { E32: plain }, { font: { bold: true } })).toBe(6);
+});
+
+test('a column fill extends through stored rows in the same block unless the cells override it', () => {
+  const plain = { format: { font: { italic: true } } };
+  const format = internFormat({ fill: { type: 'pattern', pattern: 'solid', color: { rgb: 'FFFFFF' } } });
+  const paper = { ...SCREEN, rows: 0.968, printer: 1 };
+  const page = { width: 792, height: 612, margins: { ...MARGINS, top: 54, bottom: 54 }, fitWidth: 1, fitHeight: 1 };
+  const data = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [i + 1, { height: 150, custom: true }]));
+  const tail = { height: 15.75, custom: true };
+  const at = (extra: SheetInput['cells'], rows: SheetInput['rows'] = {}, hidden = false) => {
+    const book = workbookOf({ cells: { A1: 1, E6: 1, ...extra }, rows: { ...data, ...rows }, columns: { D: { format, hidden } }, page });
+    const plan = layoutOf(book, 0, { ...environment, paper });
+    return { scale: plan.scale, last: [...plan.cells][0]!.rows.to + 1 };
+  };
+  // In Excel 2021 the same six rows printed at 57%, 56% and 55%.
+  const rows = { 7: tail, 8: tail };
+  expect(at({ E8: plain }, rows)).toEqual({ scale: 0.55, last: 8 });
+  expect(at({ D8: plain }, rows)).toEqual({ scale: 0.56, last: 7 });
+  expect(at({ D7: plain, D8: plain }, rows)).toEqual({ scale: 0.57, last: 6 });
+  expect(at({ E8: plain }, rows, true).last).toBe(6);
+  expect(at({ E16: plain }).last).toBe(16);
+  expect(at({ E17: plain }).last).toBe(6);
+  expect(at({ A25: plain, E25: plain }).last).toBe(25);
 });
 
 test('parts of a footer end together on paper, and a single line keeps a little more room than several', () => { // as asked of Excel 2021 with 20 workbooks
@@ -343,6 +386,10 @@ test('Excel prints up to the cell that a drawing touches with its end, its outli
   };
   const inside = { cell: 'C4', dx: 10, dy: 10 }, atEnd = { cell: 'D5', dx: 0, dy: 0 };
   expect([last(inside), last(atEnd), last(inside, thick), last(inside, shadow)]).toEqual(['C4', 'D5', 'C5', 'C7']);
+  const sideways = { cell: 'F4', dx: 10, dy: 0 };
+  for (const rotation of [90, 270]) {
+    expect(last(sideways, { frame: { x: 0, y: 0, width: 24, height: 200, rotation } })).toBe('F4');
+  }
   expect([last(atEnd, {}, SCREEN), last(inside, thick, SCREEN)]).toEqual(['C4', 'C4']);
 });
 

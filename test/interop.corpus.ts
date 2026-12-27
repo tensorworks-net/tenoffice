@@ -31,16 +31,17 @@ const required = new Set(readFileSync(new URL('./interop/calc-expected.txt', imp
 for (const file of required) assert.ok(calcFiles.has(file), 'Missing Calc function test ' + file);
 if (values.strict) {
   // An incomplete update of either TSV must not silently shrink the release run.
-  assert.equal(every.length, 8893, 'Review the document inventory for this revision');
+  assert.equal(every.length, 8970, 'Review the document inventory for this revision');
+  assert.equal(every.filter((f) => f.test?.includes('.py#')).length, 352, 'Review the Python regression sources');
   assert.equal(new Set([...matches.values()].flat()).size, 1166, 'Review the attachment index for this revision');
   assert.equal(office.size, 76, 'Review the Office measurements for this revision');
-  assert.equal(new Set(every.map((f) => f.sha256)).size, 8767, 'Check the number of distinct fixtures');
+  assert.equal(new Set(every.map((f) => f.sha256)).size, 8836, 'Check the number of distinct fixtures');
   assert.equal(calcFiles.size, 520, 'Review the Calc function inventory');
-  assert.equal(required.size, 290, 'Review the required Calc results');
-  assert.equal(cases.size, 468, 'Check for missing regression files');
-  assert.equal([...cases.values()].flat().length, 469, 'Check for missing regression cases');
+  assert.equal(required.size, 295, 'Review the required Calc results');
+  assert.equal(cases.size, 567, 'Check for missing regression files');
+  assert.equal([...cases.values()].flat().length, 568, 'Check for missing regression cases');
   assert.equal(rejections.size, 19, 'Review the expected errors');
-  assert.equal(every.reduce((n, f) => n + (rejections.has(f.file) ? 0 : targets(f).length), 0), 14142, 'Review the planned saves');
+  assert.equal(every.reduce((n, f) => n + (rejections.has(f.file) ? 0 : targets(f).length), 0), 14283, 'Review the planned saves');
   const indexed = new Map(every.map((item) => [item.file, item.issues]));
   for (const [file, origin] of origins) assert.deepEqual(indexed.get(file), origin.issues, 'Review the source commits for ' + file);
 }
@@ -82,7 +83,8 @@ const eligible = every.filter((fixture) => {
   if (values.attachments && !links(fixture).length) return false;
   if (values.references && !office.has(sha256)) return false;
   if (values['require-calc'] && !calcFiles.has(file)) return false;
-  const terms = [file, fixture.collection ?? '', sha256, ...issues, ...labels, ...links(fixture), ...(cases.get(file) ?? []).flatMap((c) => [c.title, c.issue])];
+  const terms = [file, fixture.collection ?? '', fixture.test ?? '', sha256, ...issues, ...labels, ...links(fixture),
+    ...(cases.get(file) ?? []).flatMap((c) => [c.title, c.issue])];
   return !only || terms.some((s) => s.toLowerCase().includes(only));
 });
 assert.ok(eligible.length, 'No matching fixtures');

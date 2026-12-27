@@ -39,6 +39,20 @@ test('OpenFormula and Excel say the same in different words', () => {
   }
 });
 
+test('empty OpenFormula aggregates receive an explicit argument for Excel', () => {
+  const calls = {
+    'SUM()': 'SUM(0)', 'MIN()': 'MIN(#VALUE!)', 'MAX()': 'MAX(#VALUE!)',
+    'AVERAGE()': 'AVERAGE(#DIV/0!)', 'COUNT()': 'COUNT("")', 'PRODUCT()': 'PRODUCT(0)',
+    'IFERROR(min( );SUM())': 'IFERROR(min( #VALUE!),SUM(0))',
+    'SUM(;)': 'SUM(,)', 'SUM([.A1:.A3])': 'SUM(A1:A3)', 'COUNT("SUM()")': 'COUNT("SUM()")',
+    'ROW()': 'ROW()', 'SUM(1;2)': 'SUM(1,2)',
+  };
+  for (const [source, expected] of Object.entries(calls)) {
+    expect(fromOpenFormula('of:=' + source)).toBe(expected);
+    expect(parseOpenFormula('of:=' + source)).toEqual(parse(expected));
+  }
+});
+
 test('Calc writes AND and OR between comparisons, with equal precedence below arithmetic and comparisons', () => {
   const cases = {
     'of:=([.A1]=3)AND([.B1]=4)AND([.C1]=5)': 'AND((A1=3),(B1=4),(C1=5))',

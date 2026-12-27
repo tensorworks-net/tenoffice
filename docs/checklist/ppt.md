@@ -132,6 +132,8 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 ## Sound, video, animation (2.4.16, 2.8, 2.10)
 
 - [x] Transitions of the format with direction, speed, sound and time
+  PowerPoint 2021 distinguishes directions 0, 1 and 2 of effect 0 as cut, cut through black and no transition.
+  It reports 0.5, 0.75 and 1 second for fast, medium and slow on both PPT and PPTX.
 - [-] Transitions of newer versions become a fade, with a warning; exact durations are left out
 - [x] Animations since PowerPoint 2002: the whole tree of times, conditions, effects, targets and builds; the newest version of it when written by 2007 and later
 - [x] Animations of PowerPoint 97 and 2000: effect, order, times and text by paragraph become what newer versions make of them: the same as LibreOffice's on 831 of 900

@@ -213,13 +213,23 @@ def numbers(name, root):
         except ValueError: yield 'a word among the numbers of a chart', name
 
 def diagram(name, root):
-    points = [one.get('modelId') for one in all_of(root, 'dgm:ptLst/dgm:pt')]
+    # PowerPoint saves a point with an equation twice, once with its text for older readers.
+    # A connection outside the alternatives must have an endpoint in every version.
+    nodes = all_of(root, 'dgm:ptLst/dgm:pt')
+    for alternate in all_of(root, 'dgm:ptLst/mc:AlternateContent'):
+        versions = [all_of(branch, 'dgm:pt') for branch in all_of(alternate, 'mc:Choice | mc:Fallback')]
+        if not versions: continue
+        ids = [collections.Counter(node.get('modelId') for node in version) for version in versions]
+        if any(version != ids[0] for version in ids[1:]): yield 'different points in alternate versions', name
+        common = set(ids[0]).intersection(*ids[1:])
+        nodes.extend(one for one in versions[0] if one.get('modelId') in common)
+    points = [one.get('modelId') for one in nodes]
     if twice(points + [one.get('modelId') for one in all_of(root, 'dgm:cxnLst/dgm:cxn')]): yield 'two points or connections of one id', name
     known = set(points)
     for one in all_of(root, 'dgm:cxnLst/dgm:cxn'):
         if one.get('srcId') not in known or one.get('destId') not in known: yield 'a connection from or to nowhere', name
         if any(one.get(key) not in (None, '0') and one.get(key) not in known for key in ('parTransId', 'sibTransId')): yield 'a connection with an arrow that is not there', name
-    if len([one for one in all_of(root, 'dgm:ptLst/dgm:pt[@type="doc"]')]) != 1: yield 'a diagram without its first point', name
+    if sum(one.get('type') == 'doc' for one in nodes) != 1: yield 'a diagram without its first point', name
 
 PARTS = [
     (r'^ppt/(slides|slideLayouts|slideMasters|notesSlides|notesMasters|handoutMasters)/[^/]+\.xml$', (sheet, tables, text)),

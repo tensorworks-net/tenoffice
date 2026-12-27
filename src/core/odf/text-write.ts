@@ -158,7 +158,9 @@ function equationAsText(embed: TextMath, out: OdfOutput): string {
   return toLinear(equationIn(embed));
 }
 
-function writeField({ field: name, text }: TextField, { book }: OdfTarget): readonly XmlNode[] {
+function writeField(field: TextField, { book, field: write }: OdfTarget): readonly XmlNode[] {
+  const { field: name, text } = field, own = write?.(field);
+  if (own) return [own];
   if (name === 'slidenum') return [xml('text:page-number', null, text || '<number>')];
   if (!/^datetime(\d+|FigureOut)?$/.test(name)) return text ? [text] : [];
   const style = book.add('N', (own) => writeDataStyle(codeOfField(name), own)), time = isTimeField(name);

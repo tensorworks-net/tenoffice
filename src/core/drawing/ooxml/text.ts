@@ -195,7 +195,7 @@ function writeInline({ text, embed, props }: Inline, context: WriteContext): Xml
   }
   if (embed?.type === 'field') {
     const field = embed as TextField;
-    return [formatted('a:fld', { id: field.id ?? SOME_ID, type: field.field || undefined }, field.text)];
+    return [formatted('a:fld', { id: field.id ?? SOME_ID, type: field.field || undefined }, context.fieldText?.(field) ?? field.text)];
   }
   return embed?.type === 'math' ? [xml('a14:m', null, { raw: dressed((embed as TextMath).omml, props) })] : [];
 }

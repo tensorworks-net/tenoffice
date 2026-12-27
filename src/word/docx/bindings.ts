@@ -18,10 +18,12 @@ type Binding = NonNullable<ControlStart['binding']>;
 // ---- paths ----
 
 interface Step {
-  readonly name: string;                   // without prefix
+  readonly name: string;                   // without prefix except when comparing name()
   readonly uri: string | undefined;        // of its namespace. Undefined: any, for nobody says what the prefix means
   readonly position: number;               // among those of its name, from 1. 0: any
   readonly attribute: boolean;
+  readonly byName?: boolean;
+  readonly where?: readonly [attribute: string, value: string];
 }
 interface Path {
   readonly anywhere: boolean;              // '//name'
@@ -29,17 +31,31 @@ interface Path {
 }
 
 const STEP = /\/(@)?(?:([^\s/@:[\]()'"=*|]+):)?([^\s/@:[\]()'"=*|]+)(?:\[(\d+)\])?/y;
+// Word also accepts a literal qualified name, optionally with an unprefixed
+// attribute test (tdf#147724). name() compares the spelling, including the prefix.
+const BY_NAME = /\/\*\[\s*name\(\)\s*=\s*(['"])([^'"\s]+)\1(?:\s+and\s+@([\w.-]+)\s*=\s*(?:'([^']*)'|"([^"]*)"))?\s*\]/y;
 
-// The part of XPath that Word itself writes: names one after the other, with positions. Undefined for any other.
+// A limited set of XPath steps. Reject the whole path if any step is unsupported.
 function parsePath({ path, prefixes = '' }: Binding): Path | undefined {
   const uris = new Map([...prefixes.matchAll(/\bxmlns:([^\s=:]+)\s*=\s*(?:'([^']*)'|"([^"]*)")/g)].map(([, prefix, single, double]) => [prefix, single ?? double ?? '']));
   const anywhere = path.startsWith('//'), wanted = path.slice(anywhere ? 1 : 0).trim().replace(/\/text\(\)(\[1\])?$/, ''), steps: Step[] = [];
-  STEP.lastIndex = 0;
-  for (let end = 0; end < wanted.length; end = STEP.lastIndex) {
+  for (let end = 0; end < wanted.length;) {
+    STEP.lastIndex = end;
     const found = STEP.exec(wanted);
-    if (!found) return undefined;
-    const [, at, prefix, name = '', position] = found;
-    steps.push({ name, uri: prefix === undefined ? '' : uris.get(prefix), position: Number(position ?? 0), attribute: at !== undefined });
+    if (found) {
+      end = STEP.lastIndex;
+      const [, at, prefix, name = '', position] = found;
+      if (position !== undefined && Number(position) === 0) return undefined; // XPath positions start at 1
+      steps.push({ name, uri: prefix === undefined ? '' : uris.get(prefix), position: Number(position ?? 0), attribute: at !== undefined });
+    } else {
+      BY_NAME.lastIndex = end;
+      const predicate = BY_NAME.exec(wanted);
+      if (!predicate) return undefined;
+      end = BY_NAME.lastIndex;
+      const [, , name = '', key, single, double] = predicate;
+      steps.push({ name, byName: true, uri: undefined, position: 0, attribute: false,
+        ...(key && { where: [key, single ?? double ?? ''] as const }) });
+    }
   }
   return steps.length ? { anywhere, steps } : undefined;
 }
@@ -67,6 +83,7 @@ function find(parent: XmlElement, steps: readonly Step[], anywhere: boolean, sco
   const [step, ...rest] = steps;
   if (!step) return parent.children.some(isElement) ? undefined : { value: textContent(parent), trail };
   if (step.attribute) {
+    if (step.position > 1) return undefined; // an attribute has at most one value on this element
     const attribute = Object.keys(parent.attributes).find((name) => isNamed(name, step, name.includes(':') ? scope : NO_SCOPE));
     return attribute === undefined || rest.length ? undefined : { value: entryOf(parent.attributes, attribute)!, trail, attribute };
   }
@@ -74,7 +91,9 @@ function find(parent: XmlElement, steps: readonly Step[], anywhere: boolean, sco
   for (const [index, node] of parent.children.entries()) {
     if (!isElement(node)) continue;
     const inside = scopeIn(node, scope), way = [...trail, index];
-    const found = (isNamed(node.name, step, inside) && (++count === step.position || !step.position) ? find(node, rest, false, inside, way) : undefined)
+    const matches = step.byName ? node.name === step.name && (!step.where || entryOf(node.attributes, step.where[0]) === step.where[1]) :
+      isNamed(node.name, step, inside);
+    const found = (matches && (++count === step.position || !step.position) ? find(node, rest, false, inside, way) : undefined)
       ?? (anywhere ? find(node, steps, true, inside, way) : undefined);
     if (found) return found;
   }

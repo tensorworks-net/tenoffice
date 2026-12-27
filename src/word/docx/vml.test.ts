@@ -62,6 +62,27 @@ test('a box between word art in a group keeps its text, and they keep theirs', (
   expect(written).toMatch(/string="One".*in it.*string="Two"/);
 });
 
+test('a shape may have a text path and a separate text box with bookmarks', () => { // drawinglayer-pic-pos.docx
+  const dual = '<v:rect style="width:80;height:25"><v:path textpathok="t"/><v:textpath on="t" fitshape="t" string="Path"/>'
+    + '<v:textbox><w:txbxContent><w:p><w:bookmarkStart w:id="2" w:name="Here"/><w:r><w:t>Caption</w:t></w:r>'
+    + '<w:bookmarkEnd w:id="2"/></w:p></w:txbxContent></v:textbox></v:rect>';
+  const group = `<v:group style="width:100pt;height:50pt" coordsize="100,50">${dual}${box('width:10;height:5')}</v:group>`;
+  const document = documentOf(p(`<w:pict>${type}${group}</w:pict>`));
+  const saved = bodyOf(document);
+  expect(saved).toMatch(/<v:textpath [^>]*string="Path".*w:name="Here".*<w:t>Caption<.*<w:t>in it</);
+  const { drawing } = drawingOf(readPackage(written(document)));
+  expect(drawing.type === 'group' && drawing.children.map((s) => s.type === 'shape' && plainText(s.text!))).toEqual(['Caption', 'in it']);
+});
+
+test('an unrelated OLE record cannot replace a group and its text', () => { // fdo61343.docx
+  const group = `<v:group id="group" style="width:100pt;height:50pt" coordsize="100,50">${box('width:10;height:5')}</v:group>`;
+  const object = '<o:OLEObject Type="Embed" ProgID="Word.Picture.8" ShapeID="other" ObjectID="_1" r:id="oleObject"/>';
+  const document = documentOf(p(`<w:pict>${type}${group}${object}</w:pict>`), { oleObject: '<x/>' });
+  expect(drawingOf(document).drawing.type).toBe('group');
+  expect(bodyOf(document)).toMatch(/<v:group .*<w:t>in it<.*<o:OLEObject .*ShapeID="other"/);
+  expect(drawingOf(readPackage(written(document))).drawing.type).toBe('group');
+});
+
 test('a text path in a box stays a pict, with no second text box', () => { // fdo78663
   const art = '<w:pict><v:shapetype id="type" o:spt="172"><v:textpath on="t"/></v:shapetype>'
     + '<v:shape type="#type" style="width:60pt;height:30pt"><v:textpath string="Slanted"/></v:shape></w:pict>';

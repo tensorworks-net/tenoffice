@@ -12,7 +12,7 @@ const ACROSS = [{ dir: 'horz' }, { dir: 'vert' }], NONE: readonly Options[] = [{
 
 // By number: the kind, and its options by the number of the direction. What a .pptx leaves out is the first of `usual`.
 const KINDS: Readonly<Record<number, readonly [type: string, directions: readonly (Options | undefined)[], usual?: Options]>> = {
-  0: ['cut', [undefined, { thruBlk: '1' }]], 1: ['random', NONE], 2: ['blinds', [...ACROSS].reverse(), { dir: 'horz' }], 3: ['checker', ACROSS, { dir: 'horz' }],
+  0: ['cut', [{}, { thruBlk: '1' }]], 1: ['random', NONE], 2: ['blinds', [...ACROSS].reverse(), { dir: 'horz' }], 3: ['checker', ACROSS, { dir: 'horz' }],
   4: ['cover', [...SIDES, ...CORNERS], { dir: 'l' }], 5: ['dissolve', NONE], 6: ['fade', [{ thruBlk: '1' }]], 7: ['pull', [...SIDES, ...CORNERS], { dir: 'l' }],
   8: ['randomBar', ACROSS, { dir: 'horz' }], 9: ['strips', [undefined, undefined, undefined, undefined, ...CORNERS], { dir: 'lu' }], 10: ['wipe', SIDES, { dir: 'l' }],
   11: ['zoom', [{ dir: 'out' }, { dir: 'in' }], { dir: 'out' }],
@@ -30,8 +30,9 @@ export function readShowInfo(list: readonly OleRecord[], objects: Objects): { re
   const view = new DataView(data.buffer, data.byteOffset), flags = view.getUint16(10, true), [direction, kind] = [data[8]!, data[9]!];
   const known = KINDS[kind], options = kind === WHEEL ? { spokes: String(direction) } : known?.[1][direction];
   const type = known && options ? known[0] : 'none', sound = flags & FLAGS.sound ? objects.sounds.get(view.getUint32(4, true)) : undefined;
+  const speed = SPEEDS[data[12]!] ?? 'fast';
   const transition: Transition = {
-    type, ...said(options, known?.[2]), ...(type !== 'none' && { speed: SPEEDS[data[12]!] ?? 'fast' }), ...(!(flags & FLAGS.click) && { onClick: false }),
+    type, ...said(options, known?.[2]), ...((type !== 'none' || speed !== 'fast') && { speed }), ...(!(flags & FLAGS.click) && { onClick: false }),
     ...(flags & FLAGS.after && { after: Math.max(0, view.getInt32(0, true)) / 1000 }),
     ...(sound && { sound: { ...sound, ...(flags & FLAGS.loop && { loop: true }) } }), ...(flags & FLAGS.stop && { sound: 'stop' as const }),
   };
@@ -43,16 +44,15 @@ function said(options: Options | undefined, usual: Options = {}): { options?: Op
   return entries.length ? { options: Object.fromEntries(entries) } : {};
 }
 
-const DIRECTIONLESS: readonly [number, number] = [CUT, 0];
-
 // Other numbers of spokes make PowerPoint 2021 refuse the whole presentation.
 export const allowedWheel = ({ type, options }: Transition): boolean => type !== 'wheel' || [1, 2, 3, 4, 8].includes(Number(options?.['spokes'] ?? 4));
 export const advanceTime = (seconds: number): number => Math.max(0, Math.min(0x7fffffff, Math.round(seconds * 1000)));
 
 function numbersOf({ type, options = {} }: Transition): readonly [kind: number, direction: number] {
-  if (type === 'none') return DIRECTIONLESS;
+  // PowerPoint 2021 distinguishes no transition (2) from a cut (0), even though both are immediate.
+  if (type === 'none') return [CUT, 2];
+  if (type === 'cut') return [CUT, flag(options['thruBlk']) ? 1 : 0];
   if (type === 'wheel') return [WHEEL, allowedWheel({ type, options }) ? Number(options['spokes'] ?? 4) : 4];
-  if (type === 'cut' && !flag(options['thruBlk'])) return [SMOOTH_FADE, 0]; // there is none that is not also "no transition"
   for (const [kind, [name, directions, usual]] of Object.entries(KINDS)) {
     if (name !== type) continue;
     const wanted = { ...usual, ...options }, found = directions.findIndex((direction) => direction && Object.entries(direction).every(([key, value]) => same(entryOf(wanted, key), value)));

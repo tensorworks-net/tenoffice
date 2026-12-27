@@ -57,6 +57,55 @@ const cells = (sheet: Sheet): (readonly [number, number, Cell])[] =>
 const rows = (sheet: Sheet): (readonly [number, number, RowInfo])[] =>
   [...sheet.grid.rows()].map(([at, count, info]) => [at, count, info]);
 
+test('an overlong formula survives Excel removing the UDF prefix, without undoing a later edit (tdf#139974)', async () => {
+  const formula = Array(1564).fill('1234567890').join('+'), value = 1930864179960;
+  const book = withGrid((grid) => grid.cell(0, 0, { formula, value }));
+  const part = await partOf(book, '/xl/worksheets/sheet1.xml');
+  const data = part.match(/<sheetData>.*?<\/sheetData>/s)![0];
+  const shown = 'IFERROR(_xludf.DUMMYFUNCTION(),1930864179960)';
+  expect(data).toContain('<f>' + shown + '</f>');
+  expect(data).toContain('>' + formula + '</formula>');
+  const get = async (sheet: string) => (await read({ sheet })).sheets[0]!.grid.cell(0, 0);
+  expect(await get(data)).toMatchObject({ formula, value });
+  expect(await get(data.replace('_xludf.', ''))).toMatchObject({ formula, value });
+  expect(await get(data.replace(shown, '10+1'))).toMatchObject({ formula: '10+1' });
+  expect((await get(data.replace('(),1930864179960)', '(),99)')))?.formula).not.toBe(formula);
+  expect((await get(data.replace(formula, '11+12')))?.formula).not.toBe('11+12');
+  expect((await get(data.replace('urn:tenoffice:', 'urn:other:')))?.formula).not.toBe(formula);
+});
+
+test('unsupported calls with scalar results retain them through Excel recalculation', async () => {
+  const formula = 'LEN(FORMULA(A1))', values = [17204, 'a&"b"', false, undefined, 'x'.repeat(256), { error: '#N/A' }] as const;
+  const book = withGrid((grid) => values.forEach((value, row) =>
+    grid.cell(row, 0, { formula, ...(value !== undefined && { value }) })));
+  const xml = await partOf(book, '/xl/worksheets/sheet1.xml');
+  expect(xml).toContain('IFERROR(_xludf.DUMMYFUNCTION("LEN(FORMULA(A1))"),17204)');
+  expect(xml).toContain('IFERROR(_xludf.DUMMYFUNCTION("LEN(FORMULA(A1))"),"a&amp;""b""")');
+  expect(xml).toContain('IFERROR(_xludf.DUMMYFUNCTION("LEN(FORMULA(A1))"),FALSE)');
+  expect(xml.match(/<f>IFERROR/g)).toHaveLength(3);
+  expect(xml).not.toContain('urn:tenoffice:spreadsheet:formula:1');
+  const saved = (await again(book)).sheets[0]!.grid;
+  values.forEach((value, row) => {
+    expect(saved.cell(row, 0)?.formula).toBe(formula);
+    expect(saved.cell(row, 0)?.value).toEqual(value);
+  });
+});
+
+test('a cell extension protects the full source including special characters and never carries over to other cells', async () => {
+  const formula = 'LEN("' + 'a&_x000d_<>'.repeat(900) + '")';
+  const book = withGrid((grid) => {
+    grid.cell(0, 0, { formula, value: '"<&"' });
+    grid.cell(0, 1, { formula: 'B2+1', value: 5 });
+    grid.cell(0, 2, { formula, value: false });
+    grid.cell(0, 3, { formula });
+  });
+  const saved = (await again(book)).sheets[0]!.grid;
+  expect(saved.cell(0, 0)).toMatchObject({ formula, value: '"<&"' });
+  expect(saved.cell(0, 1)).toMatchObject({ formula: 'B2+1', value: 5 });
+  expect(saved.cell(0, 2)).toMatchObject({ formula, value: false });
+  expect(saved.cell(0, 3)?.formula).toBe(formula);
+});
+
 test('the usual workbook path can hold custom XML when the workbook is elsewhere', async () => {
   const main = '/xl/workbook.xml', moved = '/xl/other/workbook.xml', sheet = '/xl/worksheets/sheet1.xml';
   const book = await read({ more(file) {

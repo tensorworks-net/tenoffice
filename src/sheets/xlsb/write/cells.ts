@@ -138,7 +138,7 @@ class CellWriter {
     const range = array === undefined ? undefined : parseRange(array) ?? { top: row, bottom: row, left: column, right: column };
     const isArray = range !== undefined;
     const tokens = formula === undefined ? NO_TOKENS
-      : links.formula(writeReadable(formula, { ...this.#source, table: this.#source.tableAt(row, column) }), sheet, {
+      : links.formula(writeReadable(formula, { ...this.#source, binary: true, table: this.#source.tableAt(row, column) }), sheet, {
         as: isArray ? 'A' : 'V', array: isArray, here,
       });
     if (!tokens) this.#failed++;

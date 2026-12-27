@@ -77,8 +77,11 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
   punctuation or after an opening bracket. On `cell-justify-distributed.xls` all 3,420 words now match their
   reference pages. Rotated paragraphs still differ in punctuation placement and some line breaks.
 - [x] When Calibri is missing, use Excel's measurements for regular ASCII text at 8 to 12 pt for wrapping.
-  The score for `0896-xlsx.xlsx` rose from 72.2 to 94.7. Using measured widths for Arial made three files worse,
-  so Arial still uses the font provider's widths.
+  The score for `0896-xlsx.xlsx` rose from 72.2 to 94.7.
+- [x] For regular Arial 8 to 12 pt and a seven-pixel digit, AutoFit measures whether ASCII text fits
+  on one line. Trailing spaces take no room and Arial 12 takes two more pixels of padding. Checked both sides of 140 breaks in Excel 2021
+  with Calibri 11 as the default and again with Arial 10. Longer paragraphs still use the font provider's
+  widths. Applying the single-line measurements to whole paragraphs misplaced rows in `careerearningsanalysis.xls`.
 - [x] With a seven-pixel digit, Excel AutoFit needs at least seven extra pixels, and for long lines four plus
   one per 28 pixels of text, rounded up. `tools/office/letters.ps1 -CheckWrap` checks both sides of 140 breaks
   across five sizes of Calibri with letters, spaces and digits.
@@ -91,6 +94,16 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - [x] Whole-row fills and borders print through stored cells in each block of 16 rows, except where a cell
   overrides the row format. Moving the last formatted cell from row 32 to 33 in an Excel 2021 test changed
   seven pages to three. This accounts for the last four pages of `SuggestedList.xls` and six in `7_gradebook_xls.xls`.
+- [x] Within a block's stored columns, a column fill or border can extend the printed area down through
+  otherwise blank rows. A hidden column or an explicit cell format can prevent that. In Excel 2021 these
+  differences changed the one-page scale of six rows between 55% and 57%. The first page of `0334-xls.xls`
+  now prints at 54% and all five pages match Excel's paper sizes.
+- [x] A medium or thick bottom border below repeated title rows takes eight additional printer dots on
+  pages where the titles repeat. Checked the position at 35%, 60% and 100% and both sides of a page
+  break in Excel 2021. In `ApprovedStandardsandMetrics.XLS`, 99.95% of words are on the right line,
+  up from 43.50% over 20 pages.
+- [x] Measure the print extent of sideways shapes from their turned box before adding outline and shadow.
+  In `tdf135828_Shape_Rect.xlsx` the 77° arrow now includes the tip in column D, as in the Excel 2021 PDF.
 - [x] In right-to-left sheets Excel determines how far the text reaches before mirroring a page. Checked across
   80 combinations of alignment and text length. `viewsettings_import_biff12_12.xlsb` now prints 39 pages.
 - **Columns wider than a page** are printed as wide as the page. Text in them is aligned and broken there, and goes on over the next pages if nothing is beside it. To fit a sheet, all columns get smaller until the widest has room

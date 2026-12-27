@@ -79,7 +79,10 @@ def of_marks(root):
         if height.get(W + 'hRule') == 'exact' and height.get(W + 'val', '0') == '0': yield 'a row that is exactly 0 high'
     for columns in root.iter(W + 'cols'):
         own = columns.findall(W + 'col')
-        if columns.get(W + 'equalWidth') in ('0', 'false', 'off') and (int(columns.get(W + 'num', '1')) != len(own) or any(one.get(W + 'w') is None for one in own)): yield 'columns of their own widths, but not as many as are said'
+        # CT_Column permits an omitted width. Word 2021 gives that a different
+        # layout from an explicit zero. Still require every column to be present.
+        if columns.get(W + 'equalWidth') in ('0', 'false', 'off') and int(columns.get(W + 'num', '1')) != len(own):
+            yield 'columns of their own widths, but not as many as are said'
     for start, end in [('bookmarkStart', 'bookmarkEnd'), ('commentRangeStart', 'commentRangeEnd'), ('permStart', 'permEnd'), ('moveFromRangeStart', 'moveFromRangeEnd'), ('moveToRangeStart', 'moveToRangeEnd')]:
         starts, ends = values(root, start, 'id'), values(root, end, 'id')
         if twice(starts): yield f'two {start} with one id'

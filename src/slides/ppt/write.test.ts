@@ -238,6 +238,18 @@ test('PowerPoint 2021 accepts only five wheel settings and a four-digit first sl
   expect((await back({ ...blank, firstSlideNumber: 0 })).firstSlideNumber).toBe(0);
 });
 
+test('PowerPoint 2021 distinguishes cuts, cuts through black and slides with only an advance time', async () => {
+  const transitions = [
+    { type: 'cut', speed: 'fast' }, { type: 'cut', speed: 'slow', options: { thruBlk: '1' } }, { type: 'none', after: 2.5, speed: 'medium' },
+  ] as const;
+  const slides = transitions.map((transition, i) => ({ ...blank.slides[0]!, id: String(256 + i), transition }));
+  const file = await write({ ...blank, slides });
+  expect(strictFile(file)).toEqual([]);
+  const atoms = openFile(file, {}).all(T.Slide).map((slide) => findRecord(records(slide), T.SlideShowSlideInfoAtom)!.data);
+  expect(atoms.map((data) => [data[9], data[8]])).toEqual([[0, 0], [0, 1], [0, 2]]);
+  expect((await read(file)).slides.map(({ transition }) => transition)).toEqual(transitions);
+});
+
 test('links lead to pages, slides and other places in the show', async () => {
   const link = (action: object, text: string): RichText => richText([paragraph([{ text, props: { link: action } }])]);
   const second: Slide = { ...blank.slides[0]!, id: '300', shapes: [] };

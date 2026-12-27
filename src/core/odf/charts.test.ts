@@ -44,6 +44,36 @@ test('the table of a chart can have another name', () => {
   expect(series[0]).toMatchObject({ name: { values: ['S'] }, values: { values: [1, 2] }, categories: { values: ['a', 'b'] } });
 });
 
+test('a row of axis labels gives one category per column, including repeated labels', () => {
+  const labels = ['Q1', 'Q2', 'Q2', 'Q4'], values = [4, 3, 1, 2];
+  const chart = chartWith({
+    styles: style('rows', 'chart:series-source="rows"'), area: 'chart:style-name="rows"',
+    axes: '<chart:axis chart:dimension="x"><chart:categories table:cell-range-address="local-table.$B$1:.$E$1"/></chart:axis>',
+    series: 'chart:values-cell-range-address="local-table.$B$2:.$E$2"', rows: cells('', ...labels) + cells('Sales', ...values),
+  });
+  for (const result of [chart, again(chart), chartML({ chart, media: {} }).chart]) {
+    expect(result.series[0]!.categories?.values).toEqual(labels);
+    expect(result.series[0]!.categories?.levels).toBeUndefined();
+    expect(result.series[0]!.values?.values).toEqual(values);
+  }
+});
+
+test('a range of grouped axis labels follows the direction of its series', () => {
+  const categories = { values: ['East', 'West', 'North'], levels: [['A', null, 'B']] };
+  for (const rows of [true, false]) {
+    const address = rows ? 'local-table.$B$1:.$D$2' : 'local-table.$A$2:.$B$4';
+    const chart = chartWith({
+      styles: style('data', `chart:series-source="${rows ? 'rows' : 'columns'}"`), area: 'chart:style-name="data"',
+      axes: `<chart:axis chart:dimension="x"><chart:categories table:cell-range-address="${address}"/></chart:axis>`,
+      series: `chart:values-cell-range-address="local-table.${rows ? '$B$3:.$D$3' : '$C$2:.$C$4'}"`,
+      rows: rows ? cells('', 'A', '', 'B') + cells('', 'East', 'West', 'North') + cells('Sales', 2, 3, 5)
+        : cells('', '', 'Sales') + cells('A', 'East', 2) + cells('', 'West', 3) + cells('B', 'North', 5),
+    });
+    expect(chart.series[0]!.categories).toEqual(categories);
+    expect(again(chart).series[0]!.categories).toEqual(categories);
+  }
+});
+
 test('a chart that says nothing of its background has one in sheets only', () => { // shp-inline-shape-access.docx
   expect([false, true].map((inSheets) => again(barChart({}), inSheets).area)).toMatchObject([{ fill: { type: 'none' }, line: { fill: { type: 'none' } } }, { fill: { type: 'solid' }, line: { fill: { type: 'solid' } } }]);
 });

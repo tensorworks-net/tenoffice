@@ -10,7 +10,7 @@ import { Package } from '../../core/package/opc.ts';
 import { child, elements, parseXml, serialize } from '../../core/package/xml.ts';
 import { tinyFont } from '../../../test/tiny-font.ts';
 import { unwrapFont } from '../../core/fonts/sfnt.ts';
-import { EMPTY_TEXT, paragraph, plainText, richText } from '../../core/text/text.ts';
+import { embedded, embeds, EMPTY_TEXT, paragraph, plainText, richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide, TimeNode, Transition } from '../model.ts';
 import { stepsOf } from '../animate/index.ts';
@@ -34,6 +34,26 @@ const xmlOf = (file: Package, part: string): string => serialize(file.xml(part)!
 
 test('a new presentation comes back as it was', async () => {
   expect(await back(blank)).toEqual(blank);
+});
+
+test('PowerPoint requires a connector preset even when its four turns lie outside the span of its ends', async () => {
+  const connector = { start: { shape: '2', site: 0 }, end: { shape: '3', site: 2 } };
+  const paths = [{ width: 200, height: 100, fill: 'none', commands: [
+    ['moveTo', 0, 25], ['lineTo', 0, 0], ['lineTo', 80, 0], ['lineTo', 80, 100], ['lineTo', 200, 100], ['lineTo', 200, 75],
+  ] }] as const;
+  const line: Shape = { type: 'shape', id: '4', frame: { x: 10, y: 20, width: 200, height: 100 }, geometry: { custom: { paths } }, connector };
+  const warnings: string[] = [], file = await pptx.write!(withSlide({ shapes: [box('2'), box('3'), line] }), { onWarning: ({ message }) => warnings.push(message) });
+  expect((await pptx.read!(file)).slides[0]!.shapes[2]).toMatchObject({
+    connector, frame: { x: 85, y: -30, width: 50, height: 200, rotation: 270, flipH: true },
+    geometry: { preset: 'bentConnector5', adjust: { adj1: -50000, adj2: 40000, adj3: 150000 } },
+  });
+  expect(warnings).toContainEqual(expect.stringContaining('standard route'));
+});
+
+test('a reversed line keeps its direction as a PowerPoint connector', async () => {
+  const shape: Shape = { type: 'shape', id: '2', geometry: { preset: 'lineInv' }, frame: { x: 0, y: 0, width: 40, height: 60 }, connector: {} };
+  const [line] = (await back(withSlide({ shapes: [shape] }))).slides[0]!.shapes;
+  expect(line).toMatchObject({ geometry: { preset: 'straightConnector1' }, frame: { flipV: true } });
 });
 
 test('themes of different masters may have the same filename in different folders', async () => {
@@ -124,6 +144,27 @@ test('a presentation without a master, or with one that has no layout, gets what
     expect((await pptx.read!(file.write())).slides[0]!.shapes).toEqual([box('7')]);
   }
   expect(xmlOf(alone, '/ppt/slideMasters/slideMaster1.xml')).toContain('type="title"');
+});
+
+test('placeholder roles depend on where a drawing occurs in PowerPoint', async () => {
+  const masterId = blank.masterOrder[0]!, master = blank.masters[masterId]!, layoutId = master.layouts[0]!;
+  const shapes = (['centeredTitle', 'subtitle', 'header', 'slideImage', 'footer'] as const)
+    .map((type, index) => ({ ...box(String(index + 5)), placeholder: { type, index } }));
+  const slide = blank.slides[0]!, notesMaster = { theme: master.theme, colorMap: master.colorMap, shapes };
+  const deck = { ...blank, notesMaster, handoutMaster: notesMaster, slides: [{ ...slide, shapes, notes: { shapes } }],
+    masters: { [masterId]: { ...master, shapes } }, layouts: { ...blank.layouts, [layoutId]: { ...blank.layouts[layoutId]!, shapes } } };
+  const warnings: string[] = [], read = await pptx.read!(await pptx.write!(deck, { onWarning: ({ message }) => warnings.push(message) }));
+  const roles = (items: readonly Drawing[]) => items.map((drawing) => drawing.placeholder?.type);
+  expect(roles(read.masters[masterId]!.shapes)).toEqual(['title', 'body', 'header', 'body', 'footer']);
+  for (const page of [read.slides[0]!, read.layouts[layoutId]!]) {
+    expect(roles(page.shapes)).toEqual(['centeredTitle', 'subtitle', undefined, undefined, 'footer']);
+    expect(page.shapes[2]).toMatchObject(box('7'));
+  }
+  for (const page of [read.notesMaster!, read.slides[0]!.notes!]) {
+    expect(roles(page.shapes)).toEqual(['body', 'body', 'header', 'slideImage', 'footer']);
+  }
+  expect(roles(read.handoutMaster!.shapes)).toEqual([undefined, undefined, 'header', undefined, 'footer']);
+  expect(warnings).toContainEqual(expect.stringContaining('subtitle placeholder'));
 });
 
 test('a slide has one title, and what else there is in the place of one a text box with its look', async () => {
@@ -696,6 +737,51 @@ test('a diagram that was edited is written with the boxes and the drawing that i
   // And what nobody touched is written as it was.
   const same = Package.read(await pptx.write!(back));
   for (const name of names) expect(new TextDecoder().decode(same.data(name))).toBe(new TextDecoder().decode(written.data(name)));
+});
+
+test('SmartArt points missing their text take their own paragraph from the shape that has it', async () => {
+  const data = '<dgm:dataModel xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+    + '<dgm:ptLst><dgm:pt modelId="0" type="doc"/><dgm:pt modelId="1"/><dgm:pt modelId="2"/>'
+    + '<dgm:pt modelId="3"><dgm:t><a:p><a:r><a:t>Current</a:t></a:r></a:p></dgm:t></dgm:pt>'
+    + '<dgm:pt modelId="4"><dgm:prSet phldr="1"/></dgm:pt><dgm:pt modelId="5" type="pres"/><dgm:pt modelId="6" type="pres"/></dgm:ptLst>'
+    + '<dgm:cxnLst>' + [2, 1, 4, 3].map((n) => `<dgm:cxn srcId="0" destId="${n}" srcOrd="${n - 1}"/>`
+      + `<dgm:cxn type="presOf" srcId="${n}" destId="6" destOrd="${n - 1}"/>`).join('')
+    + '<dgm:cxn type="presOf" srcId="1" destId="5" destOrd="0"/></dgm:cxnLst></dgm:dataModel>';
+  const drawing = '<dsp:drawing xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dsp:spTree>'
+    + '<dsp:sp modelId="5"><dsp:txBody><a:p/></dsp:txBody></dsp:sp><dsp:sp modelId="6"><dsp:txBody>'
+    + ['One', 'Two', 'Stale', 'Prompt'].map((text) => `<a:p><a:r><a:t>${text}</a:t></a:r></a:p>`).join('')
+    + '</dsp:txBody></dsp:sp></dsp:spTree></dsp:drawing>';
+  const media = Object.fromEntries([['data1.xml', data], ['drawing1.xml', drawing]].map(([name, source]) =>
+    [name, { name: '/ppt/diagrams/' + name, type: 'application/xml', data: new TextEncoder().encode(source) }]));
+  const original = await parts(withSlide({ shapes: [{ type: 'diagram', id: '4', parts: { data: 'data1.xml', drawing: 'drawing1.xml' } }] }, { media }));
+  original.set('/ppt/diagrams/data1.xml', 'application/xml', data);
+  const doc = await pptx.read!(original.write());
+  const labels = (doc: Presentation) => (doc.slides[0]!.shapes[0] as DiagramFrame).content!.points.map(({ text }) => plainText(text));
+  expect(labels(doc)).toEqual(['One', 'Two', 'Current', '']);
+  const file = await parts(doc), saved = await pptx.read!(file.write());
+  expect(labels(saved)).toEqual(labels(doc));
+  expect(xmlOf(file, '/ppt/diagrams/data1.xml')).toContain('<a:t>Two</a:t>');
+  expect(xmlOf(file, '/ppt/diagrams/data1.xml')).not.toContain('Prompt');
+  const edited = applyAll(saved, [{ path: ['slides', 0, 'shapes', 0, 'content', 'points', 1, 'text'], set: richText('Edited') }]);
+  expect(labels(await back(edited))).toEqual(['One', 'Edited', 'Current', '']);
+});
+
+test('SmartArt keeps editable math in both the point and its drawing, with text for older versions of PowerPoint', async () => {
+  const start = withSlide({ shapes: [] }), equation = { type: 'math', omml: '<m:oMath><m:r><m:t>x=5</m:t></m:r></m:oMath>' };
+  const points = [{ id: '{Top}', level: 0, text: richText('Top') }, { id: '{Formula}', level: 1, text: richText([paragraph([embedded(equation)])]) }];
+  const { ops } = insertDiagram(start, ['slides', 0, 'shapes'], { x: 10, y: 20, width: 300, height: 200 }, { layout: 'hierarchy1' }, points);
+  const file = await parts(applyAll(start, ops)), part = file.names.find((name) => name.includes('diagrams/data'))!;
+  const alternate = child(file.xml(part), 'dgm:ptLst', 'mc:AlternateContent');
+  expect(serialize(child(alternate, 'mc:Choice')!)).toContain('<a14:m>');
+  expect(serialize(child(alternate, 'mc:Fallback')!)).toContain('<a:t>x=5</a:t>');
+  const doc = await pptx.read!(file.write());
+  for (const checked of [doc, await back(applyAll(doc, [{ path: ['slides', 0, 'shapes', 0, 'content', 'points', 0, 'text'], set: richText('New') }]))]) {
+    const diagram = checked.slides[0]!.shapes[0] as DiagramFrame;
+    expect(diagram.content!.points).toHaveLength(2);
+    expect(diagram.content!.points[1]!.text.blocks[0]).toMatchObject({ content: [{ embed: equation }] });
+    const objects = diagram.shapes!.flatMap((shape) => shape.type === 'shape' && shape.text ? [...embeds(shape.text)] : []);
+    expect(objects.map(({ embed }) => embed.type)).toEqual(['math']);
+  }
 });
 
 test('animations of SmartArt name the boxes that are in the file', async () => {

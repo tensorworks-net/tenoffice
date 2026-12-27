@@ -4,17 +4,18 @@
 import type { Media } from '../../document/document.ts';
 import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
-import { Package } from '../../package/opc.ts';
-import { child, elements, parseXml, writeXml, xml, type XmlElement } from '../../package/xml.ts';
+import { chooseAlternates, Package } from '../../package/opc.ts';
+import { child, elements, parseXml, textContent, writeXml, xml, type XmlElement } from '../../package/xml.ts';
 import { isParagraph, type RichText } from '../../text/text.ts';
 import { idFor, parentsOf } from '../diagram-outline.ts';
 import { digestOf } from '../diagram-shapes.ts';
 import type { DiagramContent, DiagramFrame, DiagramPoint, ShapeLook, ShapeStyle, TextBody } from '../model.ts';
 import { MediaReader, MediaWriter, type ReadContext, type WriteContext } from './context.ts';
-import { changed } from './diagram-text.ts';
+import { repairPoints, VARIABLES } from './diagram-repair.ts';
+import { changed, withFormulaPoints } from './diagram-text.ts';
 import { readLook, readStyle, writeLook, writeStyle } from './look.ts';
 import { readText, writeText } from './text.ts';
-import { defined } from './values.ts';
+import { bool, defined } from './values.ts';
 
 // ---- the parts, among the document's media ----
 
@@ -61,15 +62,18 @@ function rootOf(part: Media | undefined): XmlElement | undefined {
 export type DiagramPart = 'data' | 'layout' | 'style' | 'colors';
 export interface OpenDiagram extends Omit<OpenPart, 'root'> { // these are for the data
   readonly parts: { readonly [K in DiagramPart]?: XmlElement }; // without those that are missing or damaged
+  readonly repaired?: XmlElement;          // where the unedited file already needs a correction, with its alternatives intact
 }
 
 export function openDiagram({ parts: { data, ...others } }: Pick<DiagramFrame, 'parts'>, media: Readonly<Record<string, Media>>): OpenDiagram {
-  const { root, ...open } = openPart(data, media), found: { [K in DiagramPart]?: XmlElement } = { ...(root && { data: root }) };
+  const { root, ...open } = openPart(data, media), found: { [K in DiagramPart]?: XmlElement } = {};
+  const model = root && modelData(root, () => rootOf(entryOf(media, others.drawing ?? '')));
+  if (model) found.data = model.data;
   for (const key of ['layout', 'style', 'colors'] as const) {
     const part = rootOf(entryOf(media, others[key] ?? ''));
     if (part) found[key] = part;
   }
-  return { parts: found, ...open };
+  return { parts: found, ...open, ...(model?.repaired && { repaired: model.repaired }), changed: (data) => open.changed(withFormulaPoints(data)) };
 }
 
 // The data as it is now, whatever was edited: the same element as in the parts if nothing was. `write` is for pictures and
@@ -105,6 +109,40 @@ function tiesOf(data: XmlElement | undefined, wanted: string): Tie[] {
     const { modelId = '', srcId = '', destId = '', srcOrd, destOrd, parTransId, sibTransId } = attributes;
     return { id: modelId, from: srcId, to: destId, order: Number(srcOrd) || 0, ownOrder: Number(destOrd) || 0, ...(parTransId && { before: parTransId }), ...(sibTransId && { after: sibTransId }) };
   }).sort((a, b) => a.order - b.order);
+}
+
+// Use the same points as the layout, including the Office 2010 version of a formula (tdf131553).
+export function modelData(root: XmlElement, drawing: () => XmlElement | undefined): { data: XmlElement; repaired?: XmlElement } {
+  const repaired = withLabels(repairPoints(root), drawing);
+  return { data: chooseAlternates(repaired, new Set(['a14'])), ...(repaired !== root && { repaired }) };
+}
+
+// Some files have no dgm:t on the points at all. Their presOf connections name the shape holding the
+// text and give the order of its points. PowerPoint needs the words in the data too.
+function withLabels(data: XmlElement, drawing: () => XmlElement | undefined): XmlElement {
+  const points = pointsOf(data);
+  const missing = new Set(points.filter((point) => (typeOf(point) === 'node' || typeOf(point) === 'asst')
+    && !child(point, 'dgm:t') && !bool(settingsOf(point)['phldr'])).map((point) => point.attributes['modelId']));
+  if (!missing.size) return data;
+  const tree = child(drawing(), 'dsp:spTree');
+  if (!tree) return data;
+  const shown = Map.groupBy(tiesOf(data, 'presOf'), ({ to }) => to), changes = new Map<string, (point: XmlElement) => XmlElement>();
+  for (const shape of elements(tree, 'dsp:sp')) {
+    const ties = shown.get(shape.attributes['modelId'] ?? '');
+    if (!ties?.length) continue;
+    const paragraphs = elements(child(shape, 'dsp:txBody'), 'a:p');
+    if (ties.length > 1 && (paragraphs.length !== ties.length || ties.sort((a, b) => a.ownOrder - b.ownOrder).some(({ ownOrder }, i) => ownOrder !== i))) continue;
+    for (const { from, ownOrder } of ties) {
+      if (!missing.has(from) || changes.has(from)) continue;
+      // Formatting, links and their relationship ids belong to the drawing. Only take the words and breaks.
+      const own = (ties.length === 1 ? paragraphs : [paragraphs[ownOrder]!]).map((p) => xml('a:p', null, elements(p).map((run) => {
+        const text = child(run, 'a:t');
+        return text && textContent(text) ? xml('a:r', null, text) : run.name === 'a:br' && xml('a:br');
+      })));
+      if (own.some((p) => child(p, 'a:r'))) changes.set(from, (point) => withParts(point, xml('dgm:t', null, xml('a:bodyPr'), own)));
+    }
+  }
+  return changes.size ? withChanges(data, changes) : data;
 }
 
 // The boxes that show a point before any other: what was set for one of them was set for it.
@@ -169,7 +207,6 @@ export function withSettings(point: XmlElement, settings: Readonly<Record<string
   const others = [...elements(old)].filter(({ name }) => name !== 'dgm:presLayoutVars');
   return withParts(point, xml('dgm:prSet', attributes, own.length > 0 && xml('dgm:presLayoutVars', null, own), others));
 }
-const VARIABLES = ['orgChart', 'chMax', 'chPref', 'bulletEnabled', 'dir', 'hierBranch', 'animOne', 'animLvl', 'resizeHandles'];
 
 const EMPTY_LOOK = xml('dgm:spPr'), SAYS_NOTHING = xml('dgm:t', null, xml('a:bodyPr'), xml('a:lstStyle'), xml('a:p', null, xml('a:endParaRPr', { lang: 'en-US' })));
 const idIn = (part: XmlElement | undefined): string | undefined => part?.attributes['uniqueId'] || undefined;
@@ -178,11 +215,11 @@ const kindIn = (part: XmlElement | undefined): string | undefined => child(part,
 // A point that says this. How the text stands is not said in the outline. `custT` is what makes PowerPoint keep to the sizes that
 // letters were given, instead of finding ones that fit.
 export function withText(point: XmlElement, text: RichText, write: WriteContext): XmlElement {
-  const said = writeText({ text }, 'dgm:t', write), [body, list] = ['a:bodyPr', 'a:lstStyle'].map((name) => child(point, 'dgm:t', name)), isEmpty = !text.blocks.some((block) => !isParagraph(block) || block.content.length);
+  const said = withoutRaw(writeText({ text }, 'dgm:t', write)), [body, list] = ['a:bodyPr', 'a:lstStyle'].map((name) => child(point, 'dgm:t', name)), isEmpty = !text.blocks.some((block) => !isParagraph(block) || block.content.length);
   const custT = text.blocks.some((block) => isParagraph(block) && block.content.some(({ props }) => props.size !== undefined)) ? '1' : undefined;
   return withParts(
     withSettings(point, { custT, ...(!/Trans$/.test(typeOf(point)) && (isEmpty ? { phldr: '1', phldrT: settingsOf(point)['phldrT'] ?? '[Text]' } : { phldr: undefined })) }),
-    { ...withoutRaw(said), children: [body ?? xml('a:bodyPr'), list ?? xml('a:lstStyle'), ...[...elements(said)].filter(({ name }) => name === 'a:p')] },
+    { ...said, children: [body ?? xml('a:bodyPr'), list ?? xml('a:lstStyle'), ...elements(said, 'a:p')] },
   );
 }
 

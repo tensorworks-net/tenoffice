@@ -1,6 +1,6 @@
 // Content controls: w:sdtPr (§17.5.2) with Microsoft's additions (w14, w15), and the properties of custom XML and smart tags.
 import { entryOf } from '../../core/entries.ts';
-import { child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
+import { child, elements, isElement, serialize, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { ControlStart, ControlSymbol } from '../model.ts';
 import { fill, store } from './bindings.ts';
 import { readCharacter, writeCharacter } from './character.ts';
@@ -95,7 +95,7 @@ const CONTROL: Codecs<Control> = {
   'w:rPr': property('character', (element, context) => readCharacter(element, context), (props, _, context) => writeCharacter(props, context)),
   'w:alias': text('alias'),
   'w:tag': text('tag'),
-  'w:id': text('id'),
+  'w:id': property('id', (element) => element.attributes['w:val'], (id, name, context) => xml(name, { 'w:val': context.controlNumber(id) })),
   'w:lock': value('lock', LOCKS.read, LOCKS.write),
   'w:placeholder': null,
   'w:temporary': null,
@@ -125,6 +125,20 @@ const CONTROL: Codecs<Control> = {
 };
 
 // ---- whole controls ----
+
+// Word drops empty placeholders and negative tab indices on save. Repeated
+// building-block settings are common in imported page numbers (tdf#91095).
+function forWord(node: XmlNode): XmlNode | undefined {
+  if (!isElement(node)) return node;
+  const val = 'w:val';
+  if (node.name === 'w:placeholder' && child(node, 'w:docPart')?.attributes[val] === undefined) return;
+  if (node.name === 'w:tabIndex' && !/^\+?\d+$/.test(node.attributes[val] ?? '')) return;
+  if (node.name !== 'w:docPartObj' && node.name !== 'w:docPartList') return node;
+  const unique = single(node, 'w:docPartUnique');
+  return xml(node.name, node.attributes, single(node, 'w:docPartGallery'), single(node, 'w:docPartCategory'),
+    unique?.attributes[val] === '' ? xml('w:docPartUnique') : unique,
+    elements(node).filter((item) => !item.name.startsWith('w:')));
+}
 
 const CONTAINERS: Readonly<Record<string, 'customXml' | 'smartTag'>> = { 'w:customXml': 'customXml', 'w:smartTag': 'smartTag' };
 export const isControl = (name: string): boolean => name === 'w:sdt' || Object.hasOwn(CONTAINERS, name);
@@ -174,6 +188,6 @@ export function writeControl(control: Control, content: readonly XmlElement[], c
   }
   store(control, content, context.stores);
   const { binding: _, ...unbound } = control, fitting: Control = suits(control, content) ? control : { ...(isBound(control) ? unbound : control), kind: 'richText' };
-  return xml('w:sdt', null, xml('w:sdtPr', null, writeChildren(fitting, CONTROL, context)), xml('w:sdtContent', null, content));
+  return xml('w:sdt', null, xml('w:sdtPr', null, writeChildren(fitting, CONTROL, context).map(forWord)), xml('w:sdtContent', null, content));
 }
 

@@ -2,6 +2,7 @@
 import { entryOf } from '../entries.ts';
 import type { OdfOutput } from './output.ts';
 import { withBackdrop, withRoom } from '../drawing/backdrop.ts';
+import { subpaths } from '../drawing/geometry/path.ts';
 import { frameInParent, frameMatrix, transformPath } from '../drawing/geometry/transform.ts';
 import { resolveGeometry } from '../drawing/geometry/shape.ts';
 import { pictureOfInk } from '../drawing/ink.ts';
@@ -169,8 +170,10 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
     xml(name, { ...styleOf(shape, target, holds ? { ...place, parent: frameStyle('Frame', target.out) } : place, styled), ...commonAttributes(shape, target, place), ...more }, about(shape), eventsOf(shape, target),
       holds ? paragraphs(true).map((element) => renameTables(element, 'loext')) : paragraphs(), last);
 
-  if (connector || preset === 'line' || preset === 'straightConnector1' || /^(bent|curved)Connector\d$/.test(preset ?? '')) {
-    if (preset && !shown(text)) return around(connector ? 'draw:connector' : 'draw:line', lineOf(shape, frame, preset, target));
+  const isLine = /^(line|straightConnector1|(bent|curved)Connector\d)$/.test(preset ?? '');
+  if (connector ? !text || text.blocks.every(isParagraph) : isLine && !shown(text)) {
+    const line = lineOf(shape, frame, preset, target);
+    if (line) return around(connector ? 'draw:connector' : 'draw:line', line);
   }
   if (body?.warp && text) {
     const warped = writeWarp(body.warp, frame);
@@ -236,12 +239,23 @@ function plainPath({ guides, adjust, textRect, sites, paths }: CustomGeometry): 
 
 const KINDS: readonly (readonly [RegExp, string])[] = [[/^bent/, 'standard'], [/^curved/, 'curve']];
 
-function lineOf(shape: Shape, frame: Frame, preset: string, target: OdfTarget): Attributes {
-  const { width, height } = frame, matrix = frameMatrix(frame), [x1, y1] = transformPoint(matrix, 0, 0), [x2, y2] = transformPoint(matrix, width, height);
-  const ends = { 'svg:x1': toLength(x1), 'svg:y1': toLength(y1), 'svg:x2': toLength(x2), 'svg:y2': toLength(y2) };
-  if (!shape.connector) return ends;
-  const type = KINDS.find(([pattern]) => pattern.test(preset))?.[1] ?? 'line', { start, end } = shape.connector;
-  const path = transformPath(resolveGeometry(shape.geometry, width, height, shapePresets).paths[0]?.path ?? [], matrix), box = pathBounds(path);
+function lineOf(shape: Shape, frame: Frame, preset: string | undefined, target: OdfTarget): Attributes | undefined {
+  const { width, height } = frame, matrix = frameMatrix(frame);
+  const ends = (x1: number, y1: number, x2: number, y2: number) => ({ 'svg:x1': toLength(x1), 'svg:y1': toLength(y1), 'svg:x2': toLength(x2), 'svg:y2': toLength(y2) });
+  const corners = ends(...transformPoint(matrix, 0, 0), ...transformPoint(matrix, width, height));
+  if (!shape.connector) return corners;
+  const paths = resolveGeometry(shape.geometry, width, height, shapePresets).paths, path = transformPath(paths[0]?.path ?? [], matrix), box = pathBounds(path);
+  const { start, end } = shape.connector;
+  let type = KINDS.find(([pattern]) => preset && pattern.test(preset))?.[1] ?? 'line', points = corners;
+  if (!preset) {
+    // A routed connector can turn back on itself. Its ends need not be corners of its bounding box.
+    const [route, more] = subpaths(path);
+    if (paths.length !== 1 || !route || more || route.closed) return undefined;
+    const { segments } = route;
+    points = ends(...segments[0]![0]!, ...segments.at(-1)!.at(-1)!);
+    const slants = segments.some(([a, b]) => a![0] !== b![0] && a![1] !== b![1]);
+    type = segments.some((segment) => segment.length > 2) ? 'curve' : segments.length === 1 ? 'line' : slants ? 'lines' : 'standard';
+  }
   const [left, top, wide, high] = [box.x, box.y, box.width, box.height].map((of) => (Number.isFinite(of) ? Math.round(of * HUNDREDTHS) : 0));
   const site = (of: number, to: string): string => {
     const other = target.drawing?.(to), own = !other || (other.type === 'shape' && !other.textBox && !other.placeholder);
@@ -252,7 +266,7 @@ function lineOf(shape: Shape, frame: Frame, preset: string, target: OdfTarget): 
     return id ? { [`draw:${name}-shape`]: id, [`draw:${name}-glue-point`]: site(to.site, to.shape) } : {};
   };
   return {
-    'draw:type': type, ...ends, ...joined('start', start), ...joined('end', end),
+    'draw:type': type, ...points, ...joined('start', start), ...joined('end', end),
     'svg:d': formatPath(path, HUNDREDTHS) || undefined, 'svg:viewBox': `${left} ${top} ${wide} ${high}`,
   };
 }
@@ -344,6 +358,12 @@ function writeObject(object: ObjectFrame, target: OdfTarget, place: Place): XmlE
   const inner = medium && (medium.type.startsWith(MIME) && !out.flat ? unpacked(medium.type, medium.data, target) : out.embed(data!));
   const linked = !inner && url ? xml('draw:object', { 'xlink:href': url, 'xlink:type': 'simple', 'xlink:show': 'embed', 'xlink:actuate': 'onLoad' }) : undefined;
   if (!inner && !linked && !pictures.length) {
+    // An animation or a connector still needs its target. A draw:object requires real
+    // content or an href, and Impress discards a frame without a child when reopening.
+    if (!object.instead && target.idOf(object.id)) {
+      out.warn('A referenced object without data or a preview is written as an empty frame');
+      return frameOf(object, target, place, BARE, [xml('draw:text-box')]);
+    }
     out.warn('What is not known here, such as slicers, is left out of the drawings, or the shape that stands for it is written');
     return object.instead && writeShape({ ...object.instead, frame }, target, place);
   }

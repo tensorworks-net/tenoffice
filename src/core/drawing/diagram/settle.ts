@@ -49,7 +49,7 @@ export function settle(diagram: DiagramFrame, media: AllMedia, { frame = diagram
 
   const { changes, others } = changesOf(before, shapes), base = readContent(open.parts.data, open.read);
   const hasNewContent = drawn ? isEdited(diagram) : diagram.content !== undefined && digestOf(diagram.content) !== digestOf(base);
-  const said = open.parts.data && sayInData({ ...diagram, id }, open.parts.data, base, [...changes.values()], open, media);
+  const said = open.parts.data && sayInData({ ...diagram, id, shapes: before }, open.parts.data, base, [...changes.values()], open, media);
   if (!hasNewContent && (others || !said || said.isPart)) return { drawing: ordinary(diagram, shapes, frame, presets) };
   if (!said) return { drawing: diagram, isPart: true };
 

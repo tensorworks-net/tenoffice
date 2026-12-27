@@ -8,6 +8,15 @@ import { memoize } from './memo.ts';
 import { type Digit, PIXEL } from './sizes.ts';
 
 // Regular, 8 through 12 pt, from space through ~, in pixels, one base 36 digit each (tools/office/letters.ps1).
+// Arial was measured for the one-line AutoFit limit. Its multiline paragraphs
+// break differently in Excel, so keep the provider's widths for those.
+const ARIAL = [
+  '32466a72444634336666666666336666b8777668725768786877678a7873335646666646622528666646366a6664246',
+  '33477b82445734337777777777337777c7899879936879998998797b777333574776773773363b77774737595554347',
+  '43577c92445844447777777777448887d999998a93697b9a9a99799d797444574777773773373b77774747597774348',
+  '45588da3556945448888888888449998f9abba9ba37a8bacacba9a9f998444585888884883373d888858487b7785359',
+  '45699eb3556945449999999999449999gbbccbacb38b9dbcbcbb9bbfb99444795998994984383d899958487b7775359',
+];
 const WIDTHS: Readonly<Record<string, readonly string[]>> = {
   'calibri': [
     '24456882335533346666666666335555a6667557734659776765576a655343553665663563353966664546585543535',
@@ -55,20 +64,29 @@ function advances(fonts: Fonts, { family, size, bold, italic }: Font): string | 
 
 // With seven- and eight-pixel digits, AutoFit reserves at least seven pixels. For long lines
 // it takes four plus one per four digits of text. Convert the column back from printer points first.
-export function wrappingRoom(width: number, digit: Digit, fonts: Fonts, font: Font, text: string): number | undefined {
+export function wrappingRoom(width: number, digit: Digit, fonts: Fonts, font: Font, text: string): { room?: number; fits?: boolean } | undefined {
   const family = (entryOf(SAME_FONTS, font.family) ?? font.family).toLowerCase();
-  if (!(digit.pixels === 7 && family === 'calibri') && !(digit.pixels === 8 && family === 'ms pgothic')) return undefined;
-  if (!advances(fonts, font) || !/^[ -~]+$/.test(text)) return undefined;
-  const pixels = Math.round(width / digit.points), four = digit.pixels * 4;
-  return Math.min(pixels - 7, Math.floor((pixels - 4) * four / (four + 1))) * PIXEL;
+  const arial = digit.pixels === 7 && font.family.toLowerCase() === 'arial' && !font.bold && !font.italic && ARIAL[font.size - 8];
+  if (!arial && !(digit.pixels === 7 && family === 'calibri') && !(digit.pixels === 8 && family === 'ms pgothic')) return undefined;
+  if (!(arial || advances(fonts, font)) || !/^[ -~]+$/.test(text)) return undefined;
+  if (arial && text.trim().length < 2) return undefined; // a single letter can be clipped, never split
+  // Arial 12 needs two more pixels even for short text with Calibri 11 as the default.
+  const pixels = Math.round(width / digit.points) - (arial && font.size === 12 ? 2 : 0), four = digit.pixels * 4;
+  const room = Math.min(pixels - 7, Math.floor((pixels - 4) * four / (four + 1)));
+  // AutoFit ignores spaces at the end of the line. Leading spaces still count.
+  return arial ? { fits: countPixels(text.trimEnd(), arial) <= room } : { room: room * PIXEL };
+}
+
+function countPixels(text: string, widths: string): number {
+  let pixels = 0;
+  for (let i = 0; i < text.length; i++) pixels += parseInt(widths[text.charCodeAt(i) - 32]!, 36);
+  return pixels;
 }
 
 export const inPixels = memoize((fonts: Fonts): Fonts => withWidths(fonts, (text, font, options) => {
   const widths = advances(fonts, font);
   if (!widths || !/^[ -~]+$/.test(text)) return fonts.width(text, font, options);
-  let pixels = 0;
-  for (let i = 0; i < text.length; i++) pixels += parseInt(widths[text.charCodeAt(i) - 32]!, 36);
-  return pixels * PIXEL;
+  return countPixels(text, widths) * PIXEL;
 }));
 
 export function withWidths(fonts: Fonts, width: Fonts['width']): Fonts {

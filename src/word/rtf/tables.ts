@@ -2,6 +2,7 @@
 // place where a cell of any row does.
 import { equal } from '../../core/equal.ts';
 import type { Revision } from '../../core/text/properties.ts';
+import { thicknessOf } from '../../core/text/strokes.ts';
 import { paragraph, type Block } from '../../core/text/text.ts';
 import type { CellMargins, CellProps, RowProps, Table, TableBorders, TableCell, TableProps, TableRow } from '../model.ts';
 import type { Mutable } from './codec.ts';
@@ -100,7 +101,11 @@ export function tableProps(row: RawRow, left: number): TableProps {
   };
   const width = widthOf(preferred), between = pointsOf(spacing?.start ?? spacing?.top), { align } = row.row;
   const { floating, look, layout, ...rest } = table;
-  const said = (indent?.unit ?? 3) === 3 ? indent?.value : undefined, inset = said === undefined ? left / 20 + (margins.start ?? 0) : said / 20;
+  // trleft locates the edge. Word's indent measures to the text, which also clears half of the
+  // first cell's border. An explicit tblind already measures to the text (tdf121623.rtf).
+  const first = row.cells[0], pad = pointsOf(first?.padding?.start) ?? margins.start ?? 0;
+  const said = (indent?.unit ?? 3) === 3 ? indent?.value : undefined;
+  const inset = said === undefined ? left / 20 + Math.max(pad, thicknessOf(first?.borders?.start) / 2) : said / 20;
   return {
     ...rest,
     ...(width !== undefined && { width }),

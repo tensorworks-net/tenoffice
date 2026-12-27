@@ -7,12 +7,14 @@ import {
 import { isEmpty, isRichText, plainText, type RichText } from '../../core/text/text.ts';
 import { internFormat } from '../format.ts';
 import { toSerial } from '../formula/dates.ts';
+import { DUMMY } from '../formula/readable.ts';
 import { copier } from '../formula/rewrite.ts';
 import type { Grid, GridBuilder } from '../grid.ts';
 import type { Cell, CellFont, CellFormat, CellPicture, CellValue, DataTable, ErrorCode, RowInfo } from '../model.ts';
 import { cellName, columnName, parseCell } from '../refs.ts';
 import { escape, flag, isYes, needsSpace, number, readFields, refs, unescape, writeFields, type Fields } from './fields.ts';
-import { readFormula, writeReadable } from './formula.ts';
+import { needsArrayEntry, readFormula, writeReadable } from './formula.ts';
+import { backup, recover } from './formula-backup.ts';
 import { QuickCell } from './quick-cell.ts';
 import { readPhonetics, readText } from './strings.ts';
 
@@ -42,6 +44,7 @@ export interface CellSource {
   onUnreadable(formula: string): void;                         // told of a formula that Excel does not read
   onLongText(length: number): void;                            // told of a text that Excel has no room for, and that is cut
   readonly macros?: boolean;                                   // a macro sheet, whose cells have functions of its own
+  readonly fromOdf?: boolean;
   readonly tables?: ReadonlySet<string>;                       // the names of all, see `tableNames`
   tableAt(row: number, column: number): string | undefined;    // the name of the table there, for [@Column] in formulas
 }
@@ -81,6 +84,7 @@ export function readSheet(source: string | Iterable<string>, sink: CellSink): Xm
         current = undefined;
         cells.begin(root);
       } else if (name === 'x:is') cells.rich = current = element;
+      else if (name === 'x:extLst') cells.extensions = current = element;
       else cells.open(name, attributes);
     },
     close(name) {
@@ -102,6 +106,7 @@ export function readSheet(source: string | Iterable<string>, sink: CellSink): Xm
 
 class CellReader {
   rich: XmlElement | undefined; // the text of a cell that has it inside
+  extensions: XmlElement | undefined;
   readonly #sink: CellSink;
   readonly #quick = new QuickCell();
   readonly #formattedColumns: (readonly [from: number, to: number])[] = [];
@@ -213,7 +218,7 @@ class CellReader {
 
   #openCell(attributes: Attributes): void {
     this.#cell = attributes;
-    this.#formula = this.#value = this.rich = undefined;
+    this.#formula = this.#value = this.rich = this.extensions = undefined;
     this.#source = '';
     const place = attributes['r'] ?? '';
     let column = 0,
@@ -273,8 +278,8 @@ class CellReader {
   }
 
   #readFormula(cell: Mutable<Cell>, attributes: Attributes, row: number, column: number): void {
-    const { t: type, ref, si = '' } = attributes,
-      text = this.#source && readFormula(unescape(own(this.#source)));
+    const { t: type, ref, si = '' } = attributes, formula = unescape(own(this.#source));
+    const text = (this.extensions && recover(this.extensions, formula)) ?? (formula && readFormula(formula));
     if (type === 'dataTable') cell.table = readDataTable(attributes);
     else if (type === 'shared') {
       if (text && ref !== undefined) this.#shared.set(si, { row, column, copy: copier(text) });
@@ -412,16 +417,19 @@ export function marksOf(
 
 function writeCell(cell: Cell, row: number, column: number, source: CellSource): string {
   const { formula, array, table, format, phonetic, extra } = cell;
+  let extension = '';
   let { value = cell.picture && NO_PICTURE } = cell, head = `<c r="${columnName(column)}${row + 1}"`, content = '';
   const style = source.formatIndex(format);
   if (style) head += ` s="${style}"`;
   const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '', always = mark.includes(' ca=') ? ' ca="1"' : '';
   if (table) content = `<f${writeDataTable(table)}${always}/>`;
   else if (formula !== undefined) {
-    const text = escape(writeReadable(formula, { ...source, table: source.tableAt(row, column) })),
-      filled = array ?? (cell.dynamic ? cellName(row, column) : undefined);
-    content = `<f${filled === undefined ? '' : ` t="array" ref="${escapeAttribute(refs.write(filled))}"`}${always}${spaceOf(text)}>${escapeText(text)}</f>`;
     if (isRichText(value)) value = plainText(value);
+    let shown = writeReadable(formula, { ...source, table: source.tableAt(row, column) });
+    if (shown !== formula && shown.startsWith(DUMMY + '(')) ({ shown, extension } = backup(formula, shown, value));
+    const text = escape(shown),
+      filled = array ?? (cell.dynamic || (source.fromOdf && needsArrayEntry(formula)) ? cellName(row, column) : undefined);
+    content = `<f${filled === undefined ? '' : ` t="array" ref="${escapeAttribute(refs.write(filled))}"`}${always}${spaceOf(text)}>${escapeText(text)}</f>`;
   }
   const text = typeof value === 'string' ? value : isRichText(value) ? plainText(value) : '';
   if (text.length > LONGEST_TEXT) {
@@ -450,7 +458,7 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
   if (cm !== undefined) head += ` cm="${cm}"`;
   if (vm !== undefined) head += ` vm="${vm}"`;
   if (phonetic) head += ' ph="1"';
-  return content ? `${head}>${content}</c>` : `${head}/>`;
+  return content ? `${head}>${content}${extension}</c>` : `${head}/>`;
 }
 
 function writeDataTable({ range, rowInput, columnInput }: DataTable): string {

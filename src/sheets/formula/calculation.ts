@@ -612,9 +612,9 @@ export class Calculation implements Book, Context, WhatIfHost {
     return count % 32 === 0 || performance.now() >= this.#until;
   }
 
-  #calculate({ program, sheet, row, column, kind }: Formula): Result | Needs {
+  #calculate({ program, sheet, row, column, kind, several }: Formula): Result | Needs {
     try {
-      const at: At = { book: this, sheet, row, column, array: kind !== 'cell' };
+      const at: At = { book: this, sheet, row, column, array: kind !== 'cell', fixed: kind === 'array' ? several?.area : undefined };
       const result = program!.run(at);
       return kind === 'cell' && result instanceof Reference ? crossing(result, at) : result instanceof Reference ? this.#matrixOf(result) : result;
     } catch (problem) {

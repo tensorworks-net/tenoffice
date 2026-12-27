@@ -133,7 +133,8 @@ const CODECS: readonly Codec<RawSection>[] = [
       if (!columns) return '';
       const { count, gap, separator, widths } = columns;
       return `\\cols${count}\\colsx${twipsOf(gap)}${separator ? '\\linebetcol' : ''}`
-        + (widths ?? []).map((one, i) => `\\colno${i + 1}\\colw${twipsOf(one.width)}${i < widths!.length - 1 ? `\\colsr${twipsOf(one.gap)}` : ''}`).join('');
+        + (widths ?? []).map(({ width, gap, missing }, i) => `\\colno${i + 1}${missing ? '' : `\\colw${twipsOf(width)}`}`
+          + (i < widths!.length - 1 ? `\\colsr${twipsOf(gap)}` : '')).join('');
     },
   },
   {
@@ -191,12 +192,11 @@ export const SECTION_WORDS: ReadonlyMap<string, ReadWord<RawSection>> = wordsOf(
 export function sectionOf(raw: RawSection, headers: PageVariants, footers: PageVariants, context: ReadContext): SectionProps {
   const { column: _, numberX: _1, numberY: _2, widths, count = 1, gap = COLUMN_GAP, separator, firstPage, restart, changedBy, changedAt, was, pageNumbers, lineNumbers, borders, grid: lattice, landscape, gutter, direction, ...rest } = raw;
   const number = restart ? { ...pageNumbers, start: firstPage ?? 1 } : pageNumbers;
-  // Word 2021 fills in the first width with the usual 6½ inches. Use that for later missing ones too,
-  // where Word writes -1, to avoid breaking the text a letter at a time.
+  // Word 2021 fills in the first width with the usual 6½ inches. It writes -1 for later missing ones.
   const size = Math.min(MOST_COLUMNS, count);
   const differ = widths && size > 1 && Array.from({ length: size }, (_, i) => {
     const { width = 468, gap = 0 } = widths[i] ?? {};
-    return { width, gap };
+    return { width, gap, ...(i > 0 && widths[i]?.width === undefined && { missing: true }) };
   });
   return {
     ...rest,

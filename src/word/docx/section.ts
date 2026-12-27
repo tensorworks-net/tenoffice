@@ -53,7 +53,12 @@ const pageMargins: Codec<SectionProps> = {
 
 const columns = property<SectionProps, 'columns'>('columns', (element) => {
   const { 'w:num': number, 'w:space': space, 'w:sep': separator, 'w:equalWidth': equal } = element.attributes;
-  const widths = [...elements(element, 'w:col')].map(({ attributes }) => ({ width: Math.max(0, measure(attributes['w:w']) ?? 0), gap: Math.max(0, measure(attributes['w:space']) ?? 0) }));
+  const widths = [...elements(element, 'w:col')].map(({ attributes }, i) => {
+    const width = measure(attributes['w:w']), gap = Math.max(0, measure(attributes['w:space']) ?? 0);
+    // Word writes -1 for an omitted width. Omit the optional attribute on output, as it is unsigned.
+    if (width === undefined || width < 0) return { width: 468, gap, ...(i > 0 && { missing: true }) };
+    return { width, gap };
+  });
   const differ = widths.length > 0 && equal !== undefined && !isOn(equal);
   return {
     count: Math.min(45, Math.max(1, differ ? widths.length : integer(number) ?? 1)),
@@ -63,7 +68,7 @@ const columns = property<SectionProps, 'columns'>('columns', (element) => {
   };
 }, ({ count, gap, separator, widths }, name) => xml(name, {
   'w:num': count > 1 ? count : undefined, 'w:sep': separator, 'w:space': fromTwips(gap), 'w:equalWidth': widths && 0,
-}, widths?.map(({ width, gap }) => xml('w:col', { 'w:w': fromTwips(width), 'w:space': fromTwips(gap) }))));
+}, widths?.map(({ width, gap, missing }) => xml('w:col', { 'w:w': missing ? undefined : fromTwips(width), 'w:space': fromTwips(gap) }))));
 
 // ---- headers and footers ----
 

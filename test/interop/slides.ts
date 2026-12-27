@@ -38,6 +38,16 @@ function audio(doc: Presentation, id: string | undefined, bytes: number) {
 }
 
 export const slides: readonly Example<Presentation>[] = [
+  {
+    file: folder + 'pptx/slide-section-test.pptx', issue: 'SlideSectionTest',
+    source: 'https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sd/qa/unit/SlideSectionTest.cxx#L92',
+    title: 'Preserve section names and membership across all 13 slides',
+    check(doc) {
+      assert.deepEqual(doc.sections?.map(({ name, slides }) => [name, slides.length]),
+        [['Section-1', 4], ['Section-2', 7], ['Section-3', 2]]);
+      assert.deepEqual(doc.sections?.flatMap((s) => s.slides), doc.slides.map((slide) => slide.id));
+    },
+  },
   ...legacySlides,
   // Presentation settings and the actual order of playback
   {

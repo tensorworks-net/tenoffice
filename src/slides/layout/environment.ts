@@ -15,6 +15,7 @@ import { backgroundOf, stylesOf, titleBehind, type Sheet } from '../resolve/inde
 import type { Background } from '../model.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
 import { fieldText } from './fields.ts';
+import { pageValue, slideName } from '../resolve/fields.ts';
 
 // Keep one and use it again: for another one everything is painted anew.
 export interface SlideEnvironment extends PageEnvironment {
@@ -30,7 +31,8 @@ const environments = new Memory<DrawingEnvironment>(), CHARTS = { transparentCha
 export function environmentFor(sheet: Sheet, environment: SlideEnvironment, number?: number): DrawingEnvironment {
   const { presentation: { defaultText, tableStyles, media, paragraphSpace }, layout, master, notesMaster, theme, colorMap, slide } = sheet;
   const background = backgroundOf(sheet), title = titleBehind(sheet), { width, height } = sizeOfSheet(sheet);
-  const keys = [layout, master, theme, colorMap, background, defaultText, tableStyles, media, paragraphSpace, width, height, slide === undefined, environment, number, title];
+  const count = sheet.presentation.slides.length, name = number !== undefined && slide ? slideName(slide, Number(sheet.path[1])) : undefined;
+  const keys = [layout, master, theme, colorMap, background, defaultText, tableStyles, media, paragraphSpace, width, height, slide === undefined, environment, number, title, count, name];
   return environments.get([notesMaster ?? layout ?? master ?? theme, ...keys], () => {
     const { fonts, hyphenate, now, sizeOf, images = sizeOf && ((id: string) => sizeOf(entryOf(media, id))) } = environment, fill = background && backgroundFill(background, theme);
     const own: DrawingEnvironment = {
@@ -40,7 +42,7 @@ export function environmentFor(sheet: Sheet, environment: SlideEnvironment, numb
       ...(fill && { background: { fill: title ? around(title, fill, width, height, environment.printing) : fill, box: { x: 0, y: 0, width, height } } }),
       tableStyle: (id) => entryOf(tableStyles, id),
       paragraphs: (text, { drawing, cell, defaults, box, width, colors }) => shapeParagraphs(text, {
-        styles: stylesOf(drawing, sheet, defaults, cell), box, field: (field, language) => fieldText(field, number, now, language), ...(width !== undefined && { width }),
+        styles: stylesOf(drawing, sheet, defaults, cell), box, field: (field, language) => pageValue(field, count, name) ?? fieldText(field, number, now, language), ...(width !== undefined && { width }),
       }, colors ? { ...own, colors } : own),
     };
     return own;
@@ -90,7 +92,7 @@ function colored(fill: Fill, own: Color): Fill {
 // ---- drawings that show the slide's number ----
 
 const showsNumber = (text: RichText | undefined): boolean =>
-  text !== undefined && [...embeds(text)].some(({ embed }) => embed.type === 'field' && (embed as TextField).field === 'slidenum');
+  text !== undefined && [...embeds(text)].some(({ embed }) => embed.type === 'field' && ['slidenum', 'slidename', 'slidecount'].includes((embed as TextField).field));
 
 // Whether a drawing shows the number of the slide, and has to be painted again for each.
 export const isNumbered: (drawing: Drawing) => boolean = remember((drawing: Drawing): boolean => {

@@ -145,6 +145,9 @@ Time of the processor on a server that was busy with other work, so rather less 
 ## Content controls and forms (§17.5, §17.16)
 
 - [x] Controls around blocks, runs, rows and cells, of all kinds, with binding, lock, placeholder, list, date, checkbox, repeating sections
+- [x] On save, control IDs are signed 32-bit numbers. The first control to close keeps a shared ID, so a nested control
+  wins over its parent. Repeated or zero IDs get unused numbers without taking a later control’s number.
+- [x] An empty placeholder and a negative tab index disappear on save. Repeated gallery settings keep their last values.
 - [x] Controls bound to custom XML parts or document properties show what is said there when a file is read, as in Word; a text that has been
   changed is written back there. Paths as Word writes them (names, positions, attributes); with any other the control keeps its text
 - [~] Two controls bound to the same place agree again when the file is opened next, not while one of them is edited
@@ -155,6 +158,10 @@ Time of the processor on a server that was busy with other work, so rather less 
 ## Sections and settings (§17.6, §17.15)
 
 - [x] All of `w:sectPr`; headers and footers, those that are the same as before stay so
+- [~] With unequal column widths, Word 2021 writes `-1` for a missing later width and stops printing the section
+  at that column. Saving omits the optional unsigned `w:w` attribute to preserve that behavior and all the text.
+  Checked on generated two-column files including a separate zero-width case and on the markup of
+  [tdf#76683](https://bugs.documentfoundation.org/show_bug.cgi?id=76683).
 - [x] Headers and footers from subfolders keep their own parts on saving, even when named like the document, styles or each other apart from case. Checked with a three-section file in Word 2021.
 - [x] Settings that change how a document looks or behaves; all others are kept as they are. A file without settings gets none
 - [x] What comes from doc, rtf and odt has the flag (`w:useFELayout`) that Word gives its own documents

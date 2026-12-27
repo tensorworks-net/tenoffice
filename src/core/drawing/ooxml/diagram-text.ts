@@ -1,7 +1,9 @@
 // What Office's own drawing of a diagram does not say: the color of its texts. The style of a shape there has the color
 // that its kind of box has in general, white as a rule; the one that shows is in the diagram's colors, under the label of
 // the box that holds the text. So it is in the pictures that PowerPoint saved of such slides.
-import { child, elements, isElement, type XmlElement } from '../../package/xml.ts';
+import { toLinear } from '../../math/linear/write.ts';
+import { readEquation } from '../../math/omml.ts';
+import { child, elements, isElement, serialize, xml, type XmlElement } from '../../package/xml.ts';
 
 export interface DiagramColors {
   readonly data: XmlElement | undefined;
@@ -42,6 +44,37 @@ export function withTextColors(shapes: XmlElement, { data, layout, colors }: Dia
 // The same element with its children of a name changed.
 export const changed = (parent: XmlElement, name: string, change: (element: XmlElement) => XmlElement): XmlElement =>
   ({ ...parent, children: parent.children.map((node) => (isElement(node) && node.name === name ? change(node) : node)) });
+
+// In the data PowerPoint gives the whole point again for readers before Office 2010. In the drawing
+// keep the same box and supply a text alternative only for the equation.
+const choice = (given: XmlElement, fallback: XmlElement): XmlElement =>
+  xml('mc:AlternateContent', null, xml('mc:Choice', { Requires: 'a14' }, given), xml('mc:Fallback', null, fallback));
+
+export function formulaText(body: XmlElement, inline = true): XmlElement {
+  if (!elements(body, 'a:p').some((p) => child(p, 'a14:m'))) return body;
+  return changed(body, 'a:p', (p) => changed(p, 'a14:m', (math) => {
+    const text = math.children.map((one) => toLinear(readEquation(isElement(one) ? one : serialize(one)))).join('');
+    const run = xml('a:r', null, xml('a:t', null, text));
+    return inline ? choice(math, run) : run;
+  }));
+}
+
+export const withFormulaPoints = (data: XmlElement): XmlElement =>
+  changed(data, 'dgm:ptLst', (list) => changed(list, 'dgm:pt', (point) => {
+    const body = child(point, 'dgm:t'), fallback = body && formulaText(body, false);
+    return fallback && fallback !== body ? choice(point, changed(point, 'dgm:t', () => fallback)) : point;
+  }));
+
+export function withFormulaShapes(drawing: XmlElement): XmlElement {
+  let found = false;
+  const result = changed(drawing, 'dsp:spTree', (tree) => changed(tree, 'dsp:sp', (shape) =>
+    changed(shape, 'dsp:txBody', (body) => {
+      const next = formulaText(body);
+      if (next !== body) found = true;
+      return next;
+    })));
+  return found ? result : drawing;
+}
 
 // The names of the boxes that a layout fills with text.
 function textBoxes(layout: XmlElement | undefined): ReadonlySet<string> {

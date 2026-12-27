@@ -42,10 +42,13 @@ export class Directory {
     }
   }
 
-  sheetIndex(name: string, book?: string): number | undefined {
+  sheetIndex(name: string, book?: string, coordinatesOnly = false): number | undefined {
     if (book === undefined || book === '0') return this.#sheets.get(name.toLowerCase());
     const external = this.#book(book);
     if (!external) return undefined;
+    // An external reference can name a workbook for which there is no cache at all.
+    // ROW and COLUMN only need the coordinates and never read the missing cells.
+    if (coordinatesOnly && name && !external.sheets.length && (external.kind ?? 'book') === 'book') return this.#firstSheet(external);
     const index = external.sheets.findIndex((sheet) => sheet.name.toLowerCase() === name.toLowerCase());
     return index < 0 ? undefined : this.#firstSheet(external) + index;
   }
@@ -67,7 +70,7 @@ export class Directory {
         }
         return this.#addSheet(values);
       });
-      this.#external.set(external, (first = indices[0] ?? 0));
+      this.#external.set(external, (first = indices[0] ?? this.#addSheet(new LostValues())));
     }
     return first;
   }

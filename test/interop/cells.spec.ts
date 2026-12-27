@@ -24,6 +24,57 @@ test('a new nonempty scalar is reported even when only the cell format existed',
   assert.deepEqual(differences(book(), book({ A1: '', B1: richText(''), C1: { format: { number: '0' } } }), 'xlsx'), []);
 });
 
+const withFormula = (formula: string) => book({ E5: { formula, value: 3 } });
+
+test('a changed formula fails even on equal cached values or unparseable input', () => {
+  for (const [a, b] of [
+    ['1+2', '1+3'], ['A1+B1', 'A2+B1'], ['A1+B1', '$A1+B1'], ['"Hi"', '"HI"'],
+    ['SUM(A1:A3 B2:B5)', 'SUM(A1:A3,B2:B5)'], ['(1+2)*3', '1+2*3'],
+    ['A1+', 'A1-'], ['A1+', 'A1'], ['BETA.DIST(2,8,10,1)', 'BETA.DIST(2,8,10,1,0,2)'],
+  ] as const) {
+    assert.deepEqual(differences(withFormula(a), withFormula(b), 'ods'), [{ what: 'changed formula', detail: 'Sheet 1 E5' }]);
+  }
+});
+
+test('syntax differences and ODF aliases preserve the expression', () => {
+  assert.deepEqual(differences(withFormula('Sum( A1 , (2.00))'), withFormula('SUM(A1,2)'), 'xls'), []);
+  for (const [a, b] of [['STDEV.S(A1:A3)', 'STDEV(A1:A3)'], ['BETA.DIST(2,8,10,1)', 'BETA.DIST(2,8,10,1,0,1)']] as const) {
+    assert.deepEqual(differences(withFormula(a), withFormula(b), 'fods'), []);
+    assert.equal(differences(withFormula(a), withFormula(b), 'xlsx')[0]?.what, 'changed formula');
+  }
+});
+
+test('only XLSX can drop the address of a deleted sheet', () => {
+  const a = withFormula('#REF!A6'), lost = withFormula('#REF!');
+  assert.deepEqual(differences(a, lost, 'xlsx'), []);
+  for (const format of ['xls', 'xlsb']) assert.equal(differences(a, lost, format)[0]?.what, 'changed formula');
+  for (const [before, after] of [[withFormula('A6'), lost], [lost, a], [a, withFormula('#REF!A7')]] as const)
+    assert.equal(differences(before, after, 'xlsx')[0]?.what, 'changed formula');
+});
+
+test('only a known whole table in both workbooks may gain empty brackets', () => {
+  const table = (formula: string) => createWorkbook({ sheets: [{
+    name: 'Sheet', cells: { E5: { formula } },
+    tables: [{ id: '1', name: 'Data', range: 'A1:A2', columns: [{ name: 'Item' }] }],
+  }] });
+  assert.deepEqual(differences(table('ROWS(Data)'), table('ROWS(Data[])'), 'xlsx'), []);
+  for (const [a, b] of [
+    [withFormula('ROWS(Data)'), table('ROWS(Data[])')], [table('ROWS(Data)'), withFormula('ROWS(Data[])')],
+    [table('ROWS(Data)'), table('ROWS(Data[Item])')], [table('ROWS(Data)'), table('ROWS(Data[#All])')],
+  ] as const) assert.equal(differences(a, b, 'xlsx')[0]?.what, 'changed formula');
+});
+
+test('shorten a known sheet in an XLSX reference without shortening external links or strings', () => {
+  const long = 'Lettersabcdefghijklmnopqrstuvwxyz', short = long.slice(0, 31);
+  const ref = (name: string, formula: string) => {
+    const source = withFormula(formula); // ODS import can supply names Excel's workbook creator would reject.
+    return { ...source, sheets: [{ ...source.sheets[0]!, name }] };
+  };
+  assert.deepEqual(differences(ref(long, long + '!A1'), ref(short, short + '!A1'), 'xlsx'), []);
+  for (const f of [(s: string) => '[1]' + s + '!A1', (s: string) => '"' + s + '"', (s: string) => s + 'x!A1'])
+    assert.equal(differences(ref(long, f(long)), ref(short, f(short)), 'xlsx')[0]?.what, 'changed formula');
+});
+
 test('a retained array formula can gain cached values only within its declared result range', () => {
   for (const dynamic of [false, true]) {
     const A1 = { formula: 'D1:E2', array: 'A1:B2', dynamic };

@@ -47,12 +47,12 @@ export function allowed(given: Presentation, warn: (message: string) => void): P
   };
 }
 
-type Page = 'slide' | 'slideMaster' | 'notes' | 'handoutMaster';
+export type DrawingPage = 'slide' | 'slideMaster' | 'notes' | 'handoutMaster';
 
 // PowerPoint rejects placeholders outside the page types where it uses them.
 // In particular a subtitle belongs on the layout, with a body behind it on the
 // master. Keep drawings which have no such role as ordinary shapes.
-function role(type: Placeholder['type'], page: Page): Placeholder['type'] | undefined {
+function role(type: Placeholder['type'], page: DrawingPage): Placeholder['type'] | undefined {
   if (type === 'date' || type === 'footer' || type === 'slideNumber') return type;
   if (type === 'header') return page === 'slide' ? undefined : type;
   switch (page) {
@@ -65,7 +65,7 @@ function role(type: Placeholder['type'], page: Page): Placeholder['type'] | unde
 
 // DrawingML permits larger coordinates, but PowerPoint refuses the whole file
 // if even one transform, including a group's child box, exceeds signed EMUs.
-export function allowedDrawings(shapes: readonly Drawing[], page: Page, warn?: (warning: Warning) => void): readonly Drawing[] {
+export function allowedDrawings(shapes: readonly Drawing[], page: DrawingPage, warn?: (warning: Warning) => void): readonly Drawing[] {
   const limit = (value: number, low: number): number => {
     const units = fromEmu(value);
     return units >= low && units <= 0x7fffffff ? value : emu(Math.min(0x7fffffff, Math.max(low, units || 0)));

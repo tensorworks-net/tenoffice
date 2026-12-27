@@ -167,7 +167,7 @@ function positionedTab(reader: Reader, name: string): boolean {
 export const body = (reader: Reader): Destination => ({
   symbols: true,
   text: (text) => {
-    // The control characters that a file has as they are mean nothing. For breaks there are words.
+    // A Unicode escape is not a paragraph or a line break.
     const { story } = reader.group, shown = text.replace(/[\0-\x08\x0a-\x1f]/g, '');
     if (shown) story.text(shown, reader.look);
   },

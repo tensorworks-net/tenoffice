@@ -218,6 +218,7 @@ export async function writePackage(
       (id) => media.add(id),
     ));
   const cells: Omit<CellSource, 'grid' | 'tableAt'> = {
+    fromOdf: workbook.dialect === 'opendocument',
     valueIndex: (value, mark, hasFormula) => richValues().index(value, mark, hasFormula),
     formatIndex: (format) => styles.format(format),
     stringIndex(text, phonetics, format) {

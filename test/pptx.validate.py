@@ -52,6 +52,9 @@ def without_alternates(root):
 KNOWN = re.compile(r'^http://(schemas\.openxmlformats\.org|www\.w3\.org)/')
 def is_known(name): return name is None or KNOWN.match(name) is not None
 def with_choices(root):
+    # The drawing schema above checks dsp elements too. Keep its tree when a shape has a formula choice.
+    drawing = 'http://schemas.microsoft.com/office/drawing/2008/diagram'
+    own = drawing if root.tag == '{%s}drawing' % drawing else None
     for alternate in list(root.iter(MC + 'AlternateContent')):
         choice, parent = alternate.find(MC + 'Choice'), alternate.getparent()
         if parent is None: continue
@@ -63,7 +66,7 @@ def with_choices(root):
         for key in list(element.attrib):
             if not is_known(etree.QName(key).namespace): del element.attrib[key]
         for child in list(element):
-            if isinstance(child.tag, str) and not is_known(etree.QName(child).namespace): element.remove(child)
+            if isinstance(child.tag, str) and etree.QName(child).namespace != own and not is_known(etree.QName(child).namespace): element.remove(child)
     return root
 
 # What Office itself does otherwise, everywhere: the schemas of charts have room for one element in an extension, and it puts

@@ -19,6 +19,7 @@ export interface At {
   readonly row: number;
   readonly column: number;
   readonly array: boolean;                 // it is an array formula, or one that spills
+  readonly fixed?: Area | undefined;       // output of a fixed array formula, for ROW() and COLUMN()
   readonly scope?: Scope;                  // what LET and LAMBDA have named
 }
 export interface Scope {

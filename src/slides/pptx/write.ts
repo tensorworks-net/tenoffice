@@ -30,8 +30,9 @@ import { writeEmbeddedFonts } from './fonts.ts';
 import { distinctNumbers } from './ids.ts';
 import { defaultNotesMaster } from '../blank.ts';
 import { slideLinks } from '../resolve/links.ts';
+import { pageValue, slideName } from '../resolve/fields.ts';
 import { livingTiming } from '../timing.ts';
-import { allowed, allowedDrawings } from './allowed.ts';
+import { allowed, allowedDrawings, type DrawingPage } from './allowed.ts';
 import { COMMENTS, HEADER_FOOTER, LAYOUT, LAYOUT_GUIDES, MASTER_GUIDES, NOTES, PRESENTATION_PART, SIZE, SLIDE, TEXT_STYLES } from './names.ts';
 import { NOTES_GUIDES, numberedShows, PRESENTATION, SECTIONS, SLIDE_GUIDES, writeCustomShows, writeGuides, writePrint, writeSections, writeShow, writeView } from './settings.ts';
 import { forEverybody, writeTiming } from './timing.ts';
@@ -106,9 +107,9 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
     file.relate(owner, 'themeOverride', part);
   };
   // The part's own numbers for its shapes
-  const numbered = (part: string, base: SlideBase): WriteContext => {
+  const numbered = (part: string, base: SlideBase, name?: string): WriteContext => {
     const diagram = diagrams?.(base);
-    return { ...forPart(context, part), ids: new ShapeNumbers(allIds(base.shapes)), ...(diagram && { diagram }) };
+    return { ...forPart(context, part), ids: new ShapeNumbers(allIds(base.shapes)), fieldText: (field) => pageValue(field, slides.length, name), ...(diagram && { diagram }) };
   };
 
   // ---- masters, layouts ----
@@ -151,8 +152,8 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
 
   const { authors, onSlide } = forComments(presentation, warn), comments: SlideComment[] = [];
   let notesCount = 0, commentParts = 0;
-  const addNotes = (notes: Notes, slide: string): void => {
-    const part = `/ppt/notesSlides/notesSlide${++notesCount}.xml`, own = numbered(part, notes);
+  const addNotes = (notes: Notes, slide: string, name: string): void => {
+    const part = `/ppt/notesSlides/notesSlide${++notesCount}.xml`, own = numbered(part, notes, name);
     file.relate(part, 'notesMaster', '/ppt/notesMasters/notesMaster1.xml');
     file.relate(part, 'slide', slide);
     file.relate(slide, 'notesSlide', part);
@@ -160,11 +161,11 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
     file.set(part, typeOf('notesSlide'), merge(xml('p:notes', writeAttributes(notes, NOTES), writeContent(notes, own, 'notes'), writeColorMapOverride(notes.colorMap)), notes.extra, own));
   };
   const slideList = xml('p:sldIdLst', null, [...slideParts].map(([id, part]) => xml('p:sldId', { id: slideNumbers.get(id), 'r:id': file.relate(PRESENTATION_PART, 'slide', part) })));
-  for (const slide of slides) {
-    const part = slideParts.get(slide.id)!, own = numbered(part, slide), number = slideNumbers.get(slide.id)!;
+  for (const [index, slide] of slides.entries()) {
+    const name = slideName(slide, index), part = slideParts.get(slide.id)!, own = numbered(part, slide, name), number = slideNumbers.get(slide.id)!;
     file.relate(part, 'slideLayout', layoutParts.get(slide.layout) ?? [...layoutParts.values()][0]!);
     relateOverride(part, slide.theme);
-    if (slide.notes) addNotes(slide.notes, part);
+    if (slide.notes) addNotes(slide.notes, part, name);
 
     const write = (extensions?: XmlElement) => merge(xml('p:sld', writeAttributes(slide, SLIDE),
       writeContent(slide, own), writeColorMapOverride(slide.colorMap), writeMotion(slide, own, warn), extensions), slide.extra, own);
@@ -247,7 +248,7 @@ export const writeLayoutElement = (layout: Layout, context: WriteContext, warn?:
 
 // ---- what slides, layouts and masters have in common ----
 
-function writeContent(base: SlideBase, context: WriteContext, page: 'slide' | 'slideMaster' | 'notes' | 'handoutMaster' = 'slide'): XmlElement {
+function writeContent(base: SlideBase, context: WriteContext, page: DrawingPage = 'slide'): XmlElement {
   const shapes = allowedDrawings(base.shapes, page, context.warn);
   const nothing = { x: 0, y: 0 }, none = { cx: 0, cy: 0 }, controls = shapes.filter(isControl);
   return xml('p:cSld', { name: base.name },

@@ -25,9 +25,9 @@ export interface Field {
   link?: Hyperlink;
   props?: RawCharacter;                    // of its code
   label?: readonly Inline[];               // what a button shows
+  reading?: 'code' | 'misplacedResult';
+  pending?: (hasResult: boolean) => void;
 }
-
-const NOTHING: Destination = { word: () => false };
 
 export function fieldGroup(reader: Reader): Destination {
   const field: Field = { isDirty: false, isLocked: false }, { story } = reader.group;
@@ -42,6 +42,7 @@ export function fieldGroup(reader: Reader): Destination {
     },
     close() {
       reader.fieldIn = outer;
+      field.pending?.(false);
       if (field.kind !== 'field') return;
       if (story.last?.type === 'fieldStart') for (const { text, embed, props } of field.label ?? []) if (embed) story.embed(embed, props); else story.text(text!, props);
       story.marker({ type: 'fieldEnd' }, field.props);
@@ -51,8 +52,10 @@ export function fieldGroup(reader: Reader): Destination {
 
 export function fieldCode(reader: Reader): Destination {
   const field = reader.fieldIn, { story } = reader.group, link = reader.group.link, at = reader.useCharacter();
-  if (!field) return NOTHING;
-  return newStory(reader, (code) => {
+  // An instruction without a field of its own is text, including one inside another instruction.
+  if (!field || field.reading || field.pending || field.props) return body(reader);
+  field.reading = 'code';
+  const emit = (code: RichText): void => {
     const props = lookOf(code) ?? at, { instruction, code: more } = instructionOf(code, props), here = link ? { ...props, link } : props;
     field.props = here;
     if (/^SHAPE\b/i.test(instruction)) {
@@ -78,12 +81,27 @@ export function fieldCode(reader: Reader): Destination {
     story.marker({
       type: 'fieldStart', instruction, ...(more && { code: more }), ...(isLocked && { locked: true }), ...(isDirty && { dirty: true }), ...(form && { form }), ...(data && !form && { data }),
     } as FieldStart, here);
+  };
+  return newStory(reader, (code) => {
+    // A result inside the instruction can belong to a broken nested field. Without a
+    // result of its own Word displays the whole instruction, including its live fields.
+    if (field.reading === 'misplacedResult') field.pending = (hasResult) => {
+      delete field.pending;
+      if (hasResult) emit(code); else story.recover(code);
+    };
+    else emit(code);
+    delete field.reading;
   }, { piece: true });
 }
 
 // The text goes on in the paragraph that the field is in.
 export function fieldResult(reader: Reader): Destination | null {
   const field = reader.fieldIn;
+  if (field?.reading) {
+    const shown = body(reader);
+    return { ...shown, text(text) { field.reading = 'misplacedResult'; shown.text!(text); } };
+  }
+  field?.pending?.(true);
   if (field?.kind === 'done') return null;
   if (field?.link) reader.group.link = field.link;
   if (field?.kind === 'shape') reader.group.shapeField = { isFilled: false };

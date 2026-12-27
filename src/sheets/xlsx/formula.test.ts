@@ -49,6 +49,28 @@ test('Calc Analysis methods in XLSX become Excel ToolPak calls without changing 
     expect(readFormula(source)).toBe(source);
 });
 
+test('XLSX exports array inputs in Calc aggregates without implicit intersection', async () => {
+  const formulas = [
+    'SUMPRODUCT(IFERROR(CEILING.MATH(Durations,300),0))', 'SUMPRODUCT(IFNA(A1:A3,0))',
+    'SUMPRODUCT(IF(A1:A3>0,A1:A3,0))', 'SUMPRODUCT(A1:A3,TRANSPOSE(B1:D1))',
+    'TEXTJOIN(";",0,TRANSPOSE(A1:B3))', 'CONCAT(TRANSPOSE(A1:B3))',
+    'SUMPRODUCT(A1:A3*2)', 'SUMPRODUCT(IFERROR(A1,0))', 'TEXTJOIN(";",0,A1:A3)',
+    'CONCAT(TRANSPOSE(1))', 'CONCAT("TRANSPOSE(A1:A3)")', 'SUMPRODUCT(A1:A3)+IFERROR(B1:B3,0)',
+  ];
+  const cells = formulas.map((formula, row): [number, number, Cell] => [row, 5, { formula }]);
+  const book = { ...createWorkbook(), sheets: [createSheet('S', 's', gridOf({ cells }))], names: [{ name: 'Durations', formula: 'S!$A$1:$A$3' }] };
+  const ods = await read(await write(book, 'ods'));
+  for (const source of [book, ods]) {
+    const { sheets: [sheet] } = await read(await write(source, 'xlsx'));
+    for (const [row, formula] of formulas.entries()) {
+      const cell = sheet!.grid.cell(row, 5);
+      expect(cell?.formula).toBe(formula);
+      expect(cell?.array).toBe(source === ods && row < 6 ? 'F' + (row + 1) : undefined);
+      expect(cell?.dynamic).toBeUndefined();
+    }
+  }
+});
+
 test('columns of the same row are named in full', () => {
   expect(writeFormula('[@Price]*T[@[Tax rate]]+SUM([Price])', { table: 'Sales' })).toBe(
     'Sales[[#This Row],[Price]]*T[[#This Row],[Tax rate]]+SUM([Price])',
@@ -69,6 +91,37 @@ test('an intersection, range end or spill outside SINGLE stays outside it', () =
 
 test('an equals sign in front, as some programs write, is not part of the formula', () => {
   expect(readFormula('=A1')).toBe('A1');
+});
+
+test.each(['xls', 'xlsb', 'xlsx'] as const)('deleted sheet references retain the address as Excel does in %s', async (format) => {
+  const formulas = ['#REF!A6', '#REF!$E$59', 'SUM(#REF!A1:B2,5)', '#REF!', 'A1+#REF!B2'];
+  const cells = formulas.map((formula, row): [number, number, Cell] => [row, 0, { formula, value: { error: '#REF!' } }]);
+  const workbook = createWorkbook({ sheets: [{ name: 'Here', grid: gridOf({ cells }) }] });
+  const saved = (await read(await write(workbook, format))).sheets[0]!.grid;
+  expect(formulas.map((_, row) => saved.cell(row, 0)?.formula)).toEqual(format === 'xlsx'
+    ? ['#REF!', '#REF!', 'SUM(#REF!,5)', '#REF!', 'A1+#REF!'] : formulas);
+});
+
+test('Excel can remove the UDF prefix when saving a formula it cannot read', () => {
+  expect(readFormula('DUMMYFUNCTION("COUNTIF(1,2)")')).toBe('COUNTIF(1,2)');
+  expect(readFormula('DUMMYFUNCTION(A1)')).toBe('DUMMYFUNCTION(A1)');
+  expect(readFormula('IFERROR(DUMMYFUNCTION("LEN(FORMULA(A1))"),17204)')).toBe('LEN(FORMULA(A1))');
+  expect(readFormula('IFERROR(_xludf.DUMMYFUNCTION("COUNTIF(1,""<5"")"),"a&""b""")')).toBe('COUNTIF(1,"<5")');
+});
+
+test('calls with edits or other arguments stay intact', () => {
+  for (const source of [
+    'DUMMYFUNCTION("A1")', 'DUMMYFUNCTION("COUNTIF(1,2)"&)', 'DUMMYFUNCTION("COUNTIF(1,2)")+1',
+    'IFERROR(DUMMYFUNCTION("COUNTIF(1,2)"),A1)', 'IFERROR(DUMMYFUNCTION("1+2"),0)',
+    'IFERROR(DUMMYFUNCTION("COUNTIF(1,2)"),1+2)', 'DUMMYFUNCTION("' + '"'.repeat(500) + 'x)',
+  ]) expect(readFormula(source)).toBe(source);
+});
+
+test('quoted arguments preserve surrogate pairs at the split between chunks', () => {
+  const source = 'COUNTIF(1,"' + 'x'.repeat(108) + '😀' + 'y'.repeat(100) + '")';
+  const encoded = writeReadable(source);
+  expect(encoded).toContain('😀');
+  expect(readFormula(encoded)).toBe(source);
 });
 
 test('functions of Excel 2007 have no prefix, whatever their case', () => {

@@ -26,6 +26,17 @@ test('columns of different widths, and from the right', () => {
   expect(columnBoxes({ ...SECTION, columns, rtl: true }, { x: 10, width: 100 })).toEqual([{ x: 80, width: 30 }, { x: 10, width: 60 }]);
 });
 
+test('a missing later column width stops printing in its section, unlike an overwide column', () => { // Word 2021
+  const pages = (missing: boolean, stop: string) => {
+    const widths = [{ width: 50, gap: 0 }, { width: 468, gap: 0, missing }];
+    const section = { ...SECTION, columns: { count: 2, gap: 0, widths } };
+    return bodiesOf(lay(wordDocument([paragraph('a' + stop + 'b', { section }), paragraph('c')])));
+  };
+  expect(pages(true, COLUMN_BREAK)).toEqual([['10,10 a'], ['10,10 c']]);
+  expect(pages(false, COLUMN_BREAK)).toEqual([['10,10 a', '60,10 b'], ['10,10 c']]);
+  expect(pages(true, PAGE_BREAK)).toEqual([['10,10 a'], ['10,10 b'], ['10,10 c']]);
+});
+
 test('headers for the first page, for even ones, and from the section before', () => {
   const headers = { a: richText('first'), b: richText('even'), c: richText('all') },
     own = { headers: { first: 'a', even: 'b', default: 'c' }, marginTop: 20 };
@@ -59,6 +70,35 @@ test('page numbers go on through sections, or start again, in the format of the 
   const document = wordDocument([paragraph('a', { section: { ...SECTION, pageNumbers: { format: 'lowerRoman' } } }),
     paragraph('b', { section: SECTION }), paragraph('c')], { section: { pageNumbers: { start: 7 } } });
   expect(lay(document).pages.map(({ number }) => number.text)).toEqual(['i', '2', '7']);
+});
+
+test('the first section can begin on an even page without a leading blank', () => { // tdf135216_evenOddFooter.docx
+  const headers = { left: richText('even'), right: richText('odd') };
+  const first = (start: 'evenPage' | 'oddPage', number?: number) => {
+    const section = { start, headers: { even: 'left', default: 'right' }, ...(number !== undefined && { pageNumbers: { start: number } }) };
+    return lay(wordDocument('a', { headers, section, settings: { evenAndOddHeaders: true } }));
+  };
+  const layout = first('evenPage');
+  expect(layout.pages.map((p) => [p.number.value, linesOf(p.header!.content)[0]!.split(' ')[1]])).toEqual([[2, 'even']]);
+  expect([first('evenPage', 0), first('evenPage', 3), first('oddPage', 2), first('oddPage', 3)].map((x) => x.pages[0]!.number.value)).toEqual([0, 4, 3, 3]);
+});
+
+test('at a restart the display number and the side of the paper are decided separately', () => { // Word 2021
+  const numbers = (start: SectionProps['start'], restart: number, settings = {}, first = 1) => {
+    const before = { ...SECTION, pageNumbers: { start: first } };
+    const doc = wordDocument([paragraph('a', { section: before }), paragraph('b')], {
+      section: { start, pageNumbers: { start: restart } }, settings,
+    });
+    return lay(doc).pages.map(({ number, blank }) => blank ? null : number.value);
+  };
+  const mirrored = { mirrorMargins: true }, separate = { evenAndOddHeaders: true };
+  expect(numbers('oddPage', 2)).toEqual([1, 3]);
+  expect(numbers('oddPage', 2, mirrored)).toEqual([1, null, 3]);
+  expect(numbers('oddPage', 7, separate, 2)).toEqual([2, 7]);
+  expect(numbers('evenPage', 7, separate, 2)).toEqual([2, null, 8]);
+  expect(numbers('nextPage', 1, separate)).toEqual([1, null, 1]);
+  expect(numbers('nextPage', 0, mirrored)).toEqual([1, 0]);
+  expect(numbers('nextPage', 1)).toEqual([1, 1]);
 });
 
 test('text at the middle, the bottom or spread over the height of the page', () => {

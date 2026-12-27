@@ -19,21 +19,21 @@ Word documents, spreadsheets and presentations are read, laid out, drawn, edited
 
 | | documents | score | by format |
 | --- | --- | --- | --- |
-| Word | 200 | 94.9 | docx 97, doc 95, rtf 93. All have the right number of pages |
-| Sheets | 241 | 90.9 | xlsx 93, xlsb 92, xls 89. All have the right number of pages |
-| Slides | 116 | 96.6 | pptx 97, ppt 96. All have the right number of pages |
+| Word | 200 | 95.3 | docx 97, doc 95, rtf 93. All have the right number of pages |
+| Sheets | 241 | 91.9 | xlsx 93, xlsb 92, xls 91. All have the right number of pages |
+| Slides | 116 | 96.7 | pptx 97, ppt 96. All have the right number of pages |
 
-All 557 scored documents had the expected page count and dimensions. The comparison flagged
-2 Word documents, 16 spreadsheets and one presentation. In `PPTX_Group.pptx`, PowerPoint drew
+All 557 scored documents had the expected page count and dimensions. The visual comparison classified
+255 as the same and 288 as near. It flagged 13 spreadsheets and one presentation. In `PPTX_Group.pptx`, PowerPoint drew
 two rotated labels as outlines in its PDF, which kept the text comparison from finding them.
 In `Presentation%20Schedu#A7C79.xls`, the Office PDF uses 0.96 pt letters. The usual extractor
 missed many of them. An independent extraction with `pdftotext -raw` matched all 18,364 non-space
 characters in the TenOffice scene. The score still includes that discrepancy.
 
 The Office comparison now uses the Windows font inventory with lab substitutes. The fourth page
-of `forcepoint-3.rtf` now has the right dimensions. `tdf91687.doc` scored 59.6, down from 62.7.
-Its outlined watermark still differs from Word's. The full comparison preceded the last formula
-changes. `forcepoint-105.rtf` and `string_bom.xlsb` were measured again after their display fixes.
+of `forcepoint-3.rtf` now has the right dimensions. The full run scored `tdf91687.doc` at 80.6 and
+`forcepoint-105.rtf` at 78.8. Word's outlined watermark and some RTF footer text still differ.
+This comparison preceded the final changes to AutoFit and rotated shape bounds.
 Eight additional spreadsheets vary with time or random numbers and are excluded.
 The last 102 spreadsheets scored 86.6 before anyone examined them. Current scores include cases used to guide fixes.
 
@@ -119,19 +119,19 @@ Further checks on 2026-12-26
 - Two editors reconnected after network loss and server restarts in Chromium, Firefox and WebKit. All three recovered the
   Word document, spreadsheet and presentation in `test/together.browser.ts`.
 
-On 2026-12-27 all 8,720 tests in 676 files passed on server2 with two workers and a 6 GB job limit.
+On 2026-12-27 all 8,784 tests in 677 files passed on server2 with two workers and a 6 GB job limit.
 Type checking and building declarations also passed.
 
-The [historical compatibility suite](interop.md) includes 8,893 paths and tests 19 specific error responses.
-The 8,874 readable inputs completed 14,142 save-and-reopen cycles.
-Its 469 specific cases passed 1,185 checks across import, saving and conversion. All 76 historical documents with
-Office 2021 PDF measurements matched the page count and size. The 17 runner tests and six validator tests passed separately.
-The full run applied 15,255 independent checks to 5,309 Word, 2,493 Excel and 1,072 PowerPoint packages. The report
-lists 44 findings that also occurred in 23 source packages and one empty stock chart verified against Excel 2021.
+The [historical compatibility suite](interop.md) includes 8,970 paths and tests 19 specific error responses.
+The 8,951 readable inputs completed 14,283 save-and-reopen cycles.
+Its 568 specific cases passed 1,435 checks across import, saving and conversion. All 76 historical documents with
+Office 2021 PDF measurements matched the page count and size. The 27 runner tests and nine validator tests passed separately.
+The full run applied 15,384 independent checks to 5,359 Word, 2,518 Excel and 1,074 PowerPoint packages. The report
+lists three findings that also occurred in the original packages and one empty stock chart verified against Excel 2021.
 There were no other findings.
 
-On the Calc-only diagnostic, 292 of 520 workbooks returned a successful B3 aggregate at every stage.
-The remaining 228 include differences in Excel and Calc behavior, unsupported formulas and calculation errors.
+On the Calc-only diagnostic, 296 of 520 workbooks returned a successful B3 aggregate at every stage.
+The remaining 224 include differences in Excel and Calc behavior, unsupported formulas and calculation errors.
 For example, Excel rejected multi-cell arguments to BIN2DEC in an array formula where Calc returned numbers.
 The release suite checks that result against generated Excel 2021 examples.
 

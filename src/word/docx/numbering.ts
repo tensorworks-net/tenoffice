@@ -44,7 +44,8 @@ const LEVEL: Codecs<ListLevel> = {
 };
 
 const DEFINITION: Codecs<ListDefinition> = {
-  'w:nsid': text('code'),
+  // Four bytes, including leading zeroes (tdf#57589).
+  'w:nsid': value('code', String, (code) => /^[0-9a-f]{1,8}$/i.test(code) ? code.padStart(8, '0') : undefined),
   'w:multiLevelType': word('type', words({ singleLevel: 'single', multilevel: 'multi', hybridMultilevel: 'hybrid' })),
   'w:tmpl': ignored as Codec<ListDefinition>,
   'w:name': text('name'),

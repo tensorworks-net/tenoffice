@@ -2,6 +2,7 @@
 // included, and as far as text goes on over empty cells. And which pages have something on them, for LibreOffice leaves out the
 // others: one cell at the very end of a sheet makes millions, and so a page is painted to find out only if there is no other way.
 // A fill alone makes a sheet longer, but no page worth printing.
+import { lyingBox } from '../../../core/drawing/geometry/reach.ts';
 import type { Frame } from '../../../core/drawing/model.ts';
 import { outlineOf, reachOf } from '../../../core/drawing/paint/reach.ts';
 import { maxOf, minOf } from '../../../core/lists.ts';
@@ -29,6 +30,7 @@ const GOES_ON: ReadonlySet<Look['horizontal']> = new Set(['general', 'left', 'ce
 const ON_EMPTY: ReadonlySet<ConditionalRule['type']> = new Set(['formula', 'cell', 'text', 'blanks', 'noErrors']); // rules that may hold there
 const LONG = 1000;                         // characters
 const BLOCK = 16;                          // rows Excel considers together for the width of a formatted row
+type Block = [left: number, right: number, rows: number]; // stored columns and a bit for each row with cells
 const LEANING = 16;                        // columns that slanted text may reach over
 const isPrinted = ({ item: { printed } }: { readonly item: SheetDrawing }): boolean => printed !== false;
 const NEARLY = 0.01;                       // points
@@ -133,7 +135,8 @@ export class SheetContents implements ShownPages, Ends {
     const { grid } = this.#sheet, { rows, columns } = this.#geometry, cells = cellsOf(this.#workbook, this.#environment), { isMerged } = this.#view;
     const empty = printsEmptyPages(this.#workbook, this.#environment) ? undefined : new EmptyCells((column) => this.#lookSeen(grid.column(column)?.format)), last = grid.used?.right ?? 0;
     const styled = empty ? [] : grid.rowInfos.filter(({ info }) => !info.hidden && info.format && this.#shows(info.format));
-    const blocks = styled.length ? new Map<number, [number, number]>() : undefined;
+    const styledColumns = empty ? [] : grid.columnInfos.filter(({ at, info }) => at <= last && !info.hidden && info.format && this.#shows(info.format));
+    const blocks = styled.length || styledColumns.length ? new Map<number, Block>() : undefined;
     const widths = Float64Array.from({ length: last + 1 }, (_, column) => columns.size(column));
     // A text waits for the cell after it. Between two that are not empty it goes nowhere, which is so for most of them.
     let text: string | RichText = '', textRow = -1, textColumn = -1, isHeld = false, fullRow = -1, fullColumn = -1, line = -1, height = 0;
@@ -143,11 +146,12 @@ export class SheetContents implements ShownPages, Ends {
     };
     grid.scan((row, column, given, format, formula) => {
       if (blocks) {
-        const block = Math.floor(row / BLOCK), span = blocks.get(block);
-        if (!span) blocks.set(block, [column, column]);
+        const block = Math.floor(row / BLOCK), span = blocks.get(block), bit = 1 << (row % BLOCK);
+        if (!span) blocks.set(block, [column, column, bit]);
         else {
           if (column < span[0]) span[0] = column;
           if (column > span[1]) span[1] = column;
+          span[2] |= bit;
         }
       }
       const isFull = formula === undefined && given !== undefined && given !== '', width = widths[column]!;
@@ -169,6 +173,7 @@ export class SheetContents implements ShownPages, Ends {
     });
     place(false);
     if (blocks) this.#addRows(styled, blocks);
+    if (blocks && styledColumns.length) this.#addColumns(styledColumns, blocks, last);
     for (const [row, column] of empty?.ends() ?? []) {
       this.#bottom = Math.max(this.#bottom, row);
       this.#right = Math.max(this.#right, column);
@@ -177,7 +182,7 @@ export class SheetContents implements ShownPages, Ends {
 
   // A row fill or border reaches the last stored column in its block, except where cells have their own formats.
   // Only in columns within the block's span does it also extend the sheet downwards.
-  #addRows(styled: Sheet['grid']['rowInfos'], blocks: ReadonlyMap<number, [number, number]>): void {
+  #addRows(styled: Sheet['grid']['rowInfos'], blocks: ReadonlyMap<number, Block>): void {
     const { grid } = this.#sheet, { rows, columns } = this.#geometry;
     let part: CellRange | undefined;
     for (const { at, count } of styled) for (let row = at; row < at + count; row++) {
@@ -199,6 +204,31 @@ export class SheetContents implements ShownPages, Ends {
       }
     }
     if (part) this.#add(this.#perhaps, part);
+  }
+
+  // In a block spanning a filled or bordered column, Excel prints down to the
+  // last stored row that inherits the column's format. Crossing from row 16 to
+  // 17 can therefore make a sheet shorter. Skip whole gaps between columns.
+  #addColumns(styled: Sheet['grid']['columnInfos'], blocks: ReadonlyMap<number, Block>, last: number): void {
+    const { grid } = this.#sheet, { rows } = this.#geometry;
+    const previous = new Int16Array(last + 1);
+    for (const { at, count } of styled) previous.fill(1, at, at + count);
+    for (let c = 0, before = -1; c <= last; c++) {
+      if (previous[c]) before = c;
+      previous[c] = before;
+    }
+    for (const [block, [left, right, stored]] of blocks) {
+      const top = block * BLOCK;
+      for (let row = top + BLOCK - 1; row >= top && row > this.#bottom; row--) {
+        const info = grid.row(row);
+        if ((!info && !(stored & (1 << (row - top)))) || info?.format || !rows.size(row)) continue;
+        let column = previous[right]!;
+        while (column >= left && grid.cell(row, column)) column = previous[column - 1] ?? -1;
+        if (column < left) continue;
+        this.#add(this.#perhaps, { top: row, bottom: row, left: column, right: column });
+        break;
+      }
+    }
   }
 
   // The text of a cell where it goes over others.
@@ -321,7 +351,10 @@ export class SheetContents implements ShownPages, Ends {
   #cellsUnder({ drawing }: SheetDrawing, frame: Frame): CellRange {
     if (this.#environment.paper?.printer === undefined) return this.#cellsIn(frame);
     const { theme } = this.#workbook, { right, bottom } = reachOf({ ...drawing, frame }, theme) ?? { right: outlineOf(drawing, theme), bottom: outlineOf(drawing, theme) };
-    return this.#cellsIn({ ...frame, width: Math.max(0, frame.width + right), height: Math.max(0, frame.height + bottom) }, NEARLY);
+    // reachOf measures effects from the box after a quarter turn. Starting from
+    // the original frame instead cuts off the tip of a sideways arrow (tdf#135828).
+    const box = lyingBox(frame);
+    return this.#cellsIn({ x: frame.x + box.x, y: frame.y + box.y, width: box.width + right, height: box.height + bottom }, NEARLY);
   }
   #cellsIn({ x, y, width, height }: Rect, more = -NEARLY): CellRange {
     const { rows } = this.#geometry, ends = [columnAt(this.#geometry, x + NEARLY), columnAt(this.#geometry, x + width + more)];
