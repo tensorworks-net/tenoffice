@@ -30,7 +30,7 @@ async function show(called: string, file: AnyDocument): Promise<void> {
 
 async function save(): Promise<void> {
   if (!ui) return;
-  const { document: file } = ui, link = document.createElement('a');
+  const file: AnyDocument = await ui.toSave(), link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([await write(file)]));
   link.download = `${name.replace(/\.[^.]*$/, '')}.${SAVED[file.kind]}`;
   link.click();

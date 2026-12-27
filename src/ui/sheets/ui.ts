@@ -385,6 +385,16 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
     void import('./menu.ts').then(({ menuAt }) => { this.shell.openMenu(event, menuAt(this, hit) as Entries<SheetsUi>); });
   }
 
+  // What is still being typed in a cell goes into it. False if it cannot be entered, which is said there.
+  finish(): boolean { return this.isReadOnly || this.input.finish(); }
+  // As it is to be saved: with the results of its formulas, which whoever reads the file without calculating needs.
+  async toSave(): Promise<Workbook> {
+    this.finish();
+    const { withResults } = await import('../../sheets/formula/results.ts');
+    while (!this.calculation.done) await this.calculation.finish(); // it may be changed meanwhile
+    return withResults(this.calculation.workbook, this.calculation);
+  }
+
   stop(): void {
     this.#ending.abort();
     clearTimeout(this.#summing);

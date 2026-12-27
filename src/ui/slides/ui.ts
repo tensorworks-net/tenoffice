@@ -368,6 +368,10 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
 
   #show: { stop(): void } | undefined;
 
+  // As it is to be saved. Nothing has to be entered or worked out before that, as in a workbook.
+  finish(): boolean { return true; }
+  toSave(): Promise<Presentation> { return Promise.resolve(this.document); }
+
   stop(): void {
     this.#show?.stop();
     this.#ending.abort();

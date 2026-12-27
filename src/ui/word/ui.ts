@@ -281,6 +281,10 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
     void import('./menu.ts').then(({ menuAt }) => { this.shell.openMenu(event, menuAt(this) as Entries<WordUi>); });
   }
 
+  // As it is to be saved. Nothing has to be entered or worked out before that, as in a workbook.
+  finish(): boolean { return true; }
+  toSave(): Promise<WordDocument> { return Promise.resolve(this.document); }
+
   stop(): void {
     this.#ending.abort();
     this.view.stop();

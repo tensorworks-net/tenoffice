@@ -3,7 +3,7 @@
 // the other.
 //
 //   const kept = keepFor(port, await read(bytes), () => { … });   // in the worker: `kept.document` is as it is on the page, a moment later
-//   await write(kept.document, 'docx');
+//   await write(await kept.toSave(), 'docx');
 //
 //   const { document, follow } = await keptIn(port);              // on the page
 //   follow(ui.editor);
@@ -11,7 +11,9 @@
 // The two may be in different windows: a port goes wherever it is sent.
 import { applyAll, type Op } from '../core/document/op.ts';
 import type { AnyDocument } from '../index.ts';
+import type { Calculation } from '../sheets/formula/calculation.ts';
 import type { Grid, GridLists } from '../sheets/grid.ts';
+import type { Workbook } from '../sheets/model.ts';
 
 type Told = { readonly document: unknown } | { readonly ops: unknown };
 type Asked = { readonly wants: 'document' };
@@ -40,23 +42,44 @@ const forGrids = async (document: { readonly kind?: unknown }): Promise<Unlisted
 
 export interface Kept {
   readonly document: AnyDocument;
+  readonly toSave: () => Promise<AnyDocument>; // with the results of its formulas, which are not in the document while somebody works on it
+}
+
+// The results of a workbook as it is changed. It costs little until somebody asks for them, and after that what depends on a change.
+async function resultsOf(first: AnyDocument): Promise<{ readonly update: (document: AnyDocument, ops?: readonly Op[]) => void; readonly toSave: () => Promise<Workbook> } | undefined> {
+  if (first.kind !== 'sheets') return undefined;
+  const { Calculation } = await import('../sheets/formula/calculation.ts');
+  let calculation: Calculation = new Calculation(first);
+  return {
+    // Without ops it is another document, whose results may be of before it was changed.
+    update(document, ops) { if (ops) calculation.update(document as Workbook, ops); else calculation = new Calculation(document as Workbook, { all: true }); },
+    async toSave() {
+      const { withResults } = await import('../sheets/formula/results.ts');
+      for (let of: Calculation | undefined; of !== calculation || !of.done;) await (of = calculation).finish(); // it may be changed meanwhile
+      return withResults(calculation.workbook, calculation);
+    },
+  };
 }
 
 // `changed` is called whenever the document is another one than before.
 export async function keepFor(port: MessagePort, document: AnyDocument, changed?: () => void): Promise<Kept> {
-  const gridFrom = await forGrids(document), kept: { document: AnyDocument } = { document };
+  const [gridFrom, results] = await Promise.all([forGrids(document), resultsOf(document)]);
+  const kept = { document, toSave: async (): Promise<AnyDocument> => (await results?.toSave()) ?? kept.document };
   let isLost = false;                      // it is not as on the page, which is to send all of it
   port.addEventListener('message', ({ data }: MessageEvent<Told>) => {
     if ('document' in data) {
       kept.document = fromPlain(data.document, gridFrom) as AnyDocument;
+      results?.update(kept.document);
       isLost = false;
     } else {
       if (isLost) return;
-      try { kept.document = applyAll(kept.document, fromPlain(data.ops, gridFrom) as readonly Op[]); } catch {
+      const ops = fromPlain(data.ops, gridFrom) as readonly Op[];
+      try { kept.document = applyAll(kept.document, ops); } catch {
         isLost = true;
         port.postMessage({ wants: 'document' } satisfies Asked);
         return;
       }
+      results?.update(kept.document, ops);
     }
     changed?.();
   });

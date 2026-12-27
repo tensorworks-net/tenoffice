@@ -165,6 +165,7 @@ const ui = await openWord(element, await read(bytes), {
   onChange: () => save(),
 });
 ui.document;                               // as it is now
+await write(await ui.toSave());            // and with the results of a workbook's formulas
 ui.stop();
 ```
 

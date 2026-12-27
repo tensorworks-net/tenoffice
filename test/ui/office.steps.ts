@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { read, type AnyDocument } from '../../src/index.ts';
+import { read, type AnyDocument, type Workbook } from '../../src/index.ts';
 import type { Trying } from '../ui.browser.ts';
 
 // The example as somebody uses it: something new of each kind, saved, and opened again.
@@ -22,7 +22,7 @@ export default async ({ page, check }: Trying): Promise<void> => {
   await page.locator('.to-top button').first().waitFor();
   for (const entry of ['2', '3', '=A1*A2']) { await keyboard.type(entry); await keyboard.press('Enter'); }
   const { document: workbook } = await saved();
-  await check('is saved with its formula', true, String(JSON.stringify(workbook).includes('A1*A2')));
+  await check('is saved with its formula and the result', { formula: 'A1*A2', value: 6 }, JSON.stringify((workbook as Workbook).sheets[0]!.grid.cell(2, 0)));
 
   await button('New slideshow').click();
   await check('a slideshow instead', 'Slideshow.pptx', name);
