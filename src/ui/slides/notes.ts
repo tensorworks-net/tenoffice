@@ -19,7 +19,7 @@ export class Notes {
   constructor(ui: SlidesUi) {
     this.#ui = ui;
     this.#isWanted = ui.options.notes;
-    this.field = h('textarea', { class: 'to-notes', rows: 1, placeholder: 'Notes', 'aria-label': 'Notes for the speaker', readonly: ui.isReadOnly });
+    this.field = h('textarea', { class: 'to-notes', rows: 1, placeholder: 'Notes', 'aria-label': 'Notes for the speaker' });
     this.field.addEventListener('input', () => { this.#typed(); });
     this.field.addEventListener('keydown', (event) => {
       const isUndo = (event.ctrlKey || event.metaKey) && !event.altKey && /^[zy]$/i.test(event.key);
@@ -47,6 +47,7 @@ export class Notes {
   show(): void {
     const { slide } = this.#ui, text = slide && notesOf(slide), { field } = this;
     field.hidden = !this.isShown || !slide;
+    field.readOnly = this.#ui.isReadOnly;
     if (text === this.#of) return;
     this.#of = text;
     const now = text ? written(text) : '';

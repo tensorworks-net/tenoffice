@@ -77,7 +77,7 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
   notes: Notes | undefined;
   readonly painting = new Set<() => void>(); // what is done after the slide is painted, by whatever shows something of it elsewhere
   readonly #ending = new AbortController();
-  readonly #start = h('button', { class: 'to-start', type: 'button' }, 'Add a slide');
+  readonly #start = h('button', { class: 'to-start to-writes', type: 'button' }, 'Add a slide');
   #id: string | undefined;                 // of the slide, for others may put one in before it
 
   constructor(document: Presentation, options: SlidesOptions, make: (ui: SlidesUi) => { readonly shell: Shell<SlidesUi>; readonly view: SlidesView }) {
@@ -89,7 +89,8 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
     ({ shell: this.shell, view: this.view } = make(this));
     const { view, shell, editor } = this, { signal } = this.#ending, common = {
       editor, environment: () => view.environment,
-      through: (document: Presentation, _: PresentationSelection, edit: Edit<PresentationSelection>): Edit<PresentationSelection> => (this.isReadOnly ? { ops: [], selection: edit.selection } : this.standing ? standingLooks(document, edit) : edit),
+      through: (document: Presentation, selection: PresentationSelection, edit: Edit<PresentationSelection>): Edit<PresentationSelection> => (this.isReadOnly ? { ops: [], selection } : this.standing ? standingLooks(document, edit) : edit),
+      isReadOnly: () => this.isReadOnly,
       menu: (at: MouseEvent) => { this.openMenu(at); },
       changed: () => { this.changed(); },
     };
@@ -100,7 +101,7 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
     for (const stop of [this.input.listen(view.bench), this.overview.listen(view.list.all)]) signal.addEventListener('abort', stop);
     const { bench, scroller, list } = view;
     for (const element of [bench, list.all]) element.addEventListener('contextmenu', (event) => { event.preventDefault(); if (event.button === 2 || event.ctrlKey) this.#aim(event, element === bench); this.openMenu(event); }, { signal });
-    bench.addEventListener('mousemove', (event) => { if (!event.buttons) setStyle(bench, { cursor: this.painter ? 'copy' : this.#linkAt(event) ? 'pointer' : this.input.cursor(view.pointAt(event)) }); }, { signal, passive: true });
+    bench.addEventListener('mousemove', (event) => { if (!event.buttons) setStyle(bench, { cursor: this.painter ? 'copy' : this.#linkAt(event) ? 'pointer' : this.#cursorAt(event) }); }, { signal, passive: true });
     bench.addEventListener('pointerup', () => { if (this.painter) requestAnimationFrame(() => { this.painter?.paint(this); }); }, { signal });
     scroller.addEventListener('mousedown', (event) => { if (event.target === scroller) { event.preventDefault(); this.focus(); } }, { signal }); // its bars do not take the keyboard
     // With Ctrl a link is followed, and nothing is chosen by that click.
@@ -126,7 +127,19 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
   get document(): Presentation { return this.editor.document; }
   get root(): Presentation { return this.document; }
   get selection(): PresentationSelection { return this.editor.selection ?? { drawings: [] }; }
-  get isReadOnly(): boolean { return this.options.readOnly ?? false; }
+  get isReadOnly(): boolean { return this.shell.isReadOnly; }
+  set isReadOnly(isReadOnly: boolean) {
+    if (isReadOnly === this.isReadOnly) return;
+    if (isReadOnly) {
+      this.painter = undefined;
+      void this.tool(undefined);
+      void this.mode(undefined);
+    }
+    this.shell.isReadOnly = isReadOnly;
+    this.view.prompts = !isReadOnly;
+    this.changed();
+    this.view.now();
+  }
   get slide(): Slide | undefined { return this.standing ? undefined : this.document.slides[this.index]; }
   get sheetPath(): Path | undefined { return this.standing ? [this.standing.list, this.standing.id] : this.document.slides[this.index] && ['slides', this.index]; }
   get list(): Path { return [...this.sheetPath ?? ['slides', this.index], 'shapes']; }
@@ -270,7 +283,7 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
     const { view, overview } = this, { goal } = overview, isNone = this.sheetPath === undefined;
     view.update(this.document, this.sheetPath, { current: this.index, chosen: overview.chosen, goal });
     if ('slides' in this.selection) overview.place(...view.list.placeOf(this.index));
-    if (isNone !== this.#start.isConnected) { if (isNone && !this.isReadOnly) view.scroller.append(this.#start); else this.#start.remove(); }
+    if (isNone !== this.#start.isConnected) { if (isNone) view.scroller.append(this.#start); else this.#start.remove(); }
     this.shell.done();
   }
 
@@ -288,7 +301,12 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
     this.#id = slides[this.index]?.id;
   }
 
-  get shown(): Presentation { return this.input.shown.document; }
+  #cursorAt(event: MouseEvent): string | undefined {
+    const cursor = this.input.cursor(this.view.pointAt(event));
+    return this.isReadOnly && cursor !== 'text' ? undefined : cursor;
+  }
+
+  get shown(): Presentation { return this.isReadOnly ? this.document : this.input.shown.document; } // while something is dragged as it would be then
   get caret(): SlideCaret | undefined { return this.isReadOnly || 'slides' in this.selection ? undefined : this.input.caret; }
   marks(): Scene {
     const found = this.found.length ? foundOn(this) : [], own = 'slides' in this.selection || (this.isReadOnly && !this.isWriting) ? [] : this.input.marks();

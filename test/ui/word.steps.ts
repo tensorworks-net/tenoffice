@@ -2,6 +2,7 @@ import type { Trying } from '../ui.browser.ts';
 import { asFiles } from './file.ts';
 import { arrows } from './menus.ts';
 import { opens } from './opening.ts';
+import { turns } from './turning.ts';
 
 export default async (trying: Trying): Promise<void> => {
   const { page, ask, check, act, press, settle } = trying;
@@ -131,4 +132,18 @@ export default async (trying: Trying): Promise<void> => {
   await dialog.getByRole('button', { name: 'Add toolbar' }).click();
   await press('Escape');
   await check('a toolbar was added and is kept', true, 'app.kept?.some(({ own }) => own) ?? false');
+
+  // ---- only to be read ----
+  await ask('app.open(undefined, { readOnly: true })');
+  await ask('ui.focus()');
+  await keyboard.type('No');
+  await press('Delete');
+  await check('nothing is written in what is only to be read', 'The Workshop in 2026', 'app.text(0)');
+  await turns(trying, 'word');
+  await keyboard.type('Yes ');
+  await check('and then it is', 'Yes The Workshop in 2026', 'app.text(0)');
+  await ask('void (ui.isReadOnly = true)');
+  await keyboard.type('No');
+  await press('Control+z');
+  await check('and stays as it is once it is only to be read again', 'Yes The Workshop in 2026', 'app.text(0)');
 };

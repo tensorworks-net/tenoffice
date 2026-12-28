@@ -132,6 +132,9 @@ export class SheetInput extends EditorInput<Workbook, WorkbookSelection> impleme
     return !this.#state.editing;
   }
 
+  // Leaves what is being written as it was before, as Escape does.
+  cancel(): void { if (this.#state.editing) this.run(onCells((_, selection) => this.#writing.write(undefined, selection))); }
+
   // Another sheet, by its position: to work there, or to pick references for the formula that is being written.
   show(index: number): void { this.run((document, selection) => this.#writing.show(document, areCells(selection) ? selection : select(this.sheet, 'A1'), index)); }
 

@@ -20,11 +20,13 @@ export interface WindowPaintOptions extends Pick<PaintOptions, 'pixel' | 'gridLi
   readonly selection?: readonly CellRange[];
   readonly active?: { readonly row: number; readonly column: number };
   readonly color?: readonly [red: number, green: number, blue: number]; // of what is selected
+  readonly hasHandle?: boolean;            // false: what is selected cannot be filled into the cells beside it
+  readonly found?: readonly CellRange[];   // what somebody is looking for
   readonly headings?: Partial<HeadingColors>;
   readonly over?: Scene;                   // on top of the drawings, in points of the sheet: `marks` of sheets/input
 }
 
-const GREEN = [16, 124, 65] as const, LINE = solid([177, 177, 177, 1]), WHITE = solid([255, 255, 255, 1]);
+const GREEN = [16, 124, 65] as const, FOUND = solid([245, 197, 66, 0.42]), LINE = solid([177, 177, 177, 1]), WHITE = solid([255, 255, 255, 1]);
 
 export function paintWindow(workbook: Workbook, index: number, window: SheetWindow, environment: SheetEnvironment, options: WindowPaintOptions = {}): Page {
   const { cells, headings, outline } = window, width = outline.width + headings.width + cells.width, height = cells.y + cells.height;
@@ -50,7 +52,7 @@ const placed = (clip: Rect, transform: Matrix, items: Scene): Item => ({ type: '
 const tileOptions = ({ zoom }: SheetWindow, { pixel = PIXEL / zoom, gridLines, marks, editing }: WindowPaintOptions): PaintOptions => ({ pixel, gridLines, marks, editing });
 
 function paintPane(workbook: Workbook, index: number, window: SheetWindow, pane: Pane, environment: SheetEnvironment, options: WindowPaintOptions): Item {
-  const { tiles = new SheetTiles(), selection = [], active, color = GREEN, over = [] } = options, { geometry, zoom } = window, { rect, scroll, cells } = pane;
+  const { tiles = new SheetTiles(), selection = [], active, color = GREEN, over = [], found = [], hasHandle = true } = options, { geometry, zoom } = window, { rect, scroll, cells } = pane;
   const sheet = workbook.sheets[index]!, seen: Rect = { ...scroll, width: rect.width / zoom, height: rect.height / zoom };
   const painted = tiles.tiles(workbook, index, cells, geometry, environment, tileOptions(window, options));
   return placed(rect, [zoom, 0, 0, zoom, rect.x - scroll.x * zoom, rect.y - scroll.y * zoom], [
@@ -58,13 +60,20 @@ function paintPane(workbook: Workbook, index: number, window: SheetWindow, pane:
     ...painted.map(({ item }) => item),
     ...(active ? paintActive(workbook, index, active, geometry, environment) : []),
     // The frame is as wide at every zoom, so it is painted in the measures of the window.
-    { type: 'group', transform: [1 / zoom, 0, 0, 1 / zoom, scroll.x - rect.x / zoom, scroll.y - rect.y / zoom], items: paintSelection(sheet, window, pane, selection, active, color) },
+    { type: 'group', transform: [1 / zoom, 0, 0, 1 / zoom, scroll.x - rect.x / zoom, scroll.y - rect.y / zoom], items: [...paintFound(window, pane, found), ...paintSelection(sheet, window, pane, selection, active, color, hasHandle)] },
     ...paintDrawings(workbook, index, drawingsIn(sheet, geometry, seen), geometry, environment), ...over,
     ...paintNotes(workbook, sheet, seen, geometry, environment),
   ]);
 }
 
-function paintSelection(sheet: Sheet, window: SheetWindow, { name }: Pane, selection: readonly CellRange[], active: WindowPaintOptions['active'], color: readonly [number, number, number]): Scene {
+function paintFound(window: SheetWindow, { name, cells }: Pane, found: readonly CellRange[]): Scene {
+  const seen = found.filter(({ top, bottom, left, right }) => top <= cells.bottom && bottom >= cells.top && left <= cells.right && right >= cells.left);
+  return seen.flatMap((range) => visibleParts(window, range).filter(({ pane }) => pane === name).map(({ rect }): Item => ({ type: 'path', path: rectPath(rect), fill: FOUND })));
+}
+
+function paintSelection(
+  sheet: Sheet, window: SheetWindow, { name }: Pane, selection: readonly CellRange[], active: WindowPaintOptions['active'], color: readonly [number, number, number], canFill: boolean,
+): Scene {
   const { rtl } = window.geometry, shade = solid([...color, 0.12]), ink = solid([...color, 1]), isSingle = selection.length === 1;
   const partOf = (range: CellRange) => visibleParts(window, range).find(({ pane }) => pane === name);
   const current = active && partOf(mergeAt(sheet, active.row, active.column) ?? { top: active.row, bottom: active.row, left: active.column, right: active.column });
@@ -76,7 +85,7 @@ function paintSelection(sheet: Sheet, window: SheetWindow, { name }: Pane, selec
     if (edges.right) lines.push(['M', right, rect.y], ['L', right, bottom]);
     if (edges.bottom) lines.push(['M', right, bottom], ['L', rect.x, bottom]);
     if (edges.left) lines.push(['M', rect.x, bottom], ['L', rect.x, rect.y]);
-    const isActive = active && holds(range, active.row, active.column), hasHandle = isSingle && edges.bottom && (rtl ? edges.left : edges.right);
+    const isActive = active && holds(range, active.row, active.column), hasHandle = canFill && isSingle && edges.bottom && (rtl ? edges.left : edges.right);
     return [
       // The active cell is left out, and is white in a shaded range.
       { type: 'path', path: [...rectPath(rect), ...(isActive && current ? rectPath(current.rect) : [])], fill: shade, rule: 'evenodd' },

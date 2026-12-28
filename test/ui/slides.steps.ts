@@ -2,6 +2,7 @@ import type { Trying } from '../ui.browser.ts';
 import { asFiles } from './file.ts';
 import { arrows } from './menus.ts';
 import { opens } from './opening.ts';
+import { turns } from './turning.ts';
 
 export default async (trying: Trying): Promise<void> => {
   const { page, ask, check, act, press, settle } = trying;
@@ -248,4 +249,14 @@ export default async (trying: Trying): Promise<void> => {
   await slides.nth(2).click();
   await press('Delete');
   await check('nothing is deleted when it is only to be read', [6, 2], '[ui.document.slides.length, ui.index]');
+  await turns(trying, 'slides');
+  await slides.nth(2).click();
+  await press('Delete');
+  await check('and then it is', 5, 'ui.document.slides.length');
+  await ask('void (ui.isReadOnly = true)');
+  await press('Control+z');
+  await check('and does not come back while it is only to be read', 5, 'ui.document.slides.length');
+  await ask('void (ui.isReadOnly = false)');
+  await press('Control+z');
+  await check('but after that', 6, 'ui.document.slides.length');
 };

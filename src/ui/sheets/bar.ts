@@ -23,11 +23,11 @@ export class CellBar {
 
   constructor(ui: SheetsUi, signal: AbortSignal) {
     this.#ui = ui;
-    const list = h('button', { class: 'to-b', type: 'button', 'aria-label': 'Go to a name', tabindex: '-1' }, icon(down, 12)), function_ = h('button', { class: 'to-b', type: 'button', 'aria-label': 'Functions', tabindex: '-1' }, icon(functions, 16));
+    const list = h('button', { class: 'to-b', type: 'button', 'aria-label': 'Go to a name', tabindex: '-1' }, icon(down, 12)), function_ = h('button', { class: 'to-b to-writes', type: 'button', 'aria-label': 'Functions', tabindex: '-1' }, icon(functions, 16));
     opens(ui.kit, list, (byKeys) => { this.#list(list, byKeys); });
     ui.kit.tip(function_, () => ({ label: 'Functions' }));
     onPress(function_, () => { ui.shell.act('functions'); });
-    ui.view.bar.replaceChildren(h('div', { class: 'to-name' }, this.#name, list), ...(ui.isReadOnly ? [] : [function_]), this.element);
+    ui.view.bar.replaceChildren(h('div', { class: 'to-name' }, this.#name, list), function_, this.element);
     this.#name.addEventListener('focus', () => { this.#name.select(); }, { signal });
     this.#name.addEventListener('mousedown', (event) => { // the first click takes all of it, and the next goes between its letters
       if (document.activeElement === this.#name) return;

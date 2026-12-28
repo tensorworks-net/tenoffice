@@ -102,6 +102,8 @@ export class SlidesView {
 
   get scale(): number { return this.#zoom * PIXELS_PER_POINT; }
   get isNarrow(): boolean { return this.list.isAcross; }
+  // Whether empty placeholders say what they are for, which only somebody has to know who may fill them.
+  set prompts(prompts: boolean) { this.environment = this.list.environment = { ...this.environment, prompts }; }
   get #size(): { readonly width: number; readonly height: number } {
     const sheet = this.#sheet && sheetAt(this.#document, this.#sheet);
     return sheet ? sizeOfSheet(sheet) : this.#document;

@@ -16,7 +16,8 @@ export function openFind(ui: SheetsUi, replacing = false): void {
   const within: SheetSelection | undefined = isPart(ui) ? ui.cells : undefined, from = (): SheetSelection => within ? { ...within, active: ui.cells.active } : select(ui.index, cellRange(ui.selected.active));
   const look = (): void => {
     isStale = false;
-    found = query.text ? find(ui.document, from(), query, ui.context) : [];
+    ui.found = found = query.text ? find(ui.document, from(), query, ui.context) : [];
+    ui.view.later();
   };
   const step = (direction: -1 | 1): void => {
     const next = query.text ? findNext(ui.document, from(), query, direction, ui.context) : undefined;
@@ -28,7 +29,6 @@ export function openFind(ui: SheetsUi, replacing = false): void {
     return { at: found.findIndex((one) => one.sheet === index && one.row === row && one.column === column) + 1, of: found.length };
   };
   const panel = findPanel({
-    canReplace: !ui.isReadOnly,
     find: (text, { matchCase, wholeWords, regex }) => {
       query = { text, ...(matchCase && { matchCase }), ...(wholeWords && { whole: true }), ...(regex && { regex }), within: within ? 'sheet' : 'workbook', lookIn: 'values' };
       look();
@@ -53,6 +53,8 @@ export function openFind(ui: SheetsUi, replacing = false): void {
     close() {
       open.delete(ui);
       stop();
+      ui.found = [];
+      ui.view.later();
       ui.focus();
     },
   });

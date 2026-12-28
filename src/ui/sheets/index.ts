@@ -44,7 +44,7 @@ export async function openSheets(host: HTMLElement, document: Workbook, options:
   const rest = parts();                    // on its way while the cells are drawn
   rest.catch(() => {});                    // said below
   const [web, painters] = await Promise.all([options.fonts ?? computerFonts(), loadPainters(document)]), index = firstSheet(document);
-  const shell = new Shell<SheetsUi>(host, undefined as never, options, options.readOnly ? undefined : SHEETS_TOOLBARS);
+  const shell = new Shell<SheetsUi>(host, undefined as never, options, SHEETS_TOOLBARS);
   addStyles(shell.root, SHEET_STYLES);
   const view = new SheetsView(document, { web, painters, zoom: options.zoom ?? document.sheets[index]?.view?.zoom ?? 1, index });
   shell.main.prepend(view.element);

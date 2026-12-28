@@ -21,10 +21,10 @@ export class SheetTabs {
 
   constructor(ui: SheetsUi, signal: AbortSignal) {
     this.#ui = ui;
-    const add = h('button', { class: 'to-b to-add', type: 'button', 'aria-label': 'Add a sheet' }, icon(plus));
+    const add = h('button', { class: 'to-b to-add to-writes', type: 'button', 'aria-label': 'Add a sheet' }, icon(plus));
     ui.kit.tip(add, () => ({ label: 'Add a sheet' }));
     onPress(add, () => { this.add(); });
-    ui.view.below.prepend(this.#tabs, ...(ui.isReadOnly ? [] : [add]));
+    ui.view.below.prepend(this.#tabs, add);
     this.#tabs.addEventListener('wheel', (event) => { if (!event.deltaX) this.#tabs.scrollLeft += event.deltaY; }, { signal, passive: true });
     this.#tabs.addEventListener('keydown', (event) => {
       const by = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0, all = [...this.#tabs.children] as HTMLElement[], at = all.indexOf(event.target as HTMLElement);
@@ -63,7 +63,7 @@ export class SheetTabs {
       ui.show(index);
       this.#menu(event, index);
     });
-    if (!ui.isReadOnly) this.#drag(tab, index);
+    this.#drag(tab, index);
     return tab;
   }
 
@@ -126,7 +126,7 @@ export class SheetTabs {
   // The tab goes along with the pointer, past the others, and where it is let go of is where the sheet belongs.
   #drag(tab: HTMLElement, index: number): void {
     tab.addEventListener('pointerdown', (down) => {
-      if (down.button || down.pointerType === 'touch' || this.#naming) return;
+      if (down.button || down.pointerType === 'touch' || this.#naming || this.#ui.isReadOnly) return;
       let start = down.clientX, isMoving = false;
       const ending = new AbortController(), { signal } = ending;
       window.addEventListener('pointermove', (event) => {

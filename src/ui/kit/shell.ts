@@ -40,7 +40,7 @@ export interface OfficeOptions<A> extends ShellOptions<A>, FileOptions {
   readonly fonts?: WebFonts | Promise<WebFonts>; // `webFonts`. Without it those of the computer
   readonly fontNames?: readonly string[];  // to choose from
   readonly author?: string;                // for comments and tracked changes
-  readonly readOnly?: boolean;
+  readonly readOnly?: boolean;             // to begin with: `isReadOnly` of the interface says how it is, and may be set
   readonly onChange?: () => void;          // the document was changed, by whoever
   readonly onLink?: (url: string) => void; // opens what a link leads to. Without it that is a new window, which not every page may open
 }
@@ -53,6 +53,9 @@ export interface ShellParts<A> {
   readonly focus: () => void;
   readonly label: string;
 }
+
+type MakeSide = (refreshed: (show: () => void) => void) => { readonly element: HTMLElement; readonly stop?: () => void };
+interface Side { readonly element: HTMLElement; readonly title: string; readonly make: MakeSide; readonly at: 'left' | 'right'; readonly stop: (() => void) | undefined }
 
 const PATIENCE = 500;                      // milliseconds
 const EDGE = 8, ROW = 38;                  // pixels: `to-top` in styles.ts
@@ -72,15 +75,17 @@ export class Shell<A> implements Desk<A> {
   #rows: Toolbar<A>[] = [];
   #frame = 0;
   #isSeen = false;
-  readonly #sides = new Map<string, { readonly element: HTMLElement; readonly stop?: (() => void) | undefined }>();
+  #isReadOnly = false;
+  readonly #sides = new Map<string, Side>();
 
-  // `standard`: the toolbars there are going to be, if nobody has arranged others. Without it there are none.
-  constructor(host: HTMLElement, on: A, options: ShellOptions<A>, standard: Toolbars | undefined) {
+  // `standard`: the toolbars there are going to be, if nobody has arranged others.
+  constructor(host: HTMLElement, on: A, options: OfficeOptions<A>, standard: Toolbars) {
     this.on = on;
     this.#options = options;
-    this.root = h('div', { class: 'to-office', 'data-idle': true, style: { visibility: 'hidden' } }, standard && this.#top, this.main);
+    this.root = h('div', { class: 'to-office', 'data-idle': true, 'data-read-only': options.readOnly, style: { visibility: 'hidden' } }, this.#top, this.main);
     this.main.append(this.foot);
-    if (standard) this.#reserve(rowsOf(mended(options.toolbars, standard, () => true)));
+    this.#isReadOnly = options.readOnly ?? false;
+    this.#reserve(rowsOf(mended(options.toolbars, standard, () => true)));
     this.kit = new Kit(this.root, () => { this.#parts?.focus(); });
     host.append(this.root);
     addStyles(this.root);
@@ -101,6 +106,21 @@ export class Shell<A> implements Desk<A> {
   #reserve(rows: readonly number[]): void {
     const { length } = rows.filter((row) => row >= 0);
     this.#top.style.minHeight = `${2 * EDGE + length * ROW + (length - 1) * EDGE}px`;
+  }
+
+  // Nothing is changed as long as it is: the toolbars are away, and all else that is `to-writes`.
+  get isReadOnly(): boolean { return this.#isReadOnly; }
+  set isReadOnly(isReadOnly: boolean) {
+    if (isReadOnly === this.#isReadOnly) return;
+    this.#isReadOnly = isReadOnly;
+    this.kit.closeAll();
+    setAttribute(this.root, 'data-read-only', isReadOnly);
+    if (!this.#parts) return;
+    this.#build();
+    for (const [name, { title, make, at }] of [...this.#sides]) { // what they offer is another now
+      this.closeSide(name);
+      this.side(name, title, make, at);
+    }
   }
 
   get controls(): Controls<A> { return this.#controls; }
@@ -125,8 +145,8 @@ export class Shell<A> implements Desk<A> {
   }
 
   #build(): void {
-    const { isThere, label } = this.#parts!, numbers = rowsOf(this.#bars);
-    this.#reserve(numbers);
+    const { isThere, label } = this.#parts!, all = rowsOf(this.#bars), numbers = this.#isReadOnly ? all.filter((number) => number < 0) : all;
+    this.#reserve(all);
     for (const row of this.#rows) row.stop();
     this.#top.replaceChildren();
     this.#rows = numbers.map((number) => {
@@ -168,14 +188,14 @@ export class Shell<A> implements Desk<A> {
   }
 
   // Something beside the document: comments, chapters. With the same name again it is closed.
-  side(name: string, title: string, make: (refreshed: (show: () => void) => void) => { readonly element: HTMLElement; readonly stop?: () => void }, at: 'left' | 'right' = 'right'): void {
+  side(name: string, title: string, make: MakeSide, at: 'left' | 'right' = 'right'): void {
     if (this.closeSide(name)) return;
     for (const [other, { element }] of this.#sides) if ((element.dataset['at'] ?? 'right') === at) this.closeSide(other);
     const element = h('section', { class: 'to-side', 'data-at': at, 'aria-label': title }), leave = h('button', { class: 'to-b', type: 'button', 'aria-label': `Close ${title.toLowerCase()}` }, icon(close));
     onPress(leave, () => { this.closeSide(name); this.kit.focus(); });
     const made = make((show) => { element.addEventListener('to-refresh', show); });
     element.append(h('header', {}, title, leave), made.element);
-    this.#sides.set(name, { element, stop: made.stop });
+    this.#sides.set(name, { element, title, make, at, stop: made.stop });
     this.main.append(element);
     this.done();
   }

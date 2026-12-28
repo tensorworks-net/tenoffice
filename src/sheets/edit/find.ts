@@ -21,6 +21,7 @@ import { withTables } from './table-cells.ts';
 export interface CellQuery {
   readonly text?: string;                  // with * and ?, and ~ before one that is meant itself. Absent: any cell with the format
   readonly regex?: boolean;                // `text` is a regular expression
+  readonly says?: (text: string) => boolean; // instead of `text`, for whoever has a way of their own to look for words
   readonly matchCase?: boolean;
   readonly whole?: boolean;                // all of the cell, not a part
   readonly lookIn?: 'formulas' | 'values' | 'comments'; // what is typed, the default, or what is shown
@@ -40,14 +41,10 @@ export function patternOf({ text, regex, matchCase, whole = false }: CellQuery):
 
 export function find(workbook: Workbook, selection: SheetSelection, query: CellQuery, context: EditContext = {}): FoundCell[] {
   const { index: own, ranges } = selected(workbook, selection), pattern = patternOf(query), found: FoundCell[] = [];
-  const { within = 'sheet', lookIn = 'formulas', format, byColumn } = query;
-  if (!pattern && !format) return found;
+  const { within = 'sheet', lookIn = 'formulas', format, byColumn } = query, says = query.says ?? (pattern && saysIt(pattern));
+  if (!says && !format) return found;
   const isSome = within === 'sheet' && (ranges.length > 1 || !isOneCell(ranges[0]!)), values = valuesOf(workbook, context);
   const { date1904 = false } = workbook.calculation, { locale = 'en-US' } = context;
-  const says = (text: string): boolean => {
-    pattern!.lastIndex = 0;
-    return pattern!.test(text);
-  };
   workbook.sheets.forEach((sheet, index) => {
     if (within === 'sheet' ? index !== own : sheet.state === 'hidden' || sheet.state === 'veryHidden') return;
     const places: FoundCell[] = [], add = (row: number, column: number): void => {
@@ -56,13 +53,13 @@ export function find(workbook: Workbook, selection: SheetSelection, query: CellQ
         (!format || hasFormat(resolveFormat(workbook, formatOf(sheet, row, column)), format))
       ) places.push({ sheet: index, row, column });
     };
-    if (lookIn === 'comments' && pattern) {
+    if (lookIn === 'comments' && says) {
       const cells = new Set((sheet.comments ?? []).filter(({ text }) => says(plainText(text))).map(({ cell }) => cell));
       const inOrder = [...cells].flatMap((cell) => parseCell(cell) ?? []).sort((a, b) => a.row - b.row || a.column - b.column);
       for (const { row, column } of inOrder) add(row, column);
     } else {
       for (const [row, column, cell] of sheet.grid.cells()) {
-        if (!pattern) add(row, column);
+        if (!says) add(row, column);
         else if (cell.value !== undefined || cell.formula !== undefined) {
           const text = lookIn === 'formulas' ? textOfCell(workbook, cell, locale)
             : isRichText(cell.value) ? plainText(cell.value)
@@ -76,6 +73,11 @@ export function find(workbook: Workbook, selection: SheetSelection, query: CellQ
   });
   return found;
 }
+
+const saysIt = (pattern: RegExp) => (text: string): boolean => {
+  pattern.lastIndex = 0;
+  return pattern.test(text);
+};
 
 function hasFormat(format: object, wanted: object): boolean {
   return Object.entries(wanted).every(([key, value]) => {

@@ -29,7 +29,6 @@ export function openFind(ui: WordUi, replacing = false): void {
     return { at: here ? ui.found.findIndex(({ path, from, to }) => from === here.from && to === here.to && path.join() === here.path.join()) + 1 : 0, of: ui.found.length };
   };
   const panel = findPanel({
-    canReplace: !ui.isReadOnly,
     find: (text, options) => { query = { text, ...options }; look(); if (ui.found.length) step(1); return count(); },
     step: (direction) => { step(direction); return count(); },
     replace(text) {

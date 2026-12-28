@@ -16,8 +16,8 @@ import { WORD_PARAGRAPH, WORD_TEXT } from './text.ts';
 const WRAPS: readonly (readonly [Wrapping, string])[] = [['inline', 'In the line'], ['square', 'Text around it'], ['tight', 'Text close around it'], ['topAndBottom', 'Text above and below'], ['behind', 'Behind the text'], ['inFront', 'In front of the text']];
 
 export const WORD_CONTROLS: readonly Control<WordUi>[] = [
-  { id: 'undo', label: 'Undo', icon: undo, group: 'Edit', keys: 'Mod+Z', typed: true, look: ({ editor }) => (editor.canUndo ? {} : { off: true }), run: ({ input }) => { input.undo(); } },
-  { id: 'redo', label: 'Redo', icon: redo, group: 'Edit', keys: 'Mod+Y', typed: true, look: ({ editor }) => (editor.canRedo ? {} : { off: true }), run: ({ input }) => { input.redo(); } },
+  { id: 'undo', label: 'Undo', icon: undo, group: 'Edit', keys: 'Mod+Z', typed: true, look: ({ editor, isReadOnly }) => (editor.canUndo && !isReadOnly ? {} : { off: true }), run: ({ input }) => { input.undo(); } },
+  { id: 'redo', label: 'Redo', icon: redo, group: 'Edit', keys: 'Mod+Y', typed: true, look: ({ editor, isReadOnly }) => (editor.canRedo && !isReadOnly ? {} : { off: true }), run: ({ input }) => { input.redo(); } },
   ...WORD_TEXT, ...WORD_PARAGRAPH, ...WORD_INSERT, ...WORD_TABLE,
   ...DRAWING_CONTROLS as readonly Control<WordUi>[],
   {

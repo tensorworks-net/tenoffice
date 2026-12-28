@@ -77,6 +77,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
       zoom: () => view.scale,
       recording: () => this.#recording,
       through: (now, selection, edit) => this.#through(now, selection, edit),
+      isReadOnly: () => this.isReadOnly,
       refused: () => { shell.kit.say('This part of the document is protected'); },
       menu: (at) => { this.openMenu(at); },
       pinched: (pinching) => { this.#pinch(pinching); },
@@ -103,7 +104,20 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   get selection(): WordSelection { return this.editor.selection!; }
   get at(): TextSelection { return textAt(this.selection); }
   get takesText(): boolean { return !isDrawn(this.selection); }
-  get isReadOnly(): boolean { return this.options.readOnly ?? false; }
+  get isReadOnly(): boolean { return this.shell.isReadOnly; }
+  set isReadOnly(isReadOnly: boolean) {
+    if (isReadOnly === this.isReadOnly) return;
+    if (isReadOnly) {
+      if (this.#look) this.pickLook();
+      if (this.#tool) void this.tool(undefined);
+      if (this.#mode) void this.mode(undefined);
+    }
+    this.shell.isReadOnly = isReadOnly;
+    this.#changed();
+    this.view.now();
+  }
+  // What is seen: while something is dragged as it would be then, which only somebody can do who may change it.
+  get shown(): { readonly document: WordDocument; readonly selection: WordSelection } { return this.isReadOnly ? this : this.input.shown; }
   get canInsert(): boolean { return this.takesText; }
 
   #known: Known | undefined;
@@ -224,7 +238,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   get tracks(): boolean { return this.document.settings.trackChanges ?? false; }
   get #recording(): Revision | undefined { return this.tracks ? revisionBy(this.author) : undefined; }
   #through(document: WordDocument, selection: TextSelection, edit: TextEdit): TextEdit {
-    if (this.isReadOnly) return { ops: [], selection: edit.selection };
+    if (this.isReadOnly) return { ops: [], selection };
     const who = this.#recording;
     return who ? tracked(document, selection, edit, who) : edit;
   }
@@ -232,16 +246,16 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   // ---- the pages ----
 
   #changed(): void {
-    const { document, selection } = this.input.shown;
+    const { document, selection } = this.shown;
     this.view.update(document, this.input.isOwn ? textAt(selection).focus : undefined);
     this.shell.done();
   }
 
-  marks(page: number): ReturnType<Over['marks']> { return this.input.marks(page); }
+  marks(page: number): ReturnType<Over['marks']> { return this.isReadOnly && isDrawn(this.selection) ? [] : this.input.marks(page); }
 
   #rects: { readonly shown: ShownPages; readonly selection: WordSelection; readonly found: unknown; readonly rects: readonly (PlacedRects & { found?: true })[] } | undefined;
   rects(shown: ShownPages): readonly (PlacedRects & { found?: true })[] {
-    const { selection } = this.input.shown, { found } = this;
+    const { selection } = this.shown, { found } = this;
     if (this.#rects?.shown === shown && this.#rects.selection === selection && this.#rects.found === found) return this.#rects.rects;
     const { layout, seen } = shown, others = found.flatMap(({ path, from, to }) => selectedRects(layout, select(path, from, to), seen).map((rects) => ({ ...rects, found: true as const })));
     this.#rects = { shown, selection, found, rects: [...others, ...selectedRects(layout, selection, seen)] };
@@ -249,7 +263,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   }
 
   painted(shown: ShownPages): void {
-    const { selection } = this.input.shown, { scale } = this.view, place = placeOf(shown.layout, selection, shown.layout.pages);
+    const { selection } = this.shown, { scale } = this.view, place = placeOf(shown.layout, selection, shown.layout.pages);
     if (this.zoom.isFit) this.zoom.fit = this.view.isNarrow ? 1 : this.view.fit;
     this.#caret.hidden = !place || isDrawn(selection) || this.isReadOnly;
     if (!place) return;
@@ -267,7 +281,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
     const place = event.buttons ? undefined : this.view.pointAt(event), cursor = place && this.input.cursor(place);
     if (event.buttons) return;
     const isLink = (isMac() ? event.metaKey : event.ctrlKey);
-    setStyle(this.view.all, { cursor: cursor ?? (isLink ? 'pointer' : 'text') });
+    setStyle(this.view.all, { cursor: (this.isReadOnly && cursor ? 'default' : cursor) ?? (isLink ? 'pointer' : 'text') });
   }
 
   #pinch({ phase, from, to }: Pinching): void {

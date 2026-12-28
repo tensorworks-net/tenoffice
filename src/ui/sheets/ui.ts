@@ -18,6 +18,7 @@ import type { TextEdit, TextSelection } from '../../core/text/edit/selection.ts'
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { editDrawings } from '../../sheets/edit/drawings.ts';
 import { editWorkbook } from '../../sheets/edit/editor.ts';
+import type { FoundCell } from '../../sheets/edit/find.ts';
 import { commonFormat, type FormatChange, formatCells, resizeText, toggleText } from '../../sheets/edit/formats.ts';
 import { isEditable } from '../../sheets/edit/page.ts';
 import { type EditContext, select, type Selected, selected, type SheetCommand, type SheetSelection } from '../../sheets/edit/selection.ts';
@@ -25,6 +26,7 @@ import { grown, SHAPE_TEXT } from '../../sheets/edit/shape-text.ts';
 import type { Calculation } from '../../sheets/formula/calculation.ts';
 import { areCells, isDrawn, isText, pointTo, sheetInput, type SheetInput, sheetOf, type WorkbookSelection } from '../../sheets/input/index.ts';
 import { sheetHit, type SheetHit } from '../../sheets/layout/hit.ts';
+import type { CellRange } from '../../sheets/grid.ts';
 import type { CellFormat, Sheet, Workbook } from '../../sheets/model.ts';
 import type { Place } from '../../sheets/refs.ts';
 import { type Palette, paletteOf, SHADES } from '../kit/colors.ts';
@@ -53,6 +55,7 @@ export type CellsCommand = (workbook: Workbook, selection: SheetSelection) => Sh
 // Asked by many controls for the same document and selection, and worked out once.
 interface Known { readonly document: Workbook; readonly selection: WorkbookSelection; format?: CellFormat; formatting?: Formatting; drawn?: readonly Drawing[]; selected?: Selected }
 
+const MOVES = /resize|move|crosshair|grab/;  // of what somebody can do who may change something
 const GOES = /^(Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/;
 
 export class SheetsUi implements TextUi, DrawingUi, Zoomed {
@@ -68,6 +71,7 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
   copied: { readonly document: Workbook; readonly selection: SheetSelection } | undefined; // for pasting only a part of it
   goal: Place | undefined;                 // the cell that is to be brought into sight
   isGoing = false;                         // to a place that may be on another sheet
+  found: readonly FoundCell[] = [];        // what somebody is looking for
   isInBar = false;                         // somebody writes in the bar above the sheet, so the caret is there
   readonly #ending = new AbortController();
   #cells: SheetSelection;                  // those that were selected last, also while a drawing is
@@ -94,6 +98,7 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
       pointAt: (event) => view.pointAt(event),
       context: { calculation, ...(options.locale && { locale: options.locale }) },
       through: (now, selection, edit) => this.#through(now, selection, edit),
+      isReadOnly: () => this.isReadOnly,
       canWrite: (selection) => this.#mayWrite(selection),
       check: (now, selection) => {
         const { why, isWarning } = whyNot(now, selection, calculation) ?? {};
@@ -107,6 +112,7 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
       changed: () => { this.#changed(); },
     });
     this.editor.on(({ document: now, ops }) => {
+      this.found = [];
       calculation.update(now, ops);
       this.calculate();
       options.onChange?.();
@@ -145,7 +151,22 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
   get cells(): SheetSelection { return this.#cells; }
   get hasCells(): boolean { return areCells(this.selection) && this.sheet.type !== 'chartsheet'; }
   get takesText(): boolean { return !isDrawn(this.selection) && this.sheet.type !== 'chartsheet'; }
-  get isReadOnly(): boolean { return this.options.readOnly ?? false; }
+  get isReadOnly(): boolean { return this.shell.isReadOnly; }
+  // Whoever goes on to read only has entered what they were writing in a cell, or if that cannot be entered (`finish`), has not.
+  set isReadOnly(isReadOnly: boolean) {
+    if (isReadOnly === this.isReadOnly) return;
+    if (isReadOnly) {
+      this.input.finish();
+      this.input.cancel();
+      if (this.#tool) void this.tool(undefined);
+      if (this.#mode) void this.mode(undefined);
+    }
+    this.shell.isReadOnly = isReadOnly;
+    this.#changed();
+    this.view.now();
+  }
+  // What is seen: while something is dragged as it would be then, which only somebody can do who may change it.
+  get shown(): { readonly document: Workbook; readonly selection: WorkbookSelection } { return this.isReadOnly ? this : this.input.shown; }
   get canInsert(): boolean { return !this.isReadOnly && this.sheet.type !== 'chartsheet'; }
   get context(): EditContext & { readonly calculation: Calculation; readonly fonts: NonNullable<EditContext['fonts']> } {
     const { locale } = this.options, { fonts } = this.view.environment;
@@ -186,6 +207,14 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
     for (const { format: { font } } of Object.values(styles)) if (font?.font?.latin && font.font.latin !== major.latin && font.font.latin !== minor.latin) used.add(font.font.latin);
     return fontOptions({ names: this.options.fontNames ?? FONT_NAMES, used, fonts: this.view.environment.fonts, ...(major.latin && minor.latin && { theme: { major: major.latin, minor: minor.latin } }) });
   };
+
+  // Of what is found, what is on the sheet that is seen.
+  #here: { readonly found: readonly FoundCell[]; readonly index: number; readonly ranges: readonly CellRange[] } | undefined;
+  get foundHere(): readonly CellRange[] {
+    const { found, index } = this;
+    if (this.#here?.found !== found || this.#here.index !== index) this.#here = { found, index, ranges: found.filter(({ sheet }) => sheet === index).map(({ row, column }) => ({ top: row, bottom: row, left: column, right: column })) };
+    return this.#here.ranges;
+  }
 
   // What the cells that are selected come to, worked out a moment after they were.
   summary: Summary | undefined;
@@ -295,7 +324,7 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
   // ---- what may be done ----
 
   #through(document: Workbook, selection: WorkbookSelection, edit: Edit<WorkbookSelection>): Edit<WorkbookSelection> {
-    if (this.isReadOnly) return { ops: [], selection: edit.selection };
+    if (this.isReadOnly) return { ops: [], selection };
     if (!isRefused(document, selection, edit.ops, this.#allowed)) return edit;
     this.kit.say(PROTECTED);
     return { ops: [], selection };
@@ -317,7 +346,7 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
   }
 
   #changed(): void {
-    const { document, selection } = this.input.shown, { editing } = this.input;
+    const { document, selection } = this.shown, { editing } = this.input;
     if (areCells(selection)) {
       if (selection !== this.#cells) this.#sum();
       this.#cells = selection;
@@ -335,7 +364,10 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
 
   #point(event: MouseEvent): void {
     if (event.buttons) { this.#rest(undefined); return; }
-    if (!this.#tool) setStyle(this.view.all, { cursor: this.input.cursor(event) ?? 'cell' });
+    if (!this.#tool) {
+      const cursor = this.input.cursor(event) ?? 'cell';
+      setStyle(this.view.all, { cursor: this.isReadOnly && MOVES.test(cursor) ? 'default' : cursor });
+    }
     this.#rest(event);
   }
   // Where the pointer rests there may be something to say of it: a comment, where a link leads.

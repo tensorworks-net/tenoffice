@@ -392,6 +392,8 @@ drawings have in all three). It uses only what the entry points give to everybod
   controls that there are now. What is in no toolbar is in the menu at the end.
 - **Seen once, and complete.** `openWord`, `openSheets` and `openSlides` fetch the document's painters, the commands with their toolbars and the fonts at the same time, and `Shell.appear` shows it all when it is there,
   after half a second at most. Nothing that is seen moves for what comes later: the toolbars have their place kept (`test/ui/opening.ts` watches that). Dialogs, panels and galleries come by `import()` when somebody opens them.
+- **Reading and writing are one view.** `ui.isReadOnly` can be set at any time (`readOnly` says how it begins): the toolbars and whatever else is `to-writes` go or come by one attribute, `through` lets no change pass, nothing is undone, and no
+  keyboard comes up on a phone. Nothing is opened, laid out or loaded again, so it takes no longer than a frame (`test/ui/turning.ts` says how long).
 - **What somebody is at** is an object (`WordUi`, `SheetsUi`, `SlidesUi`) with the document, the selection, what is formatted how, and few functions: `text(command)`, `draw(command)`,
   `select`. `TextUi` and `DrawingUi` are the parts of it that the shared controls need.
 - `./dev light node test/ui.browser.ts` works with them in a browser; `tools/ui/look.ts` takes pictures of what a script does there; `tools/ui/icons.ts` makes the icons.

@@ -40,7 +40,7 @@ export async function openSlides(host: HTMLElement, presentation: Presentation, 
   rest.catch(() => {});                    // said below
   const [web, painters] = await Promise.all([options.fonts ?? computerFonts(), loadPainters(presentation)]);
   let ui: SlidesUi | undefined;
-  const shell = new Shell<SlidesUi>(host, undefined as never, options, options.readOnly ? undefined : SLIDES_TOOLBARS);
+  const shell = new Shell<SlidesUi>(host, undefined as never, options, SLIDES_TOOLBARS);
   addStyles(shell.root, STYLES);
   const view = new SlidesView(shell.main, presentation, {
     web, environment: { fonts: web.fonts, now: new Date(), prompts: !options.readOnly, ...painters }, zoom: options.zoom,

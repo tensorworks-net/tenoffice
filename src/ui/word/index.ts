@@ -37,7 +37,7 @@ export async function openWord(host: HTMLElement, document: WordDocument, option
   rest.catch(() => {});                    // said below
   const [web, painters] = await Promise.all([options.fonts ?? computerFonts(), loadPainters(document)]);
   let ui: WordUi | undefined;
-  const shell = new Shell<WordUi>(host, undefined as never, options, options.readOnly ? undefined : WORD_TOOLBARS);
+  const shell = new Shell<WordUi>(host, undefined as never, options, WORD_TOOLBARS);
   const view = new WordView(document, { web, options: { fonts: web.fonts, hyphenate: web.hyphenate, ...painters }, scale: options.zoom ?? 1, resized: () => { ui?.shell.done(); } });
   shell.main.prepend(view.scroller);
   view.start();

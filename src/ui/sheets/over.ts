@@ -25,6 +25,7 @@ export class Over implements SheetOver {
   readonly #caret = svg('svg', { class: 'to-caret-line' });
   #help: TypingHelp | undefined;
   #index: number | undefined;
+  #isIdle = false;
 
   constructor(ui: SheetsUi, bar: CellBar, tabs: SheetTabs, signal: AbortSignal) {
     this.#ui = ui;
@@ -42,14 +43,25 @@ export class Over implements SheetOver {
     }, signal);
     // They need words that nobody waits for: of what functions do, and what somebody has said of a cell.
     whenIdle(() => {
-      if (!ui.isReadOnly) void import('./typing-help.ts').then(({ TypingHelp: Help }) => { if (signal.aborted) return; this.#help = new Help(ui, signal); ui.view.later(); });
+      this.#isIdle = true;
+      this.#assist(signal);
       void import('./hover.ts').then(({ hovering }) => { ui.hover = hovering(ui); });
     });
+    this.#signal = signal;
+  }
+
+  readonly #signal: AbortSignal;
+  #isAssisting = false;
+  #assist(signal = this.#signal): void {
+    const ui = this.#ui;
+    if (ui.isReadOnly || this.#isAssisting || !this.#isIdle) return;
+    this.#isAssisting = true;
+    void import('./typing-help.ts').then(({ TypingHelp: Help }) => { if (signal.aborted) return; this.#help = new Help(ui, signal); ui.view.later(); });
   }
 
   look(): ReturnType<SheetOver['look']> {
-    const { input } = this.#ui, { selection } = input.shown, cells = areCells(selection) && sheetOf(selection) === input.sheet ? selection : undefined, active = cells && parseCell(cells.active);
-    return { over: input.marks(), ...(cells && active && { selection: parseRanges(cells.ranges), active, ...(input.editing && { editing: active }) }) };
+    const { input, isReadOnly, foundHere } = this.#ui, { selection } = this.#ui.shown, cells = areCells(selection) && sheetOf(selection) === input.sheet ? selection : undefined, active = cells && parseCell(cells.active);
+    return { over: this.#ui.isReadOnly && !cells ? [] : input.marks(), ...(foundHere.length && { found: foundHere }), hasHandle: !isReadOnly, ...(cells && active && { selection: parseRanges(cells.ranges), active, ...(input.editing && { editing: active }) }) };
   }
 
   // Once for every time somebody has gone somewhere: when others change something, or the wheel is turned, the sheet stays where it is.
@@ -65,7 +77,7 @@ export class Over implements SheetOver {
   focus(): void { this.#ui.focus(); }
 
   painted(window: SheetWindow): void {
-    const { input, view } = this.#ui, { caret } = input, { scale: k } = view;
+    const { input, view, isReadOnly } = this.#ui, caret = isReadOnly ? undefined : input.caret, { scale: k } = view;
     if (caret) {
       const [[x1, y1], [x2, y2]] = [caret.from, caret.to].map(([x, y]) => [x * k, y * k]) as [[number, number], [number, number]];
       this.#caret.replaceChildren(svg('line', { x1, y1, x2, y2 }));
@@ -81,6 +93,7 @@ export class Over implements SheetOver {
     this.#write(window);
     this.#bar.show();
     this.#tabs.show();
+    this.#assist();
     this.#help?.show(this.#ui.isInBar ? this.#bar.element : this.#cell);
   }
 

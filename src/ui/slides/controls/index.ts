@@ -18,8 +18,8 @@ const PRINTED: readonly (readonly [string, PrintSettings])[] = [
 
 // Later ones take the place of earlier ones with the same name.
 export const SLIDES_CONTROLS: readonly Control<SlidesUi>[] = [
-  { id: 'undo', label: 'Undo', icon: undo, group: 'Edit', keys: 'Mod+Z', typed: true, look: ({ editor }) => (editor.canUndo ? {} : { off: true }), run: ({ input }) => { input.undo(); } },
-  { id: 'redo', label: 'Redo', icon: redo, group: 'Edit', keys: 'Mod+Y', typed: true, look: ({ editor }) => (editor.canRedo ? {} : { off: true }), run: ({ input }) => { input.redo(); } },
+  { id: 'undo', label: 'Undo', icon: undo, group: 'Edit', keys: 'Mod+Z', typed: true, look: ({ editor, isReadOnly }) => (editor.canUndo && !isReadOnly ? {} : { off: true }), run: ({ input }) => { input.undo(); } },
+  { id: 'redo', label: 'Redo', icon: redo, group: 'Edit', keys: 'Mod+Y', typed: true, look: ({ editor, isReadOnly }) => (editor.canRedo && !isReadOnly ? {} : { off: true }), run: ({ input }) => { input.redo(); } },
   ...SLIDES_TEXT, ...SLIDES_INSERT, ...SLIDES_TABLE, ...CHART_CONTROLS as readonly Control<SlidesUi>[], ...SLIDES_SLIDE, ...SLIDES_MASTER,
   ...FILE_CONTROLS as unknown as readonly Control<SlidesUi>[],
   {

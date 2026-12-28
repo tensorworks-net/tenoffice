@@ -22,7 +22,7 @@ import { h, setStyle } from '../kit/dom.ts';
 
 // What is over the sheet: what is selected, what drawings are taken by, the cell that is written in.
 export interface SheetOver {
-  look(): Pick<WindowPaintOptions, 'selection' | 'active' | 'editing' | 'over'>;
+  look(): Pick<WindowPaintOptions, 'selection' | 'active' | 'editing' | 'over' | 'found' | 'hasHandle'>;
   goal(): Place | undefined;               // the cell that somebody has gone to since the last time, which is to be in sight
   painted(window: SheetWindow): void;
   focus(): void;

@@ -5,7 +5,6 @@ import { close, down, up } from './icons/base.ts';
 export interface Found { readonly at: number; readonly of: number }
 export interface FindOptions { readonly matchCase?: boolean; readonly wholeWords?: boolean; readonly regex?: boolean }
 export interface FindActions {
-  readonly canReplace: boolean;
   find(text: string, options: FindOptions): Found | Promise<Found>;
   step(direction: -1 | 1): Found | Promise<Found>;
   replace(text: string): Found | Promise<Found>;
@@ -44,9 +43,10 @@ export function findPanel(actions: FindActions): Finder {
   const row = (...parts: readonly Node[]): HTMLElement => h('div', { style: { display: 'flex', 'align-items': 'center', gap: '4px' } }, ...parts);
   const second = row(other, button('Replace', 'Replace', () => { tell(actions.replace(other.value)); }), button('Replace all', 'All', () => { tell(actions.replaceAll(other.value)); }));
   second.style.marginTop = '6px';
+  second.classList.add('to-writes');
   const element = h('div', { class: 'to-float', role: 'search' },
     row(h('div', { style: { position: 'relative', flex: '1', 'min-width': '0' } }, field, said), button('Previous', icon(up), () => { tell(actions.step(-1)); }), button('Next', icon(down), () => { tell(actions.step(1)); }), button('Close', icon(close), () => { leave(); })),
-    actions.canReplace && second, h('div', { style: { display: 'flex', gap: '2px', 'margin-top': '6px' } }, toggle('matchCase', 'Match case', 'Aa'), toggle('wholeWords', 'Whole words', 'ab|'), toggle('regex', 'Regular expression', '.*')));
+    second, h('div', { style: { display: 'flex', gap: '2px', 'margin-top': '6px' } }, toggle('matchCase', 'Match case', 'Aa'), toggle('wholeWords', 'Whole words', 'ab|'), toggle('regex', 'Regular expression', '.*')));
   const leave = (): void => { clearTimeout(timer); element.remove(); actions.close(); };
   element.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') leave();
@@ -60,7 +60,7 @@ export function findPanel(actions: FindActions): Finder {
     element,
     show(text, replacing) {
       if (text) { field.value = text; look(); }
-      const first = replacing && field.value ? other : field;
+      const first = replacing && field.value && other.offsetParent ? other : field;
       first.focus();
       first.select();
     },

@@ -2,6 +2,7 @@ import type { Trying } from '../ui.browser.ts';
 import { asFiles } from './file.ts';
 import { arrows } from './menus.ts';
 import { opens } from './opening.ts';
+import { turns } from './turning.ts';
 
 export default async (trying: Trying): Promise<void> => {
   const { page, ask, check, act, press, settle } = trying;
@@ -281,5 +282,21 @@ export default async (trying: Trying): Promise<void> => {
   await keyboard.type('5');
   await press('Enter');
   await check('nor does one that is only to be read', 4820, `app.value('B4')`);
-  await check('which has no tools', true, `document.querySelector('.to-top') === null`);
+  await turns(trying, 'sheets');
+  await check('a found cell stands out', [1, 0], '(ui.found = [{ sheet: 0, row: 1, column: 0 }, { sheet: 1, row: 1, column: 0 }], [ui.foundHere.length, ui.foundHere[0].left])');
+  await ask('void (ui.found = [])');
+  await click('B4');
+  await keyboard.type('77');
+  await ask('void (ui.isReadOnly = true)');
+  await check('what was being typed is entered', 77, `app.value('B4')`);
+  await press('Control+z');
+  await keyboard.type('6');
+  await press('Enter');
+  await check('and nothing is changed from then on, nor undone', 77, `app.value('B4')`);
+  await ask('ui.input.select({ drawings: [{ path: ["sheets", 0, "drawings", 0, "drawing"] }] })');
+  await check('no drawing is taken by anything', 0, `ui.view.over.look().over.length`);
+  await ask('void (ui.isReadOnly = false)');
+  await ask('ui.focus()');
+  await press('Escape', 'Control+z');
+  await check('until it may be changed again', 4820, `app.value('B4')`);
 };

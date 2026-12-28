@@ -65,6 +65,8 @@ export interface EditorInputOptions<D, S> {
   readonly label?: string;                 // what the text is called for those who do not see it: 'Document'
   // What every edit goes through before it is done: `tracked` in Word, `settled` on slides.
   readonly through?: (document: D, selection: S, edit: Edit<S>) => Edit<S>;
+  // Whether nothing may be changed now. What is there can be selected and copied then; `through` is asked all the same, and lets nothing pass.
+  readonly isReadOnly?: () => boolean;
   readonly menu?: (at: MouseEvent) => void; // a finger or a pen was held down there, and what is there is selected now
   // Fetches a picture that a page only has the address of, when that is pasted. Absent: such pictures are not fetched, and nobody hears of it.
   readonly picture?: LoadPicture;
@@ -102,8 +104,14 @@ export class EditorInput<D, S> {
     return true;
   }
 
-  undo(): void { this.#isOwn = this.#options.editor.canUndo; this.#options.editor.undo(); }
-  redo(): void { this.#isOwn = this.#options.editor.canRedo; this.#options.editor.redo(); }
+  get #isReadOnly(): boolean { return this.#options.isReadOnly?.() ?? false; }
+  undo(): void { this.#step('undo', this.#options.editor.canUndo); }
+  redo(): void { this.#step('redo', this.#options.editor.canRedo); }
+  #step(way: 'undo' | 'redo', isOwn: boolean): void {
+    if (this.#isReadOnly) return;
+    this.#isOwn = isOwn;
+    this.#options.editor[way]();
+  }
   focus(): void { this.#field?.focus(); }
   // For `changed`: it is the one who works here who has changed something, or selected it, and wants to see the caret.
   get isOwn(): boolean { return this.#isOwn; }
@@ -139,7 +147,10 @@ export class EditorInput<D, S> {
     const { editor, label } = this.#options, commands = this.#commands, ending = new AbortController(), { signal } = ending;
     const field = this.#field = new TextField({
       ...(label && { label }),
-      read: () => (editor.selection === undefined ? undefined : commands.field(editor.document, editor.selection)),
+      read: () => {
+        const field = editor.selection === undefined ? undefined : commands.field(editor.document, editor.selection);
+        return this.#isReadOnly ? { text: '', from: 0, to: 0, ...field, quiet: true } : field; // no keyboard comes up on the screen
+      },
       type: (typing, composing) => {
         this.#inOrder(() => {
           this.run((document, selection) => commands.type(document, selection, typing), 'typing');
@@ -307,7 +318,7 @@ export class EditorInput<D, S> {
     const leave = (): void => { taken?.stop(); taken = undefined; };
     signal.addEventListener('abort', leave);
     return {
-      grabs: (at) => grabs?.(editor.document, editor.selection, asMouse(at, page)) ?? false,
+      grabs: (at) => !this.#isReadOnly && (grabs?.(editor.document, editor.selection, asMouse(at, page)) ?? false),
       press: (at, phase, clicks, touch) => {
         const event = asMouse(at, page, clicks);
         if (phase === 'down') taken = this.#taken(event, element, clicks, touch === 'pen' ? undefined : touch);

@@ -11,7 +11,7 @@ export const STYLES = `
 .to-office[data-theme=dark] { ${colors(DARK)} color-scheme: dark; }
 .to-office *, .to-office ::before, .to-office ::after { box-sizing: border-box; }
 .to-office :is(button, input, select, textarea) { margin: 0; font: inherit; color: inherit; letter-spacing: inherit; }
-.to-office [hidden] { display: none !important; }
+.to-office [hidden], .to-office[data-read-only] :is(.to-top, .to-writes) { display: none !important; }
 
 .to-top { display: grid; gap: 8px; padding: 8px; min-width: 0; z-index: 2; }
 .to-row { display: flex; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
