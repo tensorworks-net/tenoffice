@@ -102,6 +102,7 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
     for (const element of [bench, list.all]) element.addEventListener('contextmenu', (event) => { event.preventDefault(); if (event.button === 2 || event.ctrlKey) this.#aim(event, element === bench); this.openMenu(event); }, { signal });
     bench.addEventListener('mousemove', (event) => { if (!event.buttons) setStyle(bench, { cursor: this.painter ? 'copy' : this.#linkAt(event) ? 'pointer' : this.input.cursor(view.pointAt(event)) }); }, { signal, passive: true });
     bench.addEventListener('pointerup', () => { if (this.painter) requestAnimationFrame(() => { this.painter?.paint(this); }); }, { signal });
+    scroller.addEventListener('mousedown', (event) => { if (event.target === scroller) { event.preventDefault(); this.focus(); } }, { signal }); // its bars do not take the keyboard
     // With Ctrl a link is followed, and nothing is chosen by that click.
     for (const name of ['pointerdown', 'mousedown', 'click'] as const) scroller.addEventListener(name, (event) => {
       const link = event.button || !bench.contains(event.target as Node) ? undefined : this.#linkAt(event);

@@ -42,7 +42,7 @@ const server = createServer(({ url = '/' }, response) => {
 }).listen(0, '127.0.0.1');
 await new Promise((done) => server.once('listening', done));
 
-const browser = await openBrowser(name);
+const browser = await openBrowser(name, name === 'firefox' ? {} : { ignoreDefaultArgs: ['--hide-scrollbars'] }); // they are dragged
 let failed = 0, tried = 0;
 try {
   for (const kind of kinds) {

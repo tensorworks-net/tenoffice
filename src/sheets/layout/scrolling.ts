@@ -26,13 +26,28 @@ export function scrolledTo({ rows, columns }: Sizes, sheet: Pick<Sheet, 'view'>,
   return { x: (Math.max(0, columns.start(column) - columns.start(first.column)) + dx) * zoom, y: (Math.max(0, rows.start(row) - rows.start(first.row)) + dy) * zoom };
 }
 
-// How large the element is to be, window and all: some rows and columns further than there are contents, or than is seen now.
-// Nobody wants a scroll bar for a million rows that are empty, and for that many that are not an element cannot be high enough: see
-// `ScrollTrack`.
-export function extentOf(sheet: Sheet, { geometry: { rows, columns }, panes, cells, zoom }: SheetWindow, more: { readonly rows?: number; readonly columns?: number } = {}): { readonly width: number; readonly height: number } {
-  const { bottom, right } = panes.at(-1)!.cells, { used } = sheet.grid;
-  const row = Math.min(rows.count - 1, Math.max(used?.bottom ?? 0, bottom) + (more.rows ?? 30)), column = Math.min(columns.count - 1, Math.max(used?.right ?? 0, right) + (more.columns ?? 5));
-  return { width: cells.x + columns.end(column) * zoom, height: cells.y + rows.end(row) * zoom };
+// How large the element is to be, window and all. Nobody wants a scroll bar for a million rows that are empty, so there is room for as many as
+// people use, or for what there are contents in and some more. Whoever comes near the end of it gets a good deal more at once, not a little with
+// every step: the bar would run away from the hand that drags it. (For so many rows that no element is high enough see `ScrollTrack`.)
+//
+// `before` is what this has said last for the sheet: it does not get smaller for scrolling back. While the bar `isHeld`, it stays as it was.
+//   extent = extentOf(sheet, window, extent, isHeld);
+export interface SheetExtent {
+  readonly width: number;
+  readonly height: number;
+  readonly rows: number;                   // so many of them there is room for
+  readonly columns: number;
+}
+const ROWS = { least: 1000, more: 100, near: 30 }, COLUMNS = { least: 26, more: 5, near: 5 };
+
+export function extentOf(sheet: Sheet, { geometry, panes, cells, zoom }: SheetWindow, before?: Pick<SheetExtent, 'rows' | 'columns'>, isHeld = false): SheetExtent {
+  const { bottom, right } = panes.at(-1)!.cells, { used } = sheet.grid, isSame = before && isHeld;
+  const rows = isSame ? before.rows : roomFor(geometry.rows, used?.bottom, bottom, before?.rows, ROWS), columns = isSame ? before.columns : roomFor(geometry.columns, used?.right, right, before?.columns, COLUMNS);
+  return { width: cells.x + geometry.columns.end(columns - 1) * zoom, height: cells.y + geometry.rows.end(rows - 1) * zoom, rows, columns };
+}
+function roomFor({ count }: Axis, used = 0, seen: number, before = 0, { least, more, near }: typeof ROWS): number {
+  const room = Math.max(least, used + 1 + more, before), wanted = seen + 1 + near;
+  return Math.min(count, wanted <= room ? room : Math.max(room, Math.ceil(wanted / least) * least));
 }
 
 // Browsers have no elements longer than some 17.9 million pixels (Firefox) or 33.6 million (the others), and a million rows at 200 %
@@ -44,7 +59,7 @@ const DRAGGED = 4000;                      // further than that at once, nothing
 
 // One for each sheet and direction that may be that long, for as long as it is shown:
 //   const scroll = scrollAt(geometry, sheet, view.scrollLeft / SCALE, track.at(view.scrollTop / SCALE), zoom);
-//   element.style.height = `${track.length(extentOf(sheet, window).height) * SCALE}px`;
+//   element.style.height = `${track.length(extent.height) * SCALE}px`;
 //   view.addEventListener('scrollend', () => { view.scrollTop = track.settled() * SCALE; });
 export class ScrollTrack {
   #whole = 0;

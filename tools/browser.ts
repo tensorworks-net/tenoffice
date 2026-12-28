@@ -18,7 +18,7 @@ export const launchOptions = (name: BrowserName): LaunchOptions => ({
   env: { ...process.env, FONTCONFIG_FILE: join(LAB, 'fonts.conf') },
   ...(name === 'chromium' && { args: ['--font-render-hinting=none'] }), ...(name === 'firefox' && { firefoxUserPrefs: AS_USUAL }),
 });
-export const openBrowser = (name: BrowserName = 'chromium'): Promise<Browser> => BROWSERS[name].launch(launchOptions(name));
+export const openBrowser = (name: BrowserName = 'chromium', options: LaunchOptions = {}): Promise<Browser> => BROWSERS[name].launch({ ...launchOptions(name), ...options });
 
 // What is on the first canvas of a page, as on white paper.
 export async function pixelsOf(tab: Page): Promise<Pixels> {

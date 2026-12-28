@@ -172,7 +172,8 @@ ui.stop();
 
 Its menu also downloads the document in another format and prints it. In a frame that may do neither, or where you want the files yourself,
 give `onFile` and `onPrint`: they get the bytes, for the printer as a PDF. `onLink` opens what a link leads to, and `prepareWord()`
-fetches ahead what an open document needs, as when the pointer is over the button that opens one.
+fetches ahead what an open document needs, as when the pointer is over the button that opens one. Given an element out of sight, it also opens
+and closes an empty document there, after which the first real one comes at once.
 
 `openSheets` and `openSlides` are the same for the other two, and `openOffice` of `ui` opens whatever it is given. The element needs a height.
 `examples/office` is an office program in one page, with new files, files of the computer, and saving.

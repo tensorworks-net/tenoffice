@@ -13,6 +13,7 @@ import { paintPage } from '../../word/layout/paint.ts';
 import type { PlacedRects } from '../../word/layout/positions.ts';
 import type { LaidPage } from '../../word/layout/types.ts';
 import type { WordDocument } from '../../word/model.ts';
+import { Arrival } from '../kit/arrival.ts';
 import { h, setStyle } from '../kit/dom.ts';
 
 // What is over the pages: what is selected, what drawings are taken by, the caret.
@@ -47,6 +48,8 @@ export class WordView {
   readonly #spare: Seen[] = [];
   readonly #watch: ResizeObserver;
   readonly #resized: () => void;
+  readonly #arrival = new Arrival();
+  #pictures: Promise<unknown> | undefined; // being painted
   #frame = 0;
   #speaking: ReturnType<typeof setTimeout> | undefined;
   #loading = false;
@@ -64,6 +67,18 @@ export class WordView {
     this.scroller.addEventListener('scroll', () => { this.#scroll(); }, { passive: true });
     this.#watch = new ResizeObserver(() => { this.#resize(); });
     this.#watch.observe(this.scroller);
+  }
+
+  // Once it is in the page.
+  start(): void { this.#resize(); }
+  // Until all has come that it is to be seen with.
+  get ready(): Promise<void> { return this.#arrival.promise; }
+  // What waits for the next frame is painted at once.
+  now(): void {
+    if (!this.#frame) return;
+    cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
+    this.#show();
   }
 
   get scale(): number { return this.#scale * PIXELS_PER_POINT; }
@@ -144,6 +159,7 @@ export class WordView {
       one.element.remove();
       this.#spare.push(one);
     }
+    const pictures: Promise<void>[] = [];
     for (const page of seen) {
       let one = this.#seen.get(page.index);
       if (!one) {
@@ -155,11 +171,12 @@ export class WordView {
       const marks = this.over?.marks(page.index) ?? [];
       if (one.page !== page || one.layout !== layout || one.scale !== scale || marks.length || one.hasMarks) {
         const painted: Page = paintPage(layout.context, page);
-        void showPage(one.canvas, marks.length ? { ...painted, scene: [...painted.scene, ...marks] } : painted, { media: layout.document.media, fonts: layout.context.fonts, scale });
+        pictures.push(showPage(one.canvas, marks.length ? { ...painted, scene: [...painted.scene, ...marks] } : painted, { media: layout.document.media, fonts: layout.context.fonts, scale }));
         Object.assign(one, { page, layout, scale, hasMarks: marks.length > 0 });
       }
       this.#mark(one, rects.filter((rect) => rect.page === page.index));
     }
+    if (pictures.length && !this.#arrival.isOver) this.#pictures = Promise.all(pictures);
     this.over?.painted(shown);
     this.#load();
     clearTimeout(this.#speaking);
@@ -183,8 +200,14 @@ export class WordView {
       await this.web.load();
       this.#loading = false;
       const options = { ...painters, fonts: this.web.fonts, hyphenate: this.web.hyphenate };
-      if (Object.entries(options).some(([name, value]) => this.#used[name as keyof WordLayoutOptions] !== value)) this.set(options);
-    })().catch(() => { this.#loading = false; });
+      if (Object.entries(options).some(([name, value]) => this.#used[name as keyof WordLayoutOptions] !== value)) {
+        this.set(options);
+        if (!this.#arrival.isOver) this.now(); // nobody sees it yet, so there may be no frames
+      } else this.#arrival.end(this.#pictures);
+    })().catch(() => {
+      this.#loading = false;
+      this.#arrival.end();
+    });
   }
 
   // Elements for those who hear the document or feel it: made in a quiet moment, for nobody hears a page while it is scrolled.

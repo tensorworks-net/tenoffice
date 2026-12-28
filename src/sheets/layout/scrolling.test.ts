@@ -23,10 +23,29 @@ test('frozen rows do not scroll', () => {
   expect(scrolledTo(geometry, sheet, { row: 5, column: 0 })).toEqual({ x: 0, y: ROW * 3 });
 });
 
-test('there is room beyond the contents, but no million rows of it', () => {
-  const { sheet, window } = open({ cells: { A500: 1 } }), { height } = extentOf(sheet, window);
-  expect(height).toBeGreaterThan(ROW * 500 + 200);
-  expect(height).toBeLessThan(ROW * 600);
+// A window that has been scrolled to a row.
+const down = (sheet: SheetInput, row: number) => { const workbook = workbookOf(sheet); return { sheet: workbook.sheets[0]!, window: windowOf(workbook, 0, { row, column: 0 }, { width: 400, height: 200 }, environment) }; };
+
+test('there is as much room as people use, or more than there are contents, but no million rows of it', () => {
+  const small = open(), large = open({ cells: { A5000: 1 } });
+  expect(extentOf(small.sheet, small.window)).toMatchObject({ rows: 1000, columns: 26, height: expect.closeTo(small.window.cells.y + 1000 * ROW) as number });
+  expect(extentOf(large.sheet, large.window)).toMatchObject({ rows: 5100, columns: 26 });
+});
+
+test('it stays the same while one scrolls through it, and is much more near its end', () => {
+  const rows = [0, 10, 300, 900].map((row) => { const { sheet, window } = down({}, row); return extentOf(sheet, window).rows; });
+  expect(rows).toEqual([1000, 1000, 1000, 1000]);
+  const { sheet, window } = down({}, 980), extent = extentOf(sheet, window), back = down({}, 100);
+  expect(extent.rows).toBe(2000);
+  expect(extentOf(back.sheet, back.window, extent).rows).toBe(2000);
+  const last = down({}, 1_048_560);
+  expect(extentOf(last.sheet, last.window).rows).toBe(1_048_576);
+});
+
+test('while somebody has the bar in hand it stays the same even there', () => {
+  const start = open(), extent = extentOf(start.sheet, start.window), { sheet, window } = down({}, 984);
+  expect(extentOf(sheet, window, extent, true)).toMatchObject({ rows: 1000, columns: 26 });
+  expect(extentOf(sheet, window, extent).rows).toBe(2000);
 });
 
 test('zoomed, the window goes over the sheet more slowly, and the element is larger', () => {

@@ -1,6 +1,7 @@
 import type { Trying } from '../ui.browser.ts';
 import { asFiles } from './file.ts';
 import { arrows } from './menus.ts';
+import { opens } from './opening.ts';
 
 export default async (trying: Trying): Promise<void> => {
   const { page, ask, check, act, press, settle } = trying;
@@ -173,6 +174,26 @@ export default async (trying: Trying): Promise<void> => {
   await check('until somebody goes on where they were', true, 'ui.view.window.panes.at(-1).cells.top < 20');
   await press('Control+Home');
 
+  // By its bar, which must not get smaller in the hand of whoever drags it. (A phone's has no room of its own, and nobody drags it.)
+  const bar = await ask<{ x: number; top: number; bottom: number; width: number }>(`(({ right, top, bottom }, width) => ({ x: right - width / 2, top, bottom, width }))(ui.view.scroller.getBoundingClientRect(), ui.view.scroller.offsetWidth - ui.view.scroller.clientWidth)`);
+  if (bar.width) {
+    const long = 'ui.view.scroller.scrollHeight', before = await ask<number>(long), seen: unknown[] = [];
+    await mouse.move(bar.x, bar.top + 24);
+    await mouse.down();
+    for (let y = bar.top + 24; y < bar.bottom + 60; y += 40) {
+      await mouse.move(bar.x, y);
+      await settle();
+      seen.push(await ask(long));
+    }
+    await check('the sheet is as long as before while its bar is dragged', [before], JSON.stringify([...new Set(seen)]));
+    await check('down to the end of it', true, 'ui.view.scroller.scrollTop + ui.view.scroller.clientHeight >= ui.view.scroller.scrollHeight - 1');
+    await mouse.up();
+    await mouse.move(400, 400);
+    await check('and there is more once it is let go of', true, `${long} > ${before}`);
+    await press('Control+Home');
+    await check('the keys go on where they were', 0, 'ui.view.scroller.scrollTop');
+  }
+
   // ---- the clipboard ----
   await select('A2', 'B3');
   await press('Control+c');
@@ -253,6 +274,7 @@ export default async (trying: Trying): Promise<void> => {
   await press('Enter');
   await check('until it is opened', 5, `app.value('B4')`);
   await arrows(trying);
+  await opens(trying);
   await asFiles(trying, 'Spreadsheet', [['PDF', 'pdf'], ['Excel', 'xlsx'], ['OpenDocument', 'ods']]);
   await ask('app.open(undefined, { readOnly: true })');
   await click('B4');

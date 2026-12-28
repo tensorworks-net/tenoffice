@@ -13,6 +13,7 @@ import type { Presentation } from '../../slides/model.ts';
 import { Shell } from '../kit/shell.ts';
 import { addStyles } from '../kit/styles.ts';
 import { STYLES } from './styles.ts';
+import { SLIDES_TOOLBARS } from './toolbars.ts';
 import type { SlidesOptions, SlidesUi } from './ui.ts';
 import { SlidesView } from './view.ts';
 
@@ -23,31 +24,44 @@ export type { Bar, Toolbars } from '../kit/toolbars.ts';
 
 const computerFonts = async (): Promise<WebFonts> => (await import('../text/computer-fonts.ts')).computerFonts();
 
-// What is loaded once the slide is seen. `prepareSlides` has it fetched before that, for who expects that somebody opens a presentation soon.
+// What it takes to change the slides.
 const parts = () => Promise.all([import('./ui.ts'), import('./editing.ts')]);
-export const prepareSlides = async (): Promise<void> => { await parts(); };
+
+// For who expects that somebody opens a presentation soon: what that takes is fetched. With an element in the page that nobody sees, one is
+// opened and closed there as well, so that the next has its fonts, and is opened by a browser that has done all of it before.
+export async function prepareSlides(host?: HTMLElement, options: SlidesOptions = {}): Promise<void> {
+  if (!host) { await parts(); return; }
+  const { createPresentation } = await import('../../slides/create.ts');
+  (await openSlides(host, createPresentation(), options)).stop();
+}
 
 export async function openSlides(host: HTMLElement, presentation: Presentation, options: SlidesOptions = {}): Promise<SlidesUi> {
+  const rest = parts();                    // on its way while the slide is laid out
+  rest.catch(() => {});                    // said below
   const [web, painters] = await Promise.all([options.fonts ?? computerFonts(), loadPainters(presentation)]);
   let ui: SlidesUi | undefined;
-  // The slide is seen while what it takes to change it is still on its way.
-  const shell = new Shell<SlidesUi>(host, undefined as never, options, !options.readOnly);
+  const shell = new Shell<SlidesUi>(host, undefined as never, options, options.readOnly ? undefined : SLIDES_TOOLBARS);
   addStyles(shell.root, STYLES);
   const view = new SlidesView(shell.main, presentation, {
     web, environment: { fonts: web.fonts, now: new Date(), prompts: !options.readOnly, ...painters }, zoom: options.zoom,
     resized: () => { if (ui) ui.zoom.fit = view.fit; },
   });
   view.below.append(shell.foot);
-  try {
-    const [{ SlidesUi: Ui }, { equip }] = await parts();
+  view.start();
+  const equipped = (async (): Promise<SlidesUi> => {
+    const [{ SlidesUi: Ui }, { equip }] = await rest;
     ui = new Ui(presentation, options, (made) => {
       (shell as { on: SlidesUi }).on = made;
       return { shell, view };
     });
     ui.zoom.fit = view.fit;
     equip(shell, ui);
-    shell.done();
+    view.now();
     return ui;
+  })();
+  try {
+    await Promise.all([equipped, shell.appear(equipped, view.ready)]);
+    return await equipped;
   } catch (error) {
     view.stop();
     shell.stop();

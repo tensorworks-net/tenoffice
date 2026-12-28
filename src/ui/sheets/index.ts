@@ -12,6 +12,7 @@ import type { Workbook } from '../../sheets/model.ts';
 import { addStyles } from '../kit/styles.ts';
 import { Shell } from '../kit/shell.ts';
 import { SHEET_STYLES } from './styles.ts';
+import { SHEETS_TOOLBARS } from './toolbars.ts';
 import type { SheetsOptions, SheetsUi } from './ui.ts';
 import { SheetsView } from './view.ts';
 
@@ -28,29 +29,44 @@ function firstSheet({ sheets, activeSheet = 0 }: Workbook): number {
   return isSeen(activeSheet) ? activeSheet : Math.max(0, sheets.findIndex((_, index) => isSeen(index)));
 }
 
-// What is loaded once the cells are seen. `prepareSheets` has it fetched before that, for who expects that somebody opens a workbook soon.
+// What it takes to write in the cells, and to calculate.
 const parts = () => Promise.all([import('./ui.ts'), import('./editing.ts'), import('../../sheets/formula/calculation.ts')]);
-export const prepareSheets = async (): Promise<void> => { await parts(); };
+
+// For who expects that somebody opens a workbook soon: what that takes is fetched. With an element in the page that nobody sees, one is opened
+// and closed there as well, so that the next has its fonts, and is opened by a browser that has done all of it before.
+export async function prepareSheets(host?: HTMLElement, options: SheetsOptions = {}): Promise<void> {
+  if (!host) { await parts(); return; }
+  const { createWorkbook } = await import('../../sheets/create.ts');
+  (await openSheets(host, createWorkbook({ sheets: [{ name: 'Sheet1', rows: [['Sheet', 1]] }] }), options)).stop();
+}
 
 export async function openSheets(host: HTMLElement, document: Workbook, options: SheetsOptions = {}): Promise<SheetsUi> {
+  const rest = parts();                    // on its way while the cells are drawn
+  rest.catch(() => {});                    // said below
   const [web, painters] = await Promise.all([options.fonts ?? computerFonts(), loadPainters(document)]), index = firstSheet(document);
-  // The cells are seen while what it takes to write in them, and to calculate, is still on its way.
-  const shell = new Shell<SheetsUi>(host, undefined as never, options, !options.readOnly);
+  const shell = new Shell<SheetsUi>(host, undefined as never, options, options.readOnly ? undefined : SHEETS_TOOLBARS);
   addStyles(shell.root, SHEET_STYLES);
   const view = new SheetsView(document, { web, painters, zoom: options.zoom ?? document.sheets[index]?.view?.zoom ?? 1, index });
   shell.main.prepend(view.element);
   view.below.append(shell.foot);
   view.start();
-  try {
-    const [{ SheetsUi: Ui }, { equip }, { Calculation }] = await parts(), calculation = new Calculation(document);
+  const equipped = (async (): Promise<SheetsUi> => {
+    const [{ SheetsUi: Ui }, { equip }, { Calculation }] = await rest, calculation = new Calculation(document);
     const ui = new Ui(document, calculation, options, (made) => {
       (shell as { on: SheetsUi }).on = made;
       return { shell, view };
     });
     equip(shell, ui);
-    shell.done();
-    if (document.sheets.some(({ conditions }) => conditions?.length)) void import('../../sheets/layout/prepare.ts').then(({ loadConditions }) => loadConditions(document, calculation)).then(() => { view.refresh(); });
+    if (document.sheets.some(({ conditions }) => conditions?.length)) {
+      await import('../../sheets/layout/prepare.ts').then(({ loadConditions }) => loadConditions(document, calculation)).catch(() => {});
+      view.refresh();
+    }
+    view.now();
     return ui;
+  })();
+  try {
+    await Promise.all([equipped, shell.appear(equipped, view.ready)]);
+    return await equipped;
   } catch (error) {
     view.stop();
     shell.stop();

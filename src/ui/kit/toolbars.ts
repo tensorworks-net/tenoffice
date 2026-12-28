@@ -23,6 +23,9 @@ export function mended(kept: unknown, standard: Toolbars, has: (id: string) => b
   return [...bars, ...standard.filter(({ id }) => !known.has(id))];
 }
 
+// The rows above the document, one of them always. -1 is not above it.
+export const rowsOf = (bars: Toolbars): readonly number[] => [...new Set([0, ...bars.filter(({ hidden }) => !hidden).map(({ row = 0 }) => row)])].sort((a, b) => a - b);
+
 const change = (bars: Toolbars, id: string, to: (bar: Bar) => Bar): Toolbars => bars.map((bar) => (bar.id === id ? to(bar) : bar));
 
 export const setBar = (bars: Toolbars, id: string, to: Partial<Omit<Bar, 'id'>>): Toolbars => change(bars, id, (bar) => ({ ...bar, ...to }));

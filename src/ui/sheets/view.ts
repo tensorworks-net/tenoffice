@@ -12,11 +12,12 @@ import type { SheetEnvironment } from '../../sheets/layout/environment.ts';
 import { cellRect, geometryOf } from '../../sheets/layout/geometry.ts';
 import type { HeadingColors } from '../../sheets/layout/headings.ts';
 import { paneAt, scrollTo, type Scroll, type SheetWindow, toSheet, visibleParts, windowOf } from '../../sheets/layout/panes.ts';
-import { extentOf, scrollAt, scrolledTo, ScrollTrack } from '../../sheets/layout/scrolling.ts';
+import { extentOf, scrollAt, scrolledTo, ScrollTrack, type SheetExtent } from '../../sheets/layout/scrolling.ts';
 import { SheetTiles } from '../../sheets/layout/tiles.ts';
 import { paintAhead, paintWindow, type WindowPaintOptions } from '../../sheets/layout/window.ts';
 import type { Sheet, Workbook } from '../../sheets/model.ts';
 import type { Place } from '../../sheets/refs.ts';
+import { Arrival } from '../kit/arrival.ts';
 import { h, setStyle } from '../kit/dom.ts';
 
 // What is over the sheet: what is selected, what drawings are taken by, the cell that is written in.
@@ -29,7 +30,10 @@ export interface SheetOver {
 
 interface Seen { readonly document: Workbook; readonly index: number; readonly window: SheetWindow }
 
+interface Scrolled { readonly track: ScrollTrack; x: number; y: number; extent?: SheetExtent | undefined }
+
 const NEAR = 0.75;                         // points: a pixel
+const FAR = 4;                             // times as much room as there is any use for
 const QUIET = 300;                         // milliseconds until those who do not see it are told, too
 
 type Rgb = readonly [red: number, green: number, blue: number];
@@ -56,8 +60,10 @@ export class SheetsView {
   environment: SheetEnvironment;
   zoom: number;
   readonly web: WebFonts;
+  readonly #arrival = new Arrival();
+  #picture: Promise<void> | undefined;     // being painted
   readonly #tiles = new SheetTiles();
-  readonly #places = new Map<string, { readonly track: ScrollTrack; x: number; y: number }>(); // how far each sheet has been scrolled
+  readonly #places = new Map<string, Scrolled>(); // how far each sheet has been scrolled
   readonly #watch: ResizeObserver;
   readonly #themes: MutationObserver;
   #document: Workbook;
@@ -70,6 +76,7 @@ export class SheetsView {
   #access: AccessLayer | undefined;
   #isLoading = false;
   #isMoved = false;                        // the sheet is to be elsewhere than where the element is scrolled to
+  #isHeld = false;                         // somebody has a scroll bar in hand
 
   constructor(document: Workbook, { web, painters, zoom, index }: { readonly web: WebFonts; readonly painters: Painters; readonly zoom: number; readonly index: number }) {
     this.#document = document;
@@ -84,6 +91,10 @@ export class SheetsView {
     this.element.append(this.bar, this.room, this.below);
     this.scroller.addEventListener('scroll', () => { this.#scroll(); }, { passive: true });
     this.scroller.addEventListener('scrollend', () => { this.#settle(); });
+    // All of the scrolled element is covered but for its bars. Who lets go of one elsewhere comes back without a button. (That the scrolling is
+    // over says nothing: it may have been another, before.)
+    this.scroller.addEventListener('pointerdown', ({ target }) => { this.#isHeld = target === this.scroller; });
+    for (const type of ['pointerup', 'pointermove', 'pointerenter'] as const) this.element.addEventListener(type, ({ buttons }) => { if (!buttons) this.#release(); }, { passive: true });
     this.#watch = new ResizeObserver(() => { this.#measure(); this.#show(); });
     this.#themes = new MutationObserver(() => { this.later(); });
   }
@@ -95,6 +106,11 @@ export class SheetsView {
     this.#measure();
     this.#show();
   }
+
+  // Until all has come that it is to be seen with.
+  get ready(): Promise<void> { return this.#arrival.promise; }
+  // What waits for the next frame is painted at once.
+  now(): void { if (this.#frame) this.#show(); }
 
   get index(): number { return this.#index; }
   get sheet(): Sheet { return this.#document.sheets[this.#index]!; }
@@ -175,8 +191,8 @@ export class SheetsView {
 
   #measure(): void { this.#size = { width: this.scroller.clientWidth, height: this.scroller.clientHeight }; }
 
-  get #place(): { readonly track: ScrollTrack; x: number; y: number } {
-    const { id } = this.sheet, place = this.#places.get(id) ?? { track: new ScrollTrack(), x: 0, y: 0 };
+  get #place(): Scrolled {
+    const { id } = this.sheet, place: Scrolled = this.#places.get(id) ?? { track: new ScrollTrack(), x: 0, y: 0 };
     this.#places.set(id, place);
     return place;
   }
@@ -185,6 +201,12 @@ export class SheetsView {
     if (this.#isMoved || (Math.abs(x - place.x) < NEAR && Math.abs(y - place.y) < NEAR)) return; // it was put there, as exactly as the browser does that
     [place.x, place.y] = [x, y];
     this.#shown = undefined;
+    this.later();
+  }
+  // There may be more to scroll through now.
+  #release(): void {
+    if (!this.#isHeld) return;
+    this.#isHeld = false;
     this.later();
   }
   // An element that is shorter than its sheet goes on being scrolled from where the sheet is.
@@ -219,10 +241,12 @@ export class SheetsView {
         const { x, y } = scrolledTo(window.geometry, sheet, next, this.zoom);
         this.#goTo(x, y);
         window = this.#look(next);
+        const { rows, columns } = extentOf(sheet, window), { extent } = place;
+        if (extent && (extent.rows > FAR * rows || extent.columns > FAR * columns)) place.extent = undefined; // back from the last of a million rows
       }
     }
     this.#shown = { document, index, window };
-    const extent = extentOf(sheet, window), { scroller } = this, { width, height } = this.#size;
+    const extent = place.extent = extentOf(sheet, window, place.extent, this.#isHeld), { scroller } = this, { width, height } = this.#size;
     setStyle(this.all, { width: `${Math.max(width, extent.width * PIXELS_PER_POINT)}px`, height: `${Math.max(height, place.track.length(extent.height) * PIXELS_PER_POINT)}px` });
     setStyle(this.seen, { width: `${width}px`, height: `${height}px` });
     scroller.dir = this.isRtl ? 'rtl' : 'ltr';
@@ -245,7 +269,7 @@ export class SheetsView {
     }
     const look = over?.look() ?? {}, theme = scroller.closest('.to-office')?.getAttribute('data-theme') === 'dark' ? LOOKS.dark : LOOKS.light;
     const options = { tiles: this.#tiles, color: MARK, headings: theme, ...look };
-    void showPage(this.canvas, paintWindow(document, index, window, environment, options), { fonts: environment.fonts, media: document.media });
+    this.#picture = showPage(this.canvas, paintWindow(document, index, window, environment, options), { fonts: environment.fonts, media: document.media });
     over?.painted(window);
     this.#ahead(() => paintAhead(document, index, window, environment, options, () => performance.now() < this.#until));
     this.#load();
@@ -258,7 +282,7 @@ export class SheetsView {
     const document = this.#document, index = this.#index, { sheet, environment } = this, { width, height } = this.#size, { chartWindowOf, paintChartSheet } = await import('../../sheets/layout/chart-sheet.ts');
     if (document !== this.#document || index !== this.#index) return;
     const size = { width: width / PIXELS_PER_POINT, height: height / PIXELS_PER_POINT }, window = chartWindowOf(sheet, size, environment), { rect: { x, y }, zoom } = window;
-    void showPage(this.canvas, { ...size, scene: [{ type: 'group', transform: [zoom, 0, 0, zoom, x, y], items: paintChartSheet(document, index, window, environment) }] }, { fonts: environment.fonts, media: document.media });
+    this.#picture = showPage(this.canvas, { ...size, scene: [{ type: 'group', transform: [zoom, 0, 0, zoom, x, y], items: paintChartSheet(document, index, window, environment) }] }, { fonts: environment.fonts, media: document.media });
   }
 
   // What comes into sight next is painted while nothing else is to be done, so that scrolling never has to wait for it.
@@ -282,10 +306,14 @@ export class SheetsView {
       await this.web.load();
       this.#isLoading = false;
       const now: SheetEnvironment = { ...this.environment, ...painters, fonts: this.web.fonts };
-      if (now.fonts === this.environment.fonts && !Object.keys(painters).length) return;
+      if (now.fonts === this.environment.fonts && !Object.keys(painters).length) { this.#arrival.end(this.#picture); return; }
       this.environment = now;
       this.refresh();
-    })().catch(() => { this.#isLoading = false; });
+      if (!this.#arrival.isOver) this.now(); // nobody sees it yet, so there may be no frames
+    })().catch(() => {
+      this.#isLoading = false;
+      this.#arrival.end();
+    });
   }
 
   // Elements for those who hear the sheet or feel it, made in a quiet moment.

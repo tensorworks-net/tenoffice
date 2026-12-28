@@ -347,7 +347,7 @@ Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store c
   drawn, and `layout.finishLater` does the rest in the pauses. After a change `layout.expected` has the pages from before it until
   the new ones are there, so that the scroll bar does not jump with every letter. `ScrolledPages` of `word/input` does all of this for a window that
   scrolls, and shows the end of a long document at once: with pages of its own until those before it are laid out. A sheet has no pages: `paintWindow` of `sheets/layout` draws what a window shows of it, and
-  `extentOf` and `scrollAt` let the browser scroll it.
+  `extentOf` and `scrollAt` let the browser scroll it. There is room for at least 1,000 rows, and more of it comes by the thousand, never while the scroll bar is held: it would run away from the hand.
 - **Working in it.** `EditorInput` of `core/text/edit/input` has the browser in it, and the `Commands` it is given have none.
   `word/input`, `sheets/input` and `slides/input` are such commands, and `slides/input/overview` those for the list of the slides beside one,
   with the same editor. In a presentation text, drawings or slides are selected, and the wrappers `onText`, `onDrawn` and `onCells` make
@@ -390,8 +390,8 @@ drawings have in all three). It uses only what the entry points give to everybod
 - **Toolbars are data as well** (`kit/toolbars.ts`): names of controls in groups, in rows or in the corner at the bottom, some of them only `when` there is a
   table or a drawing. `customize.ts` changes them, `onToolbars` gives them out to be kept, `mended` brings what was kept up to date with the
   controls that there are now. What is in no toolbar is in the menu at the end.
-- **Seen first, edited then.** `openWord`, `openSheets` and `openSlides` show the document with what it takes to lay it out. The commands come after that, by `import()`, and dialogs, panels
-  and galleries when somebody opens them.
+- **Seen once, and complete.** `openWord`, `openSheets` and `openSlides` fetch the document's painters, the commands with their toolbars and the fonts at the same time, and `Shell.appear` shows it all when it is there,
+  after half a second at most. Nothing that is seen moves for what comes later: the toolbars have their place kept (`test/ui/opening.ts` watches that). Dialogs, panels and galleries come by `import()` when somebody opens them.
 - **What somebody is at** is an object (`WordUi`, `SheetsUi`, `SlidesUi`) with the document, the selection, what is formatted how, and few functions: `text(command)`, `draw(command)`,
   `select`. `TextUi` and `DrawingUi` are the parts of it that the shared controls need.
 - `./dev light node test/ui.browser.ts` works with them in a browser; `tools/ui/look.ts` takes pictures of what a script does there; `tools/ui/icons.ts` makes the icons.

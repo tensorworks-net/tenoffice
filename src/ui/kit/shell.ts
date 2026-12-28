@@ -2,13 +2,13 @@
 // at its sides, keys, and how all of that is kept as somebody likes it.
 import { type Desk, menuOf, run } from './content.ts';
 import { type Control, type Controls, controlsOf, type Entries } from './control.ts';
-import { h, icon, onPress, setAttribute } from './dom.ts';
+import { h, icon, onPress, setAttribute, setStyle } from './dom.ts';
 import { Kit } from './flyout.ts';
 import { controlFor } from './keys.ts';
 import { close, customize as customizeIcon, dots, search as searchIcon } from './icons/base.ts';
 import { addStyles } from './styles.ts';
 import { Toolbar } from './toolbar.ts';
-import { mended, type Toolbars } from './toolbars.ts';
+import { mended, rowsOf, type Toolbars } from './toolbars.ts';
 import type { WebFonts } from '../../core/fonts/web.ts';
 
 export interface ShellOptions<A> {
@@ -54,6 +54,9 @@ export interface ShellParts<A> {
   readonly label: string;
 }
 
+const PATIENCE = 500;                      // milliseconds
+const EDGE = 8, ROW = 38;                  // pixels: `to-top` in styles.ts
+
 export class Shell<A> implements Desk<A> {
   readonly root: HTMLElement;
   readonly main = h('div', { class: 'to-main' });
@@ -68,18 +71,36 @@ export class Shell<A> implements Desk<A> {
   #bars: Toolbars = [];
   #rows: Toolbar<A>[] = [];
   #frame = 0;
+  #isSeen = false;
   readonly #sides = new Map<string, { readonly element: HTMLElement; readonly stop?: (() => void) | undefined }>();
 
-  constructor(host: HTMLElement, on: A, options: ShellOptions<A>, hasTools: boolean) {
+  // `standard`: the toolbars there are going to be, if nobody has arranged others. Without it there are none.
+  constructor(host: HTMLElement, on: A, options: ShellOptions<A>, standard: Toolbars | undefined) {
     this.on = on;
     this.#options = options;
-    this.root = h('div', { class: 'to-office', 'data-idle': true }, hasTools && this.#top, this.main);
+    this.root = h('div', { class: 'to-office', 'data-idle': true, style: { visibility: 'hidden' } }, standard && this.#top, this.main);
     this.main.append(this.foot);
-    this.#top.style.minHeight = hasTools ? '54px' : ''; // so that nothing moves when the buttons come
+    if (standard) this.#reserve(rowsOf(mended(options.toolbars, standard, () => true)));
     this.kit = new Kit(this.root, () => { this.#parts?.focus(); });
     host.append(this.root);
     addStyles(this.root);
     this.#showTheme();
+  }
+
+  // What is opened is seen once, and as it stays: with its tools, in its fonts, with all that is in the document. What takes longer than
+  // anybody wants to look at nothing comes later, and has its room until then: nothing moves when it does.
+  async appear(...parts: readonly Promise<unknown>[]): Promise<void> {
+    const own = this.root.ownerDocument.fonts?.load(`13px ${getComputedStyle(this.root).fontFamily}`);
+    await Promise.race([Promise.allSettled([...parts, own]), new Promise((done) => { setTimeout(done, PATIENCE); })]);
+    if (this.#isSeen) return;
+    this.#isSeen = true;
+    setStyle(this.root, { visibility: undefined });
+  }
+
+  // As high as the buttons are going to be.
+  #reserve(rows: readonly number[]): void {
+    const { length } = rows.filter((row) => row >= 0);
+    this.#top.style.minHeight = `${2 * EDGE + length * ROW + (length - 1) * EDGE}px`;
   }
 
   get controls(): Controls<A> { return this.#controls; }
@@ -104,7 +125,8 @@ export class Shell<A> implements Desk<A> {
   }
 
   #build(): void {
-    const { isThere, label } = this.#parts!, numbers = [...new Set([0, ...this.#bars.filter(({ hidden }) => !hidden).map(({ row = 0 }) => row)])].sort((a, b) => a - b);
+    const { isThere, label } = this.#parts!, numbers = rowsOf(this.#bars);
+    this.#reserve(numbers);
     for (const row of this.#rows) row.stop();
     this.#top.replaceChildren();
     this.#rows = numbers.map((number) => {

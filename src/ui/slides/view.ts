@@ -13,6 +13,7 @@ import { loadPainters, needsPainters } from '../../slides/layout/painters.ts';
 import type { SlideCaret } from '../../slides/layout/positions.ts';
 import { sheetAt } from '../../slides/resolve/index.ts';
 import type { Presentation } from '../../slides/model.ts';
+import { Arrival } from '../kit/arrival.ts';
 import { h, setAttribute, setStyle, svg } from '../kit/dom.ts';
 import { SlideList, type Marks } from './list.ts';
 
@@ -60,6 +61,8 @@ export class SlidesView {
   #caretKey = '';
   #access: AccessLayer | undefined;
   #speaking: ReturnType<typeof setTimeout> | undefined;
+  readonly #arrival = new Arrival();
+  #picture: Promise<void> | undefined;     // being painted
   #frame = 0;
   #isLoading = false;
   #isStopped = false;
@@ -83,6 +86,18 @@ export class SlidesView {
     this.#watch = new ResizeObserver(() => { this.#resize(); });
     this.#watch.observe(this.scroller);
     this.#watch.observe(main);
+  }
+
+  // Once it is in the page.
+  start(): void { this.#resize(); }
+  // Until all has come that it is to be seen with.
+  get ready(): Promise<void> { return this.#arrival.promise; }
+  // What waits for the next frame is painted at once.
+  now(): void {
+    if (!this.#frame) return;
+    cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
+    this.#show();
   }
 
   get scale(): number { return this.#zoom * PIXELS_PER_POINT; }
@@ -154,7 +169,7 @@ export class SlidesView {
       const { fonts } = this.environment, scene = paintSheet(sheet, this.environment), before = this.#painted;
       if (before?.scale !== scale || before.fonts !== fonts || !isSame(before.scene, scene)) {
         this.#painted = { scene, scale, fonts };
-        void showPage(this.#canvas, { width, height, scene }, { media: document.media, fonts, scale });
+        this.#picture = showPage(this.#canvas, { width, height, scene }, { media: document.media, fonts, scale });
       }
       this.#mark(document, scene, { x: 0, y: 0, width, height });
     } else {
@@ -206,10 +221,13 @@ export class SlidesView {
       await this.web.load();
       this.#isLoading = false;
       const now = { ...painters, fonts: this.web.fonts };
-      if (this.#isStopped || Object.entries(now).every(([name, value]) => this.environment[name as keyof SlideEnvironment] === value)) return;
+      if (this.#isStopped || Object.entries(now).every(([name, value]) => this.environment[name as keyof SlideEnvironment] === value)) { this.#arrival.end(this.#picture); return; }
       this.environment = this.list.environment = { ...this.environment, ...now };
       this.#show();
-    })().catch(() => { this.#isLoading = false; });
+    })().catch(() => {
+      this.#isLoading = false;
+      this.#arrival.end();
+    });
   }
 
   // Elements for those who hear the slide or feel it, made in a quiet moment.

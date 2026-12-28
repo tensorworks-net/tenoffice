@@ -14,7 +14,6 @@ export const STYLES = `
 .to-office [hidden] { display: none !important; }
 
 .to-top { display: grid; gap: 8px; padding: 8px; min-width: 0; z-index: 2; }
-.to-top:empty { display: none; }
 .to-row { display: flex; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .to-bar { display: flex; flex: none; border: 1px solid var(--to-line); border-radius: 8px; background: var(--to-surface); box-shadow: 0 10px 15px -3px #0000001a, 0 4px 6px -4px #0000001a; }
 .to-bar[data-last] { margin-left: auto; position: sticky; right: 0; z-index: 1; outline: 8px solid var(--to-canvas); } /* in reach, also where there is no room for all the others */

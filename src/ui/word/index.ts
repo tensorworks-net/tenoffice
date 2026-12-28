@@ -10,6 +10,7 @@ import type { WebFonts } from '../../core/fonts/web.ts';
 import { loadPainters } from '../../core/drawing/paint/load.ts';
 import type { WordDocument } from '../../word/model.ts';
 import { Shell } from '../kit/shell.ts';
+import { WORD_TOOLBARS } from './toolbars.ts';
 import type { WordOptions, WordUi } from './ui.ts';
 import { WordView } from './view.ts';
 
@@ -20,26 +21,39 @@ export type { Bar, Toolbars } from '../kit/toolbars.ts';
 
 const computerFonts = async (): Promise<WebFonts> => (await import('../text/computer-fonts.ts')).computerFonts();
 
-// What is loaded once the document is seen. `prepareWord` has it fetched before that, for who expects that somebody opens a document soon.
+// What it takes to write in the document.
 const parts = () => Promise.all([import('./ui.ts'), import('./editing.ts')]);
-export const prepareWord = async (): Promise<void> => { await parts(); };
+
+// For who expects that somebody opens a document soon: what that takes is fetched. With an element in the page that nobody sees, one is opened
+// and closed there as well, so that the next has its fonts, and is opened by a browser that has done all of it before.
+export async function prepareWord(host?: HTMLElement, options: WordOptions = {}): Promise<void> {
+  if (!host) { await parts(); return; }
+  const { createDocument } = await import('../../word/create.ts');
+  (await openWord(host, createDocument('Document'), options)).stop();
+}
 
 export async function openWord(host: HTMLElement, document: WordDocument, options: WordOptions = {}): Promise<WordUi> {
+  const rest = parts();                    // on its way while the pages are laid out
+  rest.catch(() => {});                    // said below
   const [web, painters] = await Promise.all([options.fonts ?? computerFonts(), loadPainters(document)]);
   let ui: WordUi | undefined;
-  // The pages are seen while what it takes to write in them is still on its way.
-  const shell = new Shell<WordUi>(host, undefined as never, options, !options.readOnly);
+  const shell = new Shell<WordUi>(host, undefined as never, options, options.readOnly ? undefined : WORD_TOOLBARS);
   const view = new WordView(document, { web, options: { fonts: web.fonts, hyphenate: web.hyphenate, ...painters }, scale: options.zoom ?? 1, resized: () => { ui?.shell.done(); } });
   shell.main.prepend(view.scroller);
-  try {
-    const [{ WordUi: Ui }, { equip }] = await parts();
+  view.start();
+  const equipped = (async (): Promise<WordUi> => {
+    const [{ WordUi: Ui }, { equip }] = await rest;
     ui = new Ui(document, options, (made) => {
       (shell as { on: WordUi }).on = made;
       return { shell, view };
     });
     equip(shell, ui);
-    shell.done();
+    view.now();
     return ui;
+  })();
+  try {
+    await Promise.all([equipped, shell.appear(equipped, view.ready)]);
+    return await equipped;
   } catch (error) {
     view.stop();
     shell.stop();

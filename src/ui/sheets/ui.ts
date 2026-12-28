@@ -53,6 +53,8 @@ export type CellsCommand = (workbook: Workbook, selection: SheetSelection) => Sh
 // Asked by many controls for the same document and selection, and worked out once.
 interface Known { readonly document: Workbook; readonly selection: WorkbookSelection; format?: CellFormat; formatting?: Formatting; drawn?: readonly Drawing[]; selected?: Selected }
 
+const GOES = /^(Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/;
+
 export class SheetsUi implements TextUi, DrawingUi, Zoomed {
   readonly shell: Shell<SheetsUi>;
   readonly view: SheetsView;
@@ -112,6 +114,14 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
     const stop = this.input.listen(view.all), { all } = view;
     signal.addEventListener('abort', stop);
     all.addEventListener('mousedown', () => { this.isInBar = false; this.#rest(undefined); }, { signal, capture: true });
+    view.scroller.addEventListener('mousedown', (event) => { if (event.target === view.scroller) { event.preventDefault(); this.focus(); } }, { signal }); // its bars do not take the keyboard
+    // A key that goes somewhere shows where that is, also when it is where one was already and the sheet has been scrolled away from there.
+    all.addEventListener('keydown', ({ key }) => {
+      const { cell, isOwn, caret } = this.input;
+      if (!GOES.test(key) || !isOwn || caret || !cell) return;
+      this.goal ??= cell;
+      view.later();
+    }, { signal });
     all.addEventListener('contextmenu', (event) => { event.preventDefault(); this.#take(event); this.openMenu(event); }, { signal });
     all.addEventListener('mousemove', (event) => { this.#point(event); }, { signal, passive: true });
     all.addEventListener('mouseleave', () => { this.#rest(undefined); }, { signal });
