@@ -166,6 +166,7 @@ const ui = await openWord(element, await read(bytes), {
   onChange: () => save(),
 });
 ui.document;                               // as it is now
+ui.page = 3;                               // goes to a page or a slide, and `page: 3` above opens it there
 await write(await ui.toSave());            // and with the results of a workbook's formulas
 ui.stop();
 ```

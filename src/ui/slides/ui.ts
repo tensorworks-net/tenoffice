@@ -50,6 +50,7 @@ import type { Over, SlidesView } from './view.ts';
 
 export type SlidesOptions = OfficeOptions<SlidesUi> & {
   readonly notes?: boolean;                // whether the notes are seen from the start. Without it they are, but not on a phone
+  readonly page?: number;                  // the slide that is seen first, from 1 on
   readonly speaker?: false;                // no second window for whoever speaks: where a page may open none
 };
 export type SlideTextCommand = (document: Presentation, selection: TextSelection, context: TextContext<Presentation>) => TextEdit | undefined;
@@ -95,7 +96,8 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
       menu: (at: MouseEvent) => { this.openMenu(at); },
       changed: () => { this.changed(); },
     };
-    this.#id = document.slides[0]?.id;
+    this.index = view.index;
+    this.#id = document.slides[this.index]?.id;
     this.input = slideInput({ ...common, label: 'Slide', sheet: () => this.sheetPath, zoom: () => view.scale, pointAt: view.pointAt, pinched: (pinching) => { this.#pinch(pinching); } });
     this.overview = overviewInput({ ...common, label: 'Slides', current: () => this.index, slideAt: (event) => view.list.at(event) });
     editor.on(() => { this.found = []; options.onChange?.(); });
@@ -226,6 +228,10 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
     ('slides' in selection ? this.overview : this.input).select(selection);
     this.focus();
   }
+  // The number of the slide, as in the list.
+  get page(): number { return this.index + 1; }
+  set page(page: number) { this.go(page - 1); }
+
   // To another slide.
   go(to: number): void {
     const { slides } = this.document, index = Math.max(0, Math.min(slides.length - 1, to));

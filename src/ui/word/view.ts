@@ -53,14 +53,16 @@ export class WordView {
   #frame = 0;
   #speaking: ReturnType<typeof setTimeout> | undefined;
   #loading = false;
+  #page: number | undefined;               // that is to be seen first
   #isPageless = true;
   #document: WordDocument;
 
-  constructor(document: WordDocument, { web, options, scale, resized }: { web: WebFonts; options: WordLayoutOptions; scale: number; resized: () => void }) {
+  constructor(document: WordDocument, { web, options, scale, page, resized }: { web: WebFonts; options: WordLayoutOptions; scale: number; page?: number | undefined; resized: () => void }) {
     this.#document = document;
     this.web = web;
     this.#used = options;
     this.#scale = scale;
+    this.#page = page;
     this.#resized = resized;
     this.scroller.append(this.all);
     this.pages = new ScrolledPages(document, { ...options, scale: scale * PIXELS_PER_POINT, changed: () => { this.later(); } });
@@ -70,7 +72,10 @@ export class WordView {
   }
 
   // Once it is in the page.
-  start(): void { this.#resize(); }
+  start(): void {
+    this.#resize();
+    if (this.#page) this.goToPage(this.#page);
+  }
   // Until all has come that it is to be seen with.
   get ready(): Promise<void> { return this.#arrival.promise; }
   // What waits for the next frame is painted at once.
@@ -124,6 +129,22 @@ export class WordView {
 
   // Scrolls so far that a place is seen, a little below the top.
   goTo(point: PagePoint): void { this.scroller.scrollTop = this.pages.shown.place(point)[1] - this.scroller.clientHeight / 4; }
+
+  // To the top of a page, from 1 on.
+  goToPage(page: number): void {
+    this.pages.goToPage(page - 1);
+    this.#show();
+  }
+
+  // To where the next page begins, or this one or the one before it. In one column that is as much as is seen.
+  turnPage(by: -1 | 1): void {
+    const { shown } = this.pages, { seen, scrolled, layout: { before } } = shown, from = shown.place({ page: 0, x: 0, y: 0 })[1];
+    if (this.isNarrow || !seen.length) { this.scroller.scrollTop += by * this.scroller.clientHeight; return; }
+    const topOf = (index: number): number => shown.place({ page: index, x: 0, y: 0 })[1] - (before ? 0 : from);
+    const next = by > 0 ? seen.find(({ index }) => topOf(index) > scrolled + 1)?.index ?? seen.at(-1)!.index + 1
+      : seen.findLast(({ index }) => topOf(index) < scrolled - 1)?.index ?? seen[0]!.index - 1;
+    if (before + next >= 0) this.goToPage(before + next + 1);
+  }
 
   // Once for a frame, however much has happened.
   later(): void { this.#frame ||= requestAnimationFrame(() => { this.#frame = 0; this.#show(); }); }
@@ -202,7 +223,9 @@ export class WordView {
       const options = { ...painters, fonts: this.web.fonts, hyphenate: this.web.hyphenate };
       if (Object.entries(options).some(([name, value]) => this.#used[name as keyof WordLayoutOptions] !== value)) {
         this.set(options);
-        if (!this.#arrival.isOver) this.now(); // nobody sees it yet, so there may be no frames
+        if (this.#arrival.isOver) return;
+        if (this.#page) this.pages.goToPage(this.#page - 1); // with these fonts it begins elsewhere
+        this.now();                        // nobody sees it yet, so there may be no frames
       } else this.#arrival.end(this.#pictures);
     })().catch(() => {
       this.#loading = false;

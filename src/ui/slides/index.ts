@@ -43,7 +43,7 @@ export async function openSlides(host: HTMLElement, presentation: Presentation, 
   const shell = new Shell<SlidesUi>(host, undefined as never, options, SLIDES_TOOLBARS);
   addStyles(shell.root, STYLES);
   const view = new SlidesView(shell.main, presentation, {
-    web, environment: { fonts: web.fonts, now: new Date(), prompts: !options.readOnly, ...painters }, zoom: options.zoom,
+    web, environment: { fonts: web.fonts, now: new Date(), prompts: !options.readOnly, ...painters }, zoom: options.zoom, page: options.page,
     resized: () => { if (ui) ui.zoom.fit = view.fit; },
   });
   view.below.append(shell.foot);

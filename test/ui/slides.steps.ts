@@ -245,7 +245,8 @@ export default async (trying: Trying): Promise<void> => {
   await page.setViewportSize({ width: 390, height: 780 });
   await check('the list is a strip', true, 'ui.view.list.isAcross');
   await page.setViewportSize({ width: 1280, height: 800 });
-  await ask('app.open(undefined, { readOnly: true })');
+  await ask('app.open(undefined, { readOnly: true, page: 4 })');
+  await check('it is opened at a slide', [4, 'true'], `[ui.page, document.querySelectorAll('.to-thumb')[3].getAttribute('aria-selected')]`);
   await slides.nth(2).click();
   await press('Delete');
   await check('nothing is deleted when it is only to be read', [6, 2], '[ui.document.slides.length, ui.index]');

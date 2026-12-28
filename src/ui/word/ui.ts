@@ -39,7 +39,11 @@ import type { TextUi, Toggled } from '../text/controls.ts';
 import { FONT_NAMES, fontOptions } from '../text/fonts.ts';
 import type { Over, WordView } from './view.ts';
 
-export type WordOptions = OfficeOptions<WordUi>;
+const LINE = 48;                           // pixels that an arrow moves what is only read
+
+export type WordOptions = OfficeOptions<WordUi> & {
+  readonly page?: number;                  // that is seen first, from 1 on
+};
 export type WordCommand = (document: WordDocument, selection: TextSelection) => TextEdit | undefined;
 
 // Asked by many controls for the same document and selection, and worked out once.
@@ -92,6 +96,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
     view.all.addEventListener('pointerup', () => { if (this.#look) this.#paint(); }, { signal });
     view.all.addEventListener('click', (event) => { if (isMac() ? event.metaKey : event.ctrlKey) void import('./links.ts').then(({ follow }) => { follow(this); }); }, { signal });
     view.scroller.addEventListener('mousedown', (event) => { if (event.target === view.scroller) { event.preventDefault(); this.focus(); } }, { signal });
+    view.scroller.addEventListener('keydown', (event) => { if (this.isReadOnly && this.#read(event)) { event.preventDefault(); event.stopPropagation(); } }, { capture: true, signal });
     this.zoom.listen(view.scroller, signal);
     view.all.append(this.#caret);
     view.over = this;
@@ -144,6 +149,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
     const at = seen.findLast(({ index }) => this.view.pages.shown.place({ page: index, x: 0, y: 0 })[1] <= middle) ?? seen[0];
     return layout.before + (at?.index ?? 0) + 1;
   }
+  set page(page: number) { this.view.goToPage(page); }
 
   #palette: { readonly theme: WordDocument['theme']; readonly palette: Palette } | undefined;
   get palette(): Palette {
@@ -265,7 +271,24 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
     return this.#rects.rects;
   }
 
+  // Who only reads has no caret to be moved: the keys for that move what is seen.
+  #read({ key, shiftKey, ctrlKey, metaKey, altKey }: KeyboardEvent): boolean {
+    const { view, view: { scroller } } = this, most = scroller.scrollHeight, much = Math.max(LINE, scroller.clientHeight - LINE);
+    if (altKey || ctrlKey || metaKey || (shiftKey && key !== ' ')) return false;
+    if (key === 'ArrowLeft' || key === 'ArrowRight') { view.turnPage(key === 'ArrowLeft' ? -1 : 1); return true; }
+    const by = { ArrowUp: -LINE, ArrowDown: LINE, PageUp: -much, PageDown: much, ' ': shiftKey ? -much : much, Home: -most, End: most }[key];
+    if (by === undefined) return false;
+    scroller.scrollTop += by;
+    return true;
+  }
+
+  #said = '';
   painted(shown: ShownPages): void {
+    const said = `${this.page} ${shown.layout.count}`;
+    if (said !== this.#said) {             // which page this is of how many, while the others are still laid out
+      this.#said = said;
+      this.shell.done();
+    }
     const { selection } = this.shown, { scale } = this.view, place = placeOf(shown.layout, selection, shown.layout.pages);
     if (this.zoom.isFit) this.zoom.fit = this.view.isNarrow ? 1 : this.view.fit;
     this.#caret.hidden = !place || isDrawn(selection) || this.isReadOnly;

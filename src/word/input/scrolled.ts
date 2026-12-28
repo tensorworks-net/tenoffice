@@ -35,6 +35,7 @@ export interface ShownPages {
 const FEW = 5;                             // so many pages can be waited for
 const BEFORE = 2;                          // so many are made before a place far ahead, for whoever goes back a little from there
 const SLICE = 8, PAUSE = 100;              // milliseconds: of work at a time, and until a longer document is shown as one
+const WAIT = 300;                          // milliseconds that somebody waits who asks for a page by its number
 
 export class ScrolledPages {
   #look: StackOptions;
@@ -114,6 +115,22 @@ export class ScrolledPages {
     }
     if (kept) this.#goTo(kept.place, kept.y);
     else this.#restack();
+    this.#makeSeen();
+    this.#work();
+    this.#tell();
+  }
+
+  // To the top of a page, from 0 on. One that cannot be waited for is about where it will be. In one column there are no pages: it is
+  // where the page on paper begins.
+  goToPage(page: number): void {
+    const real = this.#real, paper = real.context.pageless ? real.withOptions({ pageless: undefined }) : real, end = performance.now() + WAIT;
+    while (!paper.complete && paper.pages.length <= page && performance.now() < end) paper.pageAt(paper.pages.length);
+    const index = Math.max(0, paper.complete ? Math.min(page, paper.pages.length - 1) : page);
+    if (paper === real && index < real.pages.length) {
+      this.#far = undefined;
+      this.#restack();
+      this.#scrolled = this.#stack.places[index]!.y - this.#stack.places[0]!.y;
+    } else this.#goTo(paper.placeOf(index), 0);
     this.#makeSeen();
     this.#work();
     this.#tell();

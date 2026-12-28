@@ -134,6 +134,22 @@ export default async (trying: Trying): Promise<void> => {
   await check('a toolbar was added and is kept', true, 'app.kept?.some(({ own }) => own) ?? false');
 
   // ---- only to be read ----
+  await ask('app.open(undefined, { readOnly: true, page: 3 })');
+  await check('it is opened at a page', [3, 0], '[ui.page, Math.round(ui.view.pages.shown.place({ page: 2, x: 0, y: 0 })[1] - ui.view.scroller.scrollTop - 16)]');
+  await ask('void (ui.page = 2)');
+  await check('and goes to another', 2, 'ui.page');
+  await ask('ui.focus()');
+  await press('ArrowRight');
+  await check('an arrow goes on to the next page', 3, 'ui.page');
+  await press('ArrowLeft');
+  await press('ArrowLeft');
+  await check('and back', 1, 'ui.page');
+  await press('ArrowDown');
+  await check('another moves what is read', 48, 'Math.round(ui.view.scroller.scrollTop)');
+  await press('End');
+  await check('to the end', [true, true], '[ui.page === ui.view.pages.shown.layout.count, document.querySelector(".to-office").textContent.includes(`Page ${ui.page} of ${ui.page}`)]');
+  await press('Home');
+  await check('and to the beginning', 0, 'ui.view.scroller.scrollTop');
   await ask('app.open(undefined, { readOnly: true })');
   await ask('ui.focus()');
   await keyboard.type('No');

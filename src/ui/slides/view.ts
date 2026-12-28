@@ -28,6 +28,7 @@ export interface ViewOptions {
   readonly web: WebFonts;
   readonly environment: SlideEnvironment;
   readonly zoom?: number | undefined;      // absent: all of the slide is seen
+  readonly page?: number | undefined;      // the slide that is seen first, from 1 on
   readonly resized: () => void;
 }
 
@@ -43,6 +44,7 @@ export class SlidesView {
   readonly list: SlideList;
   over: Over | undefined;
   isFit: boolean;
+  readonly index: number;                  // of the slide that is seen first
   environment: SlideEnvironment;
   readonly #main: HTMLElement;
   readonly #canvas = h('canvas', { 'aria-hidden': 'true' });
@@ -67,10 +69,11 @@ export class SlidesView {
   #isLoading = false;
   #isStopped = false;
 
-  constructor(main: HTMLElement, document: Presentation, { web, environment, zoom, resized }: ViewOptions) {
+  constructor(main: HTMLElement, document: Presentation, { web, environment, zoom, page = 1, resized }: ViewOptions) {
     this.#main = main;
     this.#document = document;
-    this.#sheet = document.slides.length ? ['slides', 0] : undefined;
+    this.index = Math.max(0, Math.min(document.slides.length, page) - 1);
+    this.#sheet = document.slides.length ? ['slides', this.index] : undefined;
     this.web = web;
     this.environment = environment;
     this.isFit = zoom === undefined;

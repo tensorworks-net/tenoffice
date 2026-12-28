@@ -49,6 +49,24 @@ test('whoever scrolls far ahead sees pages from there, which the real ones follo
   expect(stayed.length).toBeGreaterThan(before.size / 3); // another page may end between them
 });
 
+test('a page is gone to by its number, on paper and in one column', () => {
+  const real = opened(book(400));
+  vi.runAllTimers();
+  const { layout, place } = real.shown, starts = layout.pages.map((page) => bodyOf(page)[0]!.split(' ').slice(1).join(' '));
+  const pages = opened(book(400));
+  for (const page of [30, 2, 0, 9999]) {
+    pages.goToPage(page);
+    const index = Math.min(page, layout.pages.length - 1), { shown } = pages;
+    expect([...linesOf(pages).keys()]).toContain(starts[index]);
+    if (page < 9999) expect(shown.scrolled, `${page}`).toBe(place({ page, x: 0, y: 0 })[1] - 10);
+  }
+  const column = opened(book(400), { pageless: { width: 200, margin: 10 } });
+  column.goToPage(30);
+  expect([...linesOf(column).keys()].slice(0, 2)).toContain(starts[30]);
+  vi.runAllTimers();
+  expect([...linesOf(column).keys()].slice(0, 2)).toContain(starts[30]);
+});
+
 test('the end of the scroll bar is the end of the document', () => {
   const pages = opened(book(400));
   pages.scroll(pages.shown.height - HEIGHT, HEIGHT);
