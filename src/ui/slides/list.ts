@@ -25,7 +25,7 @@ interface Row {
   painted?: { readonly slide: Slide; readonly standing: unknown; readonly at: number; readonly environment: SlideEnvironment; readonly width: number };
 }
 
-const WIDE = 150, SMALL = 92, SLOW = 8, SOON = 160; // pixels; milliseconds of a frame for this, and until the slide that is changed is painted again
+const SMALL = 92, SLOW = 8, SOON = 160; // pixels, of one in a row across; milliseconds of a frame for this, and until the slide that is changed is painted again
 
 export class SlideList {
   readonly all = h('div', {});
@@ -34,6 +34,8 @@ export class SlideList {
   readonly #rows = new Map<string, Row>();
   readonly #of = new WeakMap<Element, Row>();
   readonly #watch: IntersectionObserver;
+  readonly #sizes: ResizeObserver;
+  #wide = 0;                               // pixels that there are for a picture, which a scroll bar beside them takes some of
   readonly #closed = new Set<string>();    // sections of which only the name is shown
   readonly #drop = h('div', { class: 'to-drop' });
   #order: readonly Row[] = [];             // those that are not in a closed section
@@ -54,6 +56,11 @@ export class SlideList {
       for (const { target, isIntersecting } of entries) { const row = this.#of.get(target); if (row) row.isSeen = isIntersecting; }
       this.#later();
     }, { root: this.element, rootMargin: '240px' });
+    this.#sizes = new ResizeObserver(() => {
+      this.#wide = this.#order[0]?.room.clientWidth ?? 0;
+      this.#later();
+    });
+    this.#sizes.observe(this.all);
     this.#list();
   }
 
@@ -164,10 +171,11 @@ export class SlideList {
     return row;
   }
 
-  get #width(): number { return this.#isNarrow ? Math.min(SMALL, (54 * this.#document.width) / this.#document.height) : WIDE; }
+  // One below the other they are as wide as there is room for, and across as high.
+  get #width(): number { return this.#isNarrow ? Math.min(SMALL, (54 * this.#document.width) / this.#document.height) : this.#wide ||= this.#order[0]?.room.clientWidth ?? 0; }
   #size({ room }: Row): void {
-    const { width, height } = this.#document, wide = this.#width;
-    setStyle(room, { flex: `0 0 ${wide}px`, height: `${(wide * height) / width}px` });
+    const { width, height } = this.#document;
+    setStyle(room, { flex: this.#isNarrow ? `0 0 ${this.#width}px` : undefined, 'aspect-ratio': `${width} / ${height}` });
   }
 
   readonly #headings = new Map<string, HTMLElement>();
@@ -208,6 +216,7 @@ export class SlideList {
     const { layouts, masters, themes, tableStyles, defaultText, width, height } = this.#document, of = [layouts, masters, themes, tableStyles, defaultText, width, height];
     if (of.some((part, i) => part !== this.#standing.of[i])) this.#standing = { of };
     const start = performance.now(), environment = this.#environment, wide = this.#width;
+    if (!wide) return;                     // it is not in the page yet
     for (const [at, row] of this.#order.entries()) {
       const { painted, slide, isSeen } = row;
       if (!isSeen || (painted?.slide === slide && painted.standing === this.#standing && painted.at === at && painted.environment === environment && painted.width === wide)) continue;
@@ -219,6 +228,7 @@ export class SlideList {
 
   stop(): void {
     this.#watch.disconnect();
+    this.#sizes.disconnect();
     cancelAnimationFrame(this.#frame);
     clearTimeout(this.#timer);
   }

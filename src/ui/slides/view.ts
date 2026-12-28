@@ -20,6 +20,7 @@ import { SlideList, type Marks } from './list.ts';
 export interface Over {
   readonly shown: Presentation;            // while something is dragged, as it would be then
   readonly caret: SlideCaret | undefined;
+  readonly isReadOnly: boolean;
   marks(): Scene;                          // what is selected, and what drawings are taken by
   painted(): void;
 }
@@ -195,9 +196,9 @@ export class SlidesView {
   }
 
   // What is over the slide has a canvas of its own, so the slide is not painted again when something is only selected. Whatever reaches
-  // beyond the slide is seen there as well, faintly.
+  // beyond the slide is seen there as well, faintly, by those who may move it: whoever only reads sees what the show would show.
   #mark({ media }: Presentation, scene: Scene, slide: Rect): void {
-    const marks = this.over?.marks() ?? [], beside = this.over ? scene.filter((item) => reachesBeyond(itemBounds(item), slide)) : [], { scale } = this, { left, top, width, height } = this.#at;
+    const marks = this.over?.marks() ?? [], beside = this.over && !this.over.isReadOnly ? scene.filter((item) => reachesBeyond(itemBounds(item), slide)) : [], { scale } = this, { left, top, width, height } = this.#at;
     const key = `${scale} ${left} ${top} ${width} ${height}`, before = this.#marked;
     if (before?.key === key && isSame(before.marks, marks) && isSame(before.beside, beside)) return;
     this.#marked = { marks, beside, key };

@@ -26,8 +26,13 @@ export const scaleWithin = ({ width, height }: { readonly width: number; readonl
   Math.min(1, Math.sqrt(mostPixels / (width * height)), LONGEST / width, LONGEST / height);
 export const scaled = (length: number, scale: number): number => Math.max(1, Math.floor(length * scale));
 
-// All canvases that are kept for the next time: layers, tiles, recolored pictures. 128 MB of them.
-export const remembered = memory<Canvas>(1 << 25);
+// All canvases that are kept for the next time: layers, tiles, recolored pictures. 128 MB of them, and for an animation as much as it
+// may need on a canvas of this size, up to 256 MB: with less, what was made ready for it would be gone again before its turn.
+let most = 1 << 25;
+export const remembered = memory<Canvas>(() => most);
+export function makeRoomFor({ width, height }: Canvas): void {
+  most = Math.max(most, Math.min(20 * width * height, 1 << 26));
+}
 
 // What a canvas depends on besides the size and the place of what is on it.
 export const looksOf = ({ images, fonts, crisp }: Painter, shown: Scene): string =>
@@ -98,6 +103,43 @@ export function layerOf(painter: Painter, { of, as = '', shown, area, isCostly, 
   }, isPassing);
   met.add(of);
   return { canvas, context: contextOf(canvas), x, y, scale: scaleWithin(pixels), isWhole: visible === area };
+}
+
+// ---- for one frame ----
+
+// What is only for this frame of an animation is drawn where the same was in the frame before. New canvases for each would take
+// longer than what is drawn on them, and now and then a pause to clear them away.
+const benches = new WeakMap<Canvas, { readonly canvases: Canvas[]; used: number }>();
+export function beginFrame(page: Canvas): void {
+  const bench = benches.get(page);
+  if (bench) bench.used = 0;
+  else benches.set(page, { canvases: [], used: 0 });
+}
+
+// Draws what is seen of `area` by itself, and puts it down as a whole.
+export function drawApart(painter: Painter, area: Rect, draw: (painter: Painter) => void): void {
+  const { context, page, createCanvas } = painter, matrix = matrixOf(context), visible = intersection(area, painter.visible);
+  const pixels = pixelsAround(inflate(transformRect(matrix, visible), 1)), bench = benches.get(page);
+  if (!pixels || !bench) return;
+  const { x, y, width, height } = pixels, at = bench.used++;
+  let canvas = bench.canvases[at];
+  if (!canvas || canvas.width < width || canvas.height < height) canvas = bench.canvases[at] = createCanvas(Math.max(canvas?.width ?? 0, Math.ceil(width * 1.2)), Math.max(canvas?.height ?? 0, Math.ceil(height * 1.2)));
+  const inner = contextOf(canvas);
+  inner.save();
+  inner.setTransform(1, 0, 0, 1, 0, 0);
+  inner.clearRect(0, 0, width, height);
+  inner.beginPath();
+  inner.rect(0, 0, width, height);
+  inner.clip();                            // or the next one would find what is drawn beside it
+  inner.translate(-x, -y);
+  inner.transform(...matrix);
+  prepareForTexts(inner);
+  draw({ ...painter, context: inner, visible });
+  inner.restore();
+  context.save();
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.drawImage(canvas, 0, 0, width, height, x, y, width, height);
+  context.restore();
 }
 
 export function composite(context: Context, { canvas, x, y, scale }: Layer): void {

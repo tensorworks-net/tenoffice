@@ -13,14 +13,15 @@ export type Remember<T> = (of: object, key: string, make: (weigh: (pixels: numbe
 
 const LEAST = 1024;                        // so that there are not endlessly many without any pixels
 
-export function memory<T>(mostPixels: number): Remember<T> {
+export function memory<T>(mostPixels: number | (() => number)): Remember<T> {
   const all = new WeakMap<object, Map<string, { readonly value: T; readonly place: Place }>>();
   const places = new Set<Place>();         // the one used last at the end
   let total = 0;
 
   function makeRoom(): void {
+    const most = typeof mostPixels === 'number' ? mostPixels : mostPixels();
     for (const place of places) {
-      if (total <= mostPixels) return;
+      if (total <= most) return;
       places.delete(place);
       place.among.deref()?.delete(place.key);
       total -= place.pixels;

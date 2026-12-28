@@ -409,6 +409,34 @@ test('what is large goes from pixel to pixel, what is small also between them', 
   expect(small).toBeCloseTo(0.6, 1);
 });
 
+const grown = (thing: Item, scale: number, opacity = 1): Item => ({ type: 'group', transform: [scale, 0, 0, scale, 0, 0], opacity, items: [thing] });
+const ROUND: PathData = [['M', 5, 0], ['C', 12, 0, 12, 10, 5, 10], ['C', -2, 10, -2, 0, 5, 0], ['Z']];
+
+test('what grows is as sharp as if it were painted anew, and is not painted for every size', () => {
+  const thing: Item = { type: 'group', items: [box(0, 0, 4, 4), box(0, 0, 2, 2, solid(GREEN))] }, sizes = (...scales: readonly number[]) => frames(scales.map((scale) => [grown(thing, scale)]));
+  const { at } = sizes(1, 1, 8);
+  expect([at(30, 30)[3], at(33, 30)[3]]).toEqual([255, 0]);
+  expect([at(14, 5).slice(0, 2), at(17, 5).slice(0, 2)]).toEqual([[0, 128], [255, 0]]);
+  expect(sizes(1, 1, 5, 6, 7).made).toBe(0);
+  expect(sizes(1, 1, 0.1, 5).made).toBe(0); // it has been as large before
+});
+
+test('of two things that pass into each other there is always as much as of one, on canvases that serve again', () => {
+  const [a, b] = [0.6, 0.6].map((alpha): Item => ({ type: 'group', items: [box(0, 0, 10, 5, solid([255, 0, 0, alpha])), box(0, 5, 10, 5, solid([255, 0, 0, alpha]))] })) as [Item, Item];
+  const passing = (share: number, scale: number): Scene => [box(0, 0, 40, 40, solid([0, 0, 255, 1])), { type: 'group', items: [grown(a, scale, 1 - share), { ...grown(b, scale, share), blend: 'add' } as Item] }];
+  const { made, at } = frames([passing(0.1, 3.8), passing(0.2, 3.7), passing(0.5, 3.4), passing(0.7, 3)]);
+  expect(made).toBe(0);
+  for (const [place, value] of at(12, 12).entries()) expect(value).toBeCloseTo([153, 0, 102, 255][place]!, -1);
+  expect(at(35, 35)).toEqual([0, 0, 255, 255]);
+});
+
+test('a plain shape is drawn as it is, whatever its size', () => {
+  const thing: Item = { type: 'group', items: [{ type: 'path', path: ROUND, fill: solid(RED) }] };
+  const { made, at } = frames([1, 1, 3].map((scale) => [grown(thing, scale)]));
+  expect(made).toBe(0);
+  expect([at(15, 15), at(1, 1)[3]]).toEqual([[255, 0, 0, 255], 0]);
+});
+
 test('what was painted for a movement serves the picture that stands still, if it is just as large and in its place', () => {
   const thing: Item = { type: 'group', items: [box(1, 1, 10, 10)], effects: [{ type: 'softEdge', radius: 1 }] }, still = { moving: false };
   const [context, again] = [createCanvas(40, 40), createCanvas(40, 40)].map((canvas) => canvas.getContext('2d') as unknown as Context) as [Context, Context];

@@ -1,9 +1,10 @@
 // Paints as fill and stroke styles.
 import { type Rgba, toHex } from '../../color.ts';
-import { itemBounds, pathBounds, transformRect } from '../bounds.ts';
+import { intersection, itemBounds, pathBounds, transformRect } from '../bounds.ts';
 import { boxFraction, colorAt, simplified } from '../gradient.ts';
 import { type GradientPaint, IDENTITY, invertMatrix, type Matrix, multiply, type Paint, type PathData, type PathItem, type PatternPaint, type Rect, type Scene, type TextItem, translation } from '../scene.ts';
 import { paint as paintItems } from '../canvas.ts';
+import { drawCut } from './cut.ts';
 import { type Canvas, composite, contextOf, layerOf, looksOf, remembered } from './layer.ts';
 import { type Context, matrixOf, type Painter, placed } from './painter.ts';
 
@@ -35,7 +36,7 @@ function withStops(gradient: CanvasGradient, { stops }: GradientPaint): CanvasGr
 // Fills the context's present path, which is `path` if that is given.
 export function fillWith(painter: Painter, paint: Paint, rule: CanvasFillRule = 'nonzero', path?: PathData): void {
   const { context } = painter;
-  if (path && paint.type === 'pattern' && isPicture(paint.tile) && fillWithOne(painter, paint, rule, pathBounds(path))) return;
+  if (path && paint.type === 'pattern' && isPicture(paint.tile) && fillWithOne(painter, path, paint, rule)) return;
   const style = styleOf(painter, paint);
   if (style) {
     context.fillStyle = style;
@@ -74,13 +75,12 @@ const isPicture = ([item, ...others]: Scene): boolean => !!item && !others.lengt
   && (item.type === 'image' || (item.type === 'group' && !item.effects?.length && !item.blend && isPicture(item.items)));
 
 // Where a single tile covers all there is to fill, as with most pictures, it needs no canvas of its own.
-function fillWithOne(painter: Painter, { tile, width, height, transform = IDENTITY }: PatternPaint, rule: CanvasFillRule, bounds: Rect): boolean {
-  const { context } = painter, area = transformRect(invertMatrix(transform), bounds), nearly = 1e-3 * Math.min(width, height);
+function fillWithOne(painter: Painter, path: PathData, { tile, width, height, transform = IDENTITY }: PatternPaint, rule: CanvasFillRule): boolean {
+  const { context } = painter, bounds = pathBounds(path), area = transformRect(invertMatrix(transform), bounds), nearly = 1e-3 * Math.min(width, height);
   const x = Math.floor((area.x + nearly) / width) * width, y = Math.floor((area.y + nearly) / height) * height;
   if (!(area.x + area.width <= x + width + nearly && area.y + area.height <= y + height + nearly)) return false;
   context.save();
-  context.clip(rule);
-  paintItems(placed(painter, multiply(transform, translation(x, y))), tile);
+  drawCut(painter, path, rule, intersection(painter.visible, bounds), (inner) => { paintItems(placed(inner, multiply(transform, translation(x, y))), tile); });
   context.restore();
   return true;
 }

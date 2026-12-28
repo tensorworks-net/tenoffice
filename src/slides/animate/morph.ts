@@ -13,7 +13,7 @@ import { ownShapes, paintBackground, paintOn } from '../layout/paint.ts';
 import { placeOf, textAt } from '../layout/text.ts';
 import { behind, sheetOf, type Sheet } from '../resolve/index.ts';
 import { remember } from '../resolve/remember.ts';
-import { lettersBox, lettersScene, piecesIn, type Piece } from './letters.ts';
+import { lettersBox, lettersLook, lettersScene, piecesIn, type LettersLook, type Piece } from './letters.ts';
 import { withoutText } from './scene.ts';
 
 const PIECES: Readonly<Record<string, 'word' | 'letter'>> = { byWord: 'word', byChar: 'letter' };
@@ -39,11 +39,13 @@ interface Side { readonly drawing: Drawing; readonly sheet: Sheet; readonly fram
 
 const faded = (items: Scene, opacity: number): Item[] => (items.length && opacity > 0 ? [{ type: 'group', items, ...(opacity < 1 && { opacity }) }] : []);
 
-// One over the other where they differ, so that they are never both half seen.
+// One goes as the other comes where they differ. What is the same on both, as most of a picture that only gets another glow, stays as it is.
+const mixed = (old: readonly GroupItem[], now: readonly GroupItem[]): Item[] => (old.length || now.length ? [{ type: 'group', items: [...old, ...now.map((item) => ({ ...item, blend: 'add' as const }))] }] : []);
+
 function onTheirWay(a: Side, b: Side, at: number, environment: SlideEnvironment): Scene {
   const frame = between(a.frame, b.frame, at), paint = ({ drawing, sheet }: Side): Scene => paintOn(sheet, 'slide', drawing, environment);
   if (a.drawing === b.drawing || sameLook(a.drawing, b.drawing)) return carried(paint(b), b.frame, frame, 1);
-  return [...carried(paint(a), a.frame, frame, 1), ...carried(paint(b), b.frame, frame, at)];
+  return mixed(carried(paint(a), a.frame, frame, 1 - at), carried(paint(b), b.frame, frame, at));
 }
 
 // Two shapes without their texts, and over them each word or letter from where it was to where it is, as often as it is in both.
@@ -51,15 +53,21 @@ function textsOnTheirWay(a: Side, b: Side, by: 'word' | 'letter', at: number, en
   const old = piecesOf(a, by, environment), now = piecesOf(b, by, environment);
   if (!old || !now) return undefined;
   const left = Map.groupBy(old.pieces, ({ text }) => text), pairs = now.pieces.map((piece) => [left.get(piece.text)?.shift(), piece] as const), same = sameLook(a.drawing, b.drawing);
+  const going: GroupItem[] = [], coming: GroupItem[] = [];
+  const staying = pairs.flatMap(([was, piece]): Scene => {
+    const start = was && old.boxOf(was), end = now.boxOf(piece);
+    if (!start || isNowhere(start) || isNowhere(end)) return faded(now.paint(piece), at);
+    const box = between(start, end, at);
+    if (same || (a.sheet.layout === b.sheet.layout && sameLetters(old.looksOf(was), now.looksOf(piece)))) return carried(now.paint(piece), end, box, 1);
+    going.push(...carried(old.paint(was), start, box, 1 - at));
+    coming.push(...carried(now.paint(piece), end, box, at));
+    return [];
+  });
   return [
     ...onTheirWay({ ...a, drawing: old.bare }, { ...b, drawing: now.bare }, at, environment),
     ...[...left.values()].flat().flatMap((piece) => faded(old.paint(piece), 1 - at)),
-    ...pairs.flatMap(([was, piece]): Scene => {
-      const start = was && old.boxOf(was), end = now.boxOf(piece);
-      if (!start || isNowhere(start) || isNowhere(end)) return faded(now.paint(piece), at);
-      const box = between(start, end, at);
-      return [...(same ? [] : carried(old.paint(was), start, box, 1)), ...carried(now.paint(piece), end, box, same ? 1 : at)];
-    }),
+    ...mixed(going, coming),               // all together, for each of these takes a canvas
+    ...staying,
   ];
 }
 
@@ -69,6 +77,7 @@ function piecesOf({ drawing, sheet }: Side, by: 'word' | 'letter', environment: 
   const pieces = piecesIn(drawing.text!, by);
   return {
     pieces, bare: withoutText(drawing), boxOf: ({ from, to }: Piece): Frame => lettersBox(layout, [from, to], environment),
+    looksOf: ({ from, to }: Piece): LettersLook => lettersLook(layout, [from, to], environment),
     paint: (piece: Piece): Scene => { const { scene, bullet } = lettersScene(layout, [piece.from, piece.to], environment); return piece === pieces[0] ? [...bullet, ...scene] : scene; },
   };
 }
@@ -110,6 +119,8 @@ const matched = remember((from: Slide, to: Slide, presentation: Presentation): R
 
 const LOOKS = ['fill', 'line', 'effects', 'text', 'style', 'geometry', 'body', 'image'] as const;
 const sameLook = remember((a: Drawing, b: Drawing): boolean => LOOKS.every((key) => equal((a as Partial<Shape>)[key as keyof Shape], (b as Partial<Shape>)[key as keyof Shape])));
+
+const sameLetters = remember((a: LettersLook, b: LettersLook): boolean => a.length > 0 && equal(a, b));
 
 // ---- the way ----
 

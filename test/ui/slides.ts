@@ -6,6 +6,8 @@ import type { Drawing } from '../../src/core/drawing/model.ts';
 import { animationsOf } from '../../src/slides/edit/animations.ts';
 import { notesOf } from '../../src/slides/resolve/index.ts';
 import type { Presentation, Slide } from '../../src/slides/model.ts';
+import { paintScene } from '../../src/core/paint/canvas.ts';
+import { solid, type PathData } from '../../src/core/paint/scene.ts';
 import { openSlides, type SlidesOptions, type SlidesUi, type Toolbars } from '../../src/ui/slides/index.ts';
 
 export const SAMPLE = (): Presentation => createPresentation({
@@ -39,6 +41,26 @@ const app = {
   effects: (): string[] => animationsOf(app.ui!.document, ['slides', app.ui!.index]).map(({ shape, trigger, effectClass }) => `${shape && app.slide().shapes.findIndex(({ id }) => id === shape)} ${trigger} ${effectClass}`),
   // Where something of the slide is on the screen.
   place: (x: number, y: number): readonly [number, number] => { const { left, top } = app.ui!.view.bench.getBoundingClientRect(), [across, down] = app.ui!.view.placeOf([x, y]); return [left + across, top + down]; },
+  // Whether something is seen there, over the slide or beside it.
+  isMarked: (x: number, y: number): boolean => {
+    const { bench } = app.ui!.view, [across, down] = app.place(x, y);
+    return [...bench.querySelectorAll('canvas')].slice(1).some((canvas) => {
+      const { left, top, width, height } = canvas.getBoundingClientRect();
+      return !canvas.hidden && width > 0 && canvas.getContext('2d')!.getImageData((across - left) * canvas.width / width, (down - top) * canvas.height / height, 1, 1).data[3]! > 0;
+    });
+  },
+  // How far each picture in the list is from the edges of what is seen around it when it is selected.
+  margins: (): number[][] => [...document.querySelectorAll('.to-thumb')].map((row) => {
+    const around = row.getBoundingClientRect(), own = row.querySelector('canvas')!.getBoundingClientRect();
+    return [own.top - around.top, around.right - own.right, around.bottom - own.bottom].map((value) => Math.round(value * 2) / 2);
+  }),
+  // How many pixels are neither in nor out where a circle is cut from something on a canvas that is in no page.
+  softPixels: (): number => {
+    const canvas = new OffscreenCanvas(60, 60), context = canvas.getContext('2d')!, r = 25, k = 0.5523 * r, c = 30;
+    const circle: PathData = [['M', c, c - r], ['C', c + k, c - r, c + r, c - k, c + r, c], ['C', c + r, c + k, c + k, c + r, c, c + r], ['C', c - k, c + r, c - r, c + k, c - r, c], ['C', c - r, c - k, c - k, c - r, c, c - r], ['Z']];
+    paintScene(context, [{ type: 'group', clip: circle, items: [{ type: 'path', path: [['M', 0, 0], ['L', 60, 0], ['L', 60, 60], ['L', 0, 60], ['Z']], fill: solid([255, 0, 0, 1]) }] }]);
+    return context.getImageData(0, 0, 60, 60).data.filter((value, i) => i % 4 === 3 && value > 8 && value < 247).length;
+  },
   ui: undefined as SlidesUi | undefined,
   async open(document: Presentation = SAMPLE(), options: SlidesOptions = {}): Promise<void> {
     app.ui?.stop();
@@ -46,6 +68,7 @@ const app = {
     globalThis.document.body.style.cssText = 'margin: 0; height: 100dvh';
     app.ui = await openSlides(globalThis.document.body, document, { author: 'Ada', onToolbars: (toolbars) => { app.kept = toolbars; }, ...options });
   },
+  hanging: () => createPresentation({ slides: [{ layout: 'Blank', content: shape('ellipse', { x: 330, y: 400, width: 300, height: 300 }) }] }),
   blank: (options?: SlidesOptions) => app.open(createPresentation({ slides: [{ layout: 'Title Slide', title: '', content: '' }] }), options),
 };
 Object.assign(globalThis, { app });

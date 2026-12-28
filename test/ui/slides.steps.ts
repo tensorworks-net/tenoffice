@@ -241,6 +241,21 @@ export default async (trying: Trying): Promise<void> => {
   await opens(trying);
   await asFiles(trying, 'Slideshow', [['PDF', 'pdf'], ['PowerPoint', 'pptx'], ['OpenDocument', 'odp'], ['This slide as a picture', 'png', 'picture']]);
 
+  // ---- pictures beside each other, and what hangs over the edge ----
+  await ask('app.open()');
+  const even = 'app.margins().flat().every((margin, _, [first]) => margin === first && margin > 0)';
+  await check('all pictures in the list have as much around them on each side', true, even);
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await check('and beside a bar to scroll with', [true, true], `[document.querySelector('.to-slides').scrollHeight > document.querySelector('.to-slides').clientHeight, ${even}]`);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ask(`app.open(app.hanging())`);
+  await check('what reaches over the edge is seen there, for it can be taken by that', [true, false], '[app.isMarked(480, 560), app.isMarked(100, 560)]');
+  await ask('void (ui.isReadOnly = true)');
+  await check('but not when it is only to be read', false, 'app.isMarked(480, 560)');
+  await ask('void (ui.isReadOnly = false)');
+  await check('and again when it may be changed', true, 'app.isMarked(480, 560)');
+  await check('what is cut out has soft edges', true, 'app.softPixels() > 60');
+
   // ---- a phone, and nobody who may change it ----
   await page.setViewportSize({ width: 390, height: 780 });
   await check('the list is a strip', true, 'ui.view.list.isAcross');

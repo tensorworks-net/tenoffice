@@ -52,6 +52,14 @@ const lettersRects = (layout: TextLayout, from: number, to: number, { fonts }: S
 export const lettersBox = (layout: TextLayout, [from, to]: readonly [number, number], environment: SlideEnvironment): Rect =>
   once(layout, environment, `box ${from} ${to}`, () => transformRect(layout.matrix, lettersRects(layout, from, to, environment).reduce(union, NOWHERE)));
 
+// All that says how letters are drawn but for where they are. Nothing for those that have a bullet with them.
+export type LettersLook = readonly object[];
+export const lettersLook = (layout: TextLayout, [from, to]: readonly [number, number], environment: SlideEnvironment): LettersLook => once(layout, environment, `look ${from} ${to}`, () => {
+  if (lettersScene(layout, [from, to], environment).bullet.length) return [];
+  return layout.block.parts.flatMap(({ start, lines }) => lines.flatMap(({ fragments }) => fragments.filter((one) => start + one.start < to && start + one.end > from)
+    .map(({ kind, style, font, language, rtl, spacing, features, upright }) => ({ kind, style, font, language, rtl, spacing, features, upright }))));
+});
+
 // The lines that the letters stand in, cut off around them. Some letters reach over their own room. All letters of a line share
 // the scene of it, so that shadows and the like, which take long to paint, are painted once for all of them.
 export const lettersScene = (layout: TextLayout, [from, to]: readonly [number, number], environment: SlideEnvironment): Letters => once(layout, environment, `letters ${from} ${to}`, () => {

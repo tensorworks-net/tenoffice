@@ -23,6 +23,7 @@ export interface Painter extends PaintOptions {
   readonly visible: Rect;                  // in the coordinates that are now in force
   readonly createCanvas: NewCanvas;
   readonly base: Matrix;                   // of the scene itself, whatever moves in it
+  readonly page: HTMLCanvasElement | OffscreenCanvas; // that the scene is painted on, where `context` may be that of a layer
   readonly isKept?: boolean;               // all that is drawn: then its parts need not be
   readonly lasting?: Lasting;              // what this painting has to do with those before and after it
   readonly isUncut?: boolean;              // `visible` is where a clip ends that has not been set: whoever draws keeps to it

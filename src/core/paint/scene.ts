@@ -161,7 +161,7 @@ export interface Field {
 }
 
 // As CSS and PDF have them.
-export type Blend = 'multiply' | 'screen' | 'darken' | 'lighten';
+export type Blend = 'multiply' | 'screen' | 'darken' | 'lighten' | 'add'; // 'add': as with light, so that two pictures of which one goes as the other comes are never less than one; a PDF cannot
 
 // What a group is to someone who has it read aloud. PDF makes its structure tree of these, and bookmarks of the headings.
 export interface Tag {

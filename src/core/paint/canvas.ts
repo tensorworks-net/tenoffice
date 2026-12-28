@@ -4,13 +4,14 @@
 // blurs, tiles, drawings, large pictures) is remembered with the object of the scene that it shows, so painting a scene
 // again of which only a part is new is quick.
 import { contentBounds, effectsBounds, effectSource, intersection, intersects, isNowhere, itemBounds, transformRect, union } from './bounds.ts';
-import { type Effect, type GroupItem, type ImageItem, invertMatrix, type Item, type PathItem, type Rect, rectPath, type Scene } from './scene.ts';
+import { type Blend, type Effect, type GroupItem, type ImageItem, invertMatrix, type Item, type PathItem, type Rect, rectPath, type Scene } from './scene.ts';
 import { blendsInside, fadesAsOne } from './fading.ts';
 import { crisp } from './canvas/crisp.ts';
+import { drawCut } from './canvas/cut.ts';
 import { applyEffects } from './canvas/effects.ts';
 import { filteredImage } from './canvas/filters.ts';
 import { drawLasting, newPainting } from './canvas/lasting.ts';
-import { composite, createLayer, layerOf } from './canvas/layer.ts';
+import { beginFrame, composite, createLayer, drawApart, layerOf, makeRoomFor } from './canvas/layer.ts';
 import { type Context, inParts, matrixOf, type Painter, type PaintOptions, placed, prepareForTexts, scaleOf, strokeWith, trace } from './canvas/painter.ts';
 import { cutThemselves, drawSprite, isOnePicture } from './canvas/sprites.ts';
 import { paintAfter, type Shown } from './canvas/still.ts';
@@ -34,6 +35,10 @@ export function paintBehind(context: Context, group: GroupItem, options: PaintOp
 
 function painterOf(context: Context, options: PaintOptions): Painter {
   const { width, height } = context.canvas;
+  if (options.moving) {
+    makeRoomFor(context.canvas);
+    beginFrame(context.canvas);
+  }
   prepareForTexts(context);
   const visible = transformRect(invertMatrix(matrixOf(context)), { x: 0, y: 0, width, height });
   return {
@@ -42,6 +47,7 @@ function painterOf(context: Context, options: PaintOptions): Painter {
     visible: options.visible ? intersection(options.visible, visible) : visible,
     createCanvas: options.createCanvas ?? ((width, height) => new OffscreenCanvas(width, height)),
     base: matrixOf(context),
+    page: context.canvas,
     lasting: newPainting(context),
   };
 }
@@ -142,30 +148,35 @@ function drawGroup(painter: Painter, group: GroupItem, onlyBehind = false, conte
   }
   const inside = transform ? placed(painter, transform) : painter;
   if (drawLasting(inside, group, (inner) => drawItems(inner, group))) return context.restore();
-  if (effects.length || blend || blendsInside(items) || (opacity < 1 && !fadesAsOne(items) && !isOnePicture(painter, items))) {
+  const isApart = (blend && !isOnePicture(painter, items)) || blendsInside(items) || (opacity < 1 && !fadesAsOne(items) && !isOnePicture(painter, items));
+  if (isApart && !effects.length && painter.moving && !painter.isKept) {
+    context.globalAlpha *= opacity;
+    if (blend) context.globalCompositeOperation = operationOf(blend);
+    drawApart(inside, contentBounds(group), (inner) => { drawItems(inner, group); });
+  } else if (effects.length || isApart) {
     const layer = layerOf(inside, { of: group, as: onlyBehind ? 'behind' : '', shown: items, area: effectsBounds(group), isCostly: effects.length > 0 }, (inner) => {
       if (effects.length) drawWithEffects(inner, group, effects, onlyBehind);
       else drawItems(inner, group);
     });
     context.globalAlpha *= opacity;
-    if (blend) context.globalCompositeOperation = blend;
+    if (blend) context.globalCompositeOperation = operationOf(blend);
     if (layer) composite(context, layer);
   } else {
     context.globalAlpha *= opacity;
+    if (blend) context.globalCompositeOperation = operationOf(blend);
     drawItems(inside, group, contents);
   }
   context.restore();
 }
 
+const operationOf = (blend: Blend): GlobalCompositeOperation => (blend === 'add' ? 'lighter' : blend);
+
 function drawItems(painter: Painter, group: GroupItem, contents: Contents = paint): void {
-  const { context, visible } = painter, { items, clip, clipRule } = group;
+  const { visible } = painter, { items, clip, clipRule } = group;
   if (!clip) return contents(painter, items);
   const area = contentBounds(group), isUncut = cutThemselves(painter, items, clip, area);
-  if (!isUncut) {
-    trace(context, clip);
-    context.clip(clipRule);
-  }
-  contents({ ...painter, visible: intersection(visible, area), isUncut }, items);
+  if (isUncut) return contents({ ...painter, visible: intersection(visible, area), isUncut }, items);
+  drawCut({ ...painter, visible: intersection(visible, area), isUncut }, clip, clipRule, intersection(visible, area), (inner) => { contents(inner, items); });
 }
 
 function drawWithEffects(painter: Painter, group: GroupItem, effects: readonly Effect[], onlyBehind: boolean): void {

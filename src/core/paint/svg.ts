@@ -216,7 +216,7 @@ class Writer {
     const own: Attributes = {
       transform: transform && !equal(transform, IDENTITY) ? matrix(transform) : undefined,
       opacity: opacity < 1 ? opacity : undefined,
-      style: blend ? `mix-blend-mode:${blend}` : blendsInside(items) ? 'isolation:isolate' : undefined,
+      style: blend ? `mix-blend-mode:${blend === 'add' ? 'plus-lighter' : blend}` : blendsInside(items) ? 'isolation:isolate' : undefined,
       role: tag?.alt ? 'img' : undefined,
       'aria-label': tag?.alt,
     };

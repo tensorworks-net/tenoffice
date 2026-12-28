@@ -77,12 +77,14 @@ export function paintNext(presentation: Presentation, state: ShowState, environm
 // What the next click needs for its frames, to be painted out of sight while the present picture stands still, on a canvas
 // of the same size and in the same way (`moving`): then the canvas has all of it ready, and the click is answered at
 // once. It comes in pieces, each worked out when it is asked for, so that whoever paints can stop between any two.
+const SHARES = [0.03, 0.04, 0.12, 0.2, 0.3, 0.31, 0.4, 0.5, 0.6, 0.61, 0.7, 0.8, 0.88, 0.95, 0.96];
 export function* rehearse(presentation: Presentation, state: ShowState, environment: SlideEnvironment): Generator<Scene, void, undefined> {
   const { after, now } = onward(presentation, state), slide = currentSlide(presentation, after);
   if (!slide) return;
   const frames = function* (from: number, seconds: number): Generator<Scene> {
-    // A canvas keeps a thing that it sees again. By these moments all have been seen, those too that come late or go early.
-    if (seconds > 0) for (const share of [0.3, 0.31, 0.6, 0.61, 0.95, 0.96]) yield paintShow(presentation, after, from + Math.min(seconds, LONG) * share, environment);
+    // A canvas keeps a thing that it sees again, and once more for each time that it becomes twice or half as large. By these
+    // moments all have been seen, those too that come late or go early.
+    if (seconds > 0) for (const share of SHARES) yield paintShow(presentation, after, from + Math.min(seconds, LONG) * share, environment);
   };
   const isNew = after.seed !== state.seed, begins = isNew ? arrivalOf(presentation, after, slide) : now;
   if (isNew) {

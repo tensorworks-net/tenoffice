@@ -310,6 +310,15 @@ test('morph carries a shape from its old place to the new one', () => {
   expect(a * 500 + e).toBeCloseTo(300);
 });
 
+test('what looks different on the other slide passes into that, and what is the same is there once', () => {
+  const [red, blue] = ['FF0000', '0000FF'].map((rgb, i): Shape => ({ ...box, id: `${i}`, name: '!!star', fill: { type: 'solid', color: { rgb } } })) as [Shape, Shape];
+  const middle = (from: Shape, to: Shape): Scene => paintPassage({ ...blank, slides: [{ id: '256', layout, shapes: [from] }, { id: '257', layout, shapes: [to] }] }, { id: '256', layout, shapes: [from] }, { id: '257', layout, shapes: [to], transition: { type: 'morph', duration: 2 } }, 1, environment);
+  const [, both] = middle(red, blue) as GroupItem[];
+  expect(both!.items.map((item) => item.type === 'group' && [item.opacity, item.blend])).toEqual([[expect.closeTo(0.5), undefined], [expect.closeTo(0.5), 'add']]);
+  const [, one] = middle(red, { ...red, frame: { ...red.frame!, x: 50 } }) as GroupItem[];
+  expect([one!.opacity, one!.items.some((item) => item.type === 'group' && item.blend)]).toEqual([undefined, false]);
+});
+
 test('an animation is for a box of a diagram, as Office names them, or for a point with all of its boxes', () => {
   const xml = '<dgm:dataModel xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:ptLst><dgm:pt modelId="{P}"/>'
     + '<dgm:pt modelId="{1}" type="pres"><dgm:prSet presAssocID="{P}"/></dgm:pt><dgm:pt modelId="{2}" type="pres"><dgm:prSet presAssocID="{P}"/></dgm:pt></dgm:ptLst></dgm:dataModel>';

@@ -4,7 +4,7 @@ import { loadPresets } from '../../core/drawing/geometry/presets.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { pathBounds } from '../../core/paint/bounds.ts';
 import { multiply, transformPoint, type Item, type Matrix, type Scene } from '../../core/paint/scene.ts';
-import { paragraph, richText } from '../../core/text/text.ts';
+import { isParagraph, paragraph, richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide, TimeNode, TimeTarget, Timing } from '../model.ts';
 import { click as clickOn, next, pointAt, startShow } from '../show/index.ts';
@@ -86,6 +86,17 @@ test('morph by word takes each to its new place', () => {
   expect(last).toBeGreaterThan(still);
   for (const x of morph('byWord')) expect(x).toBeCloseTo((still + last) / 2, 0);
   expect(morph('byObject')[0]).toBeCloseTo(still);
+});
+
+test('of a text that has changed, the letters that are in both and look alike are drawn once', () => {
+  const text = (words: string, rgb: string): Shape => ({ type: 'shape', id: '5', name: '!!Text', frame: { x: 0, y: 100, width: 400, height: 50 }, text: { ...richText(words), blocks: richText(words).blocks.map((block) => (isParagraph(block) ? { ...block, content: block.content.map((inline) => ({ ...inline, props: { ...inline.props, color: { rgb } } })) } : block)) } });
+  const blended = (from: Shape, to: Shape): number => {
+    const slides: Slide[] = [{ id: '256', layout, shapes: [from] }, { id: '257', layout, shapes: [to], transition: { type: 'morph', duration: 2, options: { option: 'byChar' } } }];
+    const count = (items: Scene): number => items.reduce((sum, item) => sum + (item.type === 'group' ? (item.blend ? 1 : 0) + count(item.items) : 0), 0);
+    return count(paintPassage({ ...blank, slides }, slides[0], slides[1]!, 1, environment));
+  };
+  expect(blended(text('12,104', '000000'), text('12,756', '000000'))).toBe(0);
+  expect(blended(text('12,104', '000000'), text('12,756', 'FF0000'))).toBe(3); // 1, 2 and the comma
 });
 
 // Where a word can be seen, across the slide.

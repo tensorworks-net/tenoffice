@@ -290,7 +290,7 @@ export class Content {
 
     this.#within(() => {
       if (transform !== IDENTITY) this.add(`${numbers(...transform)} cm`);
-      if (blend) this.#blend(blend);
+      if (blend && blend !== 'add') this.#blend(blend); // which a PDF has no name for
       const behind = effects.filter(isBehind), whole = { ...group, transform: undefined, opacity: undefined, blend: undefined };
       const bounds = effectsBounds(group), hasPicture = createCanvas && effects.length > 0 && !state.unseen, isPicture = hasPicture && behind.length < effects.length;
       const isOne = !hasPicture && fadesAsOne(items); // so that nothing in it lies on something else

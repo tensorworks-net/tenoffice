@@ -19,11 +19,11 @@ export const STYLES = `
 
 .to-slides { position: relative; grid-column: 1; width: 196px; border-right: 1px solid var(--to-line); background: var(--to-surface); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; user-select: none; -webkit-user-select: none; }
 .to-slides > div { position: relative; min-height: 100%; padding: 6px 6px 40px; outline: none; }
-.to-thumb { display: flex; gap: 6px; padding: 7px 8px 7px 0; border-radius: 6px; cursor: default; }
-.to-thumb > i { flex: none; width: 24px; font-style: normal; font-size: 12px; line-height: 15px; text-align: right; color: var(--to-muted); font-variant-numeric: tabular-nums; }
-.to-thumb > div { position: relative; flex: 1; background: #fff; overflow: hidden; }
+.to-thumb { display: flex; align-items: flex-start; gap: 8px; padding: 8px 8px 8px 0; border-radius: 6px; cursor: default; }
+.to-thumb > i { flex: none; width: 22px; font-style: normal; font-size: 12px; line-height: 15px; text-align: right; color: var(--to-muted); font-variant-numeric: tabular-nums; }
+.to-thumb > div { position: relative; flex: 1; min-width: 0; background: #fff; overflow: hidden; }
 .to-thumb > div > canvas { position: absolute; inset: 0; }
-.to-thumb > canvas { flex: none; margin-left: auto; }
+.to-thumb > canvas { flex: 0 1 auto; min-width: 0; height: auto !important; margin-left: auto; }
 @media (hover: hover) { .to-thumb:hover { background: var(--to-hover); } }
 .to-thumb[aria-selected=true] { background: var(--to-flyout); }
 .to-thumb[aria-selected=true] > i { color: #fff; }
@@ -35,7 +35,7 @@ export const STYLES = `
 .to-section > svg { flex: none; }
 .to-section[aria-expanded=false] > svg { rotate: -90deg; }
 .to-section:is(:hover, :focus-visible) { background: var(--to-hover); }
-.to-drop { position: absolute; z-index: 1; left: 34px; right: 14px; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--to-accent); pointer-events: none; }
+.to-drop { position: absolute; z-index: 1; left: 36px; right: 14px; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--to-accent); pointer-events: none; }
 
 .to-deck[data-narrow] { grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr) auto; }
 .to-deck[data-narrow] .to-slides { grid-area: 2 / 1 / auto / -1; width: auto; height: 76px; border: 0; border-top: 1px solid var(--to-line); overflow: auto hidden; scrollbar-width: none; }
