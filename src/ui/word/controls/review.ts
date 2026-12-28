@@ -48,14 +48,14 @@ export const WORD_REVIEW: readonly Control<WordUi>[] = [
   { id: 'previous-change', label: 'Previous change', icon: icons.previous, group: 'Review', run: (ui) => go(ui, -1) },
   {
     id: 'markup', label: 'Show changes', icon: icons.markup, kind: 'menu', group: 'Review', words: 'markup final original',
-    entries: (ui) => MARKUPS.map(([markup, label]) => ({ label, on: (ui.view.options.markup ?? 'all') === markup, run: () => { ui.view.set({ markup }); } })),
+    entries: (ui) => MARKUPS.map(([markup, label]) => ({ label, on: (ui.view.options.markup ?? 'all') === markup, one: true, run: () => { ui.view.set({ markup }); } })),
   },
   {
     id: 'protect', label: 'Protection', icon: icons.protect, kind: 'menu', group: 'Review', words: 'restrict editing lock read only', look: mayEdit,
     entries(ui) {
       const { protection } = ui.document.settings, now = protection?.enforced ? protection.type : undefined;
       return ([[undefined, 'Everything can be changed'], ['comments', 'Only comments'], ['trackedChanges', 'Only tracked changes'], ['forms', 'Only forms'], ['readOnly', 'Nothing can be changed']] as const).map(([type, label]) => ({
-        label, on: now === type,
+        label, on: now === type, one: true,
         run: async () => { const { setSettings } = await import('../../../word/edit/properties.ts'); ui.editor.apply(setSettings(ui.document, ui.selection, { protection: type ? { type, enforced: true } : null }).ops); },
       }));
     },

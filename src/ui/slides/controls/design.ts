@@ -89,7 +89,7 @@ async function resize(ui: SlidesUi, width: number, height: number): Promise<void
 }
 
 export const sizeEntries = ({ document: { width, height } }: SlidesUi): Entries<SlidesUi> => [
-  ...SIZES.map(([label, across, down]) => ({ label, on: Math.abs(across - width) < 1 && Math.abs(down - height) < 1, run: (ui: SlidesUi) => resize(ui, across, down) })), '-',
+  ...SIZES.map(([label, across, down]) => ({ label, on: Math.abs(across - width) < 1 && Math.abs(down - height) < 1, one: true, run: (ui: SlidesUi) => resize(ui, across, down) })), '-',
   {
     label: 'Another size', async run(ui) {
       const given = await ask(ui.kit, 'Slide size', { width: 320, fields: { width: { kind: 'number', label: 'Width', unit: 'length', value: width, min: 72, max: 4032, half: true }, height: { kind: 'number', label: 'Height', unit: 'length', value: height, min: 72, max: 4032, half: true } }, done: 'Change' });

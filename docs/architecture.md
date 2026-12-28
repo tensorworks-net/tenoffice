@@ -387,6 +387,8 @@ drawings have in all three). It uses only what the entry points give to everybod
   with `to-` and colors from `--tenoffice-…`, which the page around it can set.
 - **A control is data** (`kit/control.ts`): a name, a label, an icon, keys, `look` (is it on, can it be used, what does it say) and what it does. There are
   buttons, menus, panels, lists that can be typed in, and colors. The same control works in a toolbar, in a menu, by its keys and in "Search commands".
+  In a menu, what is turned on and off has a box to tick, empty while it is off. What is `one` of several, which another takes the place of, has only a color; and what
+  `opens` a window has neither. Rows with a color that touch are one shape, without corners between them.
 - **Toolbars are data as well** (`kit/toolbars.ts`): names of controls in groups, in rows or in the corner at the bottom, some of them only `when` there is a
   table or a drawing. `customize.ts` changes them, `onToolbars` gives them out to be kept, `mended` brings what was kept up to date with the
   controls that there are now. What is in no toolbar is in the menu at the end.

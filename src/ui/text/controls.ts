@@ -78,7 +78,7 @@ export const PARAGRAPH_CONTROLS: readonly Control<TextUi>[] = [
     id: 'align', label: 'Alignment', icon: icons.alignLeft, kind: 'menu', group: 'Paragraph', entries: () => ALIGNED.map(([to]) => `align-${to}`),
     look: (ui) => ({ ...off(ui), icon: ALIGNED.find(([to]) => to === alignmentOf(ui))?.[2] ?? icons.alignLeft }),
   },
-  ...ALIGNED.map(([to, label, icon, keys]): Control<TextUi> => ({ id: `align-${to}`, label, icon, keys, group: 'Paragraph', look: (ui) => ({ ...off(ui), on: ui.takesText && alignmentOf(ui) === to }), run: (ui) => ui.formatParagraphs({ align: to }) })),
+  ...ALIGNED.map(([to, label, icon, keys]): Control<TextUi> => ({ id: `align-${to}`, label, icon, keys, group: 'Paragraph', one: true, look: (ui) => ({ ...off(ui), on: ui.takesText && alignmentOf(ui) === to }), run: (ui) => ui.formatParagraphs({ align: to }) })),
 ];
 
 export const LINE_SPACINGS = [1, 1.15, 1.5, 2, 2.5, 3];

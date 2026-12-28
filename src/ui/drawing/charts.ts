@@ -57,7 +57,7 @@ export function partEntries(ui: DrawingUi): Entries<DrawingUi> {
   };
   return [
     ...PARTS.map(([part, label, on]) => ({ label, on: has[part] ?? false, run: () => { ui.onChart((document, at) => setElements(document, at, { [part]: has[part] ? false : on })); } })), '-',
-    { label: 'Legend', menu: ([['right', 'To the right'], ['top', 'Above'], ['left', 'To the left'], ['bottom', 'Below'], [false, 'None']] as const).map(([legend, label]) => ({ label, on: (chart?.legend?.position ?? false) === legend, run: () => { ui.onChart((document, at) => setElements(document, at, { legend })); } })) },
+    { label: 'Legend', menu: ([['right', 'To the right'], ['top', 'Above'], ['left', 'To the left'], ['bottom', 'Below'], [false, 'None']] as const).map(([legend, label]) => ({ label, on: (chart?.legend?.position ?? false) === legend, one: true, run: () => { ui.onChart((document, at) => setElements(document, at, { legend })); } })) },
   ];
 }
 

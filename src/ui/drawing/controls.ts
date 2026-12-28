@@ -58,7 +58,7 @@ export const DRAWING_CONTROLS: readonly Control<DrawingUi>[] = [
     id: 'draw-width', label: 'Line width and dashes', icon: icons.width, kind: 'menu', group: 'Picture and shape', words: 'outline thickness', look: hasLook,
     entries(ui) {
       const line = looking(ui)?.line, change = (to: object) => async () => { const { setLook } = await edits(); ui.draw((document, selection, options) => setLook(document, selection, { line: to }, options)); };
-      return [...WIDTHS.map((width) => ({ label: `${width} pt`, on: line?.width === width, run: change({ width }) })), '-', ...DASHES.map(([dash, label]) => ({ label, on: (line?.dash ?? 'solid') === dash, run: change({ dash }) }))];
+      return [...WIDTHS.map((width) => ({ label: `${width} pt`, on: line?.width === width, one: true, run: change({ width }) })), '-', ...DASHES.map(([dash, label]) => ({ label, on: (line?.dash ?? 'solid') === dash, one: true, run: change({ dash }) }))];
     },
   },
   {
@@ -85,7 +85,7 @@ export const DRAWING_CONTROLS: readonly Control<DrawingUi>[] = [
   {
     id: 'draw-opacity', label: 'Transparency', icon: icons.opacity, kind: 'menu', group: 'Picture and shape', words: 'opacity', look: picture,
     entries: (ui) => [0, 15, 30, 50, 65, 80, 95].map((percent) => ({
-      label: `${percent}%`, on: Math.round((1 - ((ui.drawn.find((drawing) => drawing.type === 'picture') as { image?: ImageFill } | undefined)?.image?.opacity ?? 1)) * 100) === percent,
+      label: `${percent}%`, on: Math.round((1 - ((ui.drawn.find((drawing) => drawing.type === 'picture') as { image?: ImageFill } | undefined)?.image?.opacity ?? 1)) * 100) === percent, one: true,
       run: async () => { const { setPicture } = await edits(); ui.draw((document, selection) => setPicture(document, selection, { opacity: percent ? 1 - percent / 100 : null })); },
     })),
   },

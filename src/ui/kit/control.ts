@@ -23,12 +23,14 @@ interface Described<A> {
   // `Mod+Shift+L`; Mod is Ctrl, on a Mac Command. With `typed` the keys are only told, for the document's own input does them.
   readonly keys?: string;
   readonly typed?: true;
+  readonly one?: boolean;                  // as an item's
   look?(on: A): Look;
 }
 
 export interface ButtonControl<A> extends Described<A> {
   readonly kind?: 'button';
   readonly picks?: true;                   // it opens the computer's window for files
+  readonly opens?: true;                   // it opens a window, so in a menu it is nothing to tick, also while it is on
   readonly text?: true;                    // it is seen as words: its label, or what its look says
   readonly more?: string;                  // the control that an arrow beside it opens: the kinds of bullets there are
   run(on: A, anchor: HTMLElement): unknown;
@@ -77,7 +79,8 @@ export interface Item<A> {
   readonly icon?: string;
   readonly note?: string;
   readonly off?: boolean;
-  readonly on?: boolean;
+  readonly on?: boolean;                   // told of what is turned on and off, which has a box to tick
+  readonly one?: boolean;                  // one of several, which another takes the place of: its color says that it is on, without a box
   readonly picks?: true;
   readonly run?: (on: A, anchor: HTMLElement) => unknown;
   readonly menu?: Entries<A> | (() => Entries<A> | Promise<Entries<A>>);

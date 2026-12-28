@@ -26,6 +26,9 @@ export const STYLES = `
 .to-thumb > canvas { flex: 0 1 auto; min-width: 0; height: auto !important; margin-left: auto; }
 @media (hover: hover) { .to-thumb:hover { background: var(--to-hover); } }
 .to-thumb[aria-selected=true] { background: var(--to-flyout); }
+/* Several selected ones that touch are one shape. */
+.to-thumb[aria-selected=true]:has(+ [aria-selected=true]) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.to-thumb[aria-selected=true] + [aria-selected=true] { border-top-left-radius: 0; border-top-right-radius: 0; }
 .to-thumb[aria-selected=true] > i { color: #fff; }
 .to-thumb[data-hidden] > i { text-decoration: line-through; }
 .to-thumb[data-hidden] canvas { opacity: 0.35; }
@@ -41,6 +44,9 @@ export const STYLES = `
 .to-deck[data-narrow] .to-slides { grid-area: 2 / 1 / auto / -1; width: auto; height: 76px; border: 0; border-top: 1px solid var(--to-line); overflow: auto hidden; scrollbar-width: none; }
 .to-deck[data-narrow] .to-slides > div { display: flex; min-height: 0; width: max-content; min-width: 100%; height: 100%; padding: 6px; }
 .to-deck[data-narrow] .to-thumb { flex: none; padding: 5px; }
+.to-deck[data-narrow] .to-thumb[aria-selected=true]:has(+ [aria-selected=true]) { border-radius: 6px 0 0 6px; }
+.to-deck[data-narrow] .to-thumb[aria-selected=true] + [aria-selected=true] { border-radius: 0 6px 6px 0; }
+.to-deck[data-narrow] .to-thumb[aria-selected=true] + [aria-selected=true]:has(+ [aria-selected=true]) { border-radius: 0; }
 .to-deck[data-narrow] .to-thumb > i { display: none; }
 .to-deck[data-narrow] .to-section { display: none; }
 .to-deck[data-narrow] .to-drop { left: auto; right: auto; top: 8px; bottom: 8px; width: 3px; height: auto; margin: 0 0 0 -1.5px; }

@@ -26,7 +26,7 @@ export const WORD_INSERT: readonly Control<WordUi>[] = [
     }),
   },
   {
-    id: 'link', label: 'Link', icon: text.link, group: 'Insert', keys: 'Mod+K', words: 'hyperlink url web address',
+    id: 'link', label: 'Link', icon: text.link, group: 'Insert', opens: true, keys: 'Mod+K', words: 'hyperlink url web address',
     look: (ui) => ({ ...off(ui), on: ui.takesText && linkAt(ui.document, ui.at) !== undefined }), run: async (ui) => { await (await import('../links.ts')).editLink(ui); },
   },
   { id: 'comment', label: 'Comment', icon: icons.commentAdd, group: 'Review', keys: 'Mod+Alt+M', words: 'note remark annotate', look: off, run: async (ui) => { (await import('../sides/comments.ts')).newComment(ui); } },

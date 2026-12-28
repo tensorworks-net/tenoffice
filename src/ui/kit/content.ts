@@ -64,8 +64,8 @@ function rowOf<A>(desk: Desk<A>, entry: Entry<A>): Node | undefined {
   if (typeof entry !== 'string') return 'heading' in entry ? h('div', { class: 'to-heading' }, entry.heading) : 'node' in entry ? entry.node() : itemRow(desk, entry);
   const control = desk.controls.get(entry);
   if (!control) return undefined;
-  const { off, on, icon: other } = lookOf(control, desk.on), { label, keys } = control, shown = other ?? control.icon;
-  const item: Item<A> = { label, ...(shown && { icon: shown }), ...(keys && { note: keysText(keys) }), ...(off && { off }), ...(on !== undefined && { on }) };
+  const { off, on, icon: other } = lookOf(control, desk.on), { label, keys, one } = control, shown = other ?? control.icon, isTold = on !== undefined && !('opens' in control && control.opens);
+  const item: Item<A> = { label, ...(shown && { icon: shown }), ...(keys && { note: keysText(keys) }), ...(off && { off }), ...(isTold && { on }), ...(one && { one }) };
   if (!hasContent(control)) return itemRow(desk, { ...item, run: (ui, anchor) => (control as Extract<Control<A>, { run: unknown }>).run(ui, anchor), ...('picks' in control && control.picks && { picks: true }) });
   return opening(desk, item, () => contentOf(desk, control));
 }
@@ -83,9 +83,10 @@ function itemRow<A>(desk: Desk<A>, item: Item<A>): HTMLElement {
   return row;
 }
 
-function rowElement<A>({ label, icon: path, note, off, on }: Item<A>, more?: Node): HTMLElement {
-  return h('button', { class: 'to-item', type: 'button', role: on === undefined ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': on === undefined ? undefined : String(on), disabled: off },
-    path ? icon(path) : h('i', {}), h('span', {}, label), note && h('kbd', {}, note), on && icon(check, 16), more);
+function rowElement<A>({ label, icon: path, note, off, on, one }: Item<A>, more?: Node): HTMLElement {
+  const isTold = on !== undefined;
+  return h('button', { class: 'to-item', type: 'button', role: !isTold ? 'menuitem' : one ? 'menuitemradio' : 'menuitemcheckbox', 'aria-checked': isTold ? String(on) : undefined, disabled: off },
+    path ? icon(path) : h('i', {}), h('span', {}, label), note && h('kbd', {}, note), isTold && !one && h('i', { class: 'to-box' }, icon(check, 16)), more);
 }
 
 // A row with something of its own beside it, for which having the pointer over it will do.

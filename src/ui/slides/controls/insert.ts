@@ -40,7 +40,7 @@ export const SLIDES_INSERT: readonly Control<SlidesUi>[] = [
       void edits().then(({ table }) => { ui.put(({ width, height }) => table(rows, columns, { x: width * 0.1, y: height * 0.3, width: width * 0.8 })); });
     }),
   },
-  { id: 'link', label: 'Link', icon: text.link, group: 'Insert', keys: 'Mod+K', words: 'hyperlink url web address slide action', look: (ui) => ({ ...(ui.isReadOnly || !(ui.isWriting || ui.drawn.length) ? { off: true } : {}), on: linked(ui) }), run: async (ui) => { await (await import('../links.ts')).editLink(ui); } },
+  { id: 'link', label: 'Link', icon: text.link, group: 'Insert', opens: true, keys: 'Mod+K', words: 'hyperlink url web address slide action', look: (ui) => ({ ...(ui.isReadOnly || !(ui.isWriting || ui.drawn.length) ? { off: true } : {}), on: linked(ui) }), run: async (ui) => { await (await import('../links.ts')).editLink(ui); } },
   {
     id: 'symbol', label: 'Symbol', icon: text.omega, kind: 'panel', group: 'Insert', width: 330, words: 'special character sign emoji', look: (ui) => (ui.isWriting ? off(ui) : { off: true }),
     panel: async (ui, close) => (await import('../../text/symbols.ts')).symbolPanel(ui.kit, (sign) => {

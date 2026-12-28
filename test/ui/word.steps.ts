@@ -59,7 +59,7 @@ export default async (trying: Trying): Promise<void> => {
 
   // ---- paragraphs and lists ----
   await button('Alignment').click();
-  await flyout.getByRole('menuitemcheckbox', { name: /Center/ }).click();
+  await flyout.getByRole('menuitemradio', { name: /Center/ }).click();
   await check('centered', 'center', 'app.block(1).props.align');
   await press('Control+Shift+L');
   await check('and left again, by keys', 'start', `ui.formatting.paragraph.props.align ?? 'start'`);

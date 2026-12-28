@@ -1,6 +1,6 @@
 import type { Trying } from '../ui.browser.ts';
 import { asFiles } from './file.ts';
-import { arrows } from './menus.ts';
+import { arrows, switches } from './menus.ts';
 import { opens } from './opening.ts';
 import { turns } from './turning.ts';
 
@@ -275,6 +275,13 @@ export default async (trying: Trying): Promise<void> => {
   await press('Enter');
   await check('until it is opened', 5, `app.value('B4')`);
   await arrows(trying);
+  await act('gridlines');
+  await switches(trying, async () => {
+    await page.locator('.to-top').getByRole('button', { name: 'More', exact: true }).click();
+    await page.locator('.to-flyout').getByRole('menuitem', { name: 'View', exact: true }).hover();
+    await page.locator('.to-flyout').nth(1).waitFor();
+  }, ['headings', 'Headings'], ['zeros', 'Zeros']);
+  await act('gridlines');
   await opens(trying);
   await asFiles(trying, 'Spreadsheet', [['PDF', 'pdf'], ['Excel', 'xlsx'], ['OpenDocument', 'ods']]);
   await ask('app.open(undefined, { readOnly: true })');

@@ -4,6 +4,9 @@ const LIGHT = { canvas: '#e3e6eb', surface: '#eef0f3', hover: '#cfd4dc', line: '
 const DARK: typeof LIGHT = { canvas: '#131619', surface: '#1c2026', hover: '#262b33', line: '#2b3139', ink: '#e6e9ee', muted: '#949dab', accent: '#8cb0ff', flyout: '#1d3a8c', lit: '#2847a3' };
 const colors = (of: typeof LIGHT): string => Object.entries(of).map(([name, color]) => `--to-${name}: var(--tenoffice-${name}, ${color});`).join(' ');
 
+// The rows of a menu or a list that have a color now: those that are on, and those that the pointer or the keys are at.
+const LIT = '.to-item:is([aria-checked=true], [aria-selected=true], [aria-expanded=true], [data-active], :hover, :focus-visible):not([disabled])';
+
 export const STYLES = `
 .to-office { ${colors(LIGHT)} --to-font: var(--tenoffice-font, system-ui, sans-serif);
   color-scheme: light; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); position: relative; box-sizing: border-box; width: 100%; height: 100%; overflow: hidden;
@@ -69,9 +72,18 @@ export const STYLES = `
 .to-flyout[data-way=left] .to-way, .to-item[data-way=left] > .to-way { transform: scaleX(-1); } /* the way it opens */
 .to-flyout .to-item[data-way=right] > .to-way { transform: none; }
 .to-plain > .to-item > i:first-child { display: none; }
+.to-item > .to-box { display: grid; place-content: center; width: 20px; height: 20px; border: 1.5px solid #ffffffb3; color: var(--own, var(--to-flyout)); }
+.to-box > svg { visibility: hidden; stroke-width: 3; }
+.to-item[aria-checked=true] > .to-box { background: #fff; border-color: #fff; }
+.to-item[aria-checked=true] > .to-box > svg { visibility: visible; }
 @media (hover: hover) { .to-item:hover { background: #ffffff1a; } }
 .to-item:focus-visible, .to-item[data-active] { background: #ffffff26; }
 .to-item:is([aria-checked=true], [aria-selected=true]) { background: #ffffff29; }
+@media (hover: hover) { .to-item:is([aria-checked=true], [aria-selected=true]):hover { background: #ffffff3d; } }
+.to-item:is([aria-checked=true], [aria-selected=true]):is(:focus-visible, [data-active]) { background: #ffffff3d; }
+/* Rows with a color that touch are one shape, with corners only where it ends. */
+${LIT}:has(+ ${LIT}) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+${LIT} + ${LIT} { border-top-left-radius: 0; border-top-right-radius: 0; }
 .to-office .to-item[disabled] { opacity: 0.45; background: none; cursor: default; }
 .to-list .to-item { min-height: 32px; }
 .to-line { height: 1px; margin: 6px 8px; background: #ffffff33; }

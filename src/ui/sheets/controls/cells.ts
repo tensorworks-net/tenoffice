@@ -24,7 +24,7 @@ const verticalOf = ({ cellFormat: { align } }: SheetsUi) => align?.vertical ?? '
 const doAlign = act('Alignment'), doNumber = act('Numbers'), doFormat = act('Format');
 
 const number = (id: string, label: string, icon: string, code: string, keys?: string): Control<SheetsUi> =>
-  doNumber(id, label, icon, () => (document, selection) => formatCells(document, selection, { number: code }), { needs: 'formatCells', ...(keys && { keys, typed: true }), look: (ui) => ({ ...onCells(ui), on: ui.cellFormat.number === code }) });
+  doNumber(id, label, icon, () => (document, selection) => formatCells(document, selection, { number: code }), { needs: 'formatCells', one: true, ...(keys && { keys, typed: true }), look: (ui) => ({ ...onCells(ui), on: ui.cellFormat.number === code }) });
 
 export const CELLS: readonly Control<SheetsUi>[] = [
   ...shared,
@@ -44,7 +44,7 @@ export const CELLS: readonly Control<SheetsUi>[] = [
     id: 'vertical-align', label: 'Top, middle or bottom', icon: icons.bottom, kind: 'menu', group: 'Alignment', words: 'vertical', look: (ui) => ({ ...onCells(ui), icon: VERTICAL.find(([to]) => to === verticalOf(ui))?.[2] ?? icons.bottom }),
     entries: () => VERTICAL.map(([to]) => `vertical-${to}`),
   },
-  ...VERTICAL.map(([to, label, icon]) => doAlign(`vertical-${to}`, label, icon, () => (document, selection) => formatCells(document, selection, { align: { vertical: to } }), { needs: 'formatCells', look: (ui) => ({ ...onCells(ui), on: verticalOf(ui) === to }) })),
+  ...VERTICAL.map(([to, label, icon]) => doAlign(`vertical-${to}`, label, icon, () => (document, selection) => formatCells(document, selection, { align: { vertical: to } }), { needs: 'formatCells', one: true, look: (ui) => ({ ...onCells(ui), on: verticalOf(ui) === to }) })),
   doAlign('wrap', 'Wrap text', icons.wrap, () => (document, selection, { cellFormat: { align } }) => formatCells(document, selection, { align: { wrap: align?.wrap ? null : true } }), { needs: 'formatCells', words: 'lines break', look: (ui) => ({ ...onCells(ui), on: ui.cellFormat.align?.wrap ?? false }) }),
   {
     id: 'merge', label: 'Merge cells', icon: icons.merge, group: 'Alignment', more: 'merge-kinds', words: 'join center', look: (ui) => ({ ...onCells(ui), on: ui.hasCells && hasMerges(ui.document, ui.cells) }),
@@ -60,7 +60,7 @@ export const CELLS: readonly Control<SheetsUi>[] = [
   {
     id: 'rotate-text', label: 'Rotate text', icon: icons.rotate, kind: 'menu', group: 'Alignment', words: 'angle vertical', look: onCells,
     entries: (ui) => ([['Level', undefined], ['Up at an angle', 45], ['Down at an angle', -45], ['Up', 90], ['Down', -90], ['One letter below the other', 'stacked']] as const).map(([label, rotation]) => ({
-      label, on: ui.cellFormat.align?.rotation === rotation, run: () => ui.setFormat({ align: { rotation: rotation ?? null } }),
+      label, on: ui.cellFormat.align?.rotation === rotation, one: true, run: () => ui.setFormat({ align: { rotation: rotation ?? null } }),
     })),
   },
 

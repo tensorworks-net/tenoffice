@@ -15,6 +15,7 @@ type Command = (document: Workbook, selection: SheetSelection, ui: SheetsUi) => 
 export interface More {
   readonly keys?: string;
   readonly typed?: true;
+  readonly one?: boolean;
   readonly words?: string;
   readonly look?: (ui: SheetsUi) => Look;
   readonly needs?: Allowed;

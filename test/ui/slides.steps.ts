@@ -1,6 +1,6 @@
 import type { Trying } from '../ui.browser.ts';
 import { asFiles } from './file.ts';
-import { arrows } from './menus.ts';
+import { arrows, switches } from './menus.ts';
 import { opens } from './opening.ts';
 import { turns } from './turning.ts';
 
@@ -245,6 +245,7 @@ export default async (trying: Trying): Promise<void> => {
   await check('or with the interface', false, `document.querySelector('.to-show') !== null`);
 
   await arrows(trying);
+  await switches(trying, async () => { await page.locator('.to-top').getByRole('button', { name: 'More', exact: true }).click(); }, ['notes', 'Notes'], ['slide-list', 'List of slides']);
   await opens(trying);
   await asFiles(trying, 'Slideshow', [['PDF', 'pdf'], ['PowerPoint', 'pptx'], ['OpenDocument', 'odp'], ['This slide as a picture', 'png', 'picture']]);
 
@@ -252,6 +253,12 @@ export default async (trying: Trying): Promise<void> => {
   await ask('app.open()');
   const even = 'app.margins().flat().every((margin, _, [first]) => margin === first && margin > 0)';
   await check('all pictures in the list have as much around them on each side', true, even);
+  await page.locator('.to-thumb').nth(0).click();
+  await page.locator('.to-thumb').nth(2).click({ modifiers: ['Shift'] });
+  await check('from one to another', 'slides 0,1,2', 'app.chosen()');
+  // (the name of a section stands between the first and the second)
+  await check('those that touch are one shape', ['6px', '6px 6px 0px 0px', '0px 0px 6px 6px', '6px'], `[...document.querySelectorAll('.to-thumb')].slice(0, 4).map((row) => getComputedStyle(row).borderRadius)`);
+  await page.locator('.to-thumb').nth(0).click();
   await page.setViewportSize({ width: 1280, height: 480 });
   await check('and beside a bar to scroll with', [true, true], `[document.querySelector('.to-slides').scrollHeight > document.querySelector('.to-slides').clientHeight, ${even}]`);
   await page.setViewportSize({ width: 1280, height: 800 });

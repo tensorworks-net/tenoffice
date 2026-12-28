@@ -41,7 +41,7 @@ const HIGHLIGHTS: readonly (readonly [string, string])[] = [
 ];
 
 const style = (id: string, label: string, keys?: string): Control<WordUi> => ({
-  id: `style-${id}`, label, group: 'Styles', ...(keys && { keys }), look: (ui) => ({ ...off(ui), on: ui.takesText && stylesOf(ui.document, ui.at).paragraph === id }), run: (ui) => ui.text((document, at) => applyStyle(document, at, id)),
+  id: `style-${id}`, label, group: 'Styles', one: true, ...(keys && { keys }), look: (ui) => ({ ...off(ui), on: ui.takesText && stylesOf(ui.document, ui.at).paragraph === id }), run: (ui) => ui.text((document, at) => applyStyle(document, at, id)),
 });
 
 export const WORD_TEXT: readonly Control<WordUi>[] = [
@@ -92,7 +92,7 @@ export const WORD_PARAGRAPH: readonly Control<WordUi>[] = [
     entries(ui) {
       const now = lineSpacingOf(ui), { spaceBefore, spaceAfter } = ui.formatting.paragraph.props, has = (space: unknown): boolean => space !== undefined && space !== 0;
       return [
-        ...LINE_SPACINGS.map((multiple) => ({ label: `${multiple}`, on: now === multiple, run: () => { ui.formatParagraphs({ lineSpacing: { multiple } }); } })), '-',
+        ...LINE_SPACINGS.map((multiple) => ({ label: `${multiple}`, on: now === multiple, one: true, run: () => { ui.formatParagraphs({ lineSpacing: { multiple } }); } })), '-',
         { label: has(spaceBefore) ? 'Remove space before' : 'Add space before', run: () => { ui.formatParagraphs({ spaceBefore: has(spaceBefore) ? 0 : 12 }); } },
         { label: has(spaceAfter) ? 'Remove space after' : 'Add space after', run: () => { ui.formatParagraphs({ spaceAfter: has(spaceAfter) ? 0 : 8 }); } }, '-', 'paragraph-dialog',
       ];

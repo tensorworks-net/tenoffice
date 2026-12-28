@@ -73,14 +73,14 @@ export const SLIDES_TEXT: readonly Control<SlidesUi>[] = [
     entries(ui) {
       const now = lineSpacingOf(ui), before = ui.formatting.paragraph.props.spaceBefore, after = ui.formatting.paragraph.props.spaceAfter, has = (space: unknown): boolean => space !== undefined && space !== 0;
       return [
-        ...[0.9, ...LINE_SPACINGS].map((multiple) => ({ label: `${multiple}`, on: now === multiple, run: () => { ui.formatParagraphs({ lineSpacing: { multiple } }); } })), '-',
+        ...[0.9, ...LINE_SPACINGS].map((multiple) => ({ label: `${multiple}`, on: now === multiple, one: true, run: () => { ui.formatParagraphs({ lineSpacing: { multiple } }); } })), '-',
         { label: has(before) ? 'Remove space before' : 'Add space before', run: () => { ui.formatParagraphs({ spaceBefore: has(before) ? 0 : 10 }); } }, { label: has(after) ? 'Remove space after' : 'Add space after', run: () => { ui.formatParagraphs({ spaceAfter: has(after) ? 0 : 10 }); } },
       ];
     },
   },
   { id: 'rtl', label: 'Right to left', icon: icons.rtl, group: 'Paragraph', words: 'arabic hebrew direction', look: (ui) => ({ ...off(ui), on: ui.takesText && (ui.formatting.paragraph.props.rtl ?? false) }), run: (ui) => { ui.formatParagraphs({ rtl: ui.formatting.paragraph.props.rtl ? null : true }); } },
-  { id: 'text-anchor', label: 'Align in shape', icon: table.middle, kind: 'menu', group: 'Paragraph', words: 'vertical top middle bottom', look: hasBody, entries: (ui) => ANCHORS.map(([anchor, label, icon]) => ({ label, icon, on: (bodyNow(ui).anchor ?? 'top') === anchor, run: () => body(ui, { anchor }) })) },
-  { id: 'text-direction', label: 'Text direction', icon: table.direction, kind: 'menu', group: 'Paragraph', words: 'vertical turn stacked', look: hasBody, entries: (ui) => DIRECTIONS.map(([direction, label]) => ({ label, on: (bodyNow(ui).direction ?? 'horizontal') === direction, run: () => body(ui, { direction }) })) },
-  { id: 'text-columns', label: 'Columns', icon: columns, kind: 'menu', group: 'Paragraph', words: 'two three', look: hasBody, entries: (ui) => [1, 2, 3, 4].map((count) => ({ label: count === 1 ? 'One column' : `${count} columns`, on: (bodyNow(ui).columns ?? 1) === count, run: () => body(ui, { columns: count, columnGap: count > 1 ? 14.4 : null }) })) },
-  { id: 'text-fit', label: 'When text does not fit', icon: table.fit, kind: 'menu', group: 'Paragraph', words: 'autofit shrink overflow resize', look: hasBody, entries: (ui) => FITS.map(([type, label]) => ({ label, on: (bodyNow(ui).fit?.type ?? 'none') === type, run: () => body(ui, { fit: { type } }) })) },
+  { id: 'text-anchor', label: 'Align in shape', icon: table.middle, kind: 'menu', group: 'Paragraph', words: 'vertical top middle bottom', look: hasBody, entries: (ui) => ANCHORS.map(([anchor, label, icon]) => ({ label, icon, on: (bodyNow(ui).anchor ?? 'top') === anchor, one: true, run: () => body(ui, { anchor }) })) },
+  { id: 'text-direction', label: 'Text direction', icon: table.direction, kind: 'menu', group: 'Paragraph', words: 'vertical turn stacked', look: hasBody, entries: (ui) => DIRECTIONS.map(([direction, label]) => ({ label, on: (bodyNow(ui).direction ?? 'horizontal') === direction, one: true, run: () => body(ui, { direction }) })) },
+  { id: 'text-columns', label: 'Columns', icon: columns, kind: 'menu', group: 'Paragraph', words: 'two three', look: hasBody, entries: (ui) => [1, 2, 3, 4].map((count) => ({ label: count === 1 ? 'One column' : `${count} columns`, on: (bodyNow(ui).columns ?? 1) === count, one: true, run: () => body(ui, { columns: count, columnGap: count > 1 ? 14.4 : null }) })) },
+  { id: 'text-fit', label: 'When text does not fit', icon: table.fit, kind: 'menu', group: 'Paragraph', words: 'autofit shrink overflow resize', look: hasBody, entries: (ui) => FITS.map(([type, label]) => ({ label, on: (bodyNow(ui).fit?.type ?? 'none') === type, one: true, run: () => body(ui, { fit: { type } }) })) },
 ];

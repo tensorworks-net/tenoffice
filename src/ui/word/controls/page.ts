@@ -35,7 +35,7 @@ export const WORD_PAGE: readonly Control<WordUi>[] = [
     async entries(ui) {
       const { width, height, landscape } = await sectionOf(ui), [short, long] = [Math.min(width, height), Math.max(width, height)];
       return [
-        ...SIZES.map(([label, across, down]) => ({ label, note: `${measure(across)} × ${measure(down)} ${lengthUnit().name}`, on: near(short, across) && near(long, down), run: () => set(ui, landscape ? { width: down, height: across } : { width: across, height: down }) })), '-', 'page-dialog',
+        ...SIZES.map(([label, across, down]) => ({ label, note: `${measure(across)} × ${measure(down)} ${lengthUnit().name}`, on: near(short, across) && near(long, down), one: true, run: () => set(ui, landscape ? { width: down, height: across } : { width: across, height: down }) })), '-', 'page-dialog',
       ];
     },
   },
@@ -43,14 +43,14 @@ export const WORD_PAGE: readonly Control<WordUi>[] = [
     id: 'margins', label: 'Margins', icon: icons.margins, kind: 'menu', group: 'Page', look: off,
     async entries(ui) {
       const props = await sectionOf(ui);
-      return [...MARGINS.map(([label, margins]) => ({ label, note: `${measure(margins.marginTop)} / ${measure(margins.marginLeft)} ${lengthUnit().name}`, on: Object.entries(margins).every(([name, value]) => near(props[name as keyof typeof margins], value)), run: () => set(ui, margins) })), '-', 'page-dialog'];
+      return [...MARGINS.map(([label, margins]) => ({ label, note: `${measure(margins.marginTop)} / ${measure(margins.marginLeft)} ${lengthUnit().name}`, on: Object.entries(margins).every(([name, value]) => near(props[name as keyof typeof margins], value)), one: true, run: () => set(ui, margins) })), '-', 'page-dialog'];
     },
   },
   {
     id: 'orientation', label: 'Orientation', icon: icons.portrait, kind: 'menu', group: 'Page', words: 'landscape portrait turn', look: off,
     async entries(ui) {
       const { landscape = false } = await sectionOf(ui), { setOrientation } = await pages();
-      return ([['Portrait', icons.portrait, false], ['Landscape', icons.landscape, true]] as const).map(([label, icon, is]) => ({ label, icon, on: landscape === is, run: () => { ui.text((document, at) => setOrientation(document, at, is)); } }));
+      return ([['Portrait', icons.portrait, false], ['Landscape', icons.landscape, true]] as const).map(([label, icon, is]) => ({ label, icon, on: landscape === is, one: true, run: () => { ui.text((document, at) => setOrientation(document, at, is)); } }));
     },
   },
   {
@@ -58,7 +58,7 @@ export const WORD_PAGE: readonly Control<WordUi>[] = [
     async entries(ui) {
       const { columns } = await sectionOf(ui), { setColumns } = await pages(), { insertColumnBreak } = await import('../../../word/edit/text.ts');
       return [
-        ...['One', 'Two', 'Three', 'Four'].map((label, i) => ({ label, on: (columns?.count ?? 1) === i + 1, run: () => { ui.text((document, at) => setColumns(document, at, { count: i + 1, gap: columns?.gap ?? 36 })); } })), '-',
+        ...['One', 'Two', 'Three', 'Four'].map((label, i) => ({ label, on: (columns?.count ?? 1) === i + 1, one: true, run: () => { ui.text((document, at) => setColumns(document, at, { count: i + 1, gap: columns?.gap ?? 36 })); } })), '-',
         { label: 'Line between', on: columns?.separator ?? false, off: (columns?.count ?? 1) < 2, run: () => { ui.text((document, at) => setColumns(document, at, { count: 2, gap: 36, ...columns, separator: !columns?.separator })); } },
         { label: 'Column break', run: () => { ui.text(insertColumnBreak); } },
       ];
