@@ -214,6 +214,13 @@ export default async (trying: Trying): Promise<void> => {
   await click(300, 90);
   await press('Escape');
   await check('its title is selected', 1, 'ui.drawn.length');
+  await ask('void (ui.isReadOnly = true)');
+  await check('who only reads sees slides', [false, true], `[ui.standing !== undefined, document.querySelector('.to-thumb[aria-selected=true] > i').textContent === String(ui.page)]`);
+  await ask('void (ui.isReadOnly = false)');
+  await act('master');
+  await page.getByRole('option', { name: 'Master', exact: true }).or(page.getByRole('option', { name: /Office Theme/ })).first().click();
+  await click(300, 90);
+  await press('Escape');
   await press('Control+b');
   await button('Back to the slides').click();
   await check('back at a slide, whose title is bold now', [false, true], '[ui.standing !== undefined, (ui.select({ drawings: [{ path: ["slides", ui.index, "shapes", 0] }] }), ui.isOn("bold"))]');

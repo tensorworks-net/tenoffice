@@ -137,6 +137,7 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
       this.painter = undefined;
       void this.tool(undefined);
       void this.mode(undefined);
+      if (this.standing) this.go(this.index); // the way back to the slides is a tool
     }
     this.shell.isReadOnly = isReadOnly;
     this.view.prompts = !isReadOnly;
