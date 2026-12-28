@@ -32,6 +32,7 @@ import type { Place } from '../../sheets/refs.ts';
 import { type Palette, paletteOf, SHADES } from '../kit/colors.ts';
 import type { Entries, Option } from '../kit/control.ts';
 import { setStyle } from '../kit/dom.ts';
+import type { Asked } from '../kit/find-panel.ts';
 import type { Kit } from '../kit/flyout.ts';
 import type { OfficeOptions, Shell } from '../kit/shell.ts';
 import { Zoom, type Zoomed } from '../kit/zoom.ts';
@@ -305,6 +306,8 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
   }
 
   focus(): void { this.input.focus(); }
+  // Opens the window in which one looks for something, with something to look for in it if that is known.
+  async find(asked: Asked = {}): Promise<void> { (await import('./find.ts')).openFind(this, asked); }
 
   async tool(tool: Tool | undefined): Promise<void> {
     this.#tool = tool;

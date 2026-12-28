@@ -282,7 +282,7 @@ export default async (trying: Trying): Promise<void> => {
   await keyboard.type('5');
   await press('Enter');
   await check('nor does one that is only to be read', 4820, `app.value('B4')`);
-  await turns(trying, 'sheets');
+  await turns(trying, 'sheets', ['benches, norwich OSLO', 20]);
   await check('a found cell stands out', [1, 0], '(ui.found = [{ sheet: 0, row: 1, column: 0 }, { sheet: 1, row: 1, column: 0 }], [ui.foundHere.length, ui.foundHere[0].left])');
   await ask('void (ui.found = [])');
   await click('B4');

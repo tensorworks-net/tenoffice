@@ -9,6 +9,7 @@
 // The element is only needed for listening, so all else can be made where there is no browser.
 import type { Editing } from '../../../edit/editing.ts';
 import type { Edit } from '../../../document/op.ts';
+import { equal } from '../../../equal.ts';
 import type { LoadPicture } from '../../../html/pictures.ts';
 import { listenToClipboard, writeClipboard, type Clipboard } from './clipboard.ts';
 import { pressOf, type KeyPress, type Press } from './keys.ts';
@@ -169,11 +170,14 @@ export class EditorInput<D, S> {
     field.element.addEventListener('keydown', (event) => {
       if (event.isComposing) return;
       if (!event.repeat) this.#held++;
-      const press = pressOf(event);
+      const press = pressOf(event), before = editor.selection;
       if (press && this.#isWaiting) {      // whether anybody knows the key is only seen when it is its turn
         event.preventDefault();
         this.#inOrder(() => this.#ask((document, selection) => commands.key?.(document, selection, event)) || this.#press(press) || (press.does === 'delete' && this.#do({ does: 'delete', unit: 'letter', direction: press.back ? -1 : 1 })));
-      } else if (this.#ask((document, selection) => commands.key?.(document, selection, event)) || (press && this.#press(press))) event.preventDefault();
+      } else if (this.#ask((document, selection) => commands.key?.(document, selection, event)) || (press && this.#press(press))) {
+        // (Escape, for who only reads and has selected nothing, is for what is around the document)
+        if (press?.does !== 'escape' || !this.#isReadOnly || !equal(before, editor.selection)) event.preventDefault();
+      }
     }, { signal });
     element.addEventListener('mousedown', (event) => { this.#point(event, element, signal); }, { signal });
     if (commands.over) {

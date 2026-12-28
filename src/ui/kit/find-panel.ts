@@ -3,7 +3,9 @@ import { h, icon, onPress, setAttribute } from './dom.ts';
 import { close, down, up } from './icons/base.ts';
 
 export interface Found { readonly at: number; readonly of: number }
-export interface FindOptions { readonly matchCase?: boolean; readonly wholeWords?: boolean; readonly regex?: boolean }
+export interface FindOptions { readonly matchCase?: boolean; readonly wholeWords?: boolean; readonly regex?: boolean; readonly anyWord?: boolean }
+// How it is opened: with something to look for, `anyWord` of it if that is so, until something else is typed; `isQuiet`: the keyboard stays where it is.
+export interface Asked { readonly text?: string; readonly anyWord?: boolean; readonly isReplacing?: boolean; readonly isQuiet?: boolean }
 export interface FindActions {
   find(text: string, options: FindOptions): Found | Promise<Found>;
   step(direction: -1 | 1): Found | Promise<Found>;
@@ -13,7 +15,7 @@ export interface FindActions {
 }
 export interface Finder {
   readonly element: HTMLElement;
-  show(text: string, replacing: boolean): void;
+  show(asked: Asked): void;
 }
 
 export function findPanel(actions: FindActions): Finder {
@@ -24,15 +26,16 @@ export function findPanel(actions: FindActions): Finder {
   };
   const field = h('input', { class: 'to-field', type: 'text', placeholder: 'Find', 'aria-label': 'Find', autocomplete: 'off', spellcheck: 'false' }), other = h('input', { class: 'to-field', type: 'text', placeholder: 'Replace with', 'aria-label': 'Replace with', autocomplete: 'off', spellcheck: 'false' });
   const said = h('span', { class: 'to-saying', role: 'status', style: { position: 'absolute', right: '10px', top: '8px', 'pointer-events': 'none', 'font-variant-numeric': 'tabular-nums' } });
-  const options: { matchCase?: boolean; wholeWords?: boolean; regex?: boolean } = {};
+  const options: { matchCase?: boolean; wholeWords?: boolean; regex?: boolean; anyWord?: boolean } = {};
   const tell = (found: Found | Promise<Found>): void => {
     void Promise.resolve(found).then(({ at, of }) => { said.textContent = !field.value ? '' : of ? `${at.toLocaleString()} of ${of.toLocaleString()}` : 'None'; }, () => { said.textContent = 'None'; });
   };
   const look = (): void => { tell(actions.find(field.value, options)); };
   let timer: ReturnType<typeof setTimeout> | undefined;
-  field.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(look, 120); });
+  field.addEventListener('input', () => { delete options.anyWord; clearTimeout(timer); timer = setTimeout(look, 120); });
   const toggle = (name: keyof typeof options, label: string, text: string): HTMLElement => {
     const one = button(label, h('span', { style: { 'font-size': '12px', 'font-weight': '600' } }, text), () => {
+      delete options.anyWord;
       options[name] = !options[name];
       setAttribute(one, 'aria-pressed', String(options[name]));
       look();
@@ -58,9 +61,15 @@ export function findPanel(actions: FindActions): Finder {
   });
   return {
     element,
-    show(text, replacing) {
-      if (text) { field.value = text; look(); }
-      const first = replacing && field.value && other.offsetParent ? other : field;
+    show({ text, anyWord, isReplacing, isQuiet }) {
+      if (text) {
+        field.value = text;
+        delete options.anyWord;
+        if (anyWord) options.anyWord = anyWord;
+        look();
+      }
+      if (isQuiet) return;
+      const first = isReplacing && field.value && other.offsetParent ? other : field;
       first.focus();
       first.select();
     },

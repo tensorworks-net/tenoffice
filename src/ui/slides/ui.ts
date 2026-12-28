@@ -36,6 +36,7 @@ import type { Presentation, Slide } from '../../slides/model.ts';
 import { type Palette, paletteOf, SHADES } from '../kit/colors.ts';
 import type { Entries, Option } from '../kit/control.ts';
 import { h, setStyle } from '../kit/dom.ts';
+import type { Asked } from '../kit/find-panel.ts';
 import type { Kit } from '../kit/flyout.ts';
 import { type OfficeOptions, Shell } from '../kit/shell.ts';
 import { Zoom, type Zoomed } from '../kit/zoom.ts';
@@ -275,6 +276,8 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
   }
 
   focus(): void { ('slides' in this.selection ? this.overview : this.input).focus(); }
+  // Opens the window in which one looks for something, with something to look for in it if that is known.
+  async find(asked: Asked = {}): Promise<void> { (await import('./find.ts')).openFind(this, asked); }
 
   // ---- what is shown ----
 

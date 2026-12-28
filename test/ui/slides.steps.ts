@@ -249,7 +249,7 @@ export default async (trying: Trying): Promise<void> => {
   await slides.nth(2).click();
   await press('Delete');
   await check('nothing is deleted when it is only to be read', [6, 2], '[ui.document.slides.length, ui.index]');
-  await turns(trying, 'slides');
+  await turns(trying, 'slides', ['works wörkshop', 1]);
   await slides.nth(2).click();
   await press('Delete');
   await check('and then it is', 5, 'ui.document.slides.length');

@@ -3,15 +3,15 @@ import type { Query } from '../../core/text/edit/find.ts';
 import { isCaret, rangeOf, textOf } from '../../core/text/edit/selection.ts';
 import { find, findNext, replace, replaceAll } from '../../word/edit/format.ts';
 import { rangesOf } from '../../word/edit/cells.ts';
-import { findPanel, type Finder } from '../kit/find-panel.ts';
+import { type Asked, findPanel, type Finder } from '../kit/find-panel.ts';
 import { textBetween } from '../../word/fields/survey.ts';
 import type { WordUi } from './ui.ts';
 
 const open = new WeakMap<WordUi, Finder>();
 
-export function openFind(ui: WordUi, replacing = false): void {
-  const there = open.get(ui), chosen = chosenText(ui);
-  if (there) { there.show(chosen, replacing); return; }
+export function openFind(ui: WordUi, how: Asked): void {
+  const there = open.get(ui), asked = { text: chosenText(ui), ...how };
+  if (there) { there.show(asked); return; }
   let query: Query = {}, isStale = false;
   const look = (): number => {
     isStale = false;
@@ -57,7 +57,7 @@ export function openFind(ui: WordUi, replacing = false): void {
   const stop = ui.editor.on(() => { isStale = true; });
   open.set(ui, panel);
   ui.shell.main.append(panel.element);
-  panel.show(chosen, replacing);
+  panel.show(asked);
 }
 
 // What is selected, if it is something to look for: a few words of one paragraph.

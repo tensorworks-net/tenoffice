@@ -28,8 +28,8 @@ function said({ numbers, sum, count, code }: Summary, locale: string | undefined
 const ALL: readonly Control<SheetsUi>[] = [
   { id: 'undo', label: 'Undo', icon: base.undo, group: 'Edit', keys: 'Mod+Z', typed: true, look: ({ editor, isReadOnly }) => ({ off: isReadOnly || !editor.canUndo }), run: ({ input }) => { input.undo(); } },
   { id: 'redo', label: 'Redo', icon: base.redo, group: 'Edit', keys: 'Mod+Y', typed: true, look: ({ editor, isReadOnly }) => ({ off: isReadOnly || !editor.canRedo }), run: ({ input }) => { input.redo(); } },
-  { id: 'find', label: 'Find and replace', icon: base.search, group: 'Edit', keys: 'Mod+F', words: 'search', run: async (ui) => { (await import('../find.ts')).openFind(ui); } },
-  { id: 'replace', label: 'Replace', icon: base.replace, group: 'Edit', keys: 'Mod+H', look: ({ isReadOnly }) => ({ off: isReadOnly }), run: async (ui) => { (await import('../find.ts')).openFind(ui, true); } },
+  { id: 'find', label: 'Find and replace', icon: base.search, group: 'Edit', keys: 'Mod+F', words: 'search', run: (ui) => ui.find() },
+  { id: 'replace', label: 'Replace', icon: base.replace, group: 'Edit', keys: 'Mod+H', look: ({ isReadOnly }) => ({ off: isReadOnly }), run: (ui) => ui.find({ isReplacing: true }) },
   { id: 'paste-special', label: 'Paste only…', icon: base.paste, kind: 'menu', group: 'Edit', words: 'values formats transpose special', look: ({ isReadOnly, hasCells }) => ({ off: isReadOnly || !hasCells }), entries: async (ui) => (await import('../pasting.ts')).pasteEntries(ui) },
   ...CELLS, ...NUMBERS, ...STRUCTURE, ...DRAWING_CONTROLS as readonly Control<SheetsUi>[], ...CHART_CONTROLS as readonly Control<SheetsUi>[],
   {

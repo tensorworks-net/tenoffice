@@ -22,6 +22,14 @@ describe('finding', () => {
     expect(find({ blocks }, { text: 'in', wholeWords: true }, PLAIN).map(({ from, to }) => [from, to])).toEqual([[7, 9]]);
     expect(find({ blocks }, { text: 'ei' }, PLAIN)).toEqual([]);
   });
+  test('any of some words, as they begin, with accents or without', () => {
+    expect(found('Café, a cafeteria and the decaf\n', { text: 'cafe', anyWord: true })).toEqual([[0, 4], [8, 17]]);
+    expect(found('Alarm for fire\n', { text: '"FIRE" álarms fi', anyWord: true })).toEqual([[10, 14]]);
+    expect(found('Alarm for fire\n', { text: 'fire, alarm', anyWord: true })).toEqual([[0, 5], [10, 14]]);
+    expect(found('a an A\n', { text: 'a', anyWord: true })).toEqual([[0, 1], [5, 6]]); // one letter is only itself
+    expect(found('Αθήνα και Ёлка\n', { text: 'αθηνα елка', anyWord: true })).toEqual([[0, 5], [10, 14]]);
+    expect(found('(a)\n', { text: '()', anyWord: true })).toEqual([]);
+  });
   test('signs that mean something in regular expressions', () => expect(found('a.b a+b\n', { text: 'a+b' })).toEqual([[4, 7]]));
   test('straight quotes find curly ones', () => expect(found('don’t\n', { text: "n't" })).toEqual([[2, 5]]));
   test('regular expressions, by paragraph', () => {

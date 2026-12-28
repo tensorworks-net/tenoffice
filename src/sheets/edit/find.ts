@@ -4,6 +4,7 @@ import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { applyDelta } from '../../core/text/delta.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
+import { anyWordOf } from '../../core/text/edit/words.ts';
 import { inlineLength, isParagraph, isRichText, plainText, type RichText } from '../../core/text/text.ts';
 import { formatOf, resolveFormat } from '../format.ts';
 import { wildcards } from '../formula/functions/criteria.ts';
@@ -21,7 +22,7 @@ import { withTables } from './table-cells.ts';
 export interface CellQuery {
   readonly text?: string;                  // with * and ?, and ~ before one that is meant itself. Absent: any cell with the format
   readonly regex?: boolean;                // `text` is a regular expression
-  readonly says?: (text: string) => boolean; // instead of `text`, for whoever has a way of their own to look for words
+  readonly anyWord?: boolean;              // `text` is some words, of which any is looked for, with accents or without
   readonly matchCase?: boolean;
   readonly whole?: boolean;                // all of the cell, not a part
   readonly lookIn?: 'formulas' | 'values' | 'comments'; // what is typed, the default, or what is shown
@@ -33,15 +34,16 @@ export interface CellQuery {
 export interface FoundCell extends Place { readonly sheet: number }
 
 // Throws a SyntaxError if the regular expression is none.
-export function patternOf({ text, regex, matchCase, whole = false }: CellQuery): RegExp | undefined {
+export function patternOf({ text, regex, matchCase, whole = false, anyWord }: CellQuery): RegExp | undefined {
   if (!text) return undefined;
+  if (anyWord) return new RegExp(anyWordOf(text) || '(?!)', 'gimu');
   if (regex) return new RegExp(whole ? `^(?:${text})$` : text, matchCase ? 'gmu' : 'gimu');
   return new RegExp(wildcards(text, whole).source, matchCase ? 'gsu' : 'gisu');
 }
 
 export function find(workbook: Workbook, selection: SheetSelection, query: CellQuery, context: EditContext = {}): FoundCell[] {
   const { index: own, ranges } = selected(workbook, selection), pattern = patternOf(query), found: FoundCell[] = [];
-  const { within = 'sheet', lookIn = 'formulas', format, byColumn } = query, says = query.says ?? (pattern && saysIt(pattern));
+  const { within = 'sheet', lookIn = 'formulas', format, byColumn } = query, says = pattern && saysIt(pattern);
   if (!says && !format) return found;
   const isSome = within === 'sheet' && (ranges.length > 1 || !isOneCell(ranges[0]!)), values = valuesOf(workbook, context);
   const { date1904 = false } = workbook.calculation, { locale = 'en-US' } = context;

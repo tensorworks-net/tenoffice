@@ -11,12 +11,14 @@ import { allLetters, BLOCK, MARKER } from './letters.ts';
 import { edited, insertion, newMark, newParagraph, newText, piecesIn, type Splice } from './pieces.ts';
 import { keeping, selectOf, textOf, type TextRange, type TextSelection } from './selection.ts';
 import { textsIn } from './walk.ts';
+import { anyWordOf } from './words.ts';
 
 export interface Query {
   readonly text?: string;                  // absent: whatever has the formatting
   readonly regex?: boolean;                // `text` is a regular expression. ^ and $ are the ends of a paragraph, \n is its mark
   readonly matchCase?: boolean;
   readonly wholeWords?: boolean;
+  readonly anyWord?: boolean;              // `text` is some words, of which any is looked for, with accents or without
   readonly character?: CharacterProps;     // what has to be in force in all of it
   readonly paragraph?: ParagraphProps;
 }
@@ -41,8 +43,9 @@ export function find<D>(document: D, query: Query, context: TextContext<D>, with
 
 const QUOTES: Readonly<Record<string, string>> = { "'": "['‘’‚‛]", '"': '["“”„‟]' };
 
-function patternOf({ text, regex, matchCase, wholeWords }: Query): RegExp | undefined {
+function patternOf({ text, regex, matchCase, wholeWords, anyWord }: Query): RegExp | undefined {
   if (!text) return undefined;
+  if (anyWord) return new RegExp(anyWordOf(text) || '(?!)', 'gimu');
   const source = regex ? text : text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&').replace(/['"]/g, (quote) => entryOf(QUOTES, quote)!);
   const letter = '[\\p{L}\\p{M}\\p{N}_]';
   return new RegExp(wholeWords ? `(?<!${letter})(?:${source})(?!${letter})` : source, matchCase ? 'gmu' : 'gimu');

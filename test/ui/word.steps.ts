@@ -139,7 +139,7 @@ export default async (trying: Trying): Promise<void> => {
   await keyboard.type('No');
   await press('Delete');
   await check('nothing is written in what is only to be read', 'The Workshop in 2026', 'app.text(0)');
-  await turns(trying, 'word');
+  await turns(trying, 'word', ['works wörkshop', 27]);
   await keyboard.type('Yes ');
   await check('and then it is', 'Yes The Workshop in 2026', 'app.text(0)');
   await ask('void (ui.isReadOnly = true)');

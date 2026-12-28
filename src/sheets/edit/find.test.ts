@@ -31,7 +31,7 @@ describe('finding', () => {
     ['regular expressions', { text: '^a\\w+$', regex: true }, ['B2']], ['a format', { format: bold }, ['B2']], [
       'comments', { text: 'apple', lookIn: 'comments' }, ['D4'],
     ],
-    ['everywhere', { text: 'apple', within: 'workbook' }, ['A1', 'B2', 'T!A1']], [
+    ['any of some words', { text: 'pié appl', anyWord: true }, ['A1', 'B2']], ['everywhere', { text: 'apple', within: 'workbook' }, ['A1', 'B2', 'T!A1']], [
       'down the columns', { text: '1', byColumn: true }, ['A2', 'C1'],
     ],
   ])('%s', (_, query, cells) => expect(found(query)).toEqual(cells));

@@ -58,8 +58,8 @@ export const SLIDES_SLIDE: readonly Control<SlidesUi>[] = [
 
   { id: 'comment', label: 'Comment', icon: commentAdd, group: 'Review', keys: 'Mod+Alt+M', words: 'note remark annotate', look: slide, run: async (ui) => { (await import('../sides/comments.ts')).newComment(ui); } },
   { id: 'comments', label: 'Comments', icon: comment, group: 'Review', words: 'notes remarks', look: (ui) => ({ on: ui.shell.hasSide('comments') }), run: async (ui) => { (await import('../sides/comments.ts')).showComments(ui); } },
-  { id: 'find', label: 'Find and replace', icon: base.search, group: 'Edit', keys: 'Mod+F', words: 'search look for', run: async (ui) => { (await import('../find.ts')).openFind(ui); } },
-  { id: 'replace', label: 'Replace', icon: base.replace, group: 'Edit', keys: 'Mod+H', words: 'find search', look: may, run: async (ui) => { (await import('../find.ts')).openFind(ui, true); } },
+  { id: 'find', label: 'Find and replace', icon: base.search, group: 'Edit', keys: 'Mod+F', words: 'search look for', run: (ui) => ui.find() },
+  { id: 'replace', label: 'Replace', icon: base.replace, group: 'Edit', keys: 'Mod+H', words: 'find search', look: may, run: (ui) => ui.find({ isReplacing: true }) },
 
   { id: 'notes', label: 'Notes', icon: icons.notes, group: 'View', words: 'speaker', look: ({ notes }) => ({ on: notes?.isShown ?? false }), run: ({ notes }) => { notes?.toggle(); } },
   { id: 'slide-list', label: 'List of slides', icon: icons.overview, group: 'View', words: 'thumbnails panel overview', look: ({ view }) => ({ on: !view.list.element.hidden }), run: ({ view }) => { view.list.element.hidden = !view.list.element.hidden; } },

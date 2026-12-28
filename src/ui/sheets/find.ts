@@ -3,15 +3,15 @@ import { find, findNext, replace, replaceAll, type CellQuery, type FoundCell } f
 import { cellRange, select, type SheetSelection } from '../../sheets/edit/selection.ts';
 import { areCells } from '../../sheets/input/index.ts';
 import { textOfCell } from '../../sheets/edit/enter.ts';
-import { findPanel, type Finder } from '../kit/find-panel.ts';
+import { type Asked, findPanel, type Finder } from '../kit/find-panel.ts';
 import type { SheetsUi } from './ui.ts';
 
 const open = new WeakMap<SheetsUi, Finder>();
 
 // In the whole workbook, for a sheet that nobody looks at is where things are that cannot be found. A part of a sheet, if one is selected.
-export function openFind(ui: SheetsUi, replacing = false): void {
-  const there = open.get(ui), chosen = chosenText(ui);
-  if (there) { there.show(chosen, replacing); return; }
+export function openFind(ui: SheetsUi, how: Asked): void {
+  const there = open.get(ui), asked = { text: chosenText(ui), ...how };
+  if (there) { there.show(asked); return; }
   let query: CellQuery = {}, found: readonly FoundCell[] = [], isStale = false;
   const within: SheetSelection | undefined = isPart(ui) ? ui.cells : undefined, from = (): SheetSelection => within ? { ...within, active: ui.cells.active } : select(ui.index, cellRange(ui.selected.active));
   const look = (): void => {
@@ -29,8 +29,8 @@ export function openFind(ui: SheetsUi, replacing = false): void {
     return { at: found.findIndex((one) => one.sheet === index && one.row === row && one.column === column) + 1, of: found.length };
   };
   const panel = findPanel({
-    find: (text, { matchCase, wholeWords, regex }) => {
-      query = { text, ...(matchCase && { matchCase }), ...(wholeWords && { whole: true }), ...(regex && { regex }), within: within ? 'sheet' : 'workbook', lookIn: 'values' };
+    find: (text, { matchCase, wholeWords, regex, anyWord }) => {
+      query = { text, ...(matchCase && { matchCase }), ...(wholeWords && { whole: true }), ...(regex && { regex }), ...(anyWord && { anyWord }), within: within ? 'sheet' : 'workbook', lookIn: 'values' };
       look();
       if (found.length && !count().at) step(1);
       return count();
@@ -61,7 +61,7 @@ export function openFind(ui: SheetsUi, replacing = false): void {
   const stop = ui.editor.on(() => { isStale = true; });
   open.set(ui, panel);
   ui.view.room.append(panel.element);
-  panel.show(chosen, replacing);
+  panel.show(asked);
 }
 
 const isPart = ({ hasCells, cells, selected: { ranges }, sheet }: SheetsUi): boolean => hasCells && cells.ranges !== cells.active && !sheet.merges?.includes(cells.ranges) && ranges.some(({ top, bottom, left, right }) => bottom - top + right - left > 0);

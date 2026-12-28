@@ -99,8 +99,8 @@ export const WORD_PAGE: readonly Control<WordUi>[] = [
 ];
 
 export const WORD_VIEW: readonly Control<WordUi>[] = [
-  { id: 'find', label: 'Find and replace', icon: search, group: 'Edit', keys: 'Mod+F', words: 'search substitute', run: async (ui) => { (await import('../find.ts')).openFind(ui); } },
-  { id: 'replace', label: 'Replace', icon: search, group: 'Edit', keys: 'Mod+H', words: 'find substitute', look: (ui) => (ui.isReadOnly ? { off: true } : {}), run: async (ui) => { (await import('../find.ts')).openFind(ui, true); } },
+  { id: 'find', label: 'Find and replace', icon: search, group: 'Edit', keys: 'Mod+F', words: 'search substitute', run: (ui) => ui.find() },
+  { id: 'replace', label: 'Replace', icon: search, group: 'Edit', keys: 'Mod+H', words: 'find substitute', look: (ui) => (ui.isReadOnly ? { off: true } : {}), run: (ui) => ui.find({ isReplacing: true }) },
   { id: 'chapters', label: 'Outline', icon: icons.navigation, group: 'View', words: 'navigation headings chapters', look: (ui) => ({ on: ui.shell.hasSide('chapters') }), run: async (ui) => { (await import('../sides/chapters.ts')).showChapters(ui); } },
   {
     id: 'page-count', label: 'Pages', text: true, group: 'View',
