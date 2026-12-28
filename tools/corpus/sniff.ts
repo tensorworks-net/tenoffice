@@ -5,7 +5,7 @@
  */
 import { constants, inflateRawSync } from 'node:zlib';
 
-export type App = 'word' | 'sheets' | 'slides';
+export type App = 'word' | 'sheets' | 'slides' | 'visio';
 
 export interface Sniffed {
   format: string;
@@ -38,6 +38,7 @@ const APPS: Record<App, string[]> = {
     'numbers',
   ],
   slides: ['pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm', 'ppam', 'ppt', 'pot', 'pps', 'odp', 'otp', 'fodp', 'flat-pptx'],
+  visio: ['vsdx', 'vsdm', 'vstx', 'vstm', 'vssx', 'vssm'],
 };
 
 export const APP_OF = new Map(
@@ -64,6 +65,12 @@ const MAIN_TYPES: [string, string][] = [
   ['application/vnd.ms-powerpoint.template.macroEnabled.main+xml', 'potm'],
   ['application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml', 'ppsm'],
   ['application/vnd.ms-powerpoint.addin.macroEnabled.main+xml', 'ppam'],
+  ['application/vnd.ms-visio.drawing.main+xml', 'vsdx'],
+  ['application/vnd.ms-visio.drawing.macroEnabled.main+xml', 'vsdm'],
+  ['application/vnd.ms-visio.template.main+xml', 'vstx'],
+  ['application/vnd.ms-visio.template.macroEnabled.main+xml', 'vstm'],
+  ['application/vnd.ms-visio.stencil.main+xml', 'vssx'],
+  ['application/vnd.ms-visio.stencil.macroEnabled.main+xml', 'vssm'],
 ];
 
 const ODF_TYPES: Record<string, string> = {
@@ -357,7 +364,7 @@ function sniffXml(text: string): Sniffed | undefined {
   if (name === 'wordDocument' && text.includes('schemas.microsoft.com/office/word/2003/wordml')) return sniffed('xml-word2003');
   if (name === 'package' && text.includes('schemas.microsoft.com/office/2006/xmlPackage')) {
     const main = MAIN_TYPES.find(([type]) => text.includes(`"${type}"`))?.[1] ?? 'docx';
-    return sniffed(`flat-${{ word: 'docx', sheets: 'xlsx', slides: 'pptx' }[APP_OF.get(main)!]}`);
+    return sniffed(`flat-${{ word: 'docx', sheets: 'xlsx', slides: 'pptx', visio: 'vsdx' }[APP_OF.get(main)!]}`);
   }
   return undefined;
 }

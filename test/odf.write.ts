@@ -8,19 +8,19 @@ import { basename, extname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Format, OfficeDocument } from '../src/core/document/document.ts';
 import { LAB } from '../tools/corpus/source.ts';
-import { corpus, openDocument, type App } from '../tools/documents.ts';
+import { corpus, openDocument } from '../tools/documents.ts';
 
 const { values, positionals: [out = '.', ...given] } = parseArgs({ allowPositionals: true, options: {
   kind: { type: 'string' }, every: { type: 'string', default: '1' }, from: { type: 'string', default: '0' }, flat: { type: 'boolean' }, originals: { type: 'string' },
 } });
-const DIRECTORIES: Readonly<Record<App, readonly [directory: string, format: string]>> = { word: ['word/odt', 'odt'], sheets: ['sheets/ods', 'ods'], slides: ['slides/odp', 'odp'] };
+const DIRECTORIES: Readonly<Record<string, readonly [directory: string, format: string]>> = { word: ['word/odt', 'odt'], sheets: ['sheets/ods', 'ods'], slides: ['slides/odp', 'odp'] };
 
 const files = [...given];
 if (values.kind) files.push(...(await corpus()).filter(({ format }) => format === values.kind).filter((_, i) => i % Number(values.every) === Number(values.from) % Number(values.every)).map(({ path }) => join(LAB, 'corpus', path)));
 for (const directory of [out, values.originals]) if (directory) mkdirSync(directory, { recursive: true });
 for (const [i, file] of files.entries()) {
   try {
-    const { app, document } = await openDocument(new Uint8Array(readFileSync(file)), file), [directory, usual] = DIRECTORIES[app], own = extname(file).slice(1).toLowerCase(), formats = (await import(`../src/${directory}/index.ts`)) as Record<string, Format<OfficeDocument>>;
+    const { app, document } = await openDocument(new Uint8Array(readFileSync(file)), file), [directory, usual] = DIRECTORIES[app]!, own = extname(file).slice(1).toLowerCase(), formats = (await import(`../src/${directory}/index.ts`)) as Record<string, Format<OfficeDocument>>;
     const extension = values.flat ? `f${usual}` : own in formats && /^f?o/.test(own) ? own : usual;
     const name = given.length ? basename(file, extname(file)) : `${String(i).padStart(3, '0')}-${basename(file, extname(file)).replace(/[^\w.-]+/g, '_').slice(0, 60)}`;
     writeFileSync(join(out, `${name}.${extension}`), await formats[extension]!.write!(document));

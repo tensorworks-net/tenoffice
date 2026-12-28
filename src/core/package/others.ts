@@ -9,7 +9,7 @@ export const OTHERS = {
   // Pages that are done
   pdf: 'a PDF', postscript: 'a PostScript document', xps: 'an XPS document', djvu: 'a DjVu document',
   // What belongs to an office and is no text, table or presentation
-  visio: 'a Visio drawing', publisher: 'a Publisher document', project: 'a Project plan', onenote: 'a OneNote notebook', access: 'an Access database', outlook: 'an Outlook message',
+  visio: 'a Visio drawing from before 2013', publisher: 'a Publisher document', project: 'a Project plan', onenote: 'a OneNote notebook', access: 'an Access database', outlook: 'an Outlook message',
   odg: 'an OpenDocument drawing', 'odf-formula': 'an OpenDocument formula', 'odf-chart': 'an OpenDocument chart', odb: 'an OpenDocument database', autocad: 'an AutoCAD drawing',
   // Texts, tables and presentations of other programs
   key: 'a Keynote presentation', pages09: 'a document of Pages ’09', numbers09: 'a spreadsheet of Numbers ’09', works: 'a Microsoft Works document', write: 'a Windows Write document',
@@ -62,9 +62,9 @@ export function otherCompound(root: CfbStorage): OtherFormat | undefined {
 
 const TYPES: readonly (readonly [type: RegExp, format: OtherFormat])[] = [
   [/opendocument\.graphics/, 'odg'], [/opendocument\.formula/, 'odf-formula'], [/opendocument\.chart/, 'odf-chart'], [/opendocument\.(?:base|database)/, 'odb'],
-  [/sun\.xml\.writer/, 'sxw'], [/sun\.xml\.calc/, 'sxc'], [/sun\.xml\.impress/, 'sxi'], [/sun\.xml\.draw/, 'sxd'], [/sun\.xml\.math/, 'odf-formula'], [/hwp\+zip/, 'hwp'], [/ms-visio\./, 'visio'], [/package\.xps|oxps|ms-package\.xps/, 'xps'],
+  [/sun\.xml\.writer/, 'sxw'], [/sun\.xml\.calc/, 'sxc'], [/sun\.xml\.impress/, 'sxi'], [/sun\.xml\.draw/, 'sxd'], [/sun\.xml\.math/, 'odf-formula'], [/hwp\+zip/, 'hwp'], [/package\.xps|oxps|ms-package\.xps/, 'xps'],
 ];
-const PARTS: readonly (readonly [name: RegExp, format: OtherFormat])[] = [[/^visio\//i, 'visio'], [/\.fdseq$/i, 'xps'], [/^Contents\/section0\.xml$/, 'hwp'], [/^uof\.xml$/, 'uof']];
+const PARTS: readonly (readonly [name: RegExp, format: OtherFormat])[] = [[/\.fdseq$/i, 'xps'], [/^Contents\/section0\.xml$/, 'hwp'], [/^uof\.xml$/, 'uof']];
 export function otherZip(data: Uint8Array): OtherFormat {
   const entries = readZip(data), said = ['mimetype', 'META-INF/manifest.xml', '[Content_Types].xml', 'Contents/content.hpf'].map((name) => {
     try { return new TextDecoder().decode(entries.get(name)?.read()); } catch (error) { if (error instanceof DocumentError) return ''; throw error; }

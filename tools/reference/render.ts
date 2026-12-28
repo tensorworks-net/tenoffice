@@ -111,7 +111,7 @@ const EXTENSIONS: Record<string, string> = {
   'flat-pptx': 'xml',
 };
 
-const PDF_FILTERS = { word: 'writer_pdf_Export', sheets: 'calc_pdf_Export', slides: 'impress_pdf_Export' };
+const PDF_FILTERS = { word: 'writer_pdf_Export', sheets: 'calc_pdf_Export', slides: 'impress_pdf_Export', visio: 'draw_pdf_Export' };
 
 /** No macros, no recovery of what was killed, no greeting. */
 const PROFILE = `<?xml version="1.0" encoding="UTF-8"?>

@@ -11,11 +11,12 @@ import type { Page, Scene } from '../src/core/paint/scene.ts';
 import { plainText } from '../src/core/text/text.ts';
 import * as sheets from '../src/sheets/index.ts';
 import * as slides from '../src/slides/index.ts';
+import * as visio from '../src/visio/index.ts';
 import * as word from '../src/word/index.ts';
 import { type App, pagesOf } from '../tools/documents.ts';
 import { bytes, docx, drawing, BOX, INK, nested, odf, p, pptx, RECT, rows, saying, shape, table, times, xlsx } from '../tools/fuzz/files.ts';
 
-const LIBRARIES = { word, sheets, slides } as const;
+const LIBRARIES = { word, sheets, slides, visio } as const;
 
 // Read, laid out as far as the first pages, and written in some formats and read again.
 async function through<D extends OfficeDocument>(app: App, name: string, data: Uint8Array, formats: readonly string[] = []): Promise<{ document: D; pages: Page[]; warnings: Warning[] }> {

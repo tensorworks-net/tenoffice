@@ -7,7 +7,7 @@ import { DocumentError } from '../error.ts';
 import type { OtherFormat } from './others.ts';
 import { isZip, readZip, type ZipEntry } from './zip.ts';
 
-export type App = 'word' | 'sheets' | 'slides';
+export type App = 'word' | 'sheets' | 'slides' | 'visio';
 
 // The formats, and the application each is for. Those that begin with `xml-` are of Office 2003, those with `flat-`
 // OOXML packages written as one XML file. `ooxml` has a password, and only behind that can be seen what it is.
@@ -18,6 +18,7 @@ export const APPS = {
   'xml-excel2003': 'sheets', 'flat-xlsx': 'sheets', csv: 'sheets', tsv: 'sheets', slk: 'sheets', dif: 'sheets', dbf: 'sheets', numbers: 'sheets',
   pptx: 'slides', pptm: 'slides', potx: 'slides', potm: 'slides', ppsx: 'slides', ppsm: 'slides', ppt: 'slides', pot: 'slides', pps: 'slides',
   odp: 'slides', otp: 'slides', fodp: 'slides', 'flat-pptx': 'slides',
+  vsdx: 'visio', vsdm: 'visio', vstx: 'visio', vstm: 'visio', vssx: 'visio', vssm: 'visio',
   ooxml: undefined,
 } as const satisfies Record<string, App | undefined>;
 
@@ -52,12 +53,14 @@ const MAIN_TYPES: Readonly<Record<string, FileFormat>> = {
   'openxmlformats-officedocument.presentationml.presentation.main': 'pptx', 'openxmlformats-officedocument.presentationml.template.main': 'potx',
   'openxmlformats-officedocument.presentationml.slideshow.main': 'ppsx', 'ms-powerpoint.presentation.macroenabled.main': 'pptm',
   'ms-powerpoint.template.macroenabled.main': 'potm', 'ms-powerpoint.slideshow.macroenabled.main': 'ppsm', 'ms-powerpoint.addin.macroenabled.main': 'pptm',
+  'ms-visio.drawing.main': 'vsdx', 'ms-visio.drawing.macroenabled.main': 'vsdm', 'ms-visio.template.main': 'vstx', 'ms-visio.template.macroenabled.main': 'vstm',
+  'ms-visio.stencil.main': 'vssx', 'ms-visio.stencil.macroenabled.main': 'vssm',
 };
 const OOXML: ReadonlySet<string> = new Set(Object.values(MAIN_TYPES));
 export const isOoxml = (name: string): name is FileFormat => OOXML.has(name);
 // Where there are no content types, or strange ones: the parts that Office always names like this.
 const MAIN_PARTS: Readonly<Record<string, FileFormat>> = {
-  'word/document.xml': 'docx', 'xl/workbook.xml': 'xlsx', 'xl/workbook.bin': 'xlsb', 'ppt/presentation.xml': 'pptx',
+  'word/document.xml': 'docx', 'xl/workbook.xml': 'xlsx', 'xl/workbook.bin': 'xlsb', 'ppt/presentation.xml': 'pptx', 'visio/document.xml': 'vsdx',
 };
 
 export const ODF_TYPES: Readonly<Record<string, FileFormat>> = {

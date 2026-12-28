@@ -7,12 +7,13 @@ import { read, write, type AnyDocument } from '@tensorworks-net/tenoffice';
 import { openOffice, type OfficeUi, type Toolbars } from '@tensorworks-net/tenoffice/ui';
 
 const host = document.querySelector('main')!, title = document.querySelector('#name')!;
+type Kind = Exclude<AnyDocument['kind'], 'visio'>;
 const NEW = {
   word: async () => ['Document.docx', (await import('@tensorworks-net/tenoffice/word')).createDocument([])],
   sheets: async () => ['Spreadsheet.xlsx', (await import('@tensorworks-net/tenoffice/sheets')).createWorkbook({ sheets: [{ name: 'Sheet1' }] })],
   slides: async () => ['Slideshow.pptx', (await import('@tensorworks-net/tenoffice/slides')).createPresentation({ slides: [{ layout: 'Title Slide', title: '', content: '' }] })],
-} as const satisfies Record<AnyDocument['kind'], () => Promise<readonly [string, AnyDocument]>>;
-const SAVED: Record<AnyDocument['kind'], string> = { word: 'docx', sheets: 'xlsx', slides: 'pptx' };
+} as const satisfies Record<Kind, () => Promise<readonly [string, AnyDocument]>>;
+const SAVED: Record<Kind, string> = { word: 'docx', sheets: 'xlsx', slides: 'pptx' };
 
 let ui: OfficeUi | undefined, name = '', isSaved = true;
 
@@ -32,14 +33,14 @@ async function save(): Promise<void> {
   if (!ui) return;
   const file: AnyDocument = await ui.toSave(), link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([await write(file)]));
-  link.download = `${name.replace(/\.[^.]*$/, '')}.${SAVED[file.kind]}`;
+  link.download = `${name.replace(/\.[^.]*$/, '')}.${SAVED[file.kind as Kind]}`;
   link.click();
   setTimeout(() => { URL.revokeObjectURL(link.href); }, 10_000);
   isSaved = true;
   title.textContent = name = link.download;
 }
 
-for (const button of document.querySelectorAll<HTMLElement>('[data-new]')) button.addEventListener('click', () => { void NEW[button.dataset['new'] as AnyDocument['kind']]().then(([called, file]) => show(called, file)); });
+for (const button of document.querySelectorAll<HTMLElement>('[data-new]')) button.addEventListener('click', () => { void NEW[button.dataset['new'] as Kind]().then(([called, file]) => show(called, file)); });
 document.querySelector('#save')!.addEventListener('click', () => { void save(); });
 document.querySelector('#open')!.addEventListener('click', () => {
   const input = document.createElement('input');

@@ -1,8 +1,8 @@
 # Architecture
 
-tenoffice reads, shows, edits and writes Word documents, workbooks and presentations, in the browser and in Node. It is
-one package with a module for each application (`tenoffice/word`, `tenoffice/sheets`, `tenoffice/slides`) over a shared
-`core`. `ui` has an interface for each, which nothing else needs or knows of.
+tenoffice reads, shows, edits and writes Word documents, workbooks, presentations and Visio's drawings, in the browser and in
+Node. It is one package with a module for each application (`tenoffice/word`, `tenoffice/sheets`, `tenoffice/slides`,
+`tenoffice/visio`) over a shared `core`. `ui` has an interface for the first three, which nothing else needs or knows of.
 
 ```
 file ──read──▶ document ──layout──▶ scene ──paint──▶ canvas · SVG · PDF
@@ -49,7 +49,7 @@ A module may import from its own layer and those above it in this list. `test/la
 | `core/html`, `core/markdown` | reading HTML and Markdown, for the clipboard and for making documents of them |
 | `core/odf`, `core/ole`, `core/iwa` | what the OpenDocument formats share; what the binary Office formats share; what Pages, Numbers and Keynote share |
 | `core/edit` | the editor, history, collaboration |
-| `word`, `sheets`, `slides` | the applications. None imports another |
+| `word`, `sheets`, `slides`, `visio` | the applications. None imports another |
 | `worker` | the three in a worker |
 | `collab` | a room for a document on a server, and the links to it from browsers |
 | `ui` | toolbars, menus, dialogs and panels around the three ("The interface" below) |
@@ -266,6 +266,18 @@ to show one, apply it to a sample and paint that, as `tools/drawing/galleries.ts
   `slides/layout`, text shrinks or its shape grows as the shape says. An editor applies `settled(document, command(…), fitting(…))`, never the
   bare edit of a command.
 - `repair(presentation)`, as for every document: before a file is edited, and after changes of others have been merged.
+
+**Visio's drawings** are sheets of cells, and `visio/model.ts` keeps them so: inches, radians, y going up, and a formula beside most
+values. Everything that comes out of `visio/layout` and goes into a command of `visio/edit` is in points from the top left all the same.
+
+- A value that stands in a file counts, as it does for Visio, for not all programs write the formulas right. Only what a change
+  touches is worked out again, by `settled(drawing, edit, measuring(environment))`, which every edit has to go through: it says the new
+  values of all cells that go by what has changed, in other shapes too, and leads lines to where their shapes are now.
+- What a shape says is little, and what it has from its master, its styles and the theme is much. `viewAt(drawing, path)` answers
+  for all of it: `view.number('Width')`, `view.string(…)`, `view.rows('Property')`. Views are remembered with the page, and after a change
+  only those that read something else are new, so that dragging one shape among a thousand takes milliseconds.
+- Text is that of `core/text`, and its commands work with `TEXT` of `visio/edit`. `openText` begins it, also where a shape has only its master's.
+- Lines are glued by formulas and by a list beside the shapes (`Connect`), for there are programs that read only one of them. Commands keep both.
 
 **Animations** are a list to whoever edits them (`animationsOf`), though files have a tree. What there is to choose from is data in an
 entry point of its own, `slides/edit/effects`: `EFFECTS.entrance.fly` goes into `addAnimation(…, { effect, direction, pieces, letters })`,

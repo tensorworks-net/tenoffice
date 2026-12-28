@@ -34,12 +34,15 @@ export const OFFERED: Readonly<Record<Kind, readonly Offered[]>> = {
     { format: 'ppsx', label: 'PowerPoint show', type: `${OPEN_XML}.presentationml.slideshow` }, { format: 'potx', label: 'PowerPoint template', type: `${OPEN_XML}.presentationml.template` },
     { format: 'ppt', label: 'PowerPoint 97\u20132003', type: 'application/vnd.ms-powerpoint' },
   ],
+  visio: [
+    PDF, { format: 'vsdx', label: 'Visio', type: 'application/vnd.ms-visio.drawing' }, { format: 'png', label: 'This page as a picture', type: 'image/png' }, { format: 'vstx', label: 'Visio template', type: 'application/vnd.ms-visio.template' },
+  ],
 };
 
 export const downloads = ({ document }: FileUi): readonly Item<FileUi>[] =>
   OFFERED[document.kind].map((offered) => ({ label: offered.label, note: `.${offered.format}`, run: (ui) => download(ui, offered) }));
 
-const NAMES: Readonly<Record<Kind, string>> = { word: 'Document', sheets: 'Spreadsheet', slides: 'Slideshow' };
+const NAMES: Readonly<Record<Kind, string>> = { word: 'Document', sheets: 'Spreadsheet', slides: 'Slideshow', visio: 'Drawing' };
 
 // Without what a file cannot have in its name on one computer or another.
 export function nameOf({ kind, properties }: AnyDocument, given?: string): string {

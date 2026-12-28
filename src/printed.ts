@@ -67,5 +67,6 @@ async function pagesFor(document: AnyDocument, options: Settled, parts: LivePart
       const [{ pages }, access, live] = await Promise.all([import('./slides/layout/index.ts'), parts && import('./slides/layout/access/index.ts'), isLive ? import('./slides/layout/live.ts') : undefined]);
       return pages(document, { ...environment, access: access?.accessSlide, live: live?.livePage(parts!) }, options.slides);
     }
+    case 'visio': return (await import('./visio/layout/index.ts')).pages(document, environment);
   }
 }

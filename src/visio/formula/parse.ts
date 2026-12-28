@@ -1,0 +1,280 @@
+// Formulas as trees. What they are made of is Visio's own: numbers with units (`0.25IN`), cells of this shape and of others
+// (`Geometry1.X2`, `Sheet.5!Prop.Cost`), and functions, some of them about a shape as well (`Sheet.5!NAME()`).
+import { entryOf } from '../../core/entries.ts';
+import { unitOf, UNITS } from './units.ts';
+import { errorOf, type ErrorCode, type Value } from './value.ts';
+
+export type Node =
+  | { readonly kind: 'value'; readonly value: Value; readonly unit?: string }
+  | { readonly kind: 'error'; readonly code: ErrorCode }
+  | CellNode
+  | CallNode
+  | { readonly kind: 'negative'; readonly of: Node }
+  | { readonly kind: 'operation'; readonly operator: Operator; readonly left: Node; readonly right: Node };
+
+export type Operator = '^' | '*' | '/' | '+' | '-' | '&' | '<' | '<=' | '>' | '>=' | '=' | '<>';
+
+export interface CellNode extends CellPlace {
+  readonly kind: 'cell';
+  readonly sheet?: SheetReference;
+}
+
+export interface CallNode {
+  readonly kind: 'call';
+  readonly name: string;                   // in capitals
+  readonly arguments: readonly (Node | undefined)[];
+  readonly sheet?: SheetReference;
+}
+
+// Where a cell is in its sheet.
+export interface CellPlace {
+  readonly section?: string;
+  readonly row?: string;                   // the row's key in the section: its number in the file, or its name
+  readonly cell: string;
+  readonly key: string;                    // all three as one
+}
+
+// `page` and `master` say which one the shape is on, when it is another than that of the formula.
+export interface SheetReference {
+  readonly shape?: string;                 // 'Sheet.5', or a shape's name
+  readonly of?: 'page' | 'document' | 'style';
+  readonly page?: string;
+  readonly master?: string;
+  readonly found?: CallNode;               // CONTAINERSHEETREF(1)!Width: a function finds it
+}
+
+const DEEPEST = 200;
+
+// ---- cells ----
+
+const SECTIONS: Readonly<Record<string, string>> = {
+  actions: 'Actions', char: 'Character', connections: 'Connection', controls: 'Control', fields: 'Field', fillgradientstops: 'FillGradient', hyperlink: 'Hyperlink', layers: 'Layer',
+  linegradientstops: 'LineGradient', para: 'Paragraph', prop: 'Property', reviewer: 'Reviewer', scratch: 'Scratch', smarttags: 'ActionTag', tabs: 'Tabs', user: 'User',
+};
+// The cell that is meant when only a row is named. Rows of these sections have names.
+const DEFAULT_CELLS: Readonly<Record<string, string>> = { User: 'Value', Property: 'Value', Actions: 'Menu', Control: 'X', Hyperlink: 'Description', ActionTag: 'X' };
+
+export const placeOf = (cell: string, section?: string, row?: string): CellPlace => (section === undefined ? { cell, key: cell }
+  : row === undefined ? { section, cell, key: `${section}.${cell}` } : { section, row, cell, key: `${section}.${row}.${cell}` });
+
+// `index` is what stood in brackets behind it, from 1.
+export function parsePlace(words: readonly string[], index?: number): CellPlace {
+  const [first = '', second, third] = words;
+  if (second === undefined) return placeOf(first);
+  const geometry = /^geometry(\d+)$/i.exec(first)?.[1], section = geometry ? `Geometry${geometry}` : entryOf(SECTIONS, first.toLowerCase()) ?? first;
+  if (third !== undefined) return placeOf(third, section, second);
+  const letter = /^([A-Za-z])(\d+)$/.exec(second), usual = entryOf(DEFAULT_CELLS, section);
+  // Rows of geometries are counted from 1 in files too, for their first is the geometry itself
+  if (letter && (!usual || section === 'Control')) return placeOf(letter[1]!.toUpperCase(), section, String(Number(letter[2]) - (geometry ? 0 : 1)));
+  if (index !== undefined) return placeOf(second, section, String(index - (geometry ? 0 : 1)));
+  if (geometry) return placeOf(second, section);
+  return usual ? placeOf(usual, section, second) : placeOf(second, section, '0');
+}
+
+// ---- the grammar ----
+
+const PRECEDENCE: Readonly<Record<string, number>> = { '^': 6, '*': 5, '/': 5, '+': 4, '-': 4, '&': 3, '<': 2, '<=': 2, '>': 2, '>=': 2, '=': 1, '<>': 1 };
+const WORDS: Readonly<Record<string, Operator>> = { _EQ_: '=', _NE_: '<>', _LT_: '<', _LE_: '<=', _GT_: '>', _GE_: '>=' };
+
+const SPACE = /\s*/y, NUMBER = /(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/y, UNIT = /\s*([A-Za-z_]{1,5}(?![\w.!(])|[%"'°])/y;
+const NAME = /[\p{L}\p{M}_][\p{L}\p{M}\p{N}_]*/uy, PART = /\.([\p{L}\p{M}\p{N}_]+)/uy, OPERATOR = /<=|>=|<>|[-^*/+&<>=]/y, INDEX = /\[\s*(\d{1,9})\s*\]/y;
+const ERROR = /#(?:NULL!|DIV\/0!?|VALUE!|REF!|NAME\?|NUM!|N\/A|DIM!)/y;
+
+class Parser {
+  readonly #text: string;
+  #at = 0;
+  #depth = 0;
+
+  constructor(text: string) { this.#text = text; }
+
+  all(): Node {
+    const node = this.#operations(0);
+    this.#take(SPACE);
+    if (this.#at < this.#text.length) throw errorOf('#NAME?');
+    return node;
+  }
+
+  #take(pattern: RegExp): RegExpExecArray | undefined {
+    pattern.lastIndex = this.#at;
+    const match = pattern.exec(this.#text);
+    if (match) this.#at = pattern.lastIndex;
+    return match ?? undefined;
+  }
+
+  #is(character: string): boolean {
+    this.#take(SPACE);
+    if (this.#text[this.#at] !== character) return false;
+    this.#at++;
+    return true;
+  }
+
+  #expect(character: string): void {
+    if (!this.#is(character)) throw errorOf('#NAME?');
+  }
+
+  #operator(): Operator | undefined {
+    this.#take(SPACE);
+    const sign = this.#take(OPERATOR)?.[0];
+    if (sign !== undefined) return sign as Operator;
+    if (this.#text[this.#at] !== '_') return undefined;
+    const from = this.#at, word = entryOf(WORDS, this.#take(NAME)?.[0].toUpperCase() ?? '');
+    if (!word) this.#at = from;
+    return word;
+  }
+
+  // Those that bind more than `least`; equal ones go from left to right.
+  #operations(least: number): Node {
+    if (++this.#depth > DEEPEST) throw errorOf('#VALUE!');
+    let left = this.#operand();
+    for (;;) {
+      const from = this.#at, operator = this.#operator();
+      if (!operator || PRECEDENCE[operator]! <= least) { this.#at = from; break; }
+      left = { kind: 'operation', operator, left, right: this.#operations(PRECEDENCE[operator]!) };
+    }
+    this.#depth--;
+    return left;
+  }
+
+  #operand(): Node {
+    this.#take(SPACE);
+    const character = this.#text[this.#at];
+    if (character === '-' || character === '+') {
+      this.#at++;
+      if (++this.#depth > DEEPEST) throw errorOf('#VALUE!');
+      const of = this.#operand();
+      this.#depth--;
+      return character === '+' ? of : of.kind === 'value' && typeof of.value === 'number' ? { ...of, value: -of.value } : { kind: 'negative', of };
+    }
+    if (character === '(') {
+      this.#at++;
+      const inner = this.#operations(0);
+      this.#expect(')');
+      return inner;
+    }
+    if (character === '"') return { kind: 'value', value: this.#quoted('"') };
+    if (character === '#') {
+      const code = this.#take(ERROR)?.[0];
+      if (!code) throw errorOf('#NAME?');
+      return { kind: 'error', code: code === '#DIV/0' ? '#DIV/0!' : code === '#DIM!' ? '#VALUE!' : code as ErrorCode };
+    }
+    const number = this.#take(NUMBER)?.[0];
+    return number === undefined ? this.#named() : this.#measure(Number(number));
+  }
+
+  // Doubled quotes stand for one.
+  #quoted(mark: string): string {
+    let text = '';
+    for (this.#at++; ; this.#at++) {
+      const end = this.#text.indexOf(mark, this.#at);
+      if (end < 0) throw errorOf('#NAME?');
+      text += this.#text.slice(this.#at, end);
+      this.#at = end + 1;
+      if (this.#text[this.#at] !== mark) return text;
+      text += mark;
+    }
+  }
+
+  // `3FT 6IN`, `45° 30' 10"` and `2P 6` are one number each.
+  #measure(number: number): Node {
+    const from = this.#at, name = this.#take(UNIT)?.[1], unit = name === undefined ? undefined : unitOf(name);
+    if (!unit) {
+      this.#at = from;
+      return { kind: 'value', value: number };
+    }
+    let value = number * unit.size;
+    if (unit === UNITS['FT'] || unit === UNITS['P'] || unit === UNITS['C'] || name === '°') {
+      for (const smaller of name === '°' ? ['AM', 'AS'] : unit === UNITS['FT'] ? ['IN'] : unit === UNITS['P'] ? ['PT'] : ['D']) {
+        const before = this.#at;
+        this.#take(SPACE);
+        const more = this.#at > before || name === '°' ? this.#take(NUMBER)?.[0] : undefined, after = more === undefined ? undefined : this.#take(UNIT)?.[1];
+        if (more === undefined || (after === undefined && smaller === 'IN')) { this.#at = before; break; }
+        value += Number(more) * entryOf(UNITS, smaller)!.size;
+      }
+    }
+    return { kind: 'value', value, unit: Object.entries(UNITS).find(([, one]) => one === unit)![0] };
+  }
+
+  // Cells, functions, and the sheets that they are of.
+  #named(): Node {
+    let sheet: SheetReference | undefined;
+    for (;;) {
+      this.#take(SPACE);
+      const words = this.#text[this.#at] === '\'' ? [this.#quoted('\'')] : this.#words();
+      const word = words[0]!, lower = word.toLowerCase();
+      if (words.length === 1 && (lower === 'pages' || lower === 'masters') && this.#text[this.#at] === '[') {
+        const end = this.#text.indexOf(']', this.#at);
+        if (end < 0) throw errorOf('#NAME?');
+        const name = this.#text.slice(this.#at + 1, end).replace(/^"(.*)"$|^'(.*)'$/, '$1$2');
+        this.#at = end + 1;
+        this.#expect('!');
+        sheet = lower === 'pages' ? { page: name } : { master: name };
+        continue;
+      }
+      if (words.length === 1 && this.#text[this.#at] === '(') {
+        const call: CallNode = { kind: 'call', name: word.toUpperCase(), arguments: this.#arguments(), ...(sheet && { sheet }) };
+        if (this.#text[this.#at] !== '!') return call;
+        this.#at++;
+        sheet = { found: call };
+        continue;
+      }
+      if (this.#text[this.#at] === '!') {
+        this.#at++;
+        sheet = this.#sheet(words.join('.'), lower, sheet);
+        continue;
+      }
+      if (words.length === 1 && !sheet && (lower === 'true' || lower === 'false')) return { kind: 'value', value: lower === 'true' };
+      const index = this.#take(INDEX)?.[1];
+      return { kind: 'cell', ...parsePlace(words, index === undefined ? undefined : Number(index)), ...(sheet && { sheet }) };
+    }
+  }
+
+  #sheet(name: string, lower: string, before: SheetReference | undefined): SheetReference {
+    if (before?.of === 'style' && before.shape === undefined) return { of: 'style', shape: name };
+    if (lower === 'thedoc') return { of: 'document' };
+    if (lower === 'styles') return { of: 'style' };
+    if (lower === 'thepage') return { ...before, of: 'page' };
+    return { ...before, shape: name };
+  }
+
+  #words(): string[] {
+    const first = this.#take(NAME)?.[0];
+    if (first === undefined) throw errorOf('#NAME?');
+    const words = [first];
+    for (let part = this.#take(PART); part; part = this.#take(PART)) words.push(part[1]!);
+    return words;
+  }
+
+  #arguments(): (Node | undefined)[] {
+    const list: (Node | undefined)[] = [];
+    this.#at++;
+    if (this.#is(')')) return list;
+    for (;;) {
+      this.#take(SPACE);
+      const next = this.#text[this.#at];
+      list.push(next === ',' || next === ')' ? undefined : this.#operations(0));
+      if (this.#is(')')) return list;
+      this.#expect(',');
+    }
+  }
+}
+
+const MOST = 20_000;                       // formulas that are remembered; a drawing has a few hundred different ones
+const known = new Map<string, Node>();
+
+// The tree of a formula. One that is no formula is an error, as if it stood there.
+export function parseFormula(text: string): Node {
+  let node = known.get(text);
+  if (node) return node;
+  try {
+    node = new Parser(text.startsWith('=') ? text.slice(1) : text).all();
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error)) throw error;
+    node = { kind: 'error', code: '#NAME?' };
+  }
+  if (known.size >= MOST) known.clear();
+  known.set(text, node);
+  return node;
+}
+
+// Whether it can be read. One that is nothing but an error, '#REF!', can.
+export const isFormula = (text: string): boolean => parseFormula(text).kind !== 'error' || /^=?\s*#[A-Z]/.test(text.trimStart());

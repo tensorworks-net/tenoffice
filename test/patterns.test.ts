@@ -11,6 +11,7 @@ const SHORT: Readonly<Record<string, string>> = {
   'src/core/text/edit/rules.ts': 'the last 1000 letters before the caret',
   'src/word/edit/clipboard/exchange.ts': 'the beginning and the end of what is pasted',
   'src/word/fields/pictures.ts': 'digits of a number that we have written',
+  'src/visio/formula/format.ts': 'pictures of 255 letters at most, and digits of a number that we have written',
 };
 
 test('no regular expression takes a time that grows with the square of the text', { timeout: 60_000 }, () => {

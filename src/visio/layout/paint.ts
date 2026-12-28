@@ -1,0 +1,238 @@
+// The pages of a drawing as scenes. Each shape is an item that says which it is, painted once and again only when something
+// in it has changed: while one shape is dragged, only that and the lines that hold on to it are.
+import { resolveColor, type Rgba } from '../../core/color.ts';
+import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
+import { fillItem, fillPaint } from '../../core/drawing/paint/fill.ts';
+import { lineItems } from '../../core/drawing/paint/outline.ts';
+import { layoutText, paintText, type TextLayout } from '../../core/drawing/paint/text.ts';
+import { outlineBounds } from '../../core/drawing/geometry/path.ts';
+import { safeLink } from '../../core/links.ts';
+import { IDENTITY, invertMatrix, multiply, rectPath, solid, translation, type Effect, type GroupItem, type Item, type Matrix, type PathData, type Rect, type Scene, type Stroke } from '../../core/paint/scene.ts';
+import type { RichText } from '../../core/text/text.ts';
+import { placeOf } from '../formula/parse.ts';
+import { formatValue } from '../formula/format.ts';
+import type { Contents, VisioDocument, VisioField, VisioPage, VisioShape } from '../model.ts';
+import { findCell } from '../resolve/cascade.ts';
+import { colorAt, drawingColor } from '../resolve/colors.ts';
+import { outlinesOf, type Outline } from '../resolve/geometry.ts';
+import { fieldText, heightOf, hiddenLayers, INCH, isHidden, matrixFrom, matrixOf, matrixOnPage, pagesBehind, sizeOf, type PageSize } from '../resolve/pages.ts';
+import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
+import { resolvedText, textBody } from '../resolve/text.ts';
+import { placement, type Placement } from '../resolve/transform.ts';
+import { environmentFor, type VisioEnvironment } from './environment.ts';
+import { fillOf, gradientOf, lineColorOf } from './fills.ts';
+import { dashOf, lineWithEnds } from './lines.ts';
+
+// What a painted shape is, as the `source` of its item in the scene.
+export interface ShapeSource {
+  readonly page: string;                   // of a page that lies behind another, that one's own id
+  readonly shape: string;                  // its id. '5.7' is shape 7 of its master in shape 5, which says nothing of it itself
+}
+
+// ---- one shape ----
+
+// What all shapes of a page have in common, and what a shape in a group has from what is around it.
+interface Around {
+  readonly drawing: VisioDocument;
+  readonly page: PageSize;
+  readonly environment: DrawingEnvironment;
+  readonly hidden: ReadonlySet<string>;
+  readonly printing: boolean;
+  readonly front: VisioPage | undefined;   // for a page behind another: the one that is looked at
+  readonly turned: Matrix;                 // of all groups around it, without where they are
+  readonly mirrored: readonly [across: boolean, down: boolean];
+  readonly deep: number;
+}
+
+interface Painted { readonly key: readonly unknown[]; readonly item: GroupItem | undefined }
+const paintings = new WeakMap<object, Painted>();
+const isSame = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((value, i) => value === b[i]);
+
+function* identities(views: readonly SheetView[]): Generator<object> { for (const view of views) { yield view.identity; yield* identities(view.shapes); } }
+
+const DEEPEST = 50;                        // groups in groups
+
+function paintShape(view: SheetView, around: Around): GroupItem | undefined {
+  const { page, environment, hidden, printing, front, turned, mirrored: [across, down], deep } = around;
+  const key = [environment, page.scale, heightOf(view.parent, page), hidden.size ? hidden : undefined, printing, front, ...turned.slice(0, 4), across, down, view.shape, ...identities(view.shapes)], known = paintings.get(view.identity);
+  if (known && isSame(known.key, key)) return known.item;
+  const item = isHidden(view, hidden) || view.type === 'guide' || (printing && view.is('NonPrinting')) || deep > DEEPEST ? undefined : freshShape(view, around);
+  paintings.set(view.identity, { key, item });
+  return item;
+}
+
+function freshShape(view: SheetView, around: Around): GroupItem | undefined {
+  const { page, turned, mirrored: [across, down] } = around, matrix = matrixOf(view, page), linear: Matrix = multiply(turned, [matrix[0], matrix[1], matrix[2], matrix[3], 0, 0]);
+  const flips: Around['mirrored'] = [across !== view.is('FlipX'), down !== view.is('FlipY')], mode = view.type === 'group' ? view.number('DisplayMode', 2) : 1;
+  const own = mode ? [...body(view, around, linear), ...text(view, around, flips)] : [];
+  const inner = view.shapes.flatMap((shape) => paintShape(shape, { ...around, turned: linear, mirrored: flips, deep: around.deep + 1 }) ?? []);
+  const items = mode === 1 ? [...own, ...inner] : [...inner, ...own], source: ShapeSource = { page: view.page.contents.id, shape: view.id };
+  if (!items.length) return undefined;
+  const link = linkOf(view, { x: 0, y: 0, width: view.number('Width') * page.scale, height: view.number('Height') * page.scale });
+  return { type: 'group', transform: matrix, items, source, ...(link && { link }) };
+}
+
+function linkOf(view: SheetView, bounds: Rect): GroupItem['link'] {
+  const [row] = view.rows('Hyperlink');
+  if (row === undefined) return undefined;
+  const url = safeLink(view.string(placeOf('Address', 'Hyperlink', row))), within = view.string(placeOf('SubAddress', 'Hyperlink', row));
+  return url ? { url, bounds } : within ? { anchor: within.split('/')[0]!, bounds } : undefined;
+}
+
+// ---- its outlines ----
+
+export function strokeOf(view: SheetView, environment: DrawingEnvironment, box: Rect): Stroke | undefined {
+  const pattern = view.number('LinePattern', 1), color = lineColorOf(view);
+  if (!pattern || !color[3]) return undefined;
+  const width = Math.max(0, view.number('LineWeight') * INCH), gradient = gradientOf(view, 'Line'), cap = (['round', 'butt', 'square'] as const)[view.number('LineCap')] ?? 'round', dash = dashOf(pattern, Math.max(width, 0.25), cap);
+  return { paint: (gradient && fillPaint(gradient, box, environment)) ?? solid(color), width, cap, join: view.number('Rounding') > 0 || cap === 'round' ? 'round' : 'miter', ...(dash && { dash }) };
+}
+
+const COMPOUNDS = [undefined, 'double', 'thickThin', 'thinThick', 'triple'] as const;
+
+// Only what is closed is filled. Outlines that lie in one another make holes.
+const closedParts = (path: PathData): PathData => { const parts: PathData[number][] = []; let from = 0; for (const [i, command] of path.entries()) { if (command[0] === 'M') from = i; if (command[0] === 'Z') parts.push(...path.slice(from, i + 1)); } return parts; };
+
+function body(view: SheetView, { page, environment }: Around, linear: Matrix): Item[] {
+  const outlines = outlinesOf(view, page.scale), width = view.number('Width') * page.scale, height = view.number('Height') * page.scale, items: Item[] = [];
+  const all = outlines.flatMap(({ path }) => path), box: Rect = width > 0 && height > 0 ? { x: 0, y: 0, width, height } : all.length ? outlineBounds(all) : { x: 0, y: 0, width: 0, height: 0 };
+  const inside = outlines.filter(({ filled }) => filled).flatMap(({ path }) => closedParts(path));
+  if (inside.length) {
+    const fill = fillItem(inside, fillOf(view), box, environment, Math.atan2(linear[1], linear[0]) * 180 / Math.PI);
+    if (fill?.type === 'path') items.push({ ...fill, rule: 'evenodd' });
+    else if (fill) items.push(fill.type === 'group' ? { ...fill, clipRule: 'evenodd' } : fill);
+  }
+  items.push(...picture(view, page, outlines, environment));
+  const stroke = strokeOf(view, environment, box);
+  if (stroke) {
+    const ends = { begin: view.number('BeginArrow'), beginSize: view.number('BeginArrowSize', 2), end: view.number('EndArrow'), endSize: view.number('EndArrowSize', 2) }, compound = COMPOUNDS[view.number('CompoundType')];
+    for (const { path, lined } of outlines) {
+      if (!lined) continue;
+      if (compound && !ends.begin && !ends.end) items.push(...lineItems([path], { fill: { type: 'solid', color: colorAt(view, 'LineColor', 'LineColorTrans') ?? { rgb: '000000' } }, width: stroke.width, compound }, environment, box));
+      else items.push(...lineWithEnds(path, stroke, ends));
+    }
+  }
+  const effects = items.length ? effectsOf(view, page, linear, box) : [];
+  return effects.length ? [{ type: 'group', items, effects }] : items;
+}
+
+function picture(view: SheetView, { scale }: PageSize, outlines: readonly Outline[], { themed: _ }: DrawingEnvironment): Item[] {
+  const media = view.image?.media;
+  if (media === undefined) return [];
+  const width = view.number('Width'), height = view.number('Height'), wide = view.number('ImgWidth', width), high = view.number('ImgHeight', height);
+  const bounds = { x: view.number('ImgOffsetX') * scale, y: (height - view.number('ImgOffsetY') - high) * scale, width: wide * scale, height: high * scale }, clear = view.number('Transparency');
+  if (!(bounds.width > 0 && bounds.height > 0)) return [];
+  const brightness = view.number('Brightness', 0.5), contrast = view.number('Contrast', 0.5), changed = brightness !== 0.5 || contrast !== 0.5;
+  const clip = outlines.flatMap(({ path }) => closedParts(path));
+  return [{ type: 'group', clip: clip.length ? clip : rectPath({ x: 0, y: 0, width: width * scale, height: height * scale }), items: [{
+    type: 'image', image: media, bounds, ...(clear > 0 && { opacity: Math.max(0, 1 - clear) }), ...(changed && { filters: [{ type: 'luminance', brightness: brightness * 2 - 1, contrast: contrast * 2 - 1 }] }),
+  }] }];
+}
+
+// ---- shadows and the like ----
+
+const see = (view: SheetView, color: string, clear: string): Rgba => resolveColor(colorAt(view, color, clear) ?? { rgb: '000000' });
+
+function effectsOf(view: SheetView, { scale }: PageSize, linear: Matrix, box: Rect): Effect[] {
+  const effects: Effect[] = [], glow = view.number('GlowSize') * INCH, soft = view.number('SoftEdgesSize') * INCH, reflected = view.number('ReflectionSize'), kind = view.number('ShapeShdwType'), shown = view.number('ShapeShdwShow');
+  if (view.is('ShdwPattern') && !(shown === 1 && view.parent)) { // 1: only if it is not in a group
+    const sheet = kind ? view : view.page.sheet, [x, y, turn, size, unit] = kind ? ['ShapeShdwOffsetX', 'ShapeShdwOffsetY', 'ShapeShdwObliqueAngle', 'ShapeShdwScaleFactor', INCH] as const : ['ShdwOffsetX', 'ShdwOffsetY', 'ShdwObliqueAngle', 'ShdwScaleFactor', scale] as const;
+    // It falls to the same side of the page however the shape is turned
+    const [a, b, c, d] = invertMatrix(linear), right = sheet.number(x) * unit, below = -sheet.number(y) * unit, dx = a * right + c * below, dy = b * right + d * below, color = see(view, 'ShdwForegnd', 'ShdwForegndTrans'), blur = view.number('ShapeShdwBlur') * INCH;
+    const isOblique = kind ? kind === 2 : sheet.number('ShdwType') === 2, larger = sheet.number(size, 1) || 1, skew = isOblique ? Math.tan(sheet.number(turn)) : 0;
+    if (kind === 3) effects.push({ type: 'innerShadow', dx, dy, blur, color });
+    else {
+      const x0 = box.x + box.width / 2, y0 = isOblique ? box.y + box.height : box.y + box.height / 2, stretch: Matrix = [larger, 0, -skew, larger, 0, 0];
+      effects.push({ type: 'shadow', dx, dy, blur, color, ...((larger !== 1 || skew) && { transform: multiply(translation(x0, y0), multiply(stretch, translation(-x0, -y0))) }) });
+    }
+  }
+  if (glow > 0) effects.push({ type: 'glow', radius: glow, color: see(view, 'GlowColor', 'GlowColorTrans') });
+  if (soft > 0) effects.push({ type: 'softEdge', radius: soft });
+  if (reflected > 0) {
+    const from = box.y + box.height, away = view.number('ReflectionDist') * INCH;
+    effects.push({ type: 'reflection', transform: [1, 0, 0, -1, 0, 2 * from + away], blur: view.number('ReflectionBlur') * INCH, from, to: from - box.height * Math.min(1, reflected), startOpacity: Math.max(0, 1 - view.number('ReflectionTrans')), endOpacity: 0 });
+  }
+  return effects;
+}
+
+// ---- its text ----
+
+export interface TextPlace { readonly width: number; readonly height: number; readonly matrix: Matrix } // in points; the matrix leads into the shape
+
+// The block for the text: the shape's own box unless it says something else. In a mirrored shape letters are not mirrored.
+export function textPlace(view: SheetView, { scale }: PageSize, [across, down]: readonly [boolean, boolean]): TextPlace {
+  const width = view.number('Width'), height = view.number('Height'), wide = Math.abs(view.number('TxtWidth', width)), high = Math.abs(view.number('TxtHeight', height)), angle = view.number('TxtAngle'), cos = Math.cos(angle), sin = Math.sin(angle);
+  const x = view.number('TxtLocPinX', wide / 2), y = view.number('TxtLocPinY', high / 2), pinX = view.number('TxtPinX', width / 2), pinY = view.number('TxtPinY', height / 2);
+  const matrix = matrixFrom([cos, sin, -sin, cos, pinX - cos * x + sin * y, pinY - sin * x - cos * y], high, height, scale);
+  return { width: wide * scale, height: high * scale, matrix: across || down ? multiply(matrix, [across ? -1 : 1, 0, 0, down ? -1 : 1, across ? wide * scale : 0, down ? high * scale : 0]) : matrix };
+}
+
+const mirroredAround = (view: SheetView): readonly [boolean, boolean] => {
+  let across = false, down = false;
+  for (let one: SheetView | undefined = view; one?.shape; one = one.parent) { across = across !== one.is('FlipX'); down = down !== one.is('FlipY'); }
+  return [across, down];
+};
+
+const layouts = new WeakMap<object, { readonly key: readonly unknown[]; readonly layout: TextLayout | undefined }>();
+
+// The lines of a shape's text, with a matrix that leads into the shape. One without letters has none but for `writing`: then
+// it has a line for the caret.
+export function shapeText(view: SheetView, page: PageSize, environment: DrawingEnvironment, front?: VisioPage, flips = mirroredAround(view), writing = false): TextLayout | undefined {
+  const own = view.text;
+  if (!own || (!writing && (view.is('HideText') || !hasLetters(own)))) return undefined;
+  const key = [own, page.scale, environment, front, ...flips], known = layouts.get(view.identity);
+  if (known && isSame(known.key, key)) return known.layout;
+  const text = resolvedText(view, own, (field) => fieldText(view, field, front));
+  const layout = layoutText(text, textBody(view), textPlace(view, page, flips), { drawing: { type: 'shape', id: view.id }, defaults: {} }, environment);
+  layouts.set(view.identity, { key, layout });
+  return layout;
+}
+
+const hasLetters = ({ blocks }: RichText): boolean => blocks.some((block) => 'content' in block && (block.content as readonly unknown[]).length > 0);
+
+function text(view: SheetView, { page, environment, front }: Around, flips: Around['mirrored']): Item[] {
+  const layout = shapeText(view, page, environment, front, flips);
+  if (!layout) return [];
+  const behind = behindText(view, layout), scene = paintText(layout, textBody(view), environment);
+  return [...(behind ? [behind] : []), ...scene];
+}
+
+// The color behind letters goes as far as their lines do.
+function behindText(view: SheetView, { block, matrix }: TextLayout): Item | undefined {
+  const value = view.value('TextBkgnd');
+  if (value === undefined || value === 0 || value === '' || value === 255) return undefined;
+  const color = typeof value === 'number' ? resolveColor({ rgb: drawingColor(view.page.common.drawing, value - 1).slice(1) }) : see(view, 'TextBkgnd', 'TextBkgndTrans'), lines = block.parts.flatMap(({ x, y, lines: own }) => own.map((line) => ({ left: x + line.x, right: x + line.x + line.width, top: y + line.top, bottom: y + line.top + line.height })));
+  if (!color || !lines.length || block.transform) return undefined;
+  const left = Math.min(...lines.map((line) => line.left)), right = Math.max(...lines.map((line) => line.right)), top = Math.min(...lines.map((line) => line.top)), bottom = Math.max(...lines.map((line) => line.bottom));
+  const [red, green, blue] = color;
+  return right > left ? { type: 'group', transform: matrix, items: [{ type: 'path', path: rectPath({ x: left - 1, y: top, width: right - left + 2, height: bottom - top }), fill: solid([red, green, blue, Math.max(0, 1 - view.number('TextBkgndTrans'))]) }] } : undefined;
+}
+
+// ---- pages ----
+
+const hiddenSets = [new WeakMap<object, ReadonlySet<string>>(), new WeakMap<object, ReadonlySet<string>>()] as const;
+function hiddenOn(sheets: PageSheets, printing: boolean): ReadonlySet<string> {
+  const sets = hiddenSets[printing ? 1 : 0], key = sheets.sheet.identity;
+  let known = sets.get(key);
+  if (!known) sets.set(key, known = hiddenLayers(sheets, printing));
+  return known;
+}
+
+// The shapes of one page, without what lies behind it.
+export function paintContents(drawing: VisioDocument, contents: Contents, environment: VisioEnvironment, front?: VisioPage): Scene {
+  const sheets = pageSheets(drawing, contents), { printing = false } = environment;
+  const around: Around = { drawing, page: sizeOf(drawing, contents), environment: environmentFor(drawing, environment), hidden: hiddenOn(sheets, printing), printing, front, turned: IDENTITY, mirrored: [false, false], deep: 0 };
+  return sheets.shapes.flatMap((view) => paintShape(view, around) ?? []);
+}
+
+export function paintPage(drawing: VisioDocument, page: Contents, environment: VisioEnvironment): Scene {
+  const { height } = sizeOf(drawing, page);
+  return [
+    ...pagesBehind(drawing, page).flatMap((one): Item[] => { // they stand on the same lower left corner
+      const items = paintContents(drawing, one, environment, page as VisioPage), down = height - sizeOf(drawing, one).height;
+      return items.length ? [{ type: 'group', items, source: 'background', tag: { role: 'Artifact' }, ...(down && { transform: translation(0, down) }) }] : [];
+    }),
+    ...paintContents(drawing, page, environment),
+  ];
+}
+

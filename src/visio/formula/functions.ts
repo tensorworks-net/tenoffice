@@ -1,0 +1,213 @@
+// The functions that go by their arguments alone. Those about shapes, pages and themes are for whoever knows these: see
+// `Scope.call` and resolve/.
+import { colorOf, colorText, fromParts, lighter, moved, toParts } from './colors.ts';
+import { dateOf, dayOf } from './dates.ts';
+import type { Scope } from './evaluate.ts';
+import { fieldPicture, formatValue } from './format.ts';
+import { booleanOf, errorOf, isPoint, numberOf, textOf, unknown, type Curve, type Value } from './value.ts';
+
+type Given = readonly (Value | undefined)[];
+export type PlainFunction = (given: Given, scope: Scope) => Value;
+
+const LONGEST = 32_767;                    // of a text that a formula makes, as in Excel
+
+const need = (value: Value | undefined): Value => { if (value === undefined) throw errorOf('#VALUE!'); return value; };
+const number = (given: Given, at: number, usual?: number): number => {
+  const value = given[at];
+  return value === undefined && usual !== undefined ? usual : numberOf(need(value));
+};
+const integer = (given: Given, at: number, usual?: number): number => Math.trunc(number(given, at, usual));
+const text = (given: Given, at: number, usual?: string): string => (given[at] === undefined && usual !== undefined ? usual : textOf(need(given[at])));
+const truth = (given: Given, at: number, usual?: boolean): boolean => (given[at] === undefined && usual !== undefined ? usual : booleanOf(need(given[at])));
+const finite = (value: number): number => { if (!Number.isFinite(value)) throw errorOf('#NUM!'); return value; };
+
+const maths = (compute: (value: number) => number): PlainFunction => (given) => finite(compute(number(given, 0)));
+const first: PlainFunction = ([value = 0]) => value;
+
+const same = (a: string, b: string, anyCase: boolean): boolean => (anyCase ? a.toLowerCase() === b.toLowerCase() : a === b);
+const TURN = 2 * Math.PI;
+const within = (angle: number): number => ((angle % TURN) + TURN) % TURN;
+
+// Digits behind the point, or before it if negative.
+const toDigits = (round: (value: number) => number) => (value: number, digits: number): number => {
+  const scale = 10 ** Math.abs(digits);
+  return digits >= 0 ? round(value * scale) / scale : round(value / scale) * scale;
+};
+const roundAway = toDigits((value) => Math.sign(value) * Math.round(Math.abs(value) + 1e-12)), cut = toDigits(Math.trunc);
+
+function toMultiple(given: Given, round: (value: number) => number): number {
+  const value = number(given, 0), step = number(given, 1, value < 0 ? -1 : 1);
+  if (!value || !step) return 0;
+  if (value * step < 0) throw errorOf('#NUM!');
+  const times = value / step, whole = Math.round(times);
+  return (Math.abs(times - whole) < 1e-9 ? whole : round(times)) * step;
+}
+
+// Two lines, each through a point at an angle.
+function crossing(given: Given): readonly [number, number] {
+  const [x1, y1, a1, x2, y2, a2] = [0, 1, 2, 3, 4, 5].map((at) => number(given, at)) as [number, number, number, number, number, number];
+  const across = Math.sin(a2 - a1);
+  if (Math.abs(across) < 1e-12) throw errorOf('#DIV/0!');
+  const along = ((x2 - x1) * Math.sin(a2) - (y2 - y1) * Math.cos(a2)) / across;
+  return [x1 + along * Math.cos(a1), y1 + along * Math.sin(a1)];
+}
+
+// Inside of the ranges that count, or outside of them.
+function bound(given: Given): number {
+  const value = number(given, 0), kind = integer(given, 1), ranges: (readonly [number, number])[] = [];
+  for (let at = 2; at + 2 < given.length; at += 3) {
+    const from = number(given, at + 1), to = number(given, at + 2);
+    if (!truth(given, at)) ranges.push([Math.min(from, to), Math.max(from, to)]);
+  }
+  const isIn = ranges.some(([from, to]) => (kind === 0 ? value >= from && value <= to : value > from && value < to));
+  if (kind === 2 || !ranges.length || (kind === 0) === isIn) return value;
+  if (kind !== 0 && kind !== 1) throw errorOf('#VALUE!');
+  const ends = ranges.flatMap(([from, to]) => [from, to]).filter((end) => kind === 0 || !ranges.some(([from, to]) => end > from && end < to));
+  let nearest = ends[0]!;
+  for (const end of ends) {
+    const nearer = Math.abs(end - value) - Math.abs(nearest - value);
+    if (nearer < 0 || (nearer === 0 && kind === 1)) nearest = end;
+  }
+  return nearest;
+}
+
+// An ellipse with an axis at `angle` that is `ratio` times as long as the other one, stretched with the shape that it is
+// part of: from the size it was drawn at to that of today.
+function stretched(given: Given): { readonly angle: number; readonly ratio: number } {
+  const angle = number(given, 0), ratio = number(given, 1), across = number(given, 4) / number(given, 2), down = number(given, 5) / number(given, 3);
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  // The matrix whose columns are the two axes, times its transpose
+  const a = across * across * (ratio * ratio * cos * cos + sin * sin), d = down * down * (ratio * ratio * sin * sin + cos * cos), b = across * down * (ratio * ratio - 1) * sin * cos;
+  const middle = (a + d) / 2, reach = Math.hypot((a - d) / 2, b), long = middle + reach, short = Math.max(middle - reach, 0);
+  if (!Number.isFinite(long) || !long) throw errorOf('#DIV/0!');
+  if (reach < 1e-12 * long) return { angle: 0, ratio: 1 };
+  return { angle: Math.atan2(2 * b, a - d) / 2, ratio: Math.sqrt(long / (short || long)) };
+}
+
+function curve(kind: Curve['curve']): PlainFunction {
+  return (given) => ({ curve: kind, numbers: given.map((value) => numberOf(need(value))) });
+}
+
+function replaced(given: Given): string {
+  const source = text(given, 0), old = text(given, 1), by = text(given, 2), anyCase = truth(given, 4, false);
+  if (given[3] !== undefined && integer(given, 3) === 0) throw errorOf('#VALUE!');
+  if (!old) return source;
+  const which = given[3] === undefined ? undefined : integer(given, 3), look = anyCase ? source.toLowerCase() : source, wanted = anyCase ? old.toLowerCase() : old;
+  let made = '', from = 0;
+  for (let at = look.indexOf(wanted), count = 1; at >= 0 && made.length <= LONGEST; at = look.indexOf(wanted, from), count++) {
+    made += source.slice(from, at) + (which === undefined || which === count ? by : source.slice(at, at + old.length));
+    from = at + old.length;
+  }
+  return made + source.slice(from);
+}
+
+const joined = (made: string): string => { if (made.length > LONGEST) throw errorOf('#VALUE!'); return made; };
+
+// No color is more than 240 parts from another. What files have for more than that follows no rule.
+function shifted(given: Given, scope: Pick<Scope, 'color'>, sign: 1 | -1): Value {
+  const by = sign * number(given, 1);
+  if (Math.abs(by) > 200) throw unknown();
+  return moved(colorOf(need(given[0]), scope), by);
+}
+
+export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
+  // what only says how a cell is to be treated
+  GUARD: first, THEMEGUARD: first, SETATREFEVAL: first, SETATREFEXPR: first, CELLISTHEMED: (given) => truth(given, 0), THEMERESTORE: () => 0, USE: () => 254, DEPENDSON: () => false,
+
+  // numbers
+  ABS: maths(Math.abs), SQRT: maths(Math.sqrt), EXP: maths(Math.exp), LN: maths(Math.log), LOG10: maths(Math.log10), INT: maths(Math.floor),
+  INTUP: maths(Math.ceil), PI: () => Math.PI, SUM: (given) => given.reduce<number>((sum, value) => sum + (value === undefined ? 0 : numberOf(value)), 0),
+  MIN: (given) => given.reduce<number>((least, value) => Math.min(least, numberOf(need(value))), Infinity),
+  MAX: (given) => given.reduce<number>((most, value) => Math.max(most, numberOf(need(value))), -Infinity),
+  POW: (given) => finite(number(given, 0) ** number(given, 1)),
+  SIGN: (given) => { const value = number(given, 0), near = Math.abs(number(given, 1, 1e-9)); return value > near ? 1 : value < -near ? -1 : 0; },
+  ROUND: (given) => { const digits = integer(given, 1, 0); return digits <= -9 || digits > 15 ? number(given, 0) : roundAway(number(given, 0), digits); },
+  TRUNC: (given) => { const digits = integer(given, 1, 0); return digits < -300 || digits > 15 ? number(given, 0) : cut(number(given, 0), digits); },
+  CEILING: (given) => toMultiple(given, Math.ceil), FLOOR: (given) => toMultiple(given, Math.floor),
+  MODULUS: (given) => { const by = number(given, 1), value = number(given, 0); if (!by) throw errorOf('#DIV/0!'); return value - by * Math.floor(value / by); },
+  MAGNITUDE: (given) => Math.hypot(number(given, 0) * number(given, 1), number(given, 2) * number(given, 3)),
+  BOUND: bound,
+  _ADD: (given) => number(given, 0) + number(given, 1), _SUB: (given) => number(given, 0) - number(given, 1), _MUL: (given) => number(given, 0) * number(given, 1),
+  _UMINUS: (given) => -number(given, 0), _UPLUS: (given) => number(given, 0), _CAT: (given) => joined(text(given, 0) + text(given, 1)),
+
+  // angles
+  SIN: maths(Math.sin), COS: maths(Math.cos), TAN: maths(Math.tan), COT: maths((angle) => 1 / Math.tan(angle)), ASIN: maths(Math.asin), ACOS: maths(Math.acos), ATAN: maths(Math.atan),
+  SINH: maths(Math.sinh), COSH: maths(Math.cosh), TANH: maths(Math.tanh), ATAN2: (given) => Math.atan2(number(given, 0), number(given, 1)),
+  ANG360: (given) => within(number(given, 0)), DEG: maths((angle) => angle * 180 / Math.PI), RAD: maths((angle) => angle),
+  GRAVITY: (given) => {
+    const angle = within(number(given, 0)), from = within(number(given, 1, Math.PI / 2)), to = within(number(given, 2, Math.PI * 1.5));
+    return angle > from && angle <= to ? Math.PI : 0;
+  },
+  INTERSECTX: (given) => crossing(given)[0], INTERSECTY: (given) => crossing(given)[1],
+
+  // points and curves
+  PNT: (given) => ({ x: number(given, 0), y: number(given, 1) }),
+  PNTX: ([point]) => { if (point === undefined || !isPoint(point)) throw errorOf('#VALUE!'); return point.x; },
+  PNTY: ([point]) => { if (point === undefined || !isPoint(point)) throw errorOf('#VALUE!'); return point.y; },
+  POLYLINE: curve('POLYLINE'), NURBS: curve('NURBS'),
+  _ELLIPSE_THETA: (given) => stretched(given).angle, _ELLIPSE_ECC: (given) => stretched(given).ratio,
+
+  // truth
+  NOT: (given) => !truth(given, 0), TRUE: () => true, FALSE: () => false,
+  AND: (given) => given.every((value) => booleanOf(need(value))), OR: (given) => given.some((value) => booleanOf(need(value))),
+  BITAND: (given) => (integer(given, 0) & integer(given, 1)) >>> 0, BITOR: (given) => (integer(given, 0) | integer(given, 1)) >>> 0,
+  BITXOR: (given) => (integer(given, 0) ^ integer(given, 1)) >>> 0, BITNOT: (given) => ~integer(given, 0) & 0xffff,
+
+  // texts
+  LEN: (given) => text(given, 0).length, UPPER: (given) => text(given, 0).toUpperCase(), LOWER: (given) => text(given, 0).toLowerCase(),
+  TRIM: (given) => text(given, 0).trim().replace(/ {2,}/g, ' '),
+  LEFT: (given) => text(given, 0).slice(0, Math.max(0, integer(given, 1, 1))),
+  RIGHT: (given) => { const all = text(given, 0), count = Math.max(0, integer(given, 1, 1)); return all.slice(Math.max(0, all.length - count)); },
+  MID: (given) => { const from = integer(given, 1), count = integer(given, 2); if (from < 1 || count < 0) throw errorOf('#VALUE!'); return text(given, 0).slice(from - 1, from - 1 + count); },
+  REPT: (given) => { const one = text(given, 0), times = Math.max(0, integer(given, 1)); if (one.length * times > LONGEST) throw errorOf('#VALUE!'); return one.repeat(times); },
+  CHAR: (given) => { const code = integer(given, 0); if (code < 1 || code > 255) throw errorOf('#VALUE!'); return String.fromCharCode(code); },
+  UNICHAR: (given) => { const code = integer(given, 0); if (code < 1 || code > 0xffff) throw errorOf('#VALUE!'); return String.fromCharCode(code); },
+  STRSAME: (given) => same(text(given, 0), text(given, 1), truth(given, 2, false)),
+  STRSAMEEX: (given) => same(text(given, 0), text(given, 1), (integer(given, 3, 0) & 1) === 1),
+  FIND: (given) => {
+    const wanted = text(given, 0), all = text(given, 1), from = integer(given, 2, 1), anyCase = truth(given, 3, false);
+    const at = from < 1 || (wanted && from > all.length) ? -1 : (anyCase ? all.toLowerCase() : all).indexOf(anyCase ? wanted.toLowerCase() : wanted, from - 1);
+    if (at < 0) throw errorOf('#VALUE!');
+    return at + 1;
+  },
+  REPLACE: (given) => { const all = text(given, 0), from = Math.max(1, integer(given, 1)) - 1; return joined(all.slice(0, from) + text(given, 3) + all.slice(from + Math.max(0, integer(given, 2)))); },
+  SUBSTITUTE: (given) => joined(replaced(given)),
+  INDEX: (given) => { const at = integer(given, 0), list = text(given, 1).split(text(given, 2, ';')); return list[at] ?? given[3] ?? ''; },
+  LOOKUP: (given) => { const wanted = text(given, 0).trim().toLowerCase(); return text(given, 1).split(text(given, 2, ';')).findIndex((one) => one.trim().toLowerCase() === wanted); },
+  FIELDPICTURE: (given) => fieldPicture(integer(given, 0)),
+  FORMAT: (given) => formatValue(need(given[0]), text(given, 1)),
+  FORMATEX: (given) => formatValue(need(given[0]), text(given, 1), { from: text(given, 2, ''), to: text(given, 3, '') }),
+
+  // dates
+  DATE: (given) => dayOf(integer(given, 0), integer(given, 1), integer(given, 2)),
+  TIME: (given) => (integer(given, 0) * 3600 + integer(given, 1) * 60 + number(given, 2)) / 86400,
+  DATETIME: (given) => (typeof given[0] === 'number' ? given[0] : dateValue(text(given, 0))), DATEVALUE: (given) => Math.floor(typeof given[0] === 'number' ? given[0] : dateValue(text(given, 0))),
+  YEAR: (given) => dateOf(number(given, 0)).getUTCFullYear(), MONTH: (given) => dateOf(number(given, 0)).getUTCMonth() + 1, DAY: (given) => dateOf(number(given, 0)).getUTCDate(),
+  HOUR: (given) => dateOf(number(given, 0)).getUTCHours(), MINUTE: (given) => dateOf(number(given, 0)).getUTCMinutes(), SECOND: (given) => dateOf(number(given, 0)).getUTCSeconds(),
+  WEEKDAY: (given) => dateOf(number(given, 0)).getUTCDay() + 1,
+  DAYOFYEAR: (given) => { const day = Math.floor(number(given, 0)); return day - dayOf(dateOf(day).getUTCFullYear(), 1, 1) + 1; },
+
+  // colors
+  RGB: (given) => colorText([integer(given, 0) & 255, integer(given, 1) & 255, integer(given, 2) & 255]),
+  HSL: (given) => fromParts([Math.min(240, integer(given, 0) & 255), Math.min(240, integer(given, 1) & 255), Math.min(240, integer(given, 2) & 255)]),
+  RED: (given, scope) => colorOf(need(given[0]), scope)[0], GREEN: (given, scope) => colorOf(need(given[0]), scope)[1], BLUE: (given, scope) => colorOf(need(given[0]), scope)[2],
+  HUE: (given, scope) => toParts(colorOf(need(given[0]), scope))[0], SAT: (given, scope) => toParts(colorOf(need(given[0]), scope))[1], LUM: (given, scope) => toParts(colorOf(need(given[0]), scope))[2],
+  HUEDIFF: (given, scope) => toParts(colorOf(need(given[0]), scope))[0] - toParts(colorOf(need(given[1]), scope))[0],
+  SATDIFF: (given, scope) => toParts(colorOf(need(given[0]), scope))[1] - toParts(colorOf(need(given[1]), scope))[1],
+  LUMDIFF: (given, scope) => toParts(colorOf(need(given[0]), scope))[2] - toParts(colorOf(need(given[1]), scope))[2],
+  TINT: (given, scope) => shifted(given, scope, 1), SHADE: (given, scope) => shifted(given, scope, -1),
+  TONE: (given, scope) => { const [hue, saturation, light] = toParts(colorOf(need(given[0]), scope)); return fromParts([hue, saturation - number(given, 1), light]); },
+  MSOTINT: (given, scope) => lighter(colorOf(need(given[0]), scope), number(given, 1)), MSOSHADE: (given, scope) => lighter(colorOf(need(given[0]), scope), -number(given, 1)),
+  BLEND: (given, scope) => {
+    const from = colorOf(need(given[0]), scope), to = colorOf(need(given[1]), scope), part = number(given, 2);
+    if (part < 0 || part > 1) throw errorOf('#VALUE!');
+    return colorText([0, 1, 2].map((at) => from[at]! + (to[at]! - from[at]!) * part) as [number, number, number]);
+  },
+};
+
+// Dates in words are in the language of whoever wrote them; only those that all read the same are read here.
+function dateValue(written: string): number {
+  const [, year, month, day, hour = 0, minute = 0, second = 0] = /^\s*(\d{4})-(\d\d?)-(\d\d?)(?:[T ](\d\d?):(\d\d)(?::(\d\d(?:\.\d+)?))?)?Z?\s*$/.exec(written) ?? [];
+  if (!year) throw unknown();
+  return dayOf(Number(year), Number(month), Number(day)) + (Number(hour) * 3600 + Number(minute) * 60 + Number(second)) / 86400;
+}

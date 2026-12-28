@@ -1,8 +1,8 @@
 # tenoffice
 
-Word documents, workbooks and presentations in the browser and in Node: open them, show them, edit them, also several
-people at once, and save them again. TypeScript without dependencies. It is a library, not an application: there are no
-toolbars or dialogs in it, but there is what they need behind them.
+Word documents, workbooks, presentations and Visio's drawings in the browser and in Node: open them, show them, edit
+them, also several people at once, and save them again. TypeScript without dependencies. It is a library, not an
+application: the engines come without toolbars or dialogs, and `ui` has some for those who want them.
 
 ```
 npm install @tensorworks-net/tenoffice
@@ -24,7 +24,7 @@ for (const page of await pagesOf(report, { fonts })) {
 }
 ```
 
-`read` opens docx, xlsx, pptx, doc, xls, ppt, xlsb, odt, ods, odp, rtf, html, csv, epub, Pages, Numbers and more, and says in `kind` what it was.
+`read` opens docx, xlsx, pptx, vsdx, doc, xls, ppt, xlsb, odt, ods, odp, rtf, html, csv, epub, Pages, Numbers and more, and says in `kind` what it was.
 Only the code for that is loaded. With `canvasFonts` a document has the fonts that a computer has. For it to look the same
 everywhere, put fonts on your server and use `webFonts` of `core/fonts/web`.
 
@@ -41,8 +41,8 @@ const offer = createDocument([
 const docx: Uint8Array = await write(offer, 'docx');       // or odt, rtf, doc, html, md…
 ```
 
-`createWorkbook` of `sheets` and `createPresentation` of `slides` are the same for the others. [examples](examples) has
-letters, invoices, reports, budgets and slides.
+`createWorkbook` of `sheets`, `createPresentation` of `slides` and `createDrawing` of `visio` are the same for the others.
+[examples](examples) has letters, invoices, reports, budgets and slides.
 
 ## Edit
 
@@ -134,6 +134,7 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/slides/edit` | 124 | commands on slides, designs and animations. Those on shapes are in `/core/drawing/edit` |
 | `/slides/input` | 192 | keys, pointer and clipboard on a slide. `/slides/input/overview` lists the slides |
 | `/slides/show` | 127 | plays a presentation, with transitions and animations |
+| `/visio`, `/visio/layout`, `/visio/edit` | 81, 136, 123 | Visio's drawings: files, pages as pictures, and commands on shapes, their cells and the lines between them. No interface yet |
 | `/ui` | 1 | opens a document of any kind to work in, with the one of these that it takes |
 | `/ui/word`, `/ui/sheets`, `/ui/slides` | 191, 233, 144 | each kind of document with toolbars around it, to work in. It is seen with that, and what edits it comes after |
 | `/worker` | 7 | opens and saves in a worker, or keeps there what is edited on the page |

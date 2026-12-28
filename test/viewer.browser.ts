@@ -63,7 +63,7 @@ if (!chosen.length || onlyScenes) {
   }
 }
 
-const FORMATS = { word: ['docx'], sheets: ['xlsx'], slides: ['pptx'] };
+const FORMATS = { word: ['docx'], sheets: ['xlsx'], slides: ['pptx'], visio: ['vsdx'] };
 const files = onlyScenes ? []
   : chosen.length ? (await Promise.all(chosen.map((wanted) => findDocuments(wanted)))).flatMap(([file]) => file ?? [])
   : (await Promise.all(APPS.map((app) => sample(app, 5, FORMATS[app])))).flat().map(({ path, sha256 }) => ({ path: join(LAB, 'corpus', path), sha256 }));

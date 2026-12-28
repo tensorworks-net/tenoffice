@@ -1,0 +1,89 @@
+import { describe, expect, test } from 'vitest';
+import { applyAll } from '../../core/document/op.ts';
+import { readZip, writeZip } from '../../core/package/zip.ts';
+import { select } from '../../core/text/edit/index.ts';
+import { paragraph, richText, run } from '../../core/text/text.ts';
+import { createDrawing } from '../create.ts';
+import { formatText, viewAt } from '../edit/index.ts';
+import { read, VISIO_FORMATS, write } from '../files.ts';
+import type { VisioDocument } from '../model.ts';
+import { characterProps } from '../resolve/text.ts';
+import { cellsOf, drawingOf, PLACED, rowsOf, shapeOf } from '../testing.ts';
+
+const text = (data: Uint8Array | undefined): string => new TextDecoder().decode(data);
+const again = async (drawing: VisioDocument): Promise<VisioDocument> => read(await write(drawing));
+// The same file with some parts changed, and others added.
+async function patched(drawing: VisioDocument, change: Readonly<Record<string, (before: string) => string>>): Promise<Uint8Array> {
+  const files = new Map([...readZip(await write(drawing)).values()].map((entry) => [entry.name, entry.read()]));
+  for (const [name, edit] of Object.entries(change)) files.set(name, new TextEncoder().encode(edit(text(files.get(name)))));
+  return writeZip([...files].map(([name, data]) => ({ name, data })));
+}
+
+describe('files', () => {
+  test('everything in a sheet comes back as it was', async () => {
+    const shape = shapeOf('7', { ...PLACED, Height: [1, 'Width*0.5'], Comment: 'a "b" <c>', LineWeight: 0.01 }, {
+      name: 'Pumpe', universalName: 'Pump', sections: {
+        Geometry1: { ...rowsOf(['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: [2, 'Width*1'], Y: 0 }]), cells: cellsOf({ NoFill: 0 }) }, Geometry2: rowsOf(['Ellipse', { X: 1, Y: 1 }]),
+        User: { rows: { visVersion: { cells: { Value: { value: '15', unit: 'STR' }, Prompt: {} } } } }, Connection: { rows: { 0: { cells: cellsOf({ X: 1 }), name: 'Top' }, 3: { cells: {}, deleted: true } } }, Actions: { rows: {}, deleted: true },
+      },
+      text: richText([paragraph([run('Pump '), run('1', { style: '1' })]), paragraph([run('two')], { style: '1' })]),
+    }), before = drawingOf([shape, shapeOf('8', { Broken: 3 }, { type: 'group', shapes: [shapeOf('9')] })]), after = await again(before);
+    expect(after.pages[0]!.shapes[0]).toEqual({ ...shape, text: { blocks: [expect.objectContaining({ content: [run('Pump '), run('1', { style: '1' })] }), expect.objectContaining({ props: { style: '1' } })] } });
+    expect(after.pages[0]!.shapes[1]!.shapes).toEqual([shapeOf('9')]);
+    expect(after.styles).toEqual(before.styles);
+    expect((await again(after)).pages).toEqual(after.pages);
+    expect(await write(after)).toEqual(await write(after));
+  });
+
+  test('numbers stay as they were written', async () => {
+    const data = await patched(drawingOf([shapeOf('1', { PinX: 77 })]), { 'visio/pages/page1.xml': (xml) => xml.replace(/V="77"/, 'V="1.50" U="MM" E="#REF!" F="No Formula"') }), { pages: [page] } = await read(data);
+    expect(page!.shapes[0]!.cells['PinX']).toEqual({ value: '1.50', unit: 'MM', formula: 'No Formula', error: '#REF!' });
+  });
+
+  test('pages, backgrounds, layers and glue', async () => {
+    const drawing = createDrawing({ pages: [{ name: 'Plan', width: 400, height: 300, shapes: [{ name: 'a', x: 10, y: 10, width: 50, height: 30, text: 'A' }, { name: 'b', x: 200, y: 100, width: 50, height: 30 }], lines: [{ from: 'a', to: 'b', text: 'yes' }] }, { name: 'Behind' }], properties: { title: 'Plant', author: 'Ann' } });
+    const [first, second] = drawing.pages, given: VisioDocument = { ...drawing, pages: [{ ...first!, behind: second!.id }, { ...second!, background: true }] }, back = await again(given);
+    expect(back.pages.map(({ name, behind, background }) => [name, behind, background])).toEqual([['Plan', second!.id, undefined], ['Behind', undefined, true]]);
+    expect(back.pages[0]!.connects).toEqual(first!.connects);
+    expect(back.pages[0]!.shapes.map(({ cells }) => cells)).toEqual(first!.shapes.map(({ cells }) => cells));
+    expect([back.properties.title, back.properties.author]).toEqual(['Plant', 'Ann']);
+  });
+
+  test('every kind of file is what it says', async () => {
+    for (const format of VISIO_FORMATS) {
+      const data = await write(createDrawing(), format), types = text(readZip(data).get('[Content_Types].xml')?.read());
+      expect(types, format).toMatch(new RegExp(`ms-visio\\.${{ d: 'drawing', t: 'template', s: 'stencil' }[format[2]!]}\\.${format.endsWith('m') ? 'macroEnabled\\.' : ''}main\\+xml`));
+      expect((await read(data)).pages, format).toHaveLength(1);
+    }
+  });
+
+  test('with a password', async () => {
+    const data = await write(createDrawing({ pages: [{ name: 'Secret' }] }), 'vsdx', { password: 'open' });
+    expect((await read(data, { password: 'open' })).pages[0]!.name).toBe('Secret');
+    await expect(read(data)).rejects.toMatchObject({ reason: 'password' });
+  });
+
+  test('what is not known is kept, and does not wander about', async () => {
+    const data = await patched(drawingOf([shapeOf('1')]), {
+      'visio/document.xml': (xml) => xml.replace(/<\/VisioDocument>/, '<Odd a="1"><b/></Odd></VisioDocument>'),
+      'visio/pages/page1.xml': (xml) => xml.replace(/<\/PageContents>/, '<Strange x="2"/></PageContents>'),
+    }), once = await read(data), twice = await again(once);
+    expect(once.extra).toContain('Odd');
+    expect(once.pages[0]!.contentExtra).toContain('Strange');
+    expect([twice.extra, twice.pages]).toEqual([once.extra, once.pages]);
+    expect(await write(twice)).toEqual(await write(once));
+  });
+
+  test('a file that is damaged says what is wrong with it', async () => {
+    await expect(read(await patched(createDrawing(), { 'visio/document.xml': () => '<nothing/>' }))).rejects.toMatchObject({ reason: 'damaged' });
+  });
+});
+
+test('letters that say themselves how they look get rows for that, and share them', async () => {
+  const { pages: [page], ...rest } = createDrawing({ pages: [{ shapes: [{ x: 0, y: 0, width: 99, height: 30, text: 'one two one' }] }] }), drawing = { ...rest, pages: [page!] }, path = ['pages', 0, 'shapes', 0, 'text'];
+  const bold = (document: VisioDocument, from: number, to: number) => applyAll(document, formatText(document, select(path, from, to), { bold: true, color: { rgb: '112233' } }).ops);
+  const changed = bold(bold(drawing, 0, 3), 8, 11), back = await again(changed), view = viewAt(back, ['pages', 0, 'shapes', 0])!;
+  expect((view.text!.blocks[0] as unknown as { content: unknown }).content).toEqual([run('one', { style: '1' }), run(' two '), run('one', { style: '1' })]);
+  expect(characterProps(view, '1')).toMatchObject({ bold: true, color: { rgb: '112233' }, size: characterProps(view).size });
+  expect(changed.pages[0]!.shapes[0]!.sections['Character']).toBeUndefined(); // only the file has them
+});

@@ -1,0 +1,189 @@
+import { describe, expect, test } from 'vitest';
+import { applyAll, type Edit, type Path } from '../../core/document/op.ts';
+import { loadPresets } from '../../core/drawing/geometry/presets.ts';
+import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import { encodePng } from '../../core/image/png.ts';
+import { plainText } from '../../core/text/text.ts';
+import { createDrawing } from '../create.ts';
+import { read, write } from '../files.ts';
+import { measuring, sizeOf } from '../layout/index.ts';
+import type { VisioDocument } from '../model.ts';
+import { outlinesOf } from '../resolve/geometry.ts';
+import { toPage } from '../resolve/transform.ts';
+import * as edit from './index.ts';
+
+const measure = measuring({ fonts: fixedFonts() }), P: Path = ['pages', 0], at = (...path: number[]): Path => [...P, ...path.flatMap((i) => ['shapes', i])], pick = (...indexes: number[]) => edit.selectShapes(...indexes.map((i) => at(i)));
+const done = (drawing: VisioDocument, change: Edit<unknown>): VisioDocument => applyAll(drawing, edit.settled(drawing, change, measure).ops);
+const round = (value: number): number => Math.round(value * 100) / 100 + 0;
+const frame = (drawing: VisioDocument, ...path: number[]): number[] => { const { x, y, width, height } = edit.frameOf(edit.viewAt(drawing, at(...path))!, sizeOf(drawing, drawing.pages[0]!)); return [x, y, width, height].map(round); };
+// The corners of the way of a line, on the page.
+function way(drawing: VisioDocument, index: number): number[][] {
+  const view = edit.viewAt(drawing, at(index))!, size = sizeOf(drawing, drawing.pages[0]!), height = view.number('Height') * 72;
+  return outlinesOf(view, 72)[0]!.path.flatMap((command) => { const [x, y] = command.slice(-2) as [number, number]; if (command[0] === 'Z') return []; const point = toPage(view, { x: x / 72, y: (height - y) / 72 }); return [[round(point.x * 72), round(size.height - point.y * 72)]]; });
+}
+
+const TWO = { width: 600, height: 400, shapes: [{ name: 'a', x: 50, y: 50, width: 100, height: 50, text: 'A' }, { name: 'b', x: 300, y: 200, width: 100, height: 50, text: 'B' }] };
+const two = createDrawing({ pages: [TWO] }), joined = createDrawing({ pages: [{ ...TWO, lines: [{ from: 'a', to: 'b', text: 'yes', look: { ends: { end: 4 } } }] }], measure });
+
+describe('new shapes', () => {
+  test('stand where they are put, turned as they are said to be', () => {
+    expect([frame(two, 0), frame(two, 1)]).toEqual([[50, 50, 100, 50], [300, 200, 100, 50]]);
+    const turned = done(two, edit.insertShapes(two, P, [{ x: 10, y: 10, width: 40, height: 20, rotation: 90, outline: 'ellipse' }]));
+    expect([frame(turned, 2), edit.viewAt(turned, at(2))!.number('Angle')]).toEqual([[10, 10, 40, 20], expect.closeTo(-Math.PI / 2)]);
+  });
+
+  test('with outlines that every office program has', async () => {
+    const made = done(two, edit.insertShapes(two, P, [{ outline: 'flowChartDocument', x: 0, y: 0, width: 80, height: 60, text: 'Report' }], { presets: await loadPresets() }));
+    expect(outlinesOf(edit.viewAt(made, at(2))!, 72)[0]!.path.length).toBeGreaterThan(4);
+    expect(() => edit.insertShapes(two, P, [{ outline: 'cloud', x: 0, y: 0, width: 80, height: 60 }])).toThrow(RangeError);
+    expect(() => edit.insertShapes(two, ['pages', 9], [])).toThrow(RangeError);
+  });
+
+  test('pictures keep their proportions', () => {
+    const made = done(two, edit.insertPicture(two, P, { type: 'image/png', data: encodePng({ width: 400, height: 200, data: new Uint8Array(320_000) }) }, { x: 0, y: 0, width: 100, height: 100 }));
+    expect(frame(made, 2)).toEqual([0, 25, 100, 50]);
+    expect(Object.keys(made.media)).toEqual([made.pages[0]!.shapes[2]!.image!.media]);
+  });
+});
+
+describe('lines that hold on to shapes', () => {
+  test('go from side to side, and say so in formulas and to programs that read none', () => {
+    const [first, last] = [way(joined, 2)[0], way(joined, 2).at(-1)], { cells } = joined.pages[0]!.shapes[2]!, [a, b, line] = joined.pages[0]!.shapes;
+    expect([first, last]).toEqual([[150, 75], [350, 200]]);
+    expect(joined.pages[0]!.connects).toMatchObject([{ from: line!.id, fromCell: 'BeginX', to: a!.id, toCell: 'PinX' }, { from: line!.id, fromCell: 'EndX', to: b!.id }]);
+    expect([cells['BegTrigger']!.formula, cells['BeginX']!.formula]).toEqual([`_XFTRIGGER(Sheet.${a!.id}!EventXFMod)`, '_WALKGLUE(BegTrigger,EndTrigger,WalkPreference)']);
+  });
+
+  test('follow them when these are moved, and stay when they are moved themselves', () => {
+    const moved = done(joined, edit.moveShapes(joined, pick(1), [0, -150]));
+    expect(way(moved, 2)).toEqual([[150, 75], [300, 75]]);
+    const alone = done(joined, edit.moveShapes(joined, pick(2), [10, 10]));
+    expect(alone.pages[0]!.connects).toEqual([]);
+    expect(way(alone, 2)[0]).toEqual([160, 85]);
+    const all = done(joined, edit.moveShapes(joined, pick(0, 1, 2), [10, 10]));
+    expect([all.pages[0]!.connects, way(all, 2)]).toEqual([joined.pages[0]!.connects, way(joined, 2).map(([x, y]) => [x! + 10, y! + 10])]);
+  });
+
+  test('may hold on to one point of a shape', () => {
+    const [a] = two.pages[0]!.shapes, sites = edit.sitesOf(edit.viewAt(two, at(0))!, sizeOf(two, two.pages[0]!));
+    expect(sites.map(({ side }) => side).sort()).toEqual(['bottom', 'left', 'right', 'top']);
+    const top = sites.find(({ side }) => side === 'top')!, made = done(two, edit.connectShapes(two, P, { shape: a!.id, site: top.key }, [500, 300]));
+    expect([way(made, 2)[0], edit.holdOf(edit.viewAt(made, at(2))!, 'Begin')]).toEqual([[100, 50], { shape: a!.id, site: top.key }]);
+    expect(way(done(made, edit.moveShapes(made, pick(0), [20, 0])), 2)[0]).toEqual([120, 50]);
+  });
+
+  test('are led elsewhere by one end', () => {
+    const free = done(joined, edit.moveEnd(joined, at(2), 'End', [500, 75]));
+    expect([way(free, 2), free.pages[0]!.connects!.length]).toEqual([[[150, 75], [500, 75]], 1]);
+    const back = done(free, edit.moveEnd(free, at(2), 'End', { shape: joined.pages[0]!.shapes[1]!.id }));
+    expect(way(back, 2).at(-1)).toEqual([350, 200]);
+    expect(() => edit.moveEnd(joined, at(2), 'End', { shape: '99999' })).toThrow(RangeError);
+  });
+
+  test('go around what is put in their way', () => {
+    const level = done(joined, edit.moveShapes(joined, pick(1), [0, -150])), blocked = done(level, edit.insertShapes(level, P, [{ x: 200, y: 40, width: 40, height: 70 }]));
+    const again = done(blocked, edit.moveShapes(blocked, pick(0), [0, 0.5]));
+    expect(way(again, 2).length).toBeGreaterThan(2);
+  });
+
+  test('let go of what is deleted', () => {
+    const gone = done(joined, edit.deleteShapes(joined, pick(1))), { shapes, connects } = gone.pages[0]!;
+    expect([shapes.length, connects!.length, shapes[1]!.cells['EndX']!.formula, shapes[1]!.cells['EndTrigger']]).toEqual([2, 1, undefined, undefined]);
+    expect(way(gone, 1).at(-1)).toEqual([350, 200]);
+  });
+});
+
+describe('place and size', () => {
+  test('several are made larger as one, and turned about their middle', () => {
+    const larger = done(two, edit.resizeShapes(two, pick(0, 1), 'se', [350, 200]));
+    expect([frame(larger, 0), frame(larger, 1)]).toEqual([[50, 50, 200, 100], [550, 350, 200, 100]]);
+    const turned = done(two, edit.rotateShapes(two, pick(0, 1), 180));
+    expect([frame(turned, 0), frame(turned, 1)]).toEqual([[300, 200, 100, 50], [50, 50, 100, 50]]);
+  });
+
+  test('locks count', () => {
+    const locked = done(two, edit.lockShapes(two, pick(0), ['move', 'delete'], true));
+    expect([frame(done(locked, edit.moveShapes(locked, pick(0, 1), [10, 0])), 0), edit.locksOf(edit.viewAt(locked, at(0))!)]).toEqual([[50, 50, 100, 50], ['move', 'delete']]);
+    expect(done(locked, edit.deleteShapes(locked, pick(0, 1))).pages[0]!.shapes).toHaveLength(1);
+  });
+
+  test('lined up, and with the same room between them', () => {
+    const left = done(two, edit.alignShapes(two, pick(0, 1), 'left')), three = done(two, edit.insertShapes(two, P, [{ x: 160, y: 0, width: 20, height: 20 }])), even = done(three, edit.distributeShapes(three, pick(0, 1, 2), 'horizontal'));
+    expect([frame(left, 0)[0], frame(left, 1)[0], frame(even, 2)[0]]).toEqual([50, 50, 215]);
+  });
+});
+
+describe('groups', () => {
+  const grouped = done(two, edit.groupShapes(two, pick(0, 1)));
+
+  test('nothing moves when they are made or taken apart', () => {
+    expect([frame(grouped, 0), frame(grouped, 0, 0), frame(grouped, 0, 1)]).toEqual([[50, 50, 350, 200], [50, 50, 100, 50], [300, 200, 100, 50]]);
+    const apart = done(grouped, edit.ungroupShapes(grouped, pick(0)));
+    expect([frame(apart, 0), frame(apart, 1), apart.pages[0]!.shapes.map(({ id }) => id)]).toEqual([[50, 50, 100, 50], [300, 200, 100, 50], two.pages[0]!.shapes.map(({ id }) => id)]);
+  });
+
+  test('what is in them grows and turns with them, also when read again', async () => {
+    const larger = done(grouped, edit.resizeShapes(grouped, pick(0), 'se', [350, 200]));
+    expect([frame(larger, 0, 0), frame(larger, 0, 1)]).toEqual([[50, 50, 200, 100], [550, 350, 200, 100]]);
+    const back = await read(await write(larger));
+    expect(frame(back, 0, 1)).toEqual([550, 350, 200, 100]);
+  });
+
+  test('free lines grow with them too', () => {
+    const drawn = done(two, edit.insertShapes(two, P, [{ from: [150, 75], to: [300, 225] }])), made = done(drawn, edit.groupShapes(drawn, pick(0, 1, 2))), ends = (drawing: VisioDocument) => edit.endsOf(edit.viewAt(drawing, at(0, 2))!, sizeOf(drawing, drawing.pages[0]!)).map((end) => end.map(round));
+    expect(ends(made)).toEqual([[150, 75], [300, 225]]);
+    expect(ends(done(made, edit.resizeShapes(made, pick(0), 'se', [350, 200])))).toEqual([[250, 100], [550, 400]]);
+  });
+
+  test('go with the last of what is in them', () => {
+    const one = done(grouped, edit.deleteShapes(grouped, edit.selectShapes(at(0, 0))));
+    expect(one.pages[0]!.shapes[0]!.shapes).toHaveLength(1);
+    expect(done(one, edit.deleteShapes(one, edit.selectShapes(at(0, 0)))).pages[0]!.shapes).toEqual([]);
+  });
+
+  test('lines hold on to what is in them', () => {
+    const { selection, ...change } = edit.groupShapes(joined, pick(0, 1)), made = done(joined, { ...change, selection }), moved = done(made, edit.moveShapes(made, selection, [30, 0])), at = made.pages[0]!.shapes.findIndex(({ type }) => type !== 'group');
+    expect(way(moved, at)).toEqual(way(joined, 2).map(([x, y]) => [x! + 30, y]));
+  });
+});
+
+test('order, front to back', () => {
+  const three = done(two, edit.insertShapes(two, P, [{ x: 0, y: 0, width: 9, height: 9 }])), ids = three.pages[0]!.shapes.map(({ id }) => id), order = (to: edit.Reorder, ...which: number[]) => done(three, edit.reorderShapes(three, pick(...which), to)).pages[0]!.shapes.map(({ id }) => ids.indexOf(id));
+  expect([order('front', 0), order('back', 1, 2), order('forward', 0), order('backward', 0)]).toEqual([[1, 2, 0], [1, 2, 0], [1, 0, 2], [0, 1, 2]]);
+});
+
+describe('elsewhere', () => {
+  test('copies have numbers of their own, and lines among them hold on to the copies', () => {
+    const made = edit.duplicateShapes(joined, pick(0, 1, 2)), twice = done(joined, made), { shapes, connects } = twice.pages[0]!;
+    expect([new Set(shapes.map(({ id }) => id)).size, connects!.length, frame(twice, 3)]).toEqual([6, 4, [68, 68, 100, 50]]);
+    expect(connects!.slice(2).every(({ from, to }) => shapes.slice(3).some(({ id }) => id === from) && shapes.slice(3).some(({ id }) => id === to))).toBe(true);
+    expect(way(twice, 5)).toEqual(way(joined, 2).map(([x, y]) => [x! + 18, y! + 18]));
+  });
+
+  test('a line that is copied alone stays where it was', () => {
+    const clip = edit.copyShapes(joined, pick(2))!;
+    expect([clip.pages[0]!.connects, clip.pages[0]!.shapes[0]!.cells['BeginX']!.formula]).toEqual([undefined, undefined]);
+    const other = createDrawing({ pages: [{ width: 600, height: 700 }] }), pasted = done(other, edit.pasteShapes(other, P, clip));
+    expect(way(pasted, 0)).toEqual(way(joined, 2));
+  });
+
+  test('a clip is a file, and brings masters, layers and pictures', async () => {
+    const layer = edit.addLayer(two, undefined, P, { name: 'Pipes' });
+    let from = done(two, layer);
+    from = done(from, edit.setShapeLayers(from, pick(0), [layer.id]));
+    const stencil: VisioDocument = { ...from, masters: [{ id: '2', name: 'Pump', sheet: from.pages[0]!.sheet, shapes: [from.pages[0]!.shapes[0]!] }] };
+    const dropped = done(stencil, edit.dropMasters(stencil, P, [{ master: '2', at: [200, 100] }])), clip = await read(await write(edit.copyShapes(dropped, pick(0, 2))!));
+    const pasted = done(createDrawing(), edit.pasteShapes(createDrawing(), P, clip, { at: [100, 100] }));
+    expect(pasted.masters.map(({ name }) => name)).toEqual(['Pump']);
+    expect(edit.layersIn(pasted, P).map(({ name }) => name)).toEqual(['Pipes']);
+    expect(plainText(edit.viewAt(pasted, at(1))!.text!)).toBe('A');
+    expect([...edit.validate(pasted)]).toEqual([]);
+  });
+
+  test('masters come from a stencil once, as large as they are or as they are to be', () => {
+    const stencil: VisioDocument = { ...two, masters: [{ id: '7', name: 'Pump', sheet: two.pages[0]!.sheet, shapes: two.pages[0]!.shapes }] }, blank = createDrawing();
+    const made = done(blank, edit.dropMasters(blank, P, [{ master: '7', in: stencil, at: [300, 300] }, { master: '7', in: stencil, at: [300, 300], width: 175, height: 100 }]));
+    expect([made.masters.length, frame(made, 0), frame(made, 1), frame(made, 1, 0)]).toEqual([1, [125, 200, 350, 200], [212.5, 250, 175, 100], [212.5, 250, 50, 25]]);
+    expect(() => edit.dropMasters(blank, P, [{ master: '1', at: [0, 0] }])).toThrow(RangeError);
+  });
+});

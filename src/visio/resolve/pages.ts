@@ -1,0 +1,84 @@
+// What the page itself says to whoever draws its shapes or changes them: how large it is, where a point of a shape is on it, which
+// layers are seen, what lies behind it, and what fields in texts show. It takes nothing that paints.
+import { IDENTITY, multiply, type Matrix } from '../../core/paint/scene.ts';
+import { formatValue } from '../formula/format.ts';
+import { placeOf } from '../formula/parse.ts';
+import type { Contents, VisioDocument, VisioField, VisioPage, VisioShape } from '../model.ts';
+import { findCell } from './cascade.ts';
+import { pageSheets, type PageSheets, type SheetView } from './sheets.ts';
+import { placement, type Placement } from './transform.ts';
+
+export const INCH = 72;
+
+// ---- sizes ----
+
+export interface PageSize {
+  readonly width: number;                  // in points, on paper
+  readonly height: number;
+  readonly scale: number;                  // points for an inch in the drawing: 72, or less where a house is drawn smaller than it is
+}
+
+export function sizeOf(drawing: VisioDocument, contents: Contents): PageSize {
+  const { sheet } = pageSheets(drawing, contents), paper = sheet.number('PageScale', 1), real = sheet.number('DrawingScale', 1), scale = INCH * (paper > 0 && real > 0 ? paper / real : 1);
+  return { width: Math.max(1, sheet.number('PageWidth', 8.5) * scale), height: Math.max(1, sheet.number('PageHeight', 11) * scale), scale };
+}
+
+// From a shape's own system, in points down from its top left, to that of what it is in.
+export const matrixFrom = ([a, b, c, d, e, f]: Placement, height: number, outer: number, scale: number): Matrix => [a, -b, -c, d, (c * height + e) * scale, (outer - d * height - f) * scale];
+
+export const heightOf = (view: SheetView | undefined, page: PageSize): number => (view?.shape ? view.number('Height') : page.height / page.scale);
+
+export const matrixOf = (view: SheetView, page: PageSize): Matrix => matrixFrom(placement(view), view.number('Height'), heightOf(view.parent, page), page.scale);
+
+export function matrixOnPage(view: SheetView, page: PageSize): Matrix {
+  let matrix = IDENTITY;
+  for (let one: SheetView | undefined = view; one?.shape; one = one.parent) matrix = multiply(matrixOf(one, page), matrix);
+  return matrix;
+}
+
+// ---- layers ----
+
+// A shape is on some layers, or on none. It is seen if one of them is.
+export function hiddenLayers({ sheet }: PageSheets, printing = false): ReadonlySet<string> {
+  return new Set(sheet.rows('Layer').filter((row) => sheet.number(placeOf('Visible', 'Layer', row), 1) === 0 || (printing && sheet.number(placeOf('Print', 'Layer', row), 1) === 0)));
+}
+export const layersOf = (view: SheetView): string[] => view.string('LayerMember').split(';').filter((one) => /^\d+$/.test(one));
+export const isHidden = (view: SheetView, hidden: ReadonlySet<string>): boolean => { const own = hidden.size ? layersOf(view) : []; return own.length > 0 && own.every((layer) => hidden.has(layer)); };
+
+// ---- fields ----
+
+// What a field shows: what it was saved with, or, where its value is another one now, that.
+export function fieldText(view: SheetView, field: VisioField, front?: VisioPage): string {
+  const place = placeOf('Value', 'Field', field.field), formula = view.find(place)?.formula ?? '', about = /\bPAGE(NUMBER|NAME|COUNT)\(/i.exec(formula)?.[1]?.toUpperCase();
+  if (about && formula.length < about.length + 9) { // whatever it was then. On a page behind another one it is about that
+    const { drawing } = view.page.common, pages = drawing.pages.filter(({ background }) => !background), page = front ?? pages.find(({ id }) => id === view.page.contents.id);
+    if (about === 'COUNT') return String(pages.length);
+    if (page) return about === 'NAME' ? page.name : String(pages.indexOf(page) + 1);
+  }
+  // A text that is the master's shows what the value was there
+  const value = view.value(place), from = (view.levels as readonly VisioShape[]).findIndex(({ text: own }) => own !== undefined), was = findCell(view.levels.slice(Math.max(0, from)), view.page.common.styles, place)?.cell.value;
+  if (value === undefined || value === was || (typeof value === 'number' && typeof was === 'number' && Math.abs(value - was) < 1e-9)) return field.text;
+  if (typeof was === 'string' && String(value) === was) return field.text;
+  try {
+    const picture = view.string(placeOf('Format', 'Field', field.field));
+    return formatValue(value, picture || '@');
+  } catch {
+    return field.text;
+  }
+}
+
+// ---- behind ----
+
+const DEEPEST_BACKGROUND = 20;
+
+// The pages that lie behind one, the farthest first.
+export function pagesBehind({ pages }: VisioDocument, page: Contents): VisioPage[] {
+  const all: VisioPage[] = [];
+  for (let next = (page as VisioPage).behind; next !== undefined && all.length < DEEPEST_BACKGROUND;) {
+    const one = pages.find(({ id }) => id === next);
+    if (!one || all.includes(one) || one === page) break;
+    all.unshift(one);
+    next = one.behind;
+  }
+  return all;
+}

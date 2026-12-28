@@ -23,21 +23,13 @@ import { EFFECTS } from './effects/index.ts';
 import * as slides from './index.ts';
 import { BODIES, CHARACTERS, LOOKS, PARAGRAPHS, PICTURES, PROPERTIES, TRANSITIONS } from './testing-looks.ts';
 
+export { seedIds } from '../../../test/dice.ts';
 export { oneOfEverything } from './testing-looks.ts';
 
 // ---- presentations ----
 
 const PNG = (color: number): Uint8Array => encodePng({ width: 4, height: 2, data: new Uint8Array(32).fill(color) });
 const WORDS = ['one', 'two words', 'ox', 'a rather longer line of text that wraps', '', 'Ünïcode 😀', 'x\vy'];
-
-// New ids come from the dice as well, so that a seed gives the same again. Undone by calling what it returns.
-export function seedIds(roll: Dice): () => void {
-  const { crypto } = globalThis, original = crypto.getRandomValues.bind(crypto);
-  Object.defineProperty(crypto, 'getRandomValues', {
-    configurable: true, writable: true, value: (array: Uint8Array | Uint32Array) => { for (let i = 0; i < array.length; i++) array[i] = roll(array instanceof Uint8Array ? 256 : 2 ** 32); return array; },
-  });
-  return () => void Object.defineProperty(crypto, 'getRandomValues', { configurable: true, writable: true, value: original });
-}
 
 const randomText = (roll: Dice): RichText => richText(Array.from({ length: 1 + roll(3) }, () => {
   const words = pick(roll, WORDS);

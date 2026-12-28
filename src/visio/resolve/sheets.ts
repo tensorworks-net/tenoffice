@@ -1,0 +1,407 @@
+// The sheets of a page as they come out: every shape together with what it has from its master and its styles, and each
+// cell with its value. That is looked up when somebody asks for it, and remembered with the page. After a change, sheets
+// that neither changed nor read from one that did keep what they know.
+//
+// What a cell last came to stands in the file beside its formula, and there it counts, as it does for Visio: not all
+// programs that write drawings write the formulas right. Only what a shape has from others is worked out. Every change is to
+// leave the values right again, see edit/recalculate.ts, which asks for the sheets `anew`: from their formulas alone.
+import type { RichText } from '../../core/text/text.ts';
+import { daysOf } from '../formula/dates.ts';
+import { evaluate, type Scope } from '../formula/evaluate.ts';
+import { parseFormula, placeOf, type CallNode, type CellNode, type CellPlace, type SheetReference } from '../formula/parse.ts';
+import { errorOf, FormulaError, isPoint, numberOf, textOf, unknown, type Value } from '../formula/value.ts';
+import { NO_FORMULA, THEMED, type Cell, type Contents, type Master, type ShapeImage, type Sheet, type StyleSheet, type VisioDocument, type VisioShape } from '../model.ts';
+import { findCell, hasRow, rowKeys, rowType, sectionNames, type Levels, type Styles } from './cascade.ts';
+import { drawingColor } from './colors.ts';
+import { lookAround } from './formulas.ts';
+import { callAbout } from './shape-functions.ts';
+import { themeValue } from './theme.ts';
+
+const DEEPEST_FORMULA = 400;               // cells that lead to one another. What is deeper keeps the value it had
+const DEEPEST_MASTER = 8;
+const NAMED = /Font$|^LangID$/;
+const EMPTY: Sheet = { cells: {}, sections: {} };
+
+let depth = 0;
+
+// ---- what all pages of a document share ----
+
+// How large the text of a shape is with its margins, in the drawing's inches: in one line, or in no more than a width.
+// layout/measure.ts does it. Without it, TEXTWIDTH and TEXTHEIGHT stay at what they last came to.
+export type Measure = (view: SheetView, width?: number) => { readonly width: number; readonly height: number };
+
+interface Common {
+  readonly drawing: VisioDocument;
+  readonly styles: Styles;
+  readonly masters: ReadonlyMap<string, Master>;
+  readonly pages: Map<Contents, PageSheets>;
+  readonly anew: boolean;
+  readonly measure: Measure | undefined;
+  document?: SheetView;
+}
+
+// How sheets are asked for: by what counts, `true` by their formulas, or by these with something that measures texts. What
+// one of these ways comes to is nothing to the others.
+type Way = boolean | Measure;
+interface Known { readonly commons: WeakMap<VisioDocument, Common>; readonly pasts: WeakMap<readonly StyleSheet[], Map<string, PageSheets>> }
+const fresh = (): Known => ({ commons: new WeakMap(), pasts: new WeakMap() });
+const stored = fresh(), worked = fresh(), measured = new WeakMap<Measure, Known>();
+function knownFor(way: Way): Known {
+  if (typeof way === 'boolean') return way ? worked : stored;
+  let known = measured.get(way);
+  if (!known) measured.set(way, known = fresh());
+  return known;
+}
+
+const ids = new WeakMap<object, ReadonlyMap<string, unknown>>();
+function byId<T extends { readonly id: string }>(all: readonly T[]): ReadonlyMap<string, T> {
+  let known = ids.get(all) as ReadonlyMap<string, T> | undefined;
+  if (!known) ids.set(all, known = new Map(all.map((one) => [one.id, one])));
+  return known;
+}
+
+function commonOf(drawing: VisioDocument, way: Way): Common {
+  const { commons } = knownFor(way);
+  let common = commons.get(drawing);
+  if (!common) {
+    common = {
+      drawing, styles: byId(drawing.styles), masters: byId(drawing.masters), pages: new Map(), anew: way !== false, measure: typeof way === 'function' ? way : undefined,
+    };
+    commons.set(drawing, common);
+  }
+  return common;
+}
+
+const shapesById = new WeakMap<Contents, ReadonlyMap<string, VisioShape>>();
+export function shapesIn(contents: Contents): ReadonlyMap<string, VisioShape> {
+  let known = shapesById.get(contents);
+  if (!known) {
+    const all = new Map<string, VisioShape>(), add = (shapes: readonly VisioShape[]): void => {
+      for (const shape of shapes) { all.set(shape.id, shape); if (shape.shapes) add(shape.shapes); }
+    };
+    add(contents.shapes);
+    shapesById.set(contents, known = all);
+  }
+  return known;
+}
+
+// ---- pages ----
+
+export class PageSheets {
+  readonly common: Common;
+  readonly contents: Contents;
+  readonly sheet: SheetView;               // the page's own
+  readonly shapes: readonly SheetView[];   // from the back to the front
+  readonly #byId = new Map<string, SheetView>();
+  #byName: Map<string, SheetView> | undefined;
+
+  constructor(common: Common, contents: Contents) {
+    this.common = common;
+    this.contents = contents;
+    this.sheet = new SheetView(this, contents.sheet, [contents.sheet]);
+    this.shapes = viewsOf(this, contents.shapes, undefined, undefined);
+    const add = (views: readonly SheetView[]): void => { for (const view of views) { this.#byId.set(view.id, view); add(view.shapes); } };
+    add(this.shapes);
+  }
+
+  get(id: string): SheetView | undefined { return this.#byId.get(id); }
+  all(): IterableIterator<SheetView> { return this.#byId.values(); }
+
+  named(name: string): SheetView | undefined {
+    if (!this.#byName) {
+      this.#byName = new Map();
+      for (const view of this.#byId.values()) for (const one of [view.shape?.universalName, view.shape?.name]) if (one !== undefined && !this.#byName.has(one)) this.#byName.set(one, view);
+    }
+    return this.#byName.get(name);
+  }
+}
+
+// What the page was before the last change, for what can be kept of it. Two pages have the same past if all that they share
+// with others is still the same.
+export const isSameBehind = (a: VisioDocument, b: VisioDocument): boolean =>
+  a.masters === b.masters && a.styles === b.styles && a.themeParts === b.themeParts && a.sheet === b.sheet && a.colors === b.colors && a.properties === b.properties;
+
+export function pageSheets(drawing: VisioDocument, contents: Contents, anew: Way = false): PageSheets {
+  const common = commonOf(drawing, anew), { pasts } = knownFor(anew), known = common.pages.get(contents);
+  if (known) return known;
+  const isMaster = drawing.masters.includes(contents as Master), key = `${isMaster ? 'master' : 'page'} ${contents.id}`;
+  let past = pasts.get(drawing.styles);
+  if (!past) pasts.set(drawing.styles, past = new Map());
+  const before = past.get(key), sheets = new PageSheets(common, contents);
+  if (before && isSameBehind(before.common.drawing, drawing)) {
+    if (anew) lookAround(before);          // or a sheet would keep what it had, and only later turn out to read from one that changed
+    keepValues(before, sheets);
+  }
+  common.pages.set(contents, sheets);
+  past.set(key, sheets);
+  return sheets;
+}
+
+function keepValues(before: PageSheets, now: PageSheets): void {
+  const changed = new Set<string>(), readers = new Map<string, string[]>();
+  const pairs = [[before.sheet, now.sheet] as const, ...[...now.all()].map((view) => [before.get(view.id), view] as const)];
+  for (const [old, view] of pairs) {
+    if (!old || !old.isSameAs(view) || old.readsElsewhere) changed.add(view.id);
+    for (const one of old?.reads ?? []) { const list = readers.get(one); if (list) list.push(view.id); else readers.set(one, [view.id]); }
+  }
+  for (const old of before.all()) if (!now.get(old.id)) changed.add(old.id);
+  for (const id of changed) for (const reader of readers.get(id) ?? []) changed.add(reader); // it grows as this goes on
+  for (const [old, view] of pairs) if (old && !changed.has(view.id)) view.takeOver(old);
+}
+
+// ---- shapes ----
+
+interface Copied { readonly master: Master; readonly root: SheetView | undefined }
+
+// The views of shapes, and of those that only their master has.
+function viewsOf(page: PageSheets, shapes: readonly VisioShape[], parent: SheetView | undefined, inherited: readonly VisioShape[] | undefined): SheetView[] {
+  const views = shapes.filter(({ deleted }) => !deleted).map((shape) => new SheetView(page, shape, undefined, shape, parent));
+  if (inherited?.length) {
+    const mentioned = new Set(shapes.map(({ masterShape }) => masterShape));
+    for (const { id, type, deleted } of inherited) {
+      if (!deleted && !mentioned.has(id)) views.push(new SheetView(page, EMPTY, undefined, { ...EMPTY, id: `${parent!.id}.${id}`, type, masterShape: id }, parent));
+    }
+  }
+  return views;
+}
+
+export class SheetView {
+  readonly page: PageSheets;
+  readonly id: string;                     // the shape's. '' for the page, the document and styles
+  readonly sheet: Sheet;
+  readonly shape: VisioShape | undefined;
+  readonly parent: SheetView | undefined;
+  readonly levels: Levels;
+  readonly copied: Copied | undefined;     // the master that this, or the group it is in, is a copy of
+  readonly shapes: readonly SheetView[];   // of a group
+  reads: Set<string> | undefined;          // the ids of other sheets of the page that values came from
+  readsElsewhere = false;                  // on other pages
+  #values = new Map<string, Value | FormulaError | undefined>();
+  readonly #busy = new Set<string>();
+
+  constructor(page: PageSheets, sheet: Sheet, levels?: Levels, shape?: VisioShape, parent?: SheetView) {
+    this.page = page;
+    this.sheet = sheet;
+    this.shape = shape;
+    this.parent = parent;
+    this.id = shape?.id ?? '';
+    if (!shape) { this.levels = levels ?? [sheet]; this.shapes = []; this.copied = undefined; return; }
+    const { masters } = page.common, master = shape.master === undefined ? undefined : masters.get(shape.master);
+    this.copied = master ? { master, root: this } : parent?.copied;
+    const chain: VisioShape[] = [shape];
+    let above: Master | undefined = this.copied?.master, wanted = master ? (master.shapes.length === 1 ? master.shapes[0] : undefined) : shape.masterShape === undefined || !above ? undefined : shapesIn(above).get(shape.masterShape);
+    while (wanted && chain.length < DEEPEST_MASTER && !chain.includes(wanted)) {
+      chain.push(wanted);
+      const next: Master | undefined = wanted.master === undefined ? above : masters.get(wanted.master);
+      wanted = !next ? undefined : wanted.master !== undefined ? (next.shapes.length === 1 ? next.shapes[0] : undefined) : wanted.masterShape === undefined ? undefined : shapesIn(next).get(wanted.masterShape);
+      above = next;
+    }
+    this.levels = chain;
+    const inherited = master && master.shapes.length > 1 ? master.shapes : chain[1]?.shapes;
+    this.shapes = shape.shapes || inherited ? viewsOf(page, shape.shapes ?? [], this, inherited) : [];
+  }
+
+  // The same object as long as nothing in it has changed, not even by what it reads elsewhere.
+  get identity(): object { return this.#values; }
+
+  // ---- what it is ----
+
+  get text(): RichText | undefined { return this.#first('text'); }
+  get image(): ShapeImage | undefined { return this.#first('image'); }
+  get type(): VisioShape['type'] { return this.shape?.type ?? 'shape'; }
+
+  #first<K extends 'text' | 'image'>(key: K): VisioShape[K] {
+    for (const level of this.levels as readonly VisioShape[]) if (level[key] !== undefined) return level[key];
+    return undefined;
+  }
+
+  // The part of the group that is a copy of this shape of its master.
+  copyOf(id: string): SheetView | undefined {
+    const { master, root } = this.copied ?? {};
+    if (!master || !root) return undefined;
+    if (master.shapes.length === 1 && master.shapes[0]!.id === id) return root;
+    const find = (views: readonly SheetView[]): SheetView | undefined => {
+      for (const view of views) {
+        if (view.copied?.root !== root) continue;
+        const found = view.shape?.masterShape === id ? view : find(view.shapes);
+        if (found) return found;
+      }
+      return undefined;
+    };
+    return find(root.shapes);
+  }
+
+  sections(): string[] { return sectionNames(this.levels); }
+  rows(section: string): string[] { return rowKeys(this.levels, section); }
+  rowType(section: string, row: string): string | undefined { return rowType(this.levels, section, row); }
+  hasRow(section: string, row: string): boolean { return hasRow(this.levels, section, row); }
+
+  // ---- what its cells come to ----
+
+  // The value of a cell, or undefined if there is no such cell, or none that anybody knows the value of.
+  value(place: CellPlace | string): Value | undefined {
+    const known = this.#value(typeof place === 'string' ? placeOf(place) : place);
+    return known instanceof FormulaError ? this.#lastValue(typeof place === 'string' ? placeOf(place) : place) : known;
+  }
+
+  number(place: CellPlace | string, usual = 0): number {
+    const value = this.value(place);
+    if (typeof value === 'number') return Number.isFinite(value) ? value : usual;
+    if (value === undefined || value === '') return usual;
+    try {
+      return numberOf(value);
+    } catch (error) {
+      if (error instanceof FormulaError) return usual;
+      throw error;
+    }
+  }
+
+  is(place: CellPlace | string): boolean { return this.number(place) !== 0; }
+  string(place: CellPlace | string): string { const value = this.value(place); return value === undefined ? '' : textOf(value); }
+
+  find(place: CellPlace) { return findCell(this.levels, this.page.common.styles, place); }
+
+  // As formulas see it: with an error if it has one.
+  read(place: CellPlace): Value {
+    const value = this.#value(place);
+    if (value instanceof FormulaError) {
+      // Something that it speaks of is gone. The cell stays at what it was then, for all that read it
+      const last = this.#lastValue(place);
+      if (last === undefined) throw value;
+      return last;
+    }
+    if (value !== undefined) return value;
+    if (place.section !== undefined && place.row !== undefined && !this.hasRow(place.section, place.row)) throw errorOf('#REF!');
+    return 0;
+  }
+
+  #value(place: CellPlace): Value | FormulaError | undefined {
+    const { key } = place;
+    if (this.#values.has(key)) return this.#values.get(key);
+    if (this.#busy.has(key) || depth > DEEPEST_FORMULA) return this.#lastValue(place); // it leads to itself
+    this.#busy.add(key);
+    depth++;
+    let value: Value | FormulaError | undefined;
+    try {
+      value = this.#evaluate(place);
+    } finally {
+      depth--;
+      this.#busy.delete(key);
+    }
+    this.#values.set(key, value);
+    return value;
+  }
+
+  #evaluate(place: CellPlace): Value | FormulaError | undefined {
+    const found = this.find(place);
+    if (!found) return undefined;
+    const { cell, formula, level, own } = found;
+    if (own && !this.page.common.anew && cell.value !== undefined && cell.value !== THEMED) return this.#literal(cell, place);
+    if (formula === undefined || formula === NO_FORMULA || formula === '') return this.#literal(cell, place);
+    try {
+      const value = coordinate(evaluate(parseFormula(formula), new Place(this, place, level)), place);
+      // Fonts and languages have names in files but numbers in formulas, and what these mean is written nowhere
+      return typeof value === 'number' && NAMED.test(place.cell) && typeof cell.value === 'string' ? cell.value : value;
+    } catch (error) {
+      if (!(error instanceof FormulaError)) throw error;
+      return error.code ? error : this.#literal(cell, place); // what this library cannot tell, the file does
+    }
+  }
+
+  #lastValue(place: CellPlace): Value | undefined {
+    const found = this.find(place);
+    return found && this.#literal(found.cell, place);
+  }
+
+  // A value as the file has it.
+  #literal({ value, unit }: Cell, place: CellPlace): Value | undefined {
+    if (value === THEMED) return themeValue(this, place);
+    if (typeof value !== 'string') return value;
+    if (unit === 'DATE') return daysOf(value) ?? value;
+    if (/^(?:PNT|POLYLINE|NURBS)\(/i.test(value) && unit !== 'STR') {
+      try {
+        return evaluate(parseFormula(value), new Place(this, place, 0));
+      } catch (error) {
+        if (!(error instanceof FormulaError)) throw error;
+      }
+    }
+    return value;
+  }
+
+  // ---- the past ----
+
+  // Whether it says the same as another of the same shape.
+  isSameAs(other: SheetView): boolean {
+    const a = this.shape, b = other.shape;
+    return this.sheet.cells === other.sheet.cells && this.sheet.sections === other.sheet.sections && a?.text === b?.text && a?.master === b?.master && a?.masterShape === b?.masterShape && a?.name === b?.name
+      && this.sheet.lineStyle === other.sheet.lineStyle && this.sheet.fillStyle === other.sheet.fillStyle && this.sheet.textStyle === other.sheet.textStyle && this.parent?.id === other.parent?.id
+      && (a?.shapes?.length ?? 0) === (b?.shapes?.length ?? 0);
+  }
+
+  takeOver(old: SheetView): void {
+    this.#values = old.#values;
+    this.reads = old.reads;
+  }
+
+  // Notes that something here came from there.
+  uses(other: SheetView): SheetView {
+    if (other === this) return other;
+    if (other.page !== this.page) this.readsElsewhere = true;
+    else if (other.shape || other === this.page.sheet) (this.reads ??= new Set()).add(other.id);
+    return other;
+  }
+}
+
+// A point in a cell for one of its coordinates is that one. Cells that people made for themselves keep all of it.
+export function coordinate(value: Value, { section, cell }: CellPlace): Value {
+  if (!isPoint(value) || section === 'User' || section === 'Property' || (section === 'Scratch' && /^[A-D]$/.test(cell))) return value;
+  return cell.includes('Y') ? value.y : value.x;
+}
+
+// ---- the place of a formula ----
+
+export class Place implements Scope {
+  readonly view: SheetView;
+  readonly place: CellPlace;
+  readonly #level: number;                 // the formula is of that master, so what it says about others is about shapes there
+
+  constructor(view: SheetView, place: CellPlace, level: number) {
+    this.view = view;
+    this.place = place;
+    this.#level = level;
+  }
+
+  cell(node: CellNode): Value {
+    return (node.sheet ? this.sheet(node.sheet) : this.view).read(node);
+  }
+
+  color(index: number): string { return drawingColor(this.view.page.common.drawing, index); }
+  call(node: CallNode): Value | undefined { return callAbout(node, this); }
+
+  // The sheet that a formula calls so.
+  sheet(reference: SheetReference): SheetView { return this.view.uses(this.#sheet(reference)); }
+
+  #sheet({ shape, of, page: pageName, master, found }: SheetReference): SheetView {
+    if (found) throw unknown();
+    const { common } = this.view.page, { drawing } = common;
+    if (of === 'document') return common.document ??= new SheetView(this.view.page, drawing.sheet ?? EMPTY);
+    if (of === 'style') {
+      const style = drawing.styles.find(({ name, universalName }) => (universalName ?? name) === shape);
+      if (!style) throw errorOf('#REF!');
+      return new SheetView(this.view.page, style);
+    }
+    let page = this.view.page;
+    if (pageName !== undefined || master !== undefined) {
+      const other = pageName !== undefined ? drawing.pages.find((one) => (one.universalName ?? one.name) === pageName) : drawing.masters.find((one) => (one.universalName ?? one.name) === master);
+      if (!other) throw errorOf('#REF!');
+      page = pageSheets(drawing, other, common.measure ?? common.anew);
+    }
+    if (of === 'page') return page.sheet;
+    const id = /^sheet\.(\d+)$/i.exec(shape ?? '')?.[1];
+    const view = id !== undefined && this.#level === 1 && page === this.view.page ? this.view.copyOf(id) : id !== undefined ? page.get(id) : page.named(shape ?? '');
+    if (!view) throw this.#level > 1 ? unknown() : errorOf('#REF!');
+    return view;
+  }
+}
+
+export const cellAt = (section: string, row: string | undefined, cell: string): CellPlace => placeOf(cell, section, row);

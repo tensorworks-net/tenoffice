@@ -7,6 +7,7 @@ import { parseXml } from '../../src/core/package/xml.ts';
 import { toSvg } from '../../src/core/paint/svg.ts';
 import * as sheets from '../../src/sheets/index.ts';
 import * as slides from '../../src/slides/index.ts';
+import * as visio from '../../src/visio/index.ts';
 import * as word from '../../src/word/index.ts';
 import { fontsOfPage, layOut, painted, pdfOf, picturesOf } from '../compare/ours.ts';
 import type { App, OpenedDocument } from '../documents.ts';
@@ -16,9 +17,9 @@ export interface Try { readonly data: Uint8Array; readonly app: App; readonly fo
 export type Said = { readonly step: string } | { readonly step: string; readonly took: string } | { readonly wrong: string; readonly step: string } | { readonly done: 'read' | 'refused'; readonly warned: boolean };
 
 type Library = { read(data: Uint8Array, options?: object): Promise<OfficeDocument>; write(document: OfficeDocument, format: string): Promise<Uint8Array> };
-const LIBRARIES = { word, sheets, slides } as unknown as Readonly<Record<App, Library>>;
+const LIBRARIES = { word, sheets, slides, visio } as unknown as Readonly<Record<App, Library>>;
 // Beside its own format a document is written in one very different.
-const OTHERS: Readonly<Record<App, readonly string[]>> = { word: ['docx', 'odt', 'rtf', 'html', 'doc', 'md', 'xml-word2003'], sheets: ['xlsx', 'ods', 'xls', 'xlsb', 'html', 'xml-excel2003'], slides: ['pptx', 'odp', 'ppt'] };
+const OTHERS: Readonly<Record<App, readonly string[]>> = { word: ['docx', 'odt', 'rtf', 'html', 'doc', 'md', 'xml-word2003'], sheets: ['xlsx', 'ods', 'xls', 'xlsb', 'html', 'xml-excel2003'], slides: ['pptx', 'odp', 'ppt'], visio: ['vsdx'] };
 const PAGES = 6, SLOW = 3000, MUCH = 700; // pages of a document, ms of the processor, MB
 
 const OBJECT = Object.getOwnPropertyNames(Object.prototype).length, ARRAY = Object.getOwnPropertyNames(Array.prototype).length;

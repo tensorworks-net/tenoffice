@@ -1,0 +1,119 @@
+// Writes Visio's files since 2013. What a shape says goes into the file as it is, so everything in it that was not touched
+// comes out as it went in.
+import { entryOf } from '../../core/entries.ts';
+import type { Warning } from '../../core/document/document.ts';
+import { restore, separateKeptParts, writeKeptParts } from '../../core/document/kept.ts';
+import { writeProperties } from '../../core/document/ooxml-properties.ts';
+import { MediaWriter } from '../../core/drawing/ooxml/context.ts';
+import { Package } from '../../core/package/opc.ts';
+import { elements, parseXml, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
+import type { Connect, Contents, DrawingSettings, Sheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
+import { sheetAttributes, sheetContent } from './cells.ts';
+import { DOCUMENT_ORDER, DOCUMENT_PART, relationshipOf, SETTINGS, SHAPE_TYPES, SHORTCUT, THEME_TYPE, typeOf } from './names.ts';
+import { writeText } from './text.ts';
+
+export interface WriteSettings {
+  readonly type: string;                   // of the main part: a drawing, a template, a stencil
+  readonly macros: boolean;                // whether the format may have any
+  readonly onWarning?: ((warning: Warning) => void) | undefined;
+}
+
+const PAGES = '/visio/pages/pages.xml', MASTERS = '/visio/masters/masters.xml';
+// Kept parts that were out of the way of these before stay where they are.
+const RESERVED = /^\/visio\/(document\.xml|(pages|masters|theme)\/(?!kept\d+-)[^/]+)$/i;
+
+export function write(drawing: VisioDocument, { type, macros, onWarning }: WriteSettings): Promise<Uint8Array<ArrayBuffer>> {
+  const file = new Package(), { pages, masters, styles, themeParts = [], sheet, colors, settings } = drawing;
+  const { parts, place: placed } = separateKeptParts(drawing.kept?.format === 'vsdx' ? drawing.kept.parts : {}, (part) => RESERVED.test(part));
+  const place = (part: string): string | undefined => (part === 'officeDocument' ? DOCUMENT_PART : placed(part));
+  const allowed = Object.fromEntries(Object.entries(parts).filter(([, part]) => macros || !/vbaProject|vbaData/.test(part.type)));
+  if (Object.keys(allowed).length < Object.keys(parts).length) onWarning?.({ message: 'Macros are left out: this format may not have any' });
+  writeKeptParts(allowed, file, place, (part) => (part === DOCUMENT_PART ? part : place(part)));
+  const media = new MediaWriter(file, drawing.media, '/visio');
+
+  const kept = (text: string | undefined, part: string): XmlElement[] => {
+    const restored = text && restore(text, file, part, place);
+    return restored ? [...elements(parseXml(`<kept>${restored}</kept>`))] : [];
+  };
+  const set = (part: string, name: string, root: XmlElement): void => file.set(part, typeOf(name), writeXml({ ...root, attributes: { ...root.attributes, 'xml:space': 'preserve' } }, { prefix: 'vis' }));
+  const sheetElement = (name: string, one: Sheet, part: string, own: Record<string, string | undefined> = {}): XmlElement =>
+    xml(name, { ...own, ...sheetAttributes(one) }, sheetContent(one), kept(one.extra, part));
+
+  // ---- pages and masters ----
+
+  const writeShape = (shape: VisioShape, part: string): XmlElement => {
+    const { id, name, universalName, uniqueId, master, masterShape, deleted, text, image, shapes } = shape;
+    const more = kept(shape.extra, part), relation = image && relateImage(shape, part);
+    return xml('vis:Shape', {
+      ID: id, Type: SHAPE_TYPES[shape.type], NameU: universalName ?? name, Name: name, UniqueID: uniqueId, Master: master, MasterShape: masterShape, Del: deleted, ...sheetAttributes(shape),
+    }, sheetContent(shape), more.filter((element) => element.name === 'vis:Trigger'), text && writeText(text), more.filter((element) => element.name !== 'vis:Trigger'),
+    image && xml('vis:ForeignData', image.attributes, relation !== undefined && xml('vis:Rel', { 'r:id': relation })),
+    shapes && xml('vis:Shapes', null, shapes.map((one) => writeShape(one, part))));
+  };
+  const relateImage = ({ image = {} }: VisioShape, part: string): string | undefined => {
+    const id = image.object ?? image.media, target = id === undefined ? undefined : media.add(id);
+    if (target === undefined) return undefined;
+    const kind = image.object === undefined ? 'image' : /oleObject|octet-stream/.test(entryOf(drawing.media, image.object)?.type ?? '') ? 'oleObject' : 'package';
+    return file.relate(part, kind, target);
+  };
+
+  const writeList = (list: readonly Contents[], one: 'page' | 'master', part: string, own: (contents: Contents) => Record<string, string | boolean | undefined>, more: XmlElement[] = []): void => {
+    if (!list.length && !more.length) return;
+    const name = one === 'page' ? 'vis:Page' : 'vis:Master', masterParts = new Map(masters.map(({ id }, index) => [id, `/visio/masters/master${index + 1}.xml`]));
+    set(part, `${one}s`, xml(`${name}s`, null, list.map((contents, index) => {
+      const target = `/visio/${one}s/${one}${index + 1}.xml`, { id, universalName, shapes, connects = [] } = contents;
+      if (one === 'page') for (const master of mastersOf(shapes)) if (masterParts.has(master)) file.relate(target, 'master', masterParts.get(master)!, { uri: relationshipOf('master') });
+      set(target, one, xml(`${name}Contents`, null,
+        shapes.length > 0 && xml('vis:Shapes', null, shapes.map((shape) => writeShape(shape, target))),
+        connects.length > 0 && xml('vis:Connects', null, connects.map(writeConnect)),
+        kept(contents.contentExtra, target)));
+      return xml(name, { ID: id, NameU: universalName ?? contents.name, Name: contents.name, ...own(contents), ...contents.attributes },
+        sheetElement('vis:PageSheet', contents.sheet, part), kept(contents.extra, part), xml('vis:Rel', { 'r:id': file.relate(part, one, target, { uri: relationshipOf(one) }) }));
+    }), more));
+    file.relate(DOCUMENT_PART, `${one}s`, part, { uri: relationshipOf(`${one}s`) });
+  };
+  const more = kept(drawing.extra, DOCUMENT_PART);
+  writeList(masters, 'master', MASTERS, (contents) => {
+    const { uniqueId, baseId } = contents as VisioDocument['masters'][number];
+    return { UniqueID: uniqueId, BaseID: baseId };
+  }, more.filter(({ name }) => name === SHORTCUT));
+  writeList(pages, 'page', PAGES, (contents) => {
+    const { background, behind } = contents as VisioPage;
+    return { Background: background, BackPage: behind };
+  });
+
+  // ---- the document ----
+
+  for (const { id, xml: text } of themeParts) {
+    const part = `/visio/theme/${id}.xml`;
+    file.set(part, THEME_TYPE, text);
+    file.relate(DOCUMENT_PART, 'theme', part);
+  }
+  const own = [
+    settings && writeSettings(settings, kept(settings.extra, DOCUMENT_PART)),
+    colors && xml('vis:Colors', null, Object.entries(colors).map(([index, color]) => xml('vis:ColorEntry', { IX: index, RGB: `#${color}` }))),
+    styles.length > 0 && xml('vis:StyleSheets', null, styles.map((style) => sheetElement('vis:StyleSheet', style, DOCUMENT_PART, { ID: style.id, NameU: style.universalName ?? style.name, Name: style.name }))),
+    sheet && sheetElement('vis:DocumentSheet', sheet, DOCUMENT_PART),
+  ].filter((element) => typeof element === 'object');
+  const rank = ({ name }: XmlElement): number => { const at = DOCUMENT_ORDER.findIndex((one) => one === name); return at < 0 ? DOCUMENT_ORDER.length : at; };
+  const root = xml('vis:VisioDocument', null, [...own, ...more.filter(({ name }) => name !== SHORTCUT)].sort((a, b) => rank(a) - rank(b)));
+  file.set(DOCUMENT_PART, type, writeXml({ ...root, attributes: { 'xml:space': 'preserve' } }, { prefix: 'vis' }));
+  file.relate('', 'document', DOCUMENT_PART, { uri: relationshipOf('document') });
+  writeProperties(file, drawing.properties);
+  return file.writeAside();
+}
+
+const writeSettings = (settings: DrawingSettings, more: XmlElement[]): XmlElement =>
+  xml('vis:DocumentSettings', Object.fromEntries(Object.entries(SETTINGS).map(([key, name]) => [name, settings[key as keyof typeof SETTINGS]])), more);
+
+const writeConnect = ({ from, fromCell, fromPart, to, toCell, toPart }: Connect): XmlElement =>
+  xml('vis:Connect', { FromSheet: from, FromCell: fromCell, FromPart: fromPart, ToSheet: to, ToCell: toCell, ToPart: toPart });
+
+// Every page names the masters that its shapes are copies of.
+function mastersOf(shapes: readonly VisioShape[], into = new Set<string>()): ReadonlySet<string> {
+  for (const { master, shapes: inner } of shapes) {
+    if (master !== undefined) into.add(master);
+    if (inner) mastersOf(inner, into);
+  }
+  return into;
+}

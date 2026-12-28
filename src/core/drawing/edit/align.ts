@@ -1,6 +1,7 @@
 // Aligning drawings and spreading them out evenly. What counts is the box around a drawing as it is seen, turned.
 import type { Edit } from '../../document/op.ts';
 import type { Rect } from '../../paint/scene.ts';
+import type { Frame } from '../model.ts';
 import { around, rearrange } from './arrange.ts';
 import { placedIn, type DrawingOptions, type DrawingSelection } from './places.ts';
 import { boundsOf } from './transform.ts';
@@ -19,32 +20,36 @@ export interface AlignOptions extends DrawingOptions {
 }
 
 export function align<D>(document: D, selection: DrawingSelection, to: AlignTo, options: AlignOptions = {}): Edit<DrawingSelection> {
-  const [axis, share] = EDGES[to], extent = EXTENT[axis];
-  return rearrange(document, selection, placedIn(document, selection, options, 'move'), (frames) => {
-    const box = options.within ?? around(frames);
-    return frames.map((frame) => {
-      const own = boundsOf(frame);
-      return { ...frame, [axis]: frame[axis] + box[axis] + (box[extent] - own[extent]) * share - own[axis] };
-    });
-  }, options);
+  return rearrange(document, selection, placedIn(document, selection, options, 'move'), (frames) => alignFrames(frames, to, options.within), options);
+}
+
+export function distribute<D>(document: D, selection: DrawingSelection, direction: 'horizontal' | 'vertical', options: AlignOptions = {}): Edit<DrawingSelection> {
+  return rearrange(document, selection, placedIn(document, selection, options, 'move'), (frames) => distributeFrames(frames, direction, options.within), options);
+}
+
+// ---- frames ----
+
+export function alignFrames(frames: readonly Frame[], to: AlignTo, within?: Rect): readonly Frame[] {
+  const [axis, share] = EDGES[to], extent = EXTENT[axis], box = within ?? around(frames);
+  return frames.map((frame) => {
+    const own = boundsOf(frame);
+    return { ...frame, [axis]: frame[axis] + box[axis] + (box[extent] - own[extent]) * share - own[axis] };
+  });
 }
 
 // The same space between each and the next. The outermost stay where they are; or, within the slide, there is as much
 // before the first and after the last.
-export function distribute<D>(document: D, selection: DrawingSelection, direction: 'horizontal' | 'vertical', options: AlignOptions = {}): Edit<DrawingSelection> {
-  const axis = direction === 'horizontal' ? 'x' : 'y', extent = EXTENT[axis];
-  return rearrange(document, selection, placedIn(document, selection, options, 'move'), (frames) => {
-    const { within } = options, box = within ?? around(frames), gaps = frames.length + (within ? 1 : -1);
-    if (gaps < 1) return frames;
-    const bounds = frames.map(boundsOf);
-    const gap = (box[extent] - bounds.reduce((sum, own) => sum + own[extent], 0)) / gaps;
-    const order = frames.map((_, i) => i).sort((a, b) => bounds[a]![axis] + bounds[a]![extent] / 2 - bounds[b]![axis] - bounds[b]![extent] / 2 || a - b);
-    const result = [...frames];
-    let at = box[axis] + (within ? gap : 0);
-    for (const i of order) {
-      result[i] = { ...frames[i]!, [axis]: frames[i]![axis] + at - bounds[i]![axis] };
-      at += bounds[i]![extent] + gap;
-    }
-    return result;
-  }, options);
+export function distributeFrames(frames: readonly Frame[], direction: 'horizontal' | 'vertical', within?: Rect): readonly Frame[] {
+  const axis = direction === 'horizontal' ? 'x' : 'y', extent = EXTENT[axis], box = within ?? around(frames), gaps = frames.length + (within ? 1 : -1);
+  if (gaps < 1) return frames;
+  const bounds = frames.map(boundsOf);
+  const gap = (box[extent] - bounds.reduce((sum, own) => sum + own[extent], 0)) / gaps;
+  const order = frames.map((_, i) => i).sort((a, b) => bounds[a]![axis] + bounds[a]![extent] / 2 - bounds[b]![axis] - bounds[b]![extent] / 2 || a - b);
+  const result = [...frames];
+  let at = box[axis] + (within ? gap : 0);
+  for (const i of order) {
+    result[i] = { ...frames[i]!, [axis]: frames[i]![axis] + at - bounds[i]![axis] };
+    at += bounds[i]![extent] + gap;
+  }
+  return result;
 }

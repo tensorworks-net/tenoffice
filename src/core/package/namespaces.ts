@@ -133,6 +133,8 @@ export const namespaces: Readonly<Record<string, string>> = {
   psuz: MS + 'powerpoint/2016/summaryzoom',
   ac: MS + 'drawing/2013/main/command',
   pc: MS + 'powerpoint/2013/main/command',
+  vis: MS + 'visio/2012/main',
+  vist: MS + 'visio/2012/theme',
 
   // OpenDocument
   office: ODF + 'office:1.0',
@@ -216,6 +218,7 @@ const drafts: Readonly<Record<string, string>> = {
   'http://schemas.microsoft.com/office/excel/2006/2': 'x',
   'http://schemas.openxmlformats.org/drawingml/2006/3/main': 'a',
   'http://schemas.microsoft.com/office/word/2010/11/wordml': 'w15', // the preview of Office 2013
+  'http://schemas.microsoft.com/office/visio/2011/1/core': 'vis',
 };
 
 function draftPrefix(uri: string): string | undefined {

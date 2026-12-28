@@ -8,7 +8,7 @@ import { environmentFor, pagesToPrint, printed, type PrintedOptions } from './pr
 export interface WritePictureOptions extends Omit<PrintedOptions, 'range'>, Omit<PictureOptions, 'images' | 'fonts'> {
   readonly page?: number;                  // from 1, of those that are printed. Default the first
   readonly drawings?: readonly string[];   // the ids of shapes, pictures or charts: only these, on nothing (`paper`), with no more around them than they need
-  readonly on?: number;                    // the slide or the sheet that they are on, from 0. Default the first that has them
+  readonly on?: number;                    // the slide, the sheet or the page of a drawing that they are on, from 0. Default the first that has them
 }
 
 export async function writePicture(document: AnyDocument, options: WritePictureOptions): Promise<Uint8Array<ArrayBuffer>> {
@@ -40,6 +40,12 @@ async function pageOf(document: AnyDocument, ids: ReadonlySet<string>, options: 
         const found = placed.length ? around(paintDrawings(document, index, placed, geometry, ready)) : undefined;
         if (found) return found;
       }
+      return undefined;
+    }
+    case 'visio': {
+      const { pages } = await import('./visio/layout/index.ts');
+      let index = 0;
+      for (const page of pages(document, environment)) { const found = index++ === (options.on ?? index - 1) ? only(page.scene, isWanted) : undefined; if (found) return found; }
       return undefined;
     }
     case 'word': {

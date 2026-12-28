@@ -69,7 +69,9 @@ in the last column, and says what they are, so that an application can tell its 
 | | Format | Extensions | How common | Specification | Work | `sniff` |
 |---|---|---|---|---|---|---|
 | [ ] | OpenDocument drawing | odg otg fodg | now and then | OASIS | little: pages of a presentation | `odg` |
-| [ ] | Visio | vsdx vsd | often | [MS-VSDX]; none for vsd | much | `visio` |
+| [x] | Visio since 2013: drawings, templates, stencils | vsdx vsdm vstx vstm vssx vssm | often | [MS-VSDX] | done: visio.md | `vsdx` … |
+| [ ] | Visio 2003–2010 in XML | vdx vsx vtx | archives | published by Microsoft | some: the same cells with other elements | `visio` |
+| [ ] | Visio before 2013 | vsd vss vst | often | none | much | `visio` |
 | [ ] | Publisher | pub | now and then | none | much | `publisher` |
 | [ ] | OpenDocument formula | odf | rare | MathML | little: math.md has the reader | `odf-formula` |
 | [-] | Project, OneNote, Access, Outlook, AutoCAD | | often | mixed | no text, table or presentation: named only | `project` … |

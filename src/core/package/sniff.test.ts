@@ -18,6 +18,8 @@ test('OOXML packages, by the type of their main part', () => {
   expect(kind(zip({ '[Content_Types].xml': '<Types><Default Extension="bin" ContentType="application/vnd.ms-excel.sheet.binary.macroEnabled.main"/></Types>' }))).toBe('xlsb');
   expect(kind(zip({ '[Content_Types].xml': '<Types><Default Extension="bin" ContentType="application/vnd.ms-excel.sheet.binary.macroEnabled.main"/>'
     + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>' }))).toBe('xlsx');
+  expect(sniff(types('ms-visio.stencil.macroEnabled.main'))).toEqual({ format: 'vssm', app: 'visio' });
+  expect(kind(zip({ 'visio/document.xml': '<x/>' }))).toBe('vsdx');
   expect(kind(zip({ 'xl/workbook.xml': '<x/>' }))).toBe('xlsx');
   expect(kind(zip({ 'readme.txt': 'x' }))).toBe('archive');
   const damaged = zip({ '[Content_Types].xml': '<Types>'.repeat(20), 'ppt/presentation.xml': '<x/>' });
@@ -110,9 +112,8 @@ test('what is known and cannot be opened is called by its name', () => {
   const binary = (start: string) => Uint8Array.from({ length: 300 }, (_, i) => (i < start.length ? start.charCodeAt(i) : 0));
   expect(noun('%PDF-1.7\n')).toBe('a PDF');
   expect(noun('%!PS-Adobe-3.0\n%%Title: x\n')).toBe('a PostScript document');
-  expect(noun(cfb({ VisioDocument: bytes('x') }), 'plan.doc')).toBe('a Visio drawing');
+  expect(noun(cfb({ VisioDocument: bytes('x') }), 'plan.doc')).toBe('a Visio drawing from before 2013');
   expect(noun(cfb({ CONTENTS: bytes('CHNKWKS and more') }))).toBe('a Microsoft Works document');
-  expect(noun(zip({ '[Content_Types].xml': '<Types><Override ContentType="application/vnd.ms-visio.drawing.main+xml"/></Types>' }))).toBe('a Visio drawing');
   expect(noun(zip({ mimetype: 'application/vnd.oasis.opendocument.graphics' }))).toBe('an OpenDocument drawing');
   expect(noun(zip({ 'Index/Document.iwa': '', 'Index/Slide.iwa': '' }))).toBe('a Keynote presentation');
   expect(noun(zip({ 'index.xml': '<sl:document/>', 'QuickLook/Thumbnail.jpg': '' }), 'x.pages')).toBe('a document of Pages ’09');

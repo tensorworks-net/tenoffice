@@ -1,0 +1,102 @@
+import { describe, expect, test } from 'vitest';
+import { applyAll } from '../../core/document/op.ts';
+import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import type { Item, Scene } from '../../core/paint/scene.ts';
+import { richText } from '../../core/text/text.ts';
+import { createDrawing } from '../create.ts';
+import { addLayer, selectShapes, setLayer, setLook, setShapeLayers } from '../edit/index.ts';
+import type { VisioDocument } from '../model.ts';
+import { cellsOf, drawingOf, PLACED, rowsOf, shapeOf, viewIn } from '../testing.ts';
+import { caretAt, hitTest, measuring, offsetAt, paintPage, pages, sizeOf } from './index.ts';
+import { dashOf, lineWithEnds } from './lines.ts';
+
+const environment = { fonts: fixedFonts() }, P = ['pages', 0];
+const all = (scene: Scene): Item[] => scene.flatMap((item) => (item.type === 'group' ? [item, ...all(item.items)] : [item]));
+const itemsOf = (drawing: VisioDocument, index = 0): Item[] => all(paintPage(drawing, drawing.pages[index]!, environment));
+const said = (drawing: VisioDocument, index = 0): string => itemsOf(drawing, index).flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('|');
+const BOX = { x: 100, y: 50, width: 100, height: 40 };
+
+describe('painting', () => {
+  test('a shape stands where it was put, with its fill, its line and its text', () => {
+    const drawing = createDrawing({ pages: [{ width: 400, height: 300, shapes: [{ ...BOX, text: 'Pump', look: { fill: { type: 'solid', color: { rgb: '336699' } }, line: { width: 3 } } }] }] }), [page] = [...pages(drawing, environment)];
+    expect([page!.width, page!.height]).toEqual([400, 300]);
+    const paths = itemsOf(drawing).filter((item) => item.type === 'path');
+    expect(paths.map((path) => path.fill ?? path.stroke)).toMatchObject([{ type: 'solid', color: [51, 102, 153, 1] }, {}]);
+    expect(paths[1]!.stroke!.width).toBeCloseTo(3);
+    expect(said(drawing)).toBe('Pump');
+  });
+
+  test('a page has its scale, and one that lies behind is seen on it', () => {
+    const made = createDrawing({ pages: [{ shapes: [{ ...BOX, text: 'front' }] }, { shapes: [{ ...BOX, text: 'behind' }] }] }), [front, back] = made.pages;
+    const drawing: VisioDocument = { ...made, pages: [{ ...front!, behind: back!.id, sheet: { ...front!.sheet, cells: { ...front!.sheet.cells, DrawingScale: { value: 10, unit: 'IN' }, PageWidth: { value: 110 }, PageHeight: { value: 85 } } } }, { ...back!, background: true }] };
+    expect(sizeOf(drawing, drawing.pages[0]!)).toMatchObject({ width: 792, height: 612, scale: 7.2 });
+    expect(said(drawing).replaceAll('|', '')).toBe('behindfront');
+    expect([...pages(drawing, environment)]).toHaveLength(1);
+  });
+
+  test('fields about pages say what is so now, others what they were saved with', () => {
+    const field = (row: string) => ({ text: '2 in.', field: row, type: 'field' as const }), shape = shapeOf('1', PLACED, {
+      sections: { Field: { rows: { 0: { cells: { ...cellsOf({ Value: [0, 'PAGENAME()'], Format: 'esc(0)' }) } }, 1: { cells: cellsOf({ Value: [2, 'Width'], Format: '0.0 u' }) } } } },
+      text: { blocks: [{ type: 'paragraph', props: {}, content: [{ embed: field('0'), props: {} }, { text: ' is ', props: {} }, { embed: field('1'), props: {} }] }] } as unknown as ReturnType<typeof richText>,
+    });
+    expect(said(drawingOf([shape])).replaceAll('|', '')).toBe('Page-1 is 2 in.');
+  });
+
+  test('layers that are off are not seen', () => {
+    let drawing = createDrawing({ pages: [{ shapes: [{ ...BOX, text: 'a' }, { ...BOX, text: 'b' }] }] });
+    const { ops, id } = addLayer(drawing, undefined, P, { name: 'Pipes' });
+    drawing = applyAll(drawing, ops);
+    drawing = applyAll(drawing, setShapeLayers(drawing, selectShapes(['pages', 0, 'shapes', 1]), [id]).ops);
+    expect(said(drawing)).toBe('a|b');
+    expect(said(applyAll(drawing, setLayer(drawing, undefined, P, id, { visible: false }).ops))).toBe('a');
+    expect([...pages(applyAll(drawing, setLayer(drawing, undefined, P, id, { print: false }).ops), environment)].map(({ scene }) => all(scene).filter(({ type }) => type === 'text').length)).toEqual([1]);
+  });
+
+  test('what has not changed is not painted again', () => {
+    const drawing = createDrawing({ pages: [{ shapes: [{ ...BOX, text: 'a' }, { ...BOX, x: 300, text: 'b' }] }] }), before = paintPage(drawing, drawing.pages[0]!, environment);
+    const after = applyAll(drawing, setLook(drawing, selectShapes(['pages', 0, 'shapes', 0]), { rounding: 5 }).ops), scene = paintPage(after, after.pages[0]!, environment);
+    expect(paintPage(drawing, drawing.pages[0]!, environment)[0]).toBe(before[0]);
+    expect([scene[0] === before[0], scene[1] === before[1]]).toEqual([false, true]);
+  });
+});
+
+describe('lines', () => {
+  test('dashes are as long as the line is wide', () => {
+    expect(dashOf(1, 1, 'butt')).toBeUndefined();
+    const thin = dashOf(2, 1, 'butt')!, thick = dashOf(2, 3, 'butt')!;
+    expect(thick).toEqual(thin.map((long) => long * 3));
+  });
+
+  test('an arrow stands at the end, and the line stops within it', () => {
+    const items = lineWithEnds([['M', 0, 0], ['L', 100, 0]], { width: 2, paint: { type: 'solid', color: [0, 0, 0, 1] } } as never, { begin: 0, beginSize: 2, end: 4, endSize: 2 });
+    expect(items.length).toBe(2);
+    expect(lineWithEnds([['M', 0, 0], ['L', 100, 0]], { width: 2, paint: { type: 'solid', color: [0, 0, 0, 1] } } as never, { begin: 0, beginSize: 2, end: 0, endSize: 2 })).toHaveLength(1);
+  });
+});
+
+describe('what is where', () => {
+  const drawing = createDrawing({ pages: [{ width: 400, height: 300, shapes: [{ ...BOX, text: 'Pump' }, { ...BOX, x: 250, look: { fill: { type: 'none' } } }] }] });
+
+  test('shapes, their lines and their texts', () => {
+    expect(hitTest(drawing, P, 105, 55, environment)).toMatchObject({ path: ['pages', 0, 'shapes', 0], part: 'inside' });
+    expect(hitTest(drawing, P, 100, 70, environment)).toMatchObject({ part: 'outline' });
+    expect(hitTest(drawing, P, 150, 70, environment)).toMatchObject({ part: 'text' });
+    expect(hitTest(drawing, P, 10, 10, environment)).toBeUndefined();
+    expect(hitTest(drawing, P, 300, 70, environment)).toBeUndefined();   // nothing is painted inside
+    expect(hitTest(drawing, P, 251, 70, environment)).toMatchObject({ path: ['pages', 0, 'shapes', 1], part: 'outline' });
+  });
+
+  test('a caret goes to a place and is found there', () => {
+    const path = ['pages', 0, 'shapes', 0, 'text'], caret = caretAt(drawing, { path, offset: 2 }, environment)!;
+    expect(caret.from[0]).toBe(caret.to[0]);
+    expect(offsetAt(drawing, path, caret.from[0], (caret.from[1] + caret.to[1]) / 2, environment)?.offset).toBe(2);
+  });
+});
+
+test('texts are measured with their margins, in one line or in a block', () => {
+  const measure = measuring(environment), view = viewIn(drawingOf([shapeOf('1', PLACED, { text: richText('some words to measure'), sections: { Geometry1: rowsOf(['MoveTo', { X: 0, Y: 0 }]) } })]), '1'), wide = measure(view), narrow = measure(view, 0.8);
+  expect(wide.width).toBeGreaterThan(narrow.width);
+  expect(narrow.width).toBeLessThanOrEqual(0.8 + 1e-6);
+  expect(narrow.height).toBeGreaterThan(wide.height * 1.5);
+  expect(measure(view)).toBe(wide);
+});

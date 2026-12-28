@@ -1,0 +1,104 @@
+// Cells, rows, sections and sheets, as they are in every part of the file: of the document, its styles, pages, masters and
+// shapes.
+import { entryOf, setEntry } from '../../core/entries.ts';
+import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
+import type { Cell, Cells, Row, Section, Sheet } from '../model.ts';
+import { sectionKey, sectionName } from './names.ts';
+
+export const isTrue = (text: string | undefined): boolean => text === '1' || text === 'true';
+
+// A number if it is one, and is written like one again: '007' and '1.50' stay as they are.
+function readValue(text: string, unit: string | undefined): number | string {
+  if (unit === 'STR' || text === '' || text.length > 24) return text;
+  const code = text.charCodeAt(0);
+  if (code !== 45 && (code < 48 || code > 57)) return text;
+  const number = Number(text);
+  return String(number) === text ? number : text;
+}
+
+function readCell({ attributes }: XmlElement): Cell {
+  const { V: value, U: unit, F: formula, E: error } = attributes;
+  const cell: { value?: number | string; unit?: string; formula?: string; error?: string } = {};
+  if (value !== undefined) cell.value = readValue(value, unit);
+  if (unit !== undefined) cell.unit = unit;
+  if (formula !== undefined) cell.formula = formula;
+  if (error !== undefined) cell.error = error;
+  return cell;
+}
+
+function readRow(element: XmlElement, into: Record<string, Row>, next: number): void {
+  const { N: name, IX: index, T: type, Del: deleted, LocalName: localName } = element.attributes;
+  const cells: Record<string, Cell> = {};
+  for (const node of elements(element, 'vis:Cell')) addCell(node, cells);
+  setEntry(into, index ?? name ?? String(next), {
+    cells,
+    ...(index !== undefined && name !== undefined && { name }),
+    ...(localName !== undefined && { localName }),
+    ...(type !== undefined && { type }),
+    ...(isTrue(deleted) && { deleted: true }),
+  });
+}
+
+function addCell(element: XmlElement, cells: Record<string, Cell>): void {
+  const name = element.attributes['N'];
+  if (name !== undefined) setEntry(cells, name, readCell(element));
+}
+
+function readSection(element: XmlElement): Section {
+  const rows: Record<string, Row> = {}, cells: Record<string, Cell> = {};
+  let hasCells = false, next = 0;
+  for (const node of elements(element)) {
+    if (node.name === 'vis:Row') readRow(node, rows, next++);
+    else if (node.name === 'vis:Cell') { hasCells = true; addCell(node, cells); }
+  }
+  return { rows, ...(hasCells && { cells }), ...(isTrue(element.attributes['Del']) && { deleted: true }) };
+}
+
+const STYLES = ['LineStyle', 'FillStyle', 'TextStyle'];
+
+// `known` are the attributes and elements that the caller reads; `keep` makes text of those that nobody does.
+export function readSheet(element: XmlElement, keep: (element: XmlElement) => string, known: ReadonlySet<string> = NOTHING): Sheet {
+  const cells: Record<string, Cell> = {}, sections: Record<string, Section> = {}, attributes: Record<string, string> = {};
+  let extra = '', geometries = 0, more = false;
+  for (const node of elements(element)) {
+    if (node.name === 'vis:Cell') addCell(node, cells);
+    else if (node.name === 'vis:Section') {
+      const { N: name = '', IX: index } = node.attributes;
+      setEntry(sections, sectionKey(name, Number(index ?? geometries)), readSection(node));
+      if (name === 'Geometry') geometries++;
+    } else if (!known.has(node.name)) extra += keep(node);
+  }
+  for (const name of Object.keys(element.attributes)) {
+    if (known.has(name) || STYLES.includes(name) || name === 'xml:space') continue;
+    more = true;
+    setEntry(attributes, name, entryOf(element.attributes, name)!);
+  }
+  const { LineStyle: lineStyle, FillStyle: fillStyle, TextStyle: textStyle } = element.attributes;
+  return {
+    cells, sections,
+    ...(lineStyle !== undefined && { lineStyle }), ...(fillStyle !== undefined && { fillStyle }), ...(textStyle !== undefined && { textStyle }),
+    ...(more && { attributes }), ...(extra && { extra }),
+  };
+}
+const NOTHING: ReadonlySet<string> = new Set();
+
+// ---- writing ----
+
+const writeCells = (cells: Cells): XmlElement[] => Object.entries(cells).map(([name, { value, unit, formula, error }]) =>
+  xml('vis:Cell', { N: name, V: value, U: unit, E: error, F: formula }));
+
+// A row that is known by a name has that for its key; numbers are those of rows without one, or with one besides.
+const isNumber = (key: string): boolean => /^\d+$/.test(key);
+
+const writeRow = (key: string, { cells, name, localName, type, deleted }: Row): XmlElement =>
+  xml('vis:Row', { N: isNumber(key) ? name : key, LocalName: localName, T: type, IX: isNumber(key) ? key : undefined, Del: deleted }, writeCells(cells));
+
+const writeSection = (key: string, { rows, cells, deleted }: Section): XmlElement => {
+  const { name, index } = sectionName(key);
+  return xml('vis:Section', { N: name, IX: index, Del: deleted }, cells && writeCells(cells), Object.entries(rows).map(([row, value]) => writeRow(row, value)));
+};
+
+export const sheetAttributes = ({ lineStyle, fillStyle, textStyle, attributes }: Sheet): Record<string, string | undefined> =>
+  ({ ...attributes, LineStyle: lineStyle, FillStyle: fillStyle, TextStyle: textStyle });
+
+export const sheetContent = ({ cells, sections }: Sheet): XmlElement[] => [...writeCells(cells), ...Object.entries(sections).map(([key, section]) => writeSection(key, section))];

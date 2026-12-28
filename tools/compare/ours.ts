@@ -35,7 +35,7 @@ interface LayOutOptions extends Pick<PageEnvironment, 'fileName' | 'now'> {
   readonly random?: number;                // what random numbers are then
   readonly tagged?: boolean;               // the pages say what is on them, for a PDF
 }
-const READERS = { word: accessPage, slides: accessSlide, sheets: undefined };
+const READERS = { word: accessPage, slides: accessSlide, sheets: undefined, visio: undefined };
 
 // Not more than so many pages. Some show the file's name, and LibreOffice was given all files by the same one.
 export async function layOut(opened: OpenedDocument, most: number, options: LayOutOptions = {}): Promise<Page[]> {

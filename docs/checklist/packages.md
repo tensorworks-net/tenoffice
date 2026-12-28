@@ -85,12 +85,13 @@ MS-OFFCRYPTO, MS-XLS 2.2.10, MS-DOC 2.2.6, MS-PPT 2.3.7, OpenDocument 1.4 part 2
 By content; the name only decides where that leaves it open.
 
 - [x] docx docm dotx dotm, xlsx xlsm xltx xltm xlsb, pptx pptm potx potm ppsx ppsm, by the type of the main part, or by its name
+- [x] vsdx vsdm vstx vstm vssx vssm, by the type of the main part
 - [x] odt ott ods ots odp otp odg, fodt fods fodp
 - [x] doc dot xls xlt ppt, and Word and Excel files from before compound files
 - [~] pps and pot are the same as ppt inside: told by the name
 - [x] Files of Office 2003 in XML, packages in one XML file
 - [x] rtf, html, mht, slk, dif, dbf, epub, and Pages and Numbers since 2013
-- [x] What cannot be read has a name for people (`noun`: "a PDF", "a Visio drawing"): `others.ts`, and the last column in formats.md
+- [x] What cannot be read has a name for people (`noun`: "a PDF", "a Visio drawing from before 2013"): `others.ts`, and the last column in formats.md
 - [~] csv, tsv, md, txt: by the name if it has one of theirs, else guessed from the first lines, which is right for most tables but not for all
 - [ ] Text in UTF-32: taken for binary data
 - [x] Whether it has a password. Of an encrypted OOXML file only the name tells which it is, else the format is `ooxml`

@@ -1,0 +1,135 @@
+// How shapes look: what they are filled with, their lines, what stands at the ends of these, and shadows, said the way it is
+// said everywhere in this library, and put into the cells that Visio has for it.
+import { resolveColor, toHex, type Color } from '../../core/color.ts';
+import { Draft } from '../../core/drawing/edit/draft.ts';
+import type { Fill, GradientFill, Line } from '../../core/drawing/model.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
+import type { Path } from '../../core/document/op.ts';
+import { placeOf } from '../formula/parse.ts';
+import { DIRECTIONS, HATCHES } from '../layout/fills.ts';
+import type { Cell, Row, VisioDocument } from '../model.ts';
+import type { SheetView } from '../resolve/sheets.ts';
+import { isLocked, pickedIn, plain, putCell, setByHand, viewAt, type Command, type Picked } from './context.ts';
+
+export interface LineEnds {                // the number of each in Visio's list, 0 for none and 4 for a plain arrow, and how large, 0 to 6
+  readonly begin?: number;
+  readonly beginSize?: number;
+  readonly end?: number;
+  readonly endSize?: number;
+}
+export interface Shadow { readonly dx: number; readonly dy: number; readonly blur?: number; readonly color: Color; readonly inside?: boolean } // points, down and to the right
+export interface ShapeLook {
+  readonly fill?: Fill;                    // but pictures
+  readonly line?: Pick<Line, 'fill' | 'width' | 'dash' | 'cap' | 'compound'>;
+  readonly ends?: LineEnds;
+  readonly rounding?: number;              // radius of corners
+  readonly shadow?: Shadow | null;
+  readonly glow?: { readonly radius: number; readonly color: Color } | null;
+  readonly softEdge?: number;
+}
+
+type Cells = Record<string, Cell>;
+const INCH = 72, inches = (points: number): Cell => plain(points / INCH, 'PT'), number = (value: number): Cell => plain(value);
+
+function color(cells: Cells, name: string, value: Color, through: string): void {
+  const [red, green, blue, alpha] = resolveColor(value);
+  setEntry(cells, name, { value: `#${toHex([red, green, blue, 1]).toLowerCase()}` });
+  setEntry(cells, through, number(1 - alpha));
+}
+
+function gradientRows({ stops }: GradientFill): Readonly<Record<string, Row>> {
+  return Object.fromEntries([...stops].sort((a, b) => a.at - b.at).map(({ at, color: one }, i) => { const cells: Cells = {}; color(cells, 'GradientStopColor', one, 'GradientStopColorTrans'); return [String(i), { cells: { ...cells, GradientStopPosition: number(at) } }]; }));
+}
+
+function gradientCells(cells: Cells, kind: 'Fill' | 'Line', { angle = 0, path, focus, rotateWithShape = true }: GradientFill): void {
+  const nearest = path ? DIRECTIONS.map(([way, x, y], i) => ({ i, far: (way === (path === 'circle' ? 'circle' : 'rect') ? 0 : 9) + Math.hypot(x - (focus?.left ?? 0.5), y - (focus?.top ?? 0.5)) })).reduce((best, one) => (one.far < best.far - 1e-6 ? one : best)).i + 1 : 0;
+  cells[`${kind}GradientEnabled`] = number(1);
+  cells[`${kind}GradientDir`] = number(nearest);
+  cells[`${kind}GradientAngle`] = plain(((360 - angle) % 360) * Math.PI / 180, 'DEG');
+  cells['RotateGradientWithShape'] = number(rotateWithShape ? 1 : 0);
+}
+
+function fillCells(fill: Fill): Cells {
+  const cells: Cells = { FillGradientEnabled: number(0) };
+  if (fill.type === 'none') cells['FillPattern'] = number(0);
+  if (fill.type === 'solid') { cells['FillPattern'] = number(1); color(cells, 'FillForegnd', fill.color, 'FillForegndTrans'); }
+  if (fill.type === 'pattern') {
+    const at = HATCHES.indexOf(fill.preset);
+    cells['FillPattern'] = number(at < 0 ? 2 : at + 2);
+    color(cells, 'FillForegnd', fill.foreground, 'FillForegndTrans');
+    color(cells, 'FillBkgnd', fill.background, 'FillBkgndTrans');
+  }
+  if (fill.type === 'gradient' && fill.stops.length) {
+    cells['FillPattern'] = number(1);
+    gradientCells(cells, 'Fill', fill);
+    color(cells, 'FillForegnd', fill.stops.at(-1)!.color, 'FillForegndTrans'); // for programs that know no gradients
+  }
+  return cells;
+}
+
+const DASHES: Readonly<Record<string, number>> = { solid: 1, dash: 2, dot: 3, dashDot: 4, dashDotDot: 5, sysDash: 9, sysDot: 10, sysDashDot: 11, sysDashDotDot: 12, lgDash: 16, lgDashDot: 18, lgDashDotDot: 19 };
+const CAPS = { round: 0, flat: 1, square: 2 } as const, COMPOUNDS = { single: 0, double: 1, thickThin: 2, thinThick: 3, triple: 4 } as const;
+
+function lineCells({ fill, width, dash, cap, compound }: NonNullable<ShapeLook['line']>): Cells {
+  const cells: Cells = {};
+  if (fill?.type === 'none') cells['LinePattern'] = number(0);
+  if (fill?.type === 'solid') { color(cells, 'LineColor', fill.color, 'LineColorTrans'); cells['LineGradientEnabled'] = number(0); cells['LinePattern'] = number(1); }
+  if (fill?.type === 'gradient') { cells['LinePattern'] = number(1); gradientCells(cells, 'Line', fill); }
+  if (width !== undefined) cells['LineWeight'] = inches(width);
+  if (typeof dash === 'string') cells['LinePattern'] = number(entryOf(DASHES, dash) ?? 2);
+  if (cap) cells['LineCap'] = number(CAPS[cap]);
+  if (compound) cells['CompoundType'] = number(COMPOUNDS[compound]);
+  return cells;
+}
+
+export function lookCells({ fill, line, ends, rounding, shadow, glow, softEdge }: ShapeLook): Cells {
+  const cells: Cells = { ...(fill && fillCells(fill)), ...(line && lineCells(line)) };
+  for (const [key, name] of [['begin', 'BeginArrow'], ['beginSize', 'BeginArrowSize'], ['end', 'EndArrow'], ['endSize', 'EndArrowSize']] as const) if (ends?.[key] !== undefined) cells[name] = number(ends[key]);
+  if (rounding !== undefined) cells['Rounding'] = inches(rounding);
+  if (shadow === null) cells['ShdwPattern'] = number(0);
+  if (shadow) {
+    cells['ShdwPattern'] = number(1);
+    color(cells, 'ShdwForegnd', shadow.color, 'ShdwForegndTrans');
+    Object.assign(cells, { ShapeShdwType: number(shadow.inside ? 3 : 1), ShapeShdwOffsetX: inches(shadow.dx), ShapeShdwOffsetY: inches(-shadow.dy), ShapeShdwBlur: inches(shadow.blur ?? 0), ShapeShdwScaleFactor: number(1), ShapeShdwObliqueAngle: number(0), ShapeShdwShow: number(0) });
+  }
+  if (glow === null) cells['GlowSize'] = number(0);
+  if (glow) { cells['GlowSize'] = inches(glow.radius); color(cells, 'GlowColor', glow.color, 'GlowColorTrans'); }
+  if (softEdge !== undefined) cells['SoftEdgesSize'] = inches(softEdge);
+  return cells;
+}
+
+export function putLook(draft: Draft<VisioDocument>, path: Path, view: SheetView, look: ShapeLook): void {
+  for (const [name, cell] of Object.entries(lookCells(look))) setByHand(draft, path, view, name, cell);
+  for (const [kind, fill] of [['Fill', look.fill], ['Line', look.line?.fill]] as const) {
+    if (fill?.type !== 'gradient') continue;
+    const section = `${kind}Gradient`, rows: Record<string, Row> = { ...gradientRows(fill) };
+    for (const key of view.rows(section)) if (!entryOf(rows, key)) setEntry(rows, key, { cells: {}, deleted: true });
+    draft.set([...path, 'sections', section], { rows });
+  }
+}
+
+// What is in groups is painted with them.
+export function* leavesOf(drawing: VisioDocument, picked: readonly Picked[]): Generator<Picked> {
+  for (const one of picked) {
+    yield one;
+    for (const [i, shape] of (one.shape.shapes ?? []).entries()) { const path = [...one.path, 'shapes', i], view = viewAt(drawing, path); if (view?.shape) yield* leavesOf(drawing, [{ path, shape, view }]); }
+  }
+}
+
+export const setLook: Command<[look: ShapeLook]> = (drawing, selection, look) => {
+  const draft = new Draft(drawing);
+  for (const { path, view } of leavesOf(drawing, pickedIn(drawing, selection))) if (!isLocked(view, 'Format')) putLook(draft, path, view, look);
+  return { ops: draft.ops, selection };
+};
+
+// Back to what the master and the styles say.
+const LOOKS = /^(?:Line|Fill|Shdw|ShapeShdw|Glow|Reflection|SoftEdges|BeginArrow|EndArrow|Rounding|Compound|RotateGradient|QuickStyle|Bevel|Sketch)/;
+export const clearLook: Command = (drawing, selection) => {
+  const draft = new Draft(drawing);
+  for (const { path, shape, view } of leavesOf(drawing, pickedIn(drawing, selection))) {
+    if (isLocked(view, 'Format')) continue;
+    for (const name of Object.keys(shape.cells)) if (LOOKS.test(name)) putCell(draft, path, placeOf(name), undefined);
+    for (const section of ['FillGradient', 'LineGradient']) if (entryOf(shape.sections, section)) draft.set([...path, 'sections', section], undefined);
+  }
+  return { ops: draft.ops, selection };
+};

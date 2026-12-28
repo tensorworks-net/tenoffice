@@ -10,7 +10,7 @@ const LAYERS = [
   ['core/package'],
   ['core/text', 'core/fonts', 'core/paint', 'core/document', 'core/drawing', 'core/chart', 'core/math', 'core/image', 'core/html', 'core/markdown', 'core/access'],
   ['core/odf', 'core/ole', 'core/iwa', 'core/edit'],
-  ['word', 'sheets', 'slides'],
+  ['word', 'sheets', 'slides', 'visio'],
   ['worker', 'collab'],
   ['ui'],
 ];

@@ -1,5 +1,6 @@
 // Opens a document of any kind to work in, for an application that takes whatever it is given. Only the interface for what the document
 // turns out to be is loaded. One that is for a single kind takes `ui/word`, `ui/sheets` or `ui/slides` itself.
+import { DocumentError } from '../core/error.ts';
 import type { AnyDocument } from '../index.ts';
 import type { Presentation } from '../slides/model.ts';
 import type { Workbook } from '../sheets/model.ts';
@@ -28,5 +29,6 @@ export async function openOffice(host: HTMLElement, document: AnyDocument, { wor
     case 'word': return (await import('./word/index.ts')).openWord(host, document, { ...all, ...word });
     case 'sheets': return (await import('./sheets/index.ts')).openSheets(host, document, { ...all, ...sheets });
     case 'slides': return (await import('./slides/index.ts')).openSlides(host, document, { ...all, ...slides });
+    case 'visio': throw new DocumentError('unsupported', 'There is no interface for Visio drawings yet');
   }
 }

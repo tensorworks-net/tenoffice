@@ -27,7 +27,7 @@ export interface OfficeReference {
 
 // One save in the source format (XLT is handled by the XLS writer). Non-OOXML
 // sources also go through the application's usual Office XML format.
-export const officeFormat = { word: 'docx', sheets: 'xlsx', slides: 'pptx' } as const;
+export const officeFormat = { word: 'docx', sheets: 'xlsx', slides: 'pptx', visio: 'vsdx' } as const;
 export function targets({ app, format }: Pick<Fixture, 'app' | 'format'>): string[] {
   const same = format === 'xlt' ? 'xls' : format;
   return /^(?:doc[xm]|dot[xm]|xls[xm]|xlt[xm]|p(?:pt|ot|ps)[xm])$/.test(format) ? [same] : [same, officeFormat[app]];

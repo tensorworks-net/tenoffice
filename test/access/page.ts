@@ -96,6 +96,7 @@ async function open(url: string, most: number, password?: string): Promise<objec
   });
   if (!opened) return { skipped: 'nobody knows its password' };
   const main = document.body.appendChild(document.createElement('main')), times: object[] = [];
+  if (opened.kind === 'visio') return { skipped: 'nothing is said about drawings yet' };
   const pages = opened.kind === 'word' ? await word(opened, most) : opened.kind === 'slides' ? await slides(opened, most) : await sheets(opened, most);
   for (const { node, scene, width, height, treeTime, write } of pages) {
     const frame = main.appendChild(document.createElement('div')), canvas = frame.appendChild(document.createElement('canvas')), layer = new AccessLayer({ fonts });

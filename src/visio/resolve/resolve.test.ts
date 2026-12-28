@@ -1,0 +1,107 @@
+import { describe, expect, test } from 'vitest';
+import { paragraph, richText, run } from '../../core/text/text.ts';
+import { placeOf } from '../formula/parse.ts';
+import type { Master, StyleSheet } from '../model.ts';
+import { STYLES } from '../blank.ts';
+import { cellsOf, drawingOf, PLACED, rowsOf, shapeOf, viewIn } from '../testing.ts';
+import { outlinesOf } from './geometry.ts';
+import { pageSheets } from './sheets.ts';
+import { characterProps, paragraphProps, textBody } from './text.ts';
+import { fromPage, toPage } from './transform.ts';
+
+const ROUND = (value: unknown): unknown => JSON.parse(JSON.stringify(value, (_, one: unknown) => (typeof one === 'number' ? Math.round(one * 1000) / 1000 + 0 : one)));
+
+describe('what a shape has from others', () => {
+  const red: StyleSheet = { id: '20', name: 'Red', lineStyle: '3', fillStyle: '3', textStyle: '3', cells: cellsOf({ FillForegnd: '#FF0000', LineWeight: 0.05 }), sections: {} };
+  const master: Master = { id: '4', name: 'Valve', sheet: { cells: {}, sections: {} }, shapes: [shapeOf('5', { ...PLACED, Height: [1, 'Width*0.5'], LineWeight: 0.03, Rounding: 0.1 }, {
+    type: 'group', fillStyle: '20', sections: { Geometry1: rowsOf(['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: [2, 'Width'], Y: 0 }]) }, text: richText('Valve'), shapes: [shapeOf('6', { ...PLACED, Width: [2, 'Sheet.5!Width'] })],
+  })] };
+  const copy = shapeOf('1', { PinX: 5, PinY: 5, Width: 4 }, { type: 'group', master: '4', shapes: [{ id: '2', type: 'shape', masterShape: '6', cells: {}, sections: {} }] });
+  const { lineStyle: _, fillStyle: __, textStyle: ___, ...bare } = copy, drawing = drawingOf([bare], { masters: [master], styles: [...STYLES, red] }), view = viewIn(drawing, '1');
+
+  test('its own, then its master, then styles, each for its kind of cell', () => {
+    expect([view.number('Width'), view.number('Rounding'), view.number('LineWeight'), view.string('FillForegnd')]).toEqual([4, 0.1, 0.03, '#FF0000']);
+    expect(view.number('EndArrowSize')).toBe(2);     // of the first style
+    expect(view.find(placeOf('Width'))?.own).toBe(true);
+    expect(view.find(placeOf('Rounding'))?.own).toBe(false);
+  });
+
+  test('formulas of the master work with the sizes of the copy, also in what is inside', () => {
+    expect(view.number('Height')).toBe(2);
+    expect(view.shapes.map((inner) => [inner.id, inner.number('Width')])).toEqual([['2', 4]]);
+    expect(viewIn(drawing, '2').number('Width')).toBe(4);
+  });
+
+  test('its text and its rows, unless it says otherwise', () => {
+    expect(view.text).toEqual(richText('Valve'));
+    expect(view.rows('Geometry1')).toEqual(['1', '2']);
+    const other = drawingOf([{ ...bare, text: richText('Mine'), sections: { Geometry1: { rows: { 2: { cells: {}, deleted: true } } } } }], { masters: [master], styles: [...STYLES, red] });
+    expect(viewIn(other, '1').rows('Geometry1')).toEqual(['1']);
+    expect(viewIn(other, '1').text).toEqual(richText('Mine'));
+  });
+
+  test('styles and masters that go round in circles come to an end', () => {
+    const ring = drawingOf([{ ...bare, master: '4' }], { styles: [{ ...red, id: '20', fillStyle: '20', lineStyle: '21' }, { ...red, id: '21', lineStyle: '20' }], masters: [{ ...master, shapes: [{ ...bare, id: '5' }] }] });
+    expect(viewIn(ring, '1').number('EndArrowSize')).toBe(0);
+  });
+});
+
+test('stored values count, and formulas where they are asked for anew', () => {
+  const drawing = drawingOf([shapeOf('1', { ...PLACED, Height: [9, 'Width*2'] })]);
+  expect([viewIn(drawing, '1').number('Height'), viewIn(drawing, '1', true).number('Height')]).toEqual([9, 4]);
+});
+
+test('after a change only the sheets that go by it are new', () => {
+  const before = drawingOf([shapeOf('1'), shapeOf('2', { ...PLACED, Width: [2, 'Sheet.1!Width'] }), shapeOf('3')]), old = pageSheets(before, before.pages[0]!, true), values = [...old.all()].map((view) => view.number('Width'));
+  const page = { ...before.pages[0]!, shapes: [shapeOf('1', { ...PLACED, Width: 7 }), ...before.pages[0]!.shapes.slice(1)] }, after = pageSheets({ ...before, pages: [page] }, page, true);
+  expect([values, [...after.all()].map((view) => view.number('Width'))]).toEqual([[2, 2, 2], [7, 7, 2]]);
+  expect(after.get('3')!.identity).toBe(old.get('3')!.identity);
+});
+
+test('places in turned and mirrored groups, there and back', () => {
+  const inner = shapeOf('2', { ...PLACED, Angle: Math.PI / 6 }), drawing = drawingOf([shapeOf('1', { ...PLACED, Angle: Math.PI / 2, FlipX: 1 }, { type: 'group', shapes: [inner] })]), view = viewIn(drawing, '2');
+  expect(ROUND(toPage(viewIn(drawing, '1'), { x: 0, y: 0 }))).toEqual({ x: 2.5, y: 3 });
+  const there = toPage(view, { x: 0.3, y: 0.7 });
+  expect(ROUND(fromPage(view, there))).toEqual({ x: 0.3, y: 0.7 });
+});
+
+describe('outlines', () => {
+  type Command = (string | number)[];
+  type Rows = Parameters<typeof rowsOf>;
+  const paths = (...rows: Rows): Command[][] => ROUND(outlinesOf(viewIn(drawingOf([shapeOf('1', PLACED, { sections: { Geometry1: rowsOf(...rows) } })]), '1'), 72).map(({ path }) => path)) as Command[][];
+
+  test('lines, from the top left', () => {
+    expect(paths(['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: 2, Y: 0 }], ['LineTo', { X: 2, Y: 1 }], ['LineTo', { X: 0, Y: 0 }])).toEqual([[['M', 0, 72], ['L', 144, 72], ['L', 144, 0], ['L', 0, 72], ['Z']]]);
+    expect(paths(['RelMoveTo', { X: 0, Y: 1 }], ['RelLineTo', { X: 0.5, Y: 0 }])).toEqual([[['M', 0, 0], ['L', 72, 72]]]);
+    expect(paths(['MoveTo', { X: 0, Y: 0 }], ['PolylineTo', { X: 2, Y: 1, A: 'POLYLINE(0,0,0.5,1)' }])).toEqual([[['M', 0, 72], ['L', 72, 0], ['L', 144, 0]]]);
+  });
+
+  test('arcs go through what they say', () => {
+    const [arc] = paths(['MoveTo', { X: 0, Y: 0 }], ['ArcTo', { X: 2, Y: 0, A: -1 }]) as [Command[]];
+    expect(arc.at(-1)!.slice(-2)).toEqual([144, 72]);
+    expect(arc.some(([, , , , , x, y]) => x === 72 && y === 0)).toBe(true);
+    const [circle] = paths(['Ellipse', { X: 1, Y: 0.5, A: 2, B: 0.5, C: 1, D: 1 }]) as [Command[]];
+    expect([circle[0], circle.at(-1)]).toEqual([['M', 144, 36], ['Z']]);
+  });
+
+  test('splines begin and end where they say', () => {
+    const [way] = paths(['MoveTo', { X: 0, Y: 0 }], ['NURBSTo', { X: 2, Y: 1, A: 0, B: 1, C: 0, D: 1, E: 'NURBS(1,3,1,1,0,1,0,1,2,0,0,1)' }]) as [Command[]];
+    expect([way[0], way.at(-1)!.slice(-2)]).toEqual([['M', 0, 72], [144, 0]]);
+    expect(way.slice(1).every(([kind]) => kind === 'C')).toBe(true);
+  });
+
+  test('what is not to be shown is not there', () => {
+    const drawing = drawingOf([shapeOf('1', PLACED, { sections: { Geometry1: { ...rowsOf(['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: 1, Y: 1 }]), cells: cellsOf({ NoShow: 1 }) } } })]);
+    expect(outlinesOf(viewIn(drawing, '1'), 72)).toEqual([]);
+  });
+});
+
+test('how letters, paragraphs and the block of a text look', () => {
+  const shape = shapeOf('1', { ...PLACED, VerticalAlign: 2, LeftMargin: 0.5 }, { sections: {
+    Character: { rows: { 0: { cells: cellsOf({ Size: 0.25, Style: 3, Color: '#00FF00' }) }, 1: { cells: cellsOf({ Style: 4, Pos: 1 }) } } }, Paragraph: { rows: { 0: { cells: cellsOf({ HorzAlign: 2, SpLine: -1.5, IndLeft: 0.25 }) } } },
+  }, text: richText([paragraph([run('x', { style: '1' })])]) }), view = viewIn(drawingOf([shape]), '1');
+  expect(characterProps(view)).toMatchObject({ size: 18, bold: true, italic: true, color: { rgb: '00FF00' } });
+  expect(characterProps(view, '1')).toMatchObject({ underline: 'single', script: 'super' });
+  expect(paragraphProps(view)).toMatchObject({ align: 'end', lineSpacing: { multiple: 1.25 } });
+  expect(textBody(view)).toMatchObject({ anchor: 'bottom', insetLeft: 36 });
+});
