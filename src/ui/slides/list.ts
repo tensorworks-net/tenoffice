@@ -45,6 +45,7 @@ export class SlideList {
   #isNarrow = false;
   #frame = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #isHeld = true;
 
   constructor(document: Presentation, environment: SlideEnvironment) {
     this.#document = document;
@@ -58,6 +59,12 @@ export class SlideList {
 
   set environment(environment: SlideEnvironment) {
     this.#environment = environment;
+    this.#later();
+  }
+  // Painted after the slide that is worked on has been, and that not before its fonts are there.
+  set isHeld(isHeld: boolean) {
+    if (this.#isHeld === isHeld) return;
+    this.#isHeld = isHeld;
     this.#later();
   }
   set isNarrow(is: boolean) {
@@ -195,7 +202,7 @@ export class SlideList {
 
   // ---- painting ----
 
-  #later(): void { this.#frame ||= requestAnimationFrame(() => { this.#frame = 0; this.#paint(); }); }
+  #later(): void { if (!this.#isHeld) this.#frame ||= requestAnimationFrame(() => { this.#frame = 0; this.#paint(); }); }
 
   #paint(): void {
     const { layouts, masters, themes, tableStyles, defaultText, width, height } = this.#document, of = [layouts, masters, themes, tableStyles, defaultText, width, height];

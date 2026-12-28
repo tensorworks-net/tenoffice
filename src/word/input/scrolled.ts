@@ -49,6 +49,7 @@ export class ScrolledPages {
   #height = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #told = 0;
+  #isHeld = false;
   #shown: ShownPages | undefined;
 
   constructor(document: WordDocument, { scale, gap, changed = () => {}, ...options }: ScrolledOptions) {
@@ -134,6 +135,12 @@ export class ScrolledPages {
     this.#makeSeen();
     this.#work();
     this.#tell();
+  }
+
+  // Whether pages out of sight can wait: what is there is going to be laid out again in a moment.
+  set isHeld(isHeld: boolean) {
+    this.#isHeld = isHeld;
+    if (!isHeld) this.#work();
   }
 
   stop(): void {
@@ -260,7 +267,7 @@ export class ScrolledPages {
 
   // ---- in the pauses ----
 
-  #work(): void { this.#timer ??= setTimeout(() => { this.#goOn(); }); }
+  #work(): void { if (!this.#isHeld) this.#timer ??= setTimeout(() => { this.#goOn(); }); }
 
   #goOn(): void {
     const isMore = this.#real.advance(SLICE), [first] = this.#far ? this.#seen() : [];

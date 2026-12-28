@@ -60,7 +60,10 @@ export class SheetsView {
   environment: SheetEnvironment;
   zoom: number;
   readonly web: WebFonts;
-  readonly #arrival = new Arrival();
+  readonly #arrival = new Arrival(() => {
+    this.#show();
+    return this.#picture;
+  });
   #picture: Promise<void> | undefined;     // being painted
   readonly #tiles = new SheetTiles();
   readonly #places = new Map<string, Scrolled>(); // how far each sheet has been scrolled
@@ -269,9 +272,10 @@ export class SheetsView {
     }
     const look = over?.look() ?? {}, theme = scroller.closest('.to-office')?.getAttribute('data-theme') === 'dark' ? LOOKS.dark : LOOKS.light;
     const options = { tiles: this.#tiles, color: MARK, headings: theme, ...look };
-    this.#picture = showPage(this.canvas, paintWindow(document, index, window, environment, options), { fonts: environment.fonts, media: document.media });
+    const page = paintWindow(document, index, window, environment, options), isTime = this.#arrival.isTimeFor(this.web); // which it knows from that
+    if (isTime) this.#picture = showPage(this.canvas, page, { fonts: environment.fonts, media: document.media });
     over?.painted(window);
-    this.#ahead(() => paintAhead(document, index, window, environment, options, () => performance.now() < this.#until));
+    if (isTime) this.#ahead(() => paintAhead(document, index, window, environment, options, () => performance.now() < this.#until));
     this.#load();
     clearTimeout(this.#speaking);
     this.#speaking = setTimeout(() => { void this.#speak(); }, QUIET);
@@ -331,6 +335,7 @@ export class SheetsView {
     cancelAnimationFrame(this.#frame);
     if ('cancelIdleCallback' in globalThis) cancelIdleCallback(this.#idle);
     clearTimeout(this.#speaking);
+    this.#arrival.stop();
     this.#access?.close();
   }
 }

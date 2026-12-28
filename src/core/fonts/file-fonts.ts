@@ -86,6 +86,7 @@ type Shown = Pick<Part, 'source' | 'face'>;
 
 // Latin letters that a font may join with the next one, and all that the next one may be.
 const JOINING = 'fFtTcsgjQ', LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const JOINED = new WeakMap<FaceFile, RegExp | false>(); // what a font joins, however many others there are beside it
 export const MAY_JOIN = /[fFtTcsgjQ][a-zA-Z]/;
 const WITH_ACCENT = /[\u00c0-\u024f\u1e00-\u1fff]/, WITH_ACCENTS = new RegExp(WITH_ACCENT, 'g');
 
@@ -105,7 +106,6 @@ class FontFiles implements FileFonts {
   private readonly ofDocuments = new WeakMap<DocumentFonts, FontFiles>();
   private readonly chosen = new Map<string, Chosen | undefined>();
   private readonly files = new WeakMap<FaceSource, FaceFile>();
-  private readonly joined = new Map<FaceFile, RegExp | false>();
 
   // `shared`: the fonts for every document, where these are for one. `byFamily` are then those that it brings, as far as
   // they have been asked for.
@@ -216,11 +216,13 @@ class FontFiles implements FileFonts {
 
   // Finds the letters that a font joins with the next one. Asked of pairs: what joins three joins two of them as well.
   private joinedBy(face: FaceFile): RegExp | undefined {
-    let joined = this.joined.get(face);
+    let joined = JOINED.get(face);
     if (joined === undefined) {
-      const found = Array.from(JOINING, (first) => [first, Array.from(LETTERS).filter((next) => face.shape(first + next).length < 2).join('')])
-        .filter(([, nexts]) => nexts).map(([first, nexts]) => `${first}(?=[${nexts}])`);
-      this.joined.set(face, (joined = found.length ? new RegExp(found.join('|'), 'g') : false));
+      const found = Array.from(JOINING, (first) => {
+        const starts = new Set(face.shape(Array.from(LETTERS, (next) => `${first}${next} `).join('')).map(({ cluster }) => cluster));
+        return [first, Array.from(LETTERS).filter((_, i) => !starts.has(3 * i + 1)).join('')];
+      }).filter(([, nexts]) => nexts).map(([first, nexts]) => `${first}(?=[${nexts}])`);
+      JOINED.set(face, (joined = found.length ? new RegExp(found.join('|'), 'g') : false));
     }
     return joined || undefined;
   }

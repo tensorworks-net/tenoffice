@@ -1,5 +1,5 @@
 // Reads a small font made here, with one of everything. test/fonts.corpus.ts compares real ones with HarfBuzz.
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { zlib } from '../package/deflate.ts';
 import { readCff } from './cff.ts';
 import { hasAll } from './file-fonts.ts';
@@ -46,6 +46,15 @@ describe('a font file', () => {
     expect(fileFonts([font()]).written('Afi fA', tiny)).toBe('Afi fA');
     expect(fileFonts([parts]).written('Áặ', tiny)).toBe('Áa\u0323\u0306');
     expect(fileFonts([parts]).written('ế', tiny)).toBe('ế');              // nor does it have the parts
+  });
+
+  test('what a font joins is found once, however often others come beside it', () => {
+    const one = font(), shape = vi.spyOn(one, 'shape'), tiny = { family: 'Tiny', size: 10 }, features = ['-liga'];
+    expect(fileFonts([one]).written('Afi', tiny, { features })).toBe('Af\u200ci');
+    const asked = shape.mock.calls.length;
+    expect(asked).toBeGreaterThan(0);
+    expect(fileFonts([one, readFonts(tinyFont({ family: 'Other' }))[0]!]).written('Afi', tiny, { features })).toBe('Af\u200ci');
+    expect(shape.mock.calls.length).toBe(asked);
   });
   test('outlines, also of glyphs made of others', () => {
     expect(font().outline(2)).toEqual([['M', 10, 0], ['L', 610, 0], ['L', 610, 600], ['L', 10, 600], ['Z']]);

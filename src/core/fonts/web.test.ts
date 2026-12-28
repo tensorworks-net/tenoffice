@@ -117,6 +117,16 @@ test('what does not come is asked for again only after a while', async () => {
   warn.mockRestore();
 });
 
+test('it says whether something that was asked for is missing', async () => {
+  const web = await webFonts(read, { faces: set });
+  expect(web.isWaiting).toBe(false);
+  web.fonts.width('A', calibri);
+  expect(web.isWaiting).toBe(true);
+  await web.load();
+  web.fonts.width('AV', calibri);          // which came along
+  expect(web.isWaiting).toBe(false);
+});
+
 test('two that ask at the same time share what is on its way', async () => {
   const web = await webFonts(read, { faces: set });
   web.fonts.width('A', calibri);

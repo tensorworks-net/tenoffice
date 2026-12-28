@@ -48,11 +48,15 @@ export class WordView {
   readonly #spare: Seen[] = [];
   readonly #watch: ResizeObserver;
   readonly #resized: () => void;
-  readonly #arrival = new Arrival();
+  readonly #arrival = new Arrival(() => {
+    this.#show();
+    return this.#pictures;
+  });
   #pictures: Promise<unknown> | undefined; // being painted
   #frame = 0;
   #speaking: ReturnType<typeof setTimeout> | undefined;
   #loading = false;
+  #isHeld = true;
   #page: number | undefined;               // that is to be seen first
   #isPageless = true;
   #document: WordDocument;
@@ -66,6 +70,7 @@ export class WordView {
     this.#resized = resized;
     this.scroller.append(this.all);
     this.pages = new ScrolledPages(document, { ...options, scale: scale * PIXELS_PER_POINT, changed: () => { this.later(); } });
+    this.pages.isHeld = true;
     this.scroller.addEventListener('scroll', () => { this.#scroll(); }, { passive: true });
     this.#watch = new ResizeObserver(() => { this.#resize(); });
     this.#watch.observe(this.scroller);
@@ -180,7 +185,7 @@ export class WordView {
       one.element.remove();
       this.#spare.push(one);
     }
-    const pictures: Promise<void>[] = [];
+    const pictures: Promise<void>[] = [], isTime = this.#arrival.isTimeFor(this.web);
     for (const page of seen) {
       let one = this.#seen.get(page.index);
       if (!one) {
@@ -190,7 +195,7 @@ export class WordView {
       const [left, top] = shown.place({ page: page.index, x: 0, y: 0 });
       setStyle(one.element, { left: `${left}px`, top: `${top}px`, width: `${page.width * scale}px`, height: `${page.height * scale}px`, 'box-shadow': this.isNarrow ? 'none' : undefined });
       const marks = this.over?.marks(page.index) ?? [];
-      if (one.page !== page || one.layout !== layout || one.scale !== scale || marks.length || one.hasMarks) {
+      if (isTime && (one.page !== page || one.layout !== layout || one.scale !== scale || marks.length || one.hasMarks)) {
         const painted: Page = paintPage(layout.context, page);
         pictures.push(showPage(one.canvas, marks.length ? { ...painted, scene: [...painted.scene, ...marks] } : painted, { media: layout.document.media, fonts: layout.context.fonts, scale }));
         Object.assign(one, { page, layout, scale, hasMarks: marks.length > 0 });
@@ -198,10 +203,18 @@ export class WordView {
       this.#mark(one, rects.filter((rect) => rect.page === page.index));
     }
     if (pictures.length && !this.#arrival.isOver) this.#pictures = Promise.all(pictures);
+    if (isTime) this.#release();
     this.over?.painted(shown);
     this.#load();
     clearTimeout(this.#speaking);
     this.#speaking = setTimeout(() => { void this.#speak(); }, QUIET);
+  }
+
+  // The pages that are not seen are laid out after those that are.
+  #release(): void {
+    if (!this.#isHeld) return;
+    this.#isHeld = false;
+    this.pages.isHeld = false;
   }
 
   // What is selected is over the paper, not on it, so nothing has to be painted again when that changes.
@@ -246,6 +259,7 @@ export class WordView {
     this.#watch.disconnect();
     cancelAnimationFrame(this.#frame);
     clearTimeout(this.#speaking);
+    this.#arrival.stop();
     this.pages.stop();
     for (const { access } of [...this.#seen.values(), ...this.#spare]) access?.close();
   }

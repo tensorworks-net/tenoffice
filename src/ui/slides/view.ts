@@ -63,7 +63,10 @@ export class SlidesView {
   #caretKey = '';
   #access: AccessLayer | undefined;
   #speaking: ReturnType<typeof setTimeout> | undefined;
-  readonly #arrival = new Arrival();
+  readonly #arrival = new Arrival(() => {
+    this.#show();
+    return this.#picture;
+  });
   #picture: Promise<void> | undefined;     // being painted
   #frame = 0;
   #isLoading = false;
@@ -171,13 +174,15 @@ export class SlidesView {
       const { left, top } = this.#at, isLarger = across > scroller.clientWidth || down > scroller.clientHeight;
       setStyle(this.bench, { width: isLarger ? `${across}px` : undefined, height: isLarger ? `${down}px` : undefined });
       setStyle(this.page, { left: `${left}px`, top: `${top}px`, width: `${wide}px`, height: `${high}px` });
-      const { fonts } = this.environment, scene = paintSheet(sheet, this.environment), before = this.#painted;
-      if (before?.scale !== scale || before.fonts !== fonts || !isSame(before.scene, scene)) {
+      const { fonts } = this.environment, scene = paintSheet(sheet, this.environment), before = this.#painted, isTime = this.#arrival.isTimeFor(this.web);
+      if (isTime) this.list.isHeld = false;
+      if (isTime && (before?.scale !== scale || before.fonts !== fonts || !isSame(before.scene, scene))) {
         this.#painted = { scene, scale, fonts };
         this.#picture = showPage(this.#canvas, { width, height, scene }, { media: document.media, fonts, scale });
       }
       this.#mark(document, scene, { x: 0, y: 0, width, height });
     } else {
+      this.list.isHeld = false;
       setStyle(this.bench, { width: undefined, height: undefined });
       this.#above.hidden = true;
       this.#marked = undefined;
@@ -248,6 +253,7 @@ export class SlidesView {
     this.#watch.disconnect();
     cancelAnimationFrame(this.#frame);
     clearTimeout(this.#speaking);
+    this.#arrival.stop();
     this.list.stop();
     this.#access?.close();
   }

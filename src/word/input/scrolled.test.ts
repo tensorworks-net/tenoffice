@@ -37,6 +37,18 @@ test('only what is seen is made at once, and the rest in the pauses', () => {
   expect(Math.abs(guess - height) / height).toBeLessThan(0.2);
 });
 
+test('those that are not seen can be told to wait', () => {
+  const pages = new ScrolledPages(book(400), { fonts: fixedFonts(), scale: 1, gap: 10 });
+  pages.isHeld = true;
+  pages.scroll(0, HEIGHT);
+  vi.runAllTimers();
+  expect(pages.shown.layout.complete).toBe(false);
+  expect(linesOf(pages).keys().next().value).toBe('Text 0');
+  pages.isHeld = false;
+  vi.runAllTimers();
+  expect(pages.shown.layout.complete).toBe(true);
+});
+
 test('whoever scrolls far ahead sees pages from there, which the real ones follow without a jump', () => {
   const pages = opened(book(400)), { height } = pages.shown;
   pages.scroll(height / 2, HEIGHT);
