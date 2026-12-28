@@ -293,7 +293,8 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
     if (this.zoom.isFit) this.zoom.fit = this.view.isNarrow ? 1 : this.view.fit;
     this.#caret.hidden = !place || isDrawn(selection) || this.isReadOnly;
     if (!place) return;
-    const [x, y] = shown.place(place), key = `${x} ${y} ${place.height}`;
+    // Who only reads has no caret, so what gets the keys stays in sight: Safari goes to it now and then as it gets the focus.
+    const [x, at] = shown.place(place), y = this.isReadOnly && !this.input.isOwn ? shown.scrolled : at, key = `${x} ${y} ${place.height}`;
     if (key === this.#placed) return;
     this.#placed = key;
     setStyle(this.#caret, { left: `${x}px`, top: `${y}px`, height: `${place.height * scale}px`, rotate: place.angle ? `${place.angle}deg` : undefined });
