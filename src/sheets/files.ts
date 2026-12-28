@@ -39,7 +39,7 @@ export const WORKBOOK_FORMATS = Object.keys(FORMATS) as readonly WorkbookFormat[
 const FILES = {
   noun: 'workbook', formats: FORMATS,
   readAs: {
-    ooxml: 'xlsx', xlt: 'xls', xlw: 'xls', mht: 'html', txt: 'tsv', tab: 'tsv', sylk: 'slk',
+    ooxml: 'xlsx', xlt: 'xls', xlw: 'xls', mht: 'html', txt: 'tsv', md: 'csv', tab: 'tsv', sylk: 'slk',
     wks: 'lotus', wk1: 'lotus', wk2: 'lotus', wk3: 'lotus', wk4: 'lotus', 123: 'lotus',
     wq1: 'quattro', wq2: 'quattro', wb1: 'quattro', wb2: 'quattro', wb3: 'quattro', qpw: 'quattro',
   },

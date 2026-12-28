@@ -76,7 +76,7 @@ export const BOMBS: Readonly<Record<string, readonly [format: string, make: () =
 
   // Excel
   'merges': ['xlsx', () => xlsx(`${rows(1, () => '<c r="A1"><v>1</v></c>')}<mergeCells>${times(500_000, (i) => `<mergeCell ref="A${2 * i + 1}:B${2 * i + 2}"/>`)}</mergeCells>`)],
-  'merges-over-all': ['xlsx', () => xlsx(`${rows(1, () => '<c r="A1"><v>1</v></c>')}<mergeCells>${times(2000, (i) => `<mergeCell ref="A${i + 1}:XFD${ALL}"/>`)}</mergeCells>`)],
+  'merges-over-all': ['xlsx', () => xlsx(`${rows(1, () => '<c r="A1"><v>1</v></c>')}<mergeCells>${times(300_000, (i) => `<mergeCell ref="A${i + 1}:XFD${ALL}"/>`)}</mergeCells>`)],
   'rows-grouped': ['xlsx', () => xlsx(`<sheetData>${times(50_000, (i) => `<row r="${i + 1}" outlineLevel="${i % 8}" ht="${i % 50}" customHeight="1"><c t="inlineStr"><is><t>${i}</t></is></c></row>`)}</sheetData>`)],
   'cell-far-away': ['xlsx', () => xlsx(`<sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="${ALL}"><c r="XFD${ALL}"><v>1</v></c></row></sheetData>`)],
   'columns': ['xlsx', () => xlsx(`<cols>${times(16_384, (i) => `<col min="${i + 1}" max="${i + 1}" width="${i % 200}"/>`)}</cols>${rows(3, (row) => times(16_384, () => `<c><v>${row}</v></c>`))}`)],

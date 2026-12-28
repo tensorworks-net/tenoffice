@@ -18,6 +18,15 @@ test('of merged cells that share some the first stay', () => {
   expect([['A5:B5', 'A5:E5'], ['A5:E5', 'A5:B5'], ['B2:D4', 'C3:E5', 'E5:F6'], ['H1:I2', 'H1:I2']].map(soundMerges)).toEqual([['A5:B5'], ['A5:E5'], ['B2:D4', 'E5:F6'], ['H1:I2']]);
 });
 
+test('of very many merged cells that share some the topmost stay, and no memory goes on it', () => {
+  const all = Array.from({ length: 300_000 }, (_, i) => `A${i + 1}:XFD1048576`), apart = Array.from({ length: 300_000 }, (_, i) => `A${2 * i + 1}:B${2 * i + 2}`);
+  const start = performance.now();
+  expect(soundMerges(all)).toEqual(['A1:XFD1048576']);
+  expect(soundMerges(apart)).toBe(apart);
+  expect(soundMerges([...apart, 'B3:C3', 'C1:D9'])).toEqual([...apart, 'C1:D9']);
+  expect(performance.now() - start).toBeLessThan(5000);
+});
+
 test('thousands of ranges, one below the other or side by side, are not each compared with all', () => {
   const pieces = Array.from({ length: 8000 }, (_, i) => i * 2), start = performance.now();
   for (const list of [pieces.map((i) => ({ top: i, bottom: i, left: 0, right: 3 })), pieces.map((i) => ({ top: 4, bottom: 5, left: i, right: i }))]) {

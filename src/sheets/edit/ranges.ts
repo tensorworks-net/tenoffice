@@ -1,7 +1,7 @@
 // Reckoning with many ranges. A filter can leave thousands of them one below the other, and what is pasted into whole rows thousands side
 // by side, so they are gone through from top to bottom or from left to right, and each is compared only with those that are beside it.
 import { append } from '../../core/lists.ts';
-import type { CellRange } from '../grid.ts';
+import { MAX_COLUMNS, type CellRange } from '../grid.ts';
 import { intersection, parseRange, without } from '../refs.ts';
 
 // For each range which of some others it shares cells with, by their index, the topmost first.
@@ -34,9 +34,21 @@ export function late(texts: readonly string[], isWrong: (range: CellRange) => bo
 
 // Merged cells as Excel has them: where some share cells the first stays. It does so with those of .xls and .ods; an .xlsx or .xlsb in
 // which they do it does not open at all (measured with Excel 2021).
+// Whether any do is seen from top to bottom, by the last row that is merged in each column. Where very many do, as in no file but
+// one made to take all memory, the topmost stays: which came first would take each with each.
+const MANY = 2000;
 export function soundMerges(merges: readonly string[]): readonly string[] {
-  const gone = new Set(late(merges));
-  return gone.size ? merges.filter((_, i) => !gone.has(i)) : merges;
+  const ranges = merges.map(parseRange), lowest = new Int32Array(MAX_COLUMNS).fill(-1), below = new Set<number>();
+  for (const i of Array.from(ranges.keys()).sort((a, b) => (ranges[a]?.top ?? 0) - (ranges[b]?.top ?? 0))) {
+    const range = ranges[i];
+    let column = range?.left ?? 0;
+    while (range && column <= range.right && lowest[column]! < range.top) column++;
+    if (range && column > range.right) lowest.fill(range.bottom, range.left, range.right + 1);
+    else below.add(i);
+  }
+  if (!below.size) return merges;
+  const gone = merges.length > MANY ? below : new Set(late(merges));
+  return merges.filter((_, i) => !gone.has(i));
 }
 
 // The parts of a range that are in no other: from [B1:B9, A5:C5] the second gives A5 and C5.
