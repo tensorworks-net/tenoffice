@@ -3,7 +3,8 @@
 // ---- measures ----
 
 export { loadPainters, needsPainters, type Painters } from '../../core/drawing/paint/load.ts';
-export { prepare, loadConditions } from './prepare.ts';
+export { prepare } from './prepare.ts';
+export { loadConditions } from './conditions/load.ts';
 export type { CellSource, SheetEnvironment } from './environment.ts';
 export { cellRect, columnAt, geometryOf, leftOf, rangeRect, type SheetGeometry } from './geometry.ts';
 export type { Axis } from './axis.ts';

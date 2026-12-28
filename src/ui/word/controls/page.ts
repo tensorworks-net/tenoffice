@@ -1,4 +1,5 @@
 // The paper, and what is seen of the document.
+import { insertColumnBreak } from '../../../word/edit/text.ts';
 import type { SectionProps } from '../../../word/model.ts';
 import type { Control, Look } from '../../kit/control.ts';
 import { lengthUnit } from '../../kit/form.ts';
@@ -56,7 +57,7 @@ export const WORD_PAGE: readonly Control<WordUi>[] = [
   {
     id: 'columns', label: 'Columns', icon: icons.columns, kind: 'menu', group: 'Page', look: off,
     async entries(ui) {
-      const { columns } = await sectionOf(ui), { setColumns } = await pages(), { insertColumnBreak } = await import('../../../word/edit/text.ts');
+      const { columns } = await sectionOf(ui), { setColumns } = await pages();
       return [
         ...['One', 'Two', 'Three', 'Four'].map((label, i) => ({ label, on: (columns?.count ?? 1) === i + 1, one: true, run: () => { ui.text((document, at) => setColumns(document, at, { count: i + 1, gap: columns?.gap ?? 36 })); } })), '-',
         { label: 'Line between', on: columns?.separator ?? false, off: (columns?.count ?? 1) < 2, run: () => { ui.text((document, at) => setColumns(document, at, { count: 2, gap: 36, ...columns, separator: !columns?.separator })); } },

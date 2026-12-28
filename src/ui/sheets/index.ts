@@ -8,6 +8,7 @@
 // (`Control`), so an application can have its own, and whoever writes can put them together in another way.
 import { loadPainters } from '../../core/drawing/paint/load.ts';
 import type { WebFonts } from '../../core/fonts/web.ts';
+import { loadConditions } from '../../sheets/layout/conditions/load.ts';
 import type { Workbook } from '../../sheets/model.ts';
 import { addStyles } from '../kit/styles.ts';
 import { Shell } from '../kit/shell.ts';
@@ -30,14 +31,13 @@ function firstSheet({ sheets, activeSheet = 0 }: Workbook): number {
 }
 
 // What it takes to write in the cells, and to calculate.
-const parts = () => Promise.all([import('./ui.ts'), import('./editing.ts'), import('../../sheets/formula/calculation.ts')]);
+const parts = () => Promise.all([import('./ui.ts'), import('./editing.ts')]);
 
 // For who expects that somebody opens a workbook soon: what that takes is fetched. With an element in the page that nobody sees, one is opened
 // and closed there as well, so that the next has its fonts, and is opened by a browser that has done all of it before.
 export async function prepareSheets(host?: HTMLElement, options: SheetsOptions = {}): Promise<void> {
-  if (!host) { await parts(); return; }
-  const { createWorkbook } = await import('../../sheets/create.ts');
-  (await openSheets(host, createWorkbook({ sheets: [{ name: 'Sheet1', rows: [['Sheet', 1]] }] }), options)).stop();
+  const [, { sample }] = await parts();
+  if (host) (await openSheets(host, sample(), options)).stop();
 }
 
 export async function openSheets(host: HTMLElement, document: Workbook, options: SheetsOptions = {}): Promise<SheetsUi> {
@@ -51,14 +51,14 @@ export async function openSheets(host: HTMLElement, document: Workbook, options:
   view.below.append(shell.foot);
   view.start();
   const equipped = (async (): Promise<SheetsUi> => {
-    const [{ SheetsUi: Ui }, { equip }, { Calculation }] = await rest, calculation = new Calculation(document);
-    const ui = new Ui(document, calculation, options, (made) => {
+    const [{ SheetsUi: Ui }, { equip }] = await rest;
+    const ui = new Ui(document, options, (made) => {
       (shell as { on: SheetsUi }).on = made;
       return { shell, view };
     });
     equip(shell, ui);
     if (document.sheets.some(({ conditions }) => conditions?.length)) {
-      await import('../../sheets/layout/prepare.ts').then(({ loadConditions }) => loadConditions(document, calculation)).catch(() => {});
+      await loadConditions(document, ui.calculation).catch(() => {});
       view.refresh();
     }
     view.now();

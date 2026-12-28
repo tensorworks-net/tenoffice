@@ -1,6 +1,6 @@
 // How cells look: letters, colors, borders, where the text stands, and numbers.
 import { formatCells } from '../../../sheets/edit/formats.ts';
-import { hasMerges } from '../../../sheets/edit/merges.ts';
+import { hasMerges, mergeCells, unmergeCells } from '../../../sheets/edit/merges.ts';
 import type { CellAlign } from '../../../sheets/model.ts';
 import type { Control } from '../../kit/control.ts';
 import * as base from '../../kit/icons/base.ts';
@@ -48,7 +48,7 @@ export const CELLS: readonly Control<SheetsUi>[] = [
   doAlign('wrap', 'Wrap text', icons.wrap, () => (document, selection, { cellFormat: { align } }) => formatCells(document, selection, { align: { wrap: align?.wrap ? null : true } }), { needs: 'formatCells', words: 'lines break', look: (ui) => ({ ...onCells(ui), on: ui.cellFormat.align?.wrap ?? false }) }),
   {
     id: 'merge', label: 'Merge cells', icon: icons.merge, group: 'Alignment', more: 'merge-kinds', words: 'join center', look: (ui) => ({ ...onCells(ui), on: ui.hasCells && hasMerges(ui.document, ui.cells) }),
-    run: async (ui) => { const { mergeCells, unmergeCells } = await import('../../../sheets/edit/merges.ts'); ui.do((document, selection) => (hasMerges(document, selection) ? unmergeCells(document, selection) : mergeCells(document, selection, 'center'))); },
+    run: (ui) => { ui.do((document, selection) => (hasMerges(document, selection) ? unmergeCells(document, selection) : mergeCells(document, selection, 'center'))); },
   },
   menu('Alignment')('merge-kinds', 'Ways to merge', icons.merge, ['merge-center', 'merge-across', 'merge-all', 'unmerge']),
   doAlign('merge-center', 'Merge and center', icons.merge, ({ mergeCells }) => (document, selection) => mergeCells(document, selection, 'center')),

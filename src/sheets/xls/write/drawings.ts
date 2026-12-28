@@ -5,9 +5,10 @@ import type { Drawing, Frame, Shape } from '../../../core/drawing/model.ts';
 import { forOffice } from '../../../core/drawing/object-charts.ts';
 import { entryOf } from '../../../core/entries.ts';
 import {
-  allShapes, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, linkProps, readShapes, writeDrawings as writeArt, writtenFonts, type ArtNumbers,
+  allShapes, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, readShapes, writeDrawings as writeArt, writtenFonts, type ArtNumbers,
   type ArtPictureStore, type ArtProps,
 } from '../../../core/ole/art/index.ts';
+import { linkProps } from '../../../core/ole/art/links.ts';
 import { writeRecord } from '../../../core/ole/records.ts';
 import { parseXml } from '../../../core/package/xml.ts';
 import { isParagraph, type RichText } from '../../../core/text/text.ts';

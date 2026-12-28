@@ -9,8 +9,9 @@ import { shownBy } from '../../core/drawing/object-charts.ts';
 import { reachOf } from '../../core/drawing/paint/reach.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
 import {
-  ArtPictures, CLIENT_TEXT, DG_CONTAINER, readDrawings, readLook, readShape, readShapes, readSingle, withLink, type ArtHost, type ArtProps, type ArtShape, artArray, type ArtArray,
+  ArtPictures, CLIENT_TEXT, DG_CONTAINER, readDrawings, readLook, readShape, readShapes, readSingle, type ArtHost, type ArtProps, type ArtShape, artArray, type ArtArray,
 } from '../../core/ole/art/index.ts';
+import { withLink } from '../../core/ole/art/links.ts';
 import { fitChart, readChartObject } from '../../core/ole/chart/object.ts';
 import { Bytes } from './bytes.ts';
 import { recordAt, records, type OleRecord } from '../../core/ole/records.ts';

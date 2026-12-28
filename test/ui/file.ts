@@ -8,7 +8,7 @@ export async function asFiles({ page, ask, check, press, act }: Trying, title: s
   for (const [label, format, seenAs = format] of wanted) {
     await act('download');
     const [download] = await Promise.all([page.waitForEvent('download'), menu.getByRole('menuitem', { name: label }).first().click()]), data = await readFile(await download.path());
-    const is = [download.suggestedFilename(), sniff(new Uint8Array(data), download.suggestedFilename())?.format];
+    const is = [download.suggestedFilename(), (await sniff(new Uint8Array(data), download.suggestedFilename()))?.format];
     await check(`downloaded as ${format}`, [`${title}.${format}`, seenAs], JSON.stringify(is));
   }
   await ask('void (ui.options.onPrint = ({ name, data }) => { app.printed = [name, String.fromCharCode(...data.subarray(0, 4))]; })');

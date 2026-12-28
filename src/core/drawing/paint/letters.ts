@@ -1,4 +1,4 @@
-// Letters that look like shapes, in drawings as in the text of a document (word/resolve/run.ts), where it comes by need.
+// Letters that look like shapes, in drawings as in the text of a document (word/resolve/run.ts).
 import { solid, type Effect, type Paint, type Rect } from '../../paint/scene.ts';
 import type { LineOfLetters, TextStyle } from '../../text/layout.ts';
 import type { CharacterProps } from '../../text/properties.ts';

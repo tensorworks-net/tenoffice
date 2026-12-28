@@ -24,7 +24,7 @@ interface Runs { readonly byObject: WeakMap<CharacterProps, ResolvedRun>; readon
 type Known = WeakMap<StyleSheet, WeakMap<TextBase, Runs>>;
 const bare: Known = new WeakMap(), lit: Known = new WeakMap();
 
-// `letters` is for who paints them: what makes fills, outlines and effects of them (`Painters` in core/drawing/paint/load.ts).
+// `letters` is for who paints them: what makes fills, outlines and effects of them (core/drawing/paint/letters.ts).
 export function resolveRun(document: WordDocument, props: CharacterProps, paragraph: ResolvedParagraph, letters?: LetterLook): ResolvedRun {
   const sheet = styleSheet(document), known = letters ? lit : bare;
   let bases = known.get(sheet);

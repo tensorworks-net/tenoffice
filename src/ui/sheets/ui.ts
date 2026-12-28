@@ -16,14 +16,14 @@ import type { Pinching } from '../../core/text/edit/input/editor-input.ts';
 import { isMac } from '../../core/text/edit/input/keys.ts';
 import type { TextEdit, TextSelection } from '../../core/text/edit/selection.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
-import { editDrawings } from '../../sheets/edit/drawings.ts';
+import { editDrawings, insertChart } from '../../sheets/edit/drawings.ts';
 import { editWorkbook } from '../../sheets/edit/editor.ts';
 import type { FoundCell } from '../../sheets/edit/find.ts';
 import { commonFormat, type FormatChange, formatCells, resizeText, toggleText } from '../../sheets/edit/formats.ts';
 import { isEditable } from '../../sheets/edit/page.ts';
 import { type EditContext, select, type Selected, selected, type SheetCommand, type SheetSelection } from '../../sheets/edit/selection.ts';
 import { grown, SHAPE_TEXT } from '../../sheets/edit/shape-text.ts';
-import type { Calculation } from '../../sheets/formula/calculation.ts';
+import { Calculation } from '../../sheets/formula/calculation.ts';
 import { areCells, isDrawn, isText, pointTo, sheetInput, type SheetInput, sheetOf, type WorkbookSelection } from '../../sheets/input/index.ts';
 import { sheetHit, type SheetHit } from '../../sheets/layout/hit.ts';
 import type { CellRange } from '../../sheets/grid.ts';
@@ -43,6 +43,7 @@ import { CellBar } from './bar.ts';
 import { alignmentOf, asFormatting, fontChange } from './letters.ts';
 import { Over } from './over.ts';
 import { whyNot } from './entered.ts';
+import { menuAt } from './menu.ts';
 import { type Allowed, isRefused } from './protection.ts';
 import { summaryOf, type Summary } from './summary.ts';
 import { SheetTabs } from './tabs.ts';
@@ -83,10 +84,10 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
   #at: Place | undefined;
   #summing: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(document: Workbook, calculation: Calculation, options: SheetsOptions, make: (ui: SheetsUi) => { readonly shell: Shell<SheetsUi>; readonly view: SheetsView }) {
+  constructor(document: Workbook, options: SheetsOptions, make: (ui: SheetsUi) => { readonly shell: Shell<SheetsUi>; readonly view: SheetsView }) {
     this.options = options;
     this.author = options.author ?? 'Author';
-    this.calculation = calculation;
+    const calculation = this.calculation = new Calculation(document);
     ({ shell: this.shell, view: this.view } = make(this));
     const { view, shell } = this, { signal } = this.#ending;
     this.zoom = new Zoom(view.zoom, (zoom, at) => { view.setZoom(zoom, at); shell.done(); }, options.onZoom);
@@ -299,8 +300,8 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
     this.focus();
   }
   // Of the cells that are selected, or of all around the one that is.
-  async putChart(kind: ChartKind): Promise<void> {
-    const { insertChart } = await import('../../sheets/edit/drawings.ts'), cells = this.#cells;
+  putChart(kind: ChartKind): void {
+    const cells = this.#cells;
     if (!this.input.run((document): Edit<WorkbookSelection> => insertChart(document, cells, kind, this.context))) this.kit.say('Select the cells with the numbers first');
     this.focus();
   }
@@ -426,8 +427,7 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
   }
 
   openMenu(event: MouseEvent): void {
-    const hit = this.hitAt(event);
-    void import('./menu.ts').then(({ menuAt }) => { this.shell.openMenu(event, menuAt(this, hit) as Entries<SheetsUi>); });
+    this.shell.openMenu(event, menuAt(this, this.hitAt(event)));
   }
 
   // What is still being typed in a cell goes into it. False if it cannot be entered, which is said there.

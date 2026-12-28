@@ -3,6 +3,7 @@
 import type { Color } from '../../core/color.ts';
 import type { Passages } from '../animate/transition.ts';
 import type { ChartEnvironment } from '../../core/chart/paint/environment.ts';
+import { sizeOf } from '../../core/drawing/edit/media.ts';
 import type { Drawing, Fill, Frame, TextField } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { paintingWith } from '../../core/drawing/paint/load.ts';
@@ -34,9 +35,9 @@ export function environmentFor(sheet: Sheet, environment: SlideEnvironment, numb
   const count = sheet.presentation.slides.length, name = number !== undefined && slide ? slideName(slide, Number(sheet.path[1])) : undefined;
   const keys = [layout, master, theme, colorMap, background, defaultText, tableStyles, media, paragraphSpace, legacyTextOverflow, width, height, slide === undefined, environment, number, title, count, name];
   return environments.get([notesMaster ?? layout ?? master ?? theme, ...keys], () => {
-    const { fonts, hyphenate, now, sizeOf, images = sizeOf && ((id: string) => sizeOf(entryOf(media, id))) } = environment, fill = background && backgroundFill(background, theme);
+    const { fonts, hyphenate, now, images = (id: string) => sizeOf(entryOf(media, id)) } = environment, fill = background && backgroundFill(background, theme);
     const own: DrawingEnvironment = {
-      fonts, theme, colors: { theme: theme.colors, map: colorMap }, ...(images && { images }), ...(hyphenate && { hyphenate }),
+      fonts, theme, colors: { theme: theme.colors, map: colorMap }, images, ...(hyphenate && { hyphenate }),
       ...paintingWith(environment, media, CHARTS),
       powerPointFit: true, ...(paragraphSpace && { paragraphSpace }), ...(legacyTextOverflow && { legacyTextOverflow }),
       ...(fill && { background: { fill: title ? around(title, fill, width, height, environment.printing) : fill, box: { x: 0, y: 0, width, height } } }),

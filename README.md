@@ -121,30 +121,30 @@ those a browser has to load, compressed, for each alone; what several of them ne
 
 | `@tensorworks-net/tenoffice…` | KB | |
 | --- | --- | --- |
-| (the package itself) | 22 | open, save, print and show pages of anything. The rest is loaded for what a file turns out to be |
-| `/word`, `/sheets`, `/slides` | 102, 97, 88 | open, make and save one kind of document |
-| `/word/layout` | 141 | pages of a document, and what is where on them |
-| `/word/edit` | 113 | commands on text. Those on tables, pictures, fields, pages and versions are in `/word/edit/…` |
-| `/word/input` | 198 | keyboard, pointer, input methods, clipboard and scrolling. Includes 141 KB for `/word/layout`, shared with document display |
-| `/sheets/layout` | 183 | the window of a sheet, and its pages on paper |
-| `/sheets/edit` | 307 | commands on cells, rows, tables, charts and pivot tables |
-| `/sheets/input` | 113 | keys, writing in cells, pointer and clipboard |
-| `/sheets/formula` | 77 | calculates. Functions are loaded as they are needed |
-| `/slides/layout` | 103 | slides as pictures, and what is where on them |
-| `/slides/edit` | 124 | commands on slides, designs and animations. Those on shapes are in `/core/drawing/edit` |
-| `/slides/input` | 192 | keys, pointer and clipboard on a slide. `/slides/input/overview` lists the slides |
-| `/slides/show` | 127 | plays a presentation, with transitions and animations |
-| `/visio`, `/visio/layout`, `/visio/edit` | 81, 136, 123 | Visio's drawings: files, pages as pictures, and commands on shapes, their cells and the lines between them. No interface yet |
+| (the package itself) | 12 | open, save, print and show pages of anything. The rest is loaded for what a file turns out to be |
+| `/word`, `/sheets`, `/slides` | 100, 95, 86 | open, make and save one kind of document |
+| `/word/layout` | 145 | pages of a document, and what is where on them |
+| `/word/edit` | 110 | commands on text. Those on tables, pictures, fields, pages and versions are in `/word/edit/…` |
+| `/word/input` | 201 | keyboard, pointer, input methods, clipboard and scrolling. Includes 145 KB for `/word/layout`, shared with document display |
+| `/sheets/layout` | 180 | the window of a sheet, and its pages on paper |
+| `/sheets/edit` | 301 | commands on cells, rows, tables, charts and pivot tables |
+| `/sheets/input` | 112 | keys, writing in cells, pointer and clipboard |
+| `/sheets/formula` | 75 | calculates. Functions are loaded as they are needed |
+| `/slides/layout` | 106 | slides as pictures, and what is where on them |
+| `/slides/edit` | 122 | commands on slides, designs and animations. Those on shapes are in `/core/drawing/edit` |
+| `/slides/input` | 188 | keys, pointer and clipboard on a slide. `/slides/input/overview` lists the slides |
+| `/slides/show` | 130 | plays a presentation, with transitions and animations |
+| `/visio`, `/visio/layout`, `/visio/edit` | 79, 133, 120 | Visio's drawings: files, pages as pictures, and commands on shapes, their cells and the lines between them. No interface yet |
 | `/ui` | 1 | opens a document of any kind to work in, with the one of these that it takes |
-| `/ui/word`, `/ui/sheets`, `/ui/slides` | 191, 233, 144 | each kind of document with toolbars around it, to work in. It is seen with that, and what edits it comes after |
+| `/ui/word`, `/ui/sheets`, `/ui/slides` | 201, 237, 156 | each kind of document with toolbars around it, to work in. It is seen with that, and what edits it comes after |
 | `/worker` | 7 | opens and saves in a worker, or keeps there what is edited on the page |
-| `/collab` | 44 | a room for a document on your server, and the link to it in every page |
+| `/collab` | 43 | a room for a document on your server, and the link to it in every page |
 | `/core/paint` | 21 | draws pages on a canvas or as SVG |
 | `/core/paint/pdf` | 55 | writes them as PDF |
-| `/core/paint/print`, `/core/paint/picture` | 34, 37 | prints them from a browser, makes pictures of them or of some shapes |
-| `/core/fonts`, `/core/fonts/web` | 54, 43 | the fonts of the computer, or those of your server |
-| `/core/access` | 12 | what a page says, for screen readers and the browser's search |
-| `/core/edit` | 34 | the editor below the three, for data of your own |
+| `/core/paint/print`, `/core/paint/picture` | 34, 38 | prints them from a browser, makes pictures of them or of some shapes |
+| `/core/fonts`, `/core/fonts/web` | 53, 42 | the fonts of the computer, or those of your server |
+| `/core/access` | 11 | what a page says, for screen readers and the browser's search |
+| `/core/edit` | 33 | the editor below the three, for data of your own |
 
 Nothing happens on import, and nothing asks for a window or a document before it is used, so all of it can be imported on a
 server and in a worker. In a bundler `import()` makes chunks of the parts that are loaded later. For Vite put

@@ -115,14 +115,6 @@ test('a diagram is laid out again when its size or its words change, and not whe
   expect(layOut({ ...first, content: { points: [] } })).toBe(3);
 });
 
-test('letters that look like shapes are found in text and in styles, and plain ones are not', async () => {
-  const word = (parts: object) => ({ kind: 'word', body: { blocks: [] }, styles: {}, ...parts }), effects = { glow: { radius: 1, color: { rgb: 'FF0000' } } };
-  expect(await loaded(word({ body: { blocks: [{ content: [{ text: 'a', props: { bold: true, outline: true, color: { rgb: 'FF0000' } } }] }] } }))).toEqual([]);
-  expect(await loaded(word({ body: { blocks: [{ content: [{ text: 'a', props: { effects } }] }] } }))).toEqual(['letters']);
-  expect(await loaded(word({ body: { blocks: [{ content: [], mark: { outline: { width: 1 } } }] } }))).toEqual(['letters']);
-  expect(await loaded(word({ styles: { Title: { type: 'paragraph', name: 'Title', character: { fill: { type: 'none' } } } } }))).toEqual(['letters']);
-});
-
 test('a Word style for tables is no table on a slide', async () => {
   const letter = { kind: 'word', body: { blocks: [] }, styles: { TableGrid: { type: 'table', name: 'Table Grid', table: { spacing: 1 } } } } as never;
   expect(await loadPainters(letter)).toEqual({});

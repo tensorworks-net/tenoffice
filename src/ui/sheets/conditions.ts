@@ -1,6 +1,7 @@
 // Formats that depend on what is in the cells: those that are given most, and what each of them asks for.
 import { addCondition, clearConditions, conditionsAt } from '../../sheets/edit/conditions.ts';
 import { iconScene } from '../../sheets/layout/conditions/icons.ts';
+import { loadConditions } from '../../sheets/layout/conditions/load.ts';
 import { solidFill } from '../../sheets/built-in.ts';
 import { showPage } from '../../core/paint/show.ts';
 import type { CellFormat, ConditionalRule, Threshold } from '../../sheets/model.ts';
@@ -27,7 +28,7 @@ export const operandOf = (typed: string): string => {
 
 const add = (ui: SheetsUi, rule: ConditionalRule, format?: CellFormat): void => {
   ui.do((document, selection) => addCondition(document, selection, { rule, ...(format && { format }) }, ui.context), 'formatCells');
-  void import('../../sheets/layout/prepare.ts').then(({ loadConditions }) => loadConditions(ui.document, ui.calculation)).then(() => { ui.view.refresh(); });
+  void loadConditions(ui.document, ui.calculation).then(() => { ui.view.refresh(); });
 };
 
 const asking = (label: string, title: string, rule: (value: string, other: string) => ConditionalRule, how: { readonly two?: true; readonly value?: string } = {}): Item<SheetsUi> => ({ label, run: async (ui) => {

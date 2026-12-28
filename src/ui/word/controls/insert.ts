@@ -4,6 +4,8 @@ import * as icons from '../../kit/icons/insert.ts';
 import * as text from '../../kit/icons/text.ts';
 import { sizePicker } from '../../kit/size-picker.ts';
 import { linkAt } from '../../../word/edit/marks.ts';
+import { insertPageBreak, typeText } from '../../../word/edit/text.ts';
+import { editLink } from '../links.ts';
 import type { WordUi } from '../ui.ts';
 import { off } from './text.ts';
 
@@ -27,14 +29,14 @@ export const WORD_INSERT: readonly Control<WordUi>[] = [
   },
   {
     id: 'link', label: 'Link', icon: text.link, group: 'Insert', opens: true, keys: 'Mod+K', words: 'hyperlink url web address',
-    look: (ui) => ({ ...off(ui), on: ui.takesText && linkAt(ui.document, ui.at) !== undefined }), run: async (ui) => { await (await import('../links.ts')).editLink(ui); },
+    look: (ui) => ({ ...off(ui), on: ui.takesText && linkAt(ui.document, ui.at) !== undefined }), run: editLink,
   },
   { id: 'comment', label: 'Comment', icon: icons.commentAdd, group: 'Review', keys: 'Mod+Alt+M', words: 'note remark annotate', look: off, run: async (ui) => { (await import('../sides/comments.ts')).newComment(ui); } },
-  { id: 'page-break', label: 'Page break', icon: icons.pageBreak, group: 'Insert', words: 'new page', look: off, run: async (ui) => { const { insertPageBreak } = await import('../../../word/edit/text.ts'); ui.text(insertPageBreak); } },
+  { id: 'page-break', label: 'Page break', icon: icons.pageBreak, group: 'Insert', words: 'new page', look: off, run: (ui) => { ui.text(insertPageBreak); } },
   { id: 'rule', label: 'Horizontal line', icon: icons.rule, group: 'Insert', words: 'rule divider separator', look: off, run: async (ui) => { (await import('./more.ts')).insertRule(ui); } },
   { id: 'symbol', label: 'Symbol', icon: text.omega, kind: 'panel', group: 'Insert', width: 330, words: 'special character sign emoji', look: off, panel: async (ui, close) => (await import('../../text/symbols.ts')).symbolPanel(ui.kit, (sign) => {
     close();
-    void import('../../../word/edit/text.ts').then(({ typeText }) => { ui.text((document, at) => typeText(document, at, sign)); });
+    ui.text((document, at) => typeText(document, at, sign));
   }) },
   { id: 'equation', label: 'Equation', icon: text.formula, group: 'Insert', keys: 'Alt+=', typed: true, words: 'math formula', look: off, run: (ui) => ui.input.run(ui.input.newEquation) },
   {

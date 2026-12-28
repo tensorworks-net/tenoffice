@@ -3,6 +3,7 @@
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import type { Rgba } from '../../core/color.ts';
+import { letterLook } from '../../core/drawing/paint/letters.ts';
 import type { PageEnvironment } from '../../core/paint/pages.ts';
 import { solid } from '../../core/paint/scene.ts';
 import { contentWidth, type LayoutInline, type LayoutLabel, type LayoutParagraph, type TextStyle } from '../../core/text/layout.ts';
@@ -173,7 +174,7 @@ export class Formatter {
     const framed = frameOf(props), ownTurn = framed && !framed.dropCap && !turnAround ? turnOf(props.frameDirection) : undefined, turn = turnAround ?? ownTurn;
     const grid = props.snapToGrid === false ? undefined : around, pitch = around?.pitch ?? around?.line;
     const styleOf = (own: CharacterProps): TextStyle | undefined => {
-      const { style, props: { hidden } } = resolveRun(document, own, resolved, options.letters);
+      const { style, props: { hidden } } = resolveRun(document, own, resolved, letterLook);
       if (hidden || !isShown(own, options.markup)) return undefined;
       return options.markup === 'all' && isChanged(own) ? markedStyle(style, own) : style;
     };
@@ -185,13 +186,13 @@ export class Formatter {
       ...(links.size && { plainLinks: (paragraph: number) => links.get(index + paragraph) }),
       indents: (props.indentStart ?? 0) + (props.indentEnd ?? 0), ...(turn && { turn }),
       style: (own, paragraph) => {
-        const { style, props: { hidden } } = resolveRun(document, own, inWord ? all[paragraph]! : resolved, options.letters);
+        const { style, props: { hidden } } = resolveRun(document, own, inWord ? all[paragraph]! : resolved, letterLook);
         return { style: inGrid(style, grid), hidden: hidden === true };
       },
       ...(equations && { equations: (inlines: readonly LayoutInline[], width: number | undefined) =>
         equations(inlines, { fonts, styleOf, ...(math !== undefined && { settings: math }), ...(width !== undefined && { width }) }) }),
     };
-    const mark = resolveRun(document, newEnd ? NONE : last.mark ?? NONE, inWord ? all.at(-1)! : resolved, options.letters).style;
+    const mark = resolveRun(document, newEnd ? NONE : last.mark ?? NONE, inWord ? all.at(-1)! : resolved, letterLook).style;
     const usual = baseOf(props, document, mark, label && this.#label(group[named]!, label, resolved), grid, options.hyphenate),
       base = pageless ? { ...usual, compatibility: { ...usual.compatibility, tabsPastMargin: false } } : usual;
     const parts = inWord && all.length > 1 ? partsOf(group, all) : undefined;
@@ -231,7 +232,7 @@ export class Formatter {
   }
 
   #label(paragraph: Paragraph, { text, picture, level }: Label, resolved: ResolvedParagraph): LayoutLabel {
-    const { style } = resolveNumber(this.sheet.document, paragraph.mark, resolved, this.options.letters),
+    const { style } = resolveNumber(this.sheet.document, paragraph.mark, resolved, letterLook),
       { width: own = style.size, height: high = style.size } = level.pictureSize ?? {};
     // In Word a picture is no larger than the letters it stands for (word-stops-lists2.docx LI20).
     const part = this.sheet.document.settings.textRules === 'writer' ? 1 : Math.min(1, style.size / Math.max(high, 0.1)), width = own * part, height = high * part;

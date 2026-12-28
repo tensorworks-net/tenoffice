@@ -20,7 +20,6 @@ export { fillOf, lineOf, NO_CENTER, propertiesOf } from './properties-of.ts';
 export { writtenFonts } from './measures.ts';
 export { sceneShapes } from './scene.ts';
 export { drawnMedia, sceneEmf } from './scene-emf.ts';
-export { linkProps, withLink } from './links.ts';
 export { withColor, withoutStyle, withoutTheme } from './themed.ts';
 export { writeMetro, writePart, type SmallPackage } from './metro-write.ts';
 export { isEnough, isFillEnough } from './enough.ts';

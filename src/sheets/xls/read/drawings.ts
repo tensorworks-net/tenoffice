@@ -5,8 +5,9 @@ import type { Color } from '../../../core/color.ts';
 import { INDEXED_COLORS } from '../../../core/color-names.ts';
 import type { Drawing, Shape, TextBody } from '../../../core/drawing/model.ts';
 import {
-  allShapes, ArtPictures, CLIENT_ANCHOR, CLIENT_DATA, readDrawings, withLink, type ArtShape, type Box,
+  allShapes, ArtPictures, CLIENT_ANCHOR, CLIENT_DATA, readDrawings, type ArtShape, type Box,
 } from '../../../core/ole/art/index.ts';
+import { withLink } from '../../../core/ole/art/links.ts';
 import { ArtRecords, endOf, withText } from '../../../core/ole/biff/art.ts';
 import { readChartAnchor } from '../../../core/ole/chart/shapes.ts';
 import { findStorage, type CfbStorage } from '../../../core/package/cfb.ts';

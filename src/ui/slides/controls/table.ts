@@ -3,6 +3,7 @@ import type { Edit } from '../../../core/document/op.ts';
 import type { BorderChoice, CellSelection } from '../../../core/drawing/edit/table.ts';
 import { selectCells } from '../../../core/drawing/edit/table.ts';
 import type { Line } from '../../../core/drawing/model.ts';
+import { deleteDrawings } from '../../../slides/edit/drawings.ts';
 import { textOfCells } from '../../../slides/input/selection.ts';
 import type { Control, Look } from '../../kit/control.ts';
 import * as icons from '../../kit/icons/table.ts';
@@ -19,8 +20,8 @@ const control = (id: string, label: string, icon: string, command: (all: Tables)
 
 // Without its last row there is no table.
 const isAll = ({ cells }: SlidesUi, what: 'rows' | 'columns'): boolean => cells !== undefined && (what === 'rows' ? cells.block.top === 0 && cells.block.bottom === cells.table.rows.length - 1 : cells.block.left === 0 && cells.block.right === cells.table.columns.length - 1);
-async function deleteTable(ui: SlidesUi): Promise<void> {
-  const { deleteDrawings } = await import('../../../slides/edit/drawings.ts'), path = ui.cells?.path;
+function deleteTable(ui: SlidesUi): void {
+  const path = ui.cells?.path;
   if (path) ui.input.run((document) => deleteDrawings(document, { drawings: [{ path }] }));
 }
 

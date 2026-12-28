@@ -43,6 +43,8 @@ import { Zoom, type Zoomed } from '../kit/zoom.ts';
 import type { DrawingCommand, DrawingUi } from '../drawing/ui.ts';
 import type { TextUi, Toggled } from '../text/controls.ts';
 import { FONT_NAMES, fontOptions } from '../text/fonts.ts';
+import { follow } from './links.ts';
+import { menuAt, sectionMenu } from './menu.ts';
 import type { Notes } from './notes.ts';
 import type { Painter } from './painter.ts';
 import { standingLooks } from './standing.ts';
@@ -113,10 +115,10 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
       if (!link) return;
       event.preventDefault();
       event.stopPropagation();
-      if (name === 'click') void import('./links.ts').then(({ follow }) => { follow(this, link); });
+      if (name === 'click') follow(this, link);
     }, { capture: true, signal });
     list.all.addEventListener('dblclick', () => { this.select({ drawings: [] }); }, { signal });
-    list.onSection = (index, event) => { void import('./menu.ts').then(({ sectionMenu }) => { shell.openMenu(event, sectionMenu(this, index)); }); };
+    list.onSection = (index, event) => { shell.openMenu(event, sectionMenu(this, index)); };
     this.#start.addEventListener('click', () => { shell.act('new-slide'); });
     this.#turnPages(scroller, signal);
     this.zoom.listen(scroller, signal);
@@ -384,7 +386,7 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
   }
 
   openMenu(event: MouseEvent): void {
-    void import('./menu.ts').then(({ menuAt }) => { this.shell.openMenu(event, menuAt(this) as Entries<SlidesUi>); });
+    this.shell.openMenu(event, menuAt(this));
   }
 
   // The show, over everything. The screen is asked for at once, for browsers only give it to somebody who has just clicked.

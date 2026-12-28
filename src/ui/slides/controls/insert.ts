@@ -1,5 +1,6 @@
 // What is put on a slide, and where drawings are on it. The commands for it are loaded when somebody asks for one.
 import type { AlignTo } from '../../../core/drawing/edit/align.ts';
+import { duplicateDrawings } from '../../../slides/edit/drawings.ts';
 import { linkAt } from '../../../slides/edit/text.ts';
 import type { Control, Look } from '../../kit/control.ts';
 import * as draw from '../../kit/icons/draw.ts';
@@ -7,6 +8,7 @@ import * as icons from '../../kit/icons/insert.ts';
 import * as text from '../../kit/icons/text.ts';
 import { sizePicker } from '../../kit/size-picker.ts';
 import { DRAWING_CONTROLS } from '../../drawing/controls.ts';
+import { editLink } from '../links.ts';
 import type { SlidesUi } from '../ui.ts';
 import { off } from './text.ts';
 
@@ -40,7 +42,7 @@ export const SLIDES_INSERT: readonly Control<SlidesUi>[] = [
       void edits().then(({ table }) => { ui.put(({ width, height }) => table(rows, columns, { x: width * 0.1, y: height * 0.3, width: width * 0.8 })); });
     }),
   },
-  { id: 'link', label: 'Link', icon: text.link, group: 'Insert', opens: true, keys: 'Mod+K', words: 'hyperlink url web address slide action', look: (ui) => ({ ...(ui.isReadOnly || !(ui.isWriting || ui.drawn.length) ? { off: true } : {}), on: linked(ui) }), run: async (ui) => { await (await import('../links.ts')).editLink(ui); } },
+  { id: 'link', label: 'Link', icon: text.link, group: 'Insert', opens: true, keys: 'Mod+K', words: 'hyperlink url web address slide action', look: (ui) => ({ ...(ui.isReadOnly || !(ui.isWriting || ui.drawn.length) ? { off: true } : {}), on: linked(ui) }), run: editLink },
   {
     id: 'symbol', label: 'Symbol', icon: text.omega, kind: 'panel', group: 'Insert', width: 330, words: 'special character sign emoji', look: (ui) => (ui.isWriting ? off(ui) : { off: true }),
     panel: async (ui, close) => (await import('../../text/symbols.ts')).symbolPanel(ui.kit, (sign) => {
@@ -50,7 +52,7 @@ export const SLIDES_INSERT: readonly Control<SlidesUi>[] = [
   },
   { id: 'equation', label: 'Equation', icon: text.formula, group: 'Insert', keys: 'Alt+=', typed: true, words: 'math formula', look: can, run: (ui) => { ui.input.run(ui.input.newEquation); ui.input.focus(); } },
   { id: 'media', label: 'Video or sound', icon: icons.video, group: 'Insert', words: 'film movie audio music', picks: true, look: can, run: async (ui) => { await (await import('../media.ts')).chooseMedia(ui); } },
-  { id: 'draw-duplicate', label: 'Duplicate', icon: draw.duplicate, group: 'Picture and shape', keys: 'Mod+D', typed: true, look: some, run: async (ui) => { const { duplicateDrawings } = await import('../../../slides/edit/drawings.ts'); ui.drawings((document, selection) => duplicateDrawings(document, selection)); } },
+  { id: 'draw-duplicate', label: 'Duplicate', icon: draw.duplicate, group: 'Picture and shape', keys: 'Mod+D', typed: true, look: some, run: (ui) => { ui.drawings((document, selection) => duplicateDrawings(document, selection)); } },
   {
     id: 'draw-align', label: 'Align', icon: draw.alignLeft, kind: 'menu', group: 'Picture and shape', words: 'distribute arrange slide', look: some,
     entries: (ui) => [

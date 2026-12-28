@@ -1,5 +1,5 @@
 // Comments, and changes that are tracked.
-import type { RevisionAt } from '../../../word/edit/revisions.ts';
+import { acceptRevisions, nextRevision, rejectRevisions, type RevisionAt, revisionsAt, revisionsIn } from '../../../word/edit/revisions.ts';
 import type { Control, Look } from '../../kit/control.ts';
 import { comment } from '../../kit/icons/insert.ts';
 import * as icons from '../../kit/icons/review.ts';
@@ -7,12 +7,11 @@ import type { Markup } from '../../../word/layout/inlines.ts';
 import type { WordUi } from '../ui.ts';
 import { off } from './text.ts';
 
-const revisions = () => import('../../../word/edit/revisions.ts');
 const MARKUPS: readonly (readonly [Markup, string])[] = [['all', 'All changes'], ['simple', 'Only where they are'], ['final', 'As it will be'], ['original', 'As it was']];
 
 // The change that somebody is at, or those in what is selected, and then on to the next.
-async function decide(ui: WordUi, how: 'accept' | 'reject', all = false): Promise<void> {
-  const { acceptRevisions, nextRevision, rejectRevisions, revisionsAt, revisionsIn } = await revisions(), command = how === 'accept' ? acceptRevisions : rejectRevisions;
+function decide(ui: WordUi, how: 'accept' | 'reject', all = false): void {
+  const command = how === 'accept' ? acceptRevisions : rejectRevisions;
   let which: readonly RevisionAt[] = all ? revisionsIn(ui.document) : revisionsAt(ui.document, ui.at);
   if (!which.length) {
     const next = nextRevision(ui.document, ui.at, 1);
@@ -26,8 +25,8 @@ async function decide(ui: WordUi, how: 'accept' | 'reject', all = false): Promis
   if (next) ui.select(next);
 }
 
-async function go(ui: WordUi, direction: -1 | 1): Promise<void> {
-  const { nextRevision } = await revisions(), next = nextRevision(ui.document, ui.at, direction);
+function go(ui: WordUi, direction: -1 | 1): void {
+  const next = nextRevision(ui.document, ui.at, direction);
   if (next) ui.select(next);
   else ui.kit.say('There are no tracked changes');
 }

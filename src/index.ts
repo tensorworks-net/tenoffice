@@ -19,7 +19,7 @@ import type { WritePictureOptions } from './write-picture.ts';
 // For files from strangers: see docs/architecture.md
 export { LIMITS, setLimits, type Limits } from './core/limits.ts';
 export { safeLink } from './core/links.ts';
-export { sniff } from './core/package/sniff.ts';
+export { sniffFile as sniff };
 export { DocumentError };
 export type { OpenOptions, Presentation, PresentationFormat, PrintDocumentOptions, SavedAs, VisioDocument, VisioFormat, WordDocument, WordFormat, Workbook, WorkbookFormat, WorkbookWriteOptions, WriteOptions, WritePdfOptions, WritePictureOptions };
 

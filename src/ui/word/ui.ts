@@ -37,6 +37,8 @@ import { Zoom, type Zoomed } from '../kit/zoom.ts';
 import type { DrawingCommand, DrawingUi } from '../drawing/ui.ts';
 import type { TextUi, Toggled } from '../text/controls.ts';
 import { FONT_NAMES, fontOptions } from '../text/fonts.ts';
+import { follow } from './links.ts';
+import { menuAt } from './menu.ts';
 import type { Over, WordView } from './view.ts';
 
 const LINE = 48;                           // pixels that an arrow moves what is only read
@@ -94,7 +96,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
     view.all.addEventListener('contextmenu', (event) => { event.preventDefault(); this.openMenu(event); }, { signal });
     view.all.addEventListener('mousemove', (event) => { this.#point(event); }, { signal, passive: true });
     view.all.addEventListener('pointerup', () => { if (this.#look) this.#paint(); }, { signal });
-    view.all.addEventListener('click', (event) => { if (isMac() ? event.metaKey : event.ctrlKey) void import('./links.ts').then(({ follow }) => { follow(this); }); }, { signal });
+    view.all.addEventListener('click', (event) => { if (isMac() ? event.metaKey : event.ctrlKey) follow(this); }, { signal });
     view.scroller.addEventListener('mousedown', (event) => { if (event.target === view.scroller) { event.preventDefault(); this.focus(); } }, { signal });
     view.scroller.addEventListener('keydown', (event) => { if (this.isReadOnly && this.#read(event)) { event.preventDefault(); event.stopPropagation(); } }, { capture: true, signal });
     this.zoom.listen(view.scroller, signal);
@@ -319,7 +321,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   #pinched = 1;
 
   openMenu(event: MouseEvent): void {
-    void import('./menu.ts').then(({ menuAt }) => { this.shell.openMenu(event, menuAt(this) as Entries<WordUi>); });
+    this.shell.openMenu(event, menuAt(this));
   }
 
   // As it is to be saved. Nothing has to be entered or worked out before that, as in a workbook.

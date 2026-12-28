@@ -16,13 +16,10 @@ import type { DiagramFrame, Drawing, ObjectFrame, Shape, ShapeStyle } from '../m
 import { withEditedCharts } from '../object-charts.ts';
 import type { Theme } from '../theme.ts';
 import type { DrawingEnvironment } from './environment.ts';
-import type { LetterLook } from './letters.ts';
 
 export type PaintChart = (chart: Chart, width: number, height: number, environment: ChartEnvironment) => Scene;
 
 export type LayOutDiagram = (diagram: DiagramFrame, media: Readonly<Record<string, Media>>, environment: DrawingEnvironment) => readonly Shape[];
-
-type SizeOf = (media: Media | undefined) => { readonly width: number; readonly height: number } | undefined;
 
 export interface Painters {
   readonly drawings?: typeof import('./index.ts'); // Word documents and sheets often have none. Absent: an empty frame is where one is
@@ -38,12 +35,10 @@ export interface Painters {
   readonly warp?: DrawingEnvironment['warp']; // absent: WordArt is text in lines
   readonly space?: DrawingEnvironment['space']; // absent: what stands in space is flat
   readonly stageOf?: typeof import('./depth/stage.ts').stageOf;
-  readonly sizeOf?: SizeOf;                // of pictures in points. Absent: tiles are an inch wide and high, bullets and what is stacked in charts square
   readonly borderArt?: typeof import('../border-art/index.ts'); // of the pages of Word documents. Absent: there are none where they are made of pictures
-  readonly letters?: LetterLook;           // for the text of Word documents. Absent: letters are plain, without fills, outlines and effects like those of shapes
 }
 
-const DRAWINGS = 1, SHAPES = 2, TABLES = 4, CHARTS = 8, DIAGRAMS = 16, EQUATIONS = 32, WARPS = 64, SPACE = 128, PICTURES = 1 << 15, LETTERS = 1 << 14, DRAWN = 1 << 16, BORDERS = 1 << 17, MAPS = 1 << 18, IN_ODF = 1 << 19; // the last: diagrams with shapes from a file
+const DRAWINGS = 1, SHAPES = 2, TABLES = 4, CHARTS = 8, DIAGRAMS = 16, EQUATIONS = 32, WARPS = 64, SPACE = 128, DRAWN = 1 << 16, BORDERS = 1 << 17, MAPS = 1 << 18, IN_ODF = 1 << 19; // the last: diagrams with shapes from a file
 const PARTS: { readonly [Name in keyof Painters]-?: readonly [need: number, load: () => Promise<NonNullable<Painters[Name]>>] } = {
   drawings: [DRAWINGS, () => import('./index.ts')],
   presets: [SHAPES, async () => (await import('../geometry/presets.ts')).loadPresets()],
@@ -58,9 +53,7 @@ const PARTS: { readonly [Name in keyof Painters]-?: readonly [need: number, load
   warp: [WARPS, async () => (await import('./warp.ts')).paintWarped],
   space: [SPACE, async () => (await import('./depth/space.ts')).spaceOf],
   stageOf: [SPACE, async () => (await import('./depth/stage.ts')).stageOf],
-  sizeOf: [PICTURES, async () => (await import('../edit/media.ts')).sizeOf],
   borderArt: [BORDERS, () => import('../border-art/index.ts')],
-  letters: [LETTERS, async () => (await import('./letters.ts')).letterLook],
 };
 const NAMES = Object.keys(PARTS) as (keyof Painters)[];
 
@@ -131,7 +124,7 @@ const ELSEWHERE = new Set(['frame', 'media', 'kept', 'grid', 'extra', 'props', '
 const USED = [0, 1 << 8, 1 << 9, 1 << 10], DEEP = 3; // as many bits further on it is said that the theme's stands in space
 
 function needsOf(document: OfficeDocument): number {
-  const own = needsIn(document) | (hasPictures(document.media) ? PICTURES : 0), needs = own & (DIAGRAMS | DRAWN) ? own | needsOfLooks(document.media, (own & DIAGRAMS) !== 0) : own;
+  const own = needsIn(document), needs = own & (DIAGRAMS | DRAWN) ? own | needsOfLooks(document.media, (own & DIAGRAMS) !== 0) : own;
   return USED.some((bit) => needs & bit && needs & (bit << DEEP)) ? needs | SPACE : needs;
 }
 
@@ -147,7 +140,6 @@ function needsOfLooks(media: Readonly<Record<string, Media>> = {}, isNew: boolea
 }
 const TURNED = /<\w+:camera\b[^<>]*(?:\bprst="(?!orthographicFront")|[^/]>)/;
 const looks = new WeakMap<object, { readonly drawn: number; readonly made: number }>();
-const hasPictures = (media: Readonly<Record<string, Media>> = {}): boolean => Object.values(media).some(({ type }) => type.startsWith('image/'));
 
 const known = new WeakMap<object, number>();
 
@@ -160,8 +152,7 @@ function needsIn(value: unknown): number {
     else {
       needs = ownNeeds(value as Readonly<Record<string, unknown>>);
       for (const key of Object.keys(value)) {
-        const inner = ELSEWHERE.has(key) && key !== 'styles' ? undefined : entryOf(value as Readonly<Record<string, unknown>>, key);
-        if (typeof inner === 'object') needs |= key === 'styles' ? needsIn(inner) & LETTERS : needsIn(inner);
+        if (!ELSEWHERE.has(key)) needs |= needsIn(entryOf(value as Readonly<Record<string, unknown>>, key));
       }
     }
     known.set(value, needs);
@@ -191,10 +182,6 @@ export function mapDrawnDiagrams<T>(value: T, change: (diagram: DiagramFrame) =>
   return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, ELSEWHERE.has(key) ? inner : mapDrawnDiagrams(inner, change)])) as T;
 }
 
-// Whether these are properties of letters that look like shapes.
-const isLit = (props: unknown): boolean =>
-  typeof props === 'object' && props !== null && ('fill' in props || 'effects' in props || ('outline' in props && typeof props.outline === 'object'));
-
 // Whether the pages of a section, or their headers, have pictures or gradients behind them.
 type Ground = { readonly fill?: { readonly type?: string } } | undefined;
 type Grounds = { readonly [Name in 'background' | 'headerRoom' | 'footerRoom']?: Ground } & { readonly laterPages?: { readonly background?: Ground } };
@@ -209,7 +196,7 @@ const hasBorderArt = (section: unknown): boolean => typeof section === 'object' 
   && Object.values(section.borders).some((side: unknown) => typeof side === 'object' && side !== null && 'style' in side && isArt(String(side.style)));
 
 function ownNeeds(value: Readonly<Record<string, unknown>>): number {
-  const { type, preset, drawing, table, warp, scene3d, style, effects, backgroundFill, props, mark, character, section = (props as Readonly<Record<string, unknown>> | null | undefined)?.section } = value;
+  const { type, preset, drawing, table, warp, scene3d, style, effects, backgroundFill, props, section = (props as Readonly<Record<string, unknown>> | null | undefined)?.section } = value;
   if (type === 'chart') return value.chart ? needsOfChart(value.chart) : 0; // a placeholder for one has none
   if (type === 'math') return EQUATIONS;
   if (isObject(value) && value.chart) return withEditedCharts(value) === value ? 0 : needsOfChart(value.chart); // its picture, until it was edited
@@ -221,6 +208,5 @@ function ownNeeds(value: Readonly<Record<string, unknown>>): number {
     | (typeof warp === 'object' ? WARPS : 0)
     | (typeof scene3d === 'string' ? SPACE : 0)
     | (hasBorderArt(section) ? BORDERS : 0)
-    | (isLit(props) || isLit(mark) || isLit(character) ? LETTERS : 0)
     | (USED[(style as ShapeStyle | undefined)?.effect?.index ?? 0] ?? 0);
 }
