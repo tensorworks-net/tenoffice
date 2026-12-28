@@ -48,9 +48,10 @@ in the last column, and says what they are, so that an application can tell its 
 | [ ] | Apple Numbers '09 | numbers | archives | none (XML) | some | `numbers09` |
 | [ ] | OpenOffice.org 1 spreadsheet | sxc stc | archives | published with the program | little: the reader of ODF with other names | `sxc` |
 | [ ] | Gnumeric | gnumeric | rare | its source; XML in gzip | little | `gnumeric` |
-| [ ] | Lotus 1-2-3 | wk1 wk3 wk4 123 | archives | published for wk1 | some | `lotus` |
-| [ ] | Quattro Pro | wq1 wb2 qpw | archives | in part | some | `quattro` |
-| [ ] | Microsoft Works spreadsheet | wks xlr | archives | none | little (wks is nearly wk1) | `works` |
+| [x] | Lotus 1-2-3 and Symphony, read | wks wk1 wk2 wk3 wk4 123 | archives | published for the versions before Windows | done: old-sheets.md | `lotus` |
+| [x] | Quattro Pro, read | wq1 wq2 wb1 wb2 wb3 qpw | archives | in part | done: old-sheets.md | `quattro` |
+| [~] | Microsoft Works spreadsheet, for DOS and early Windows, read. Not the one for the Macintosh, nor xlr | wks | archives | none | done: old-sheets.md | `lotus`, `works` |
+| [x] | SocialCalc and EtherCalc, and text in columns (prn), read | eth prn | rare | its source; none | done: old-sheets.md | `eth`, `prn` |
 | [-] | Multiplan, StarCalc, UOF | | rare | mixed | nobody in an office sends these | some |
 
 ## Slides
@@ -82,6 +83,6 @@ WPS Office's own wps, et and dps are Word, Excel and PowerPoint files of 97–20
 ## What to make next, by what it brings for its work
 
 1. Keynote (iwork.md). 2. OpenOffice.org 1 and odg, with the readers that are there (about 540 and 230 samples in the corpus). 3. Gnumeric (156; gzip and XML). 4. HWP 5, if Korea matters (14).
-5. WordPerfect, Lotus, Works. Nothing of 2 to 5 has been begun.
+5. WordPerfect, Works. Nothing of 2 to 5 has been begun.
 
 The corpus has 27 new sources with these formats (1430 files, on server1). Its index does not know them yet: `./dev long node tools/corpus/index.ts`.

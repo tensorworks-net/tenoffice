@@ -24,7 +24,7 @@ for (const page of await pagesOf(report, { fonts })) {
 }
 ```
 
-`read` opens docx, xlsx, pptx, vsdx, doc, xls, ppt, xlsb, odt, ods, odp, rtf, html, csv, epub, Pages, Numbers and more, and says in `kind` what it was.
+`read` opens docx, xlsx, pptx, vsdx, doc, xls, ppt, xlsb, odt, ods, odp, rtf, html, csv, epub, Pages, Numbers, Lotus 1-2-3, Quattro Pro and more, and says in `kind` what it was.
 Only the code for that is loaded. With `canvasFonts` a document has the fonts that a computer has. For it to look the same
 everywhere, put fonts on your server and use `webFonts` of `core/fonts/web`.
 

@@ -13,7 +13,7 @@ export const OTHERS = {
   odg: 'an OpenDocument drawing', 'odf-formula': 'an OpenDocument formula', 'odf-chart': 'an OpenDocument chart', odb: 'an OpenDocument database', autocad: 'an AutoCAD drawing',
   // Texts, tables and presentations of other programs
   key: 'a Keynote presentation', pages09: 'a document of Pages ’09', numbers09: 'a spreadsheet of Numbers ’09', works: 'a Microsoft Works document', write: 'a Windows Write document',
-  wordperfect: 'a WordPerfect document', wordpro: 'a Lotus Word Pro document', lotus: 'a Lotus 1-2-3 spreadsheet', quattro: 'a Quattro Pro spreadsheet', hwp: 'a Hangul document',
+  wordperfect: 'a WordPerfect document', wordpro: 'a Lotus Word Pro document', hwp: 'a Hangul document',
   staroffice: 'a StarOffice document', sxw: 'an OpenOffice.org 1 text document', sxc: 'an OpenOffice.org 1 spreadsheet', sxi: 'an OpenOffice.org 1 presentation', sxd: 'an OpenOffice.org 1 drawing',
   abiword: 'an AbiWord document', gnumeric: 'a Gnumeric spreadsheet', uof: 'a Unified Office Format document', docbook: 'a DocBook document', latex: 'a LaTeX document',
   fb2: 'a FictionBook', kindle: 'a Kindle book',
@@ -28,9 +28,8 @@ const text = (at: number, characters: string): readonly [number, string] => [at,
 // In this order. Characters above 127 stand for their bytes.
 const MARKS: readonly (readonly [format: OtherFormat, ...marks: (readonly [at: number, characters: string])[]])[] = [
   ['postscript', text(0, '\xc5\xd0\xd3\xc6')], ['djvu', text(0, 'AT&TFORM')], ['autocad', text(0, 'AC10')], ['autocad', text(0, 'AC1.')],
-  ['wordperfect', text(0, '\xffWPC')], ['wordpro', text(0, 'WordPro')], ['lotus', text(0, '\0\0\x02\0\x04\x04')], ['lotus', text(0, '\0\0\x02\0\x05\x04')], ['lotus', text(0, '\0\0\x02\0\x06\x04')],
-  ['lotus', text(0, '\0\0\x1a\0')], ['quattro', text(0, '\0\0\x02\0\x20\x51')], ['quattro', text(0, '\0\0\x02\0\x21\x51')], ['quattro', text(0, '\0\0\x02\0\x01\x10')], ['quattro', text(0, '\0\0\x02\0\x02\x10')],
-  ['works', text(0, '\xff\0\x02\0\x04\x04')], ['write', text(0, '\x31\xbe\0\0\0\xab')], ['write', text(0, '\x32\xbe\0\0\0\xab')], ['hwp', text(0, 'HWP Document File')], ['staroffice', text(0, 'SW5HDR')], ['staroffice', text(0, 'SW3HDR')],
+  ['wordperfect', text(0, '\xffWPC')], ['wordpro', text(0, 'WordPro')],
+  ['write', text(0, '\x31\xbe\0\0\0\xab')], ['write', text(0, '\x32\xbe\0\0\0\xab')], ['hwp', text(0, 'HWP Document File')], ['staroffice', text(0, 'SW5HDR')], ['staroffice', text(0, 'SW3HDR')],
   ['onenote', text(0, '\xe4\x52\x5c\x7b\x8c\xd8\xa7\x4d')], ['access', text(4, 'Standard Jet DB')], ['access', text(4, 'Standard ACE DB')], ['kindle', text(60, 'BOOKMOBI')], ['kindle', text(60, 'TEXtREAd')], ['sqlite', text(0, 'SQLite format 3')],
   ['picture', text(0, '\x89PNG')], ['picture', text(0, '\xff\xd8\xff')], ['picture', text(0, 'GIF8')], ['picture', text(0, 'II*\0')], ['picture', text(0, 'MM\0*')], ['picture', text(0, 'RIFF'), text(8, 'WEBP')], ['picture', text(0, '8BPS')],
   ['picture', text(0, 'BM'), text(14, '\x28\0\0\0')], ['picture', text(4, 'ftyphei')], ['picture', text(4, 'ftypmif1')], ['picture', text(4, 'ftypavif')], ['picture', text(0, '\xd7\xcd\xc6\x9a')], ['picture', text(40, ' EMF')], ['picture', text(0, '\0\0\x01\0')],
@@ -48,7 +47,7 @@ export const otherBytes = (data: Uint8Array): OtherFormat | undefined =>
 const STREAMS: Readonly<Record<string, OtherFormat>> = {
   VisioDocument: 'visio', VisioInformation: 'visio', Quill: 'publisher', '__properties_version1.0': 'outlook', FileHeader: 'hwp', MatOST: 'works', SPELLING: 'works', MM: 'works', PerfectOffice_MAIN: 'wordperfect', PerfectOffice_OBJECTS: 'wordperfect',
   StarWriterDocument: 'staroffice', StarCalcDocument: 'staroffice', StarDrawDocument: 'staroffice', StarDrawDocument3: 'staroffice', StarImpressDocument: 'staroffice', StarChartDocument: 'staroffice', StarMathDocument: 'staroffice',
-  NativeContent_MAIN: 'quattro', TBkMark: 'project',
+  TBkMark: 'project',
 };
 export function otherCompound(root: CfbStorage): OtherFormat | undefined {
   const names = [...root.entries.keys()], named = names.map((name) => entryOf(STREAMS, name)).find(Boolean);

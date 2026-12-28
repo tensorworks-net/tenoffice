@@ -43,6 +43,7 @@ function sniffCfb(root: CfbStorage, extension: string): Sniffed | undefined {
     return found(extension === 'pps' || extension === 'pot' ? extension : 'ppt', encrypted ? { encrypted } : {});
   }
   if (readStream(root, 'PP40', 0)) return found('ppt'); // PowerPoint 4
+  if (['NativeContent_MAIN', 'PerfectOffice_MAIN'].some((name) => isQuattro(readStream(root, name, 8)))) return found('quattro');
   const workbook = readStream(root, 'Workbook', 4096) ?? readStream(root, 'Book', 4096);
   return workbook ? sniffWorkbook(workbook) : other(otherCompound(root));
 }
@@ -62,6 +63,14 @@ function sniffWorkbook(data: Uint8Array): Sniffed {
 // Word, Excel and PowerPoint before they used compound files begin with a number of their own.
 const WORD_STARTS: ReadonlySet<number> = new Set([0xa59b, 0xa5db, 0xa5dc, 0xa5ec, 0xbe31]);
 const EXCEL_STARTS: ReadonlySet<number> = new Set([0x0009, 0x0209, 0x0409, 0x0809]);
+// The spreadsheets before Excel all begin with a record of two bytes or, later, of 26 for their version. Works has its own number for it.
+const LOTUS_VERSIONS: ReadonlySet<number> = new Set([0x0404, 0x0405, 0x0406]), QUATTRO_VERSIONS: ReadonlySet<number> = new Set([0x5120, 0x5121, 0x1001, 0x1002, 0x1006, 0x1007]);
+const isLotus = (start: number, length: number, version: number): boolean =>
+  (length === 2 ? (start === 0 || start === 0xff) && LOTUS_VERSIONS.has(version) : start === 0 && length === 26 && version >= 0x1000 && version <= 0x1005);
+function isQuattro(data: Uint8Array = new Uint8Array()): boolean {
+  const [start, version] = [0, 4].map((at) => (data[at] ?? 0) | ((data[at + 1] ?? 0) << 8)) as [number, number];
+  return start === 0 ? data[2] === 2 && data[3] === 0 && QUATTRO_VERSIONS.has(version) : start === 1 && String.fromCharCode(...data.subarray(4, 7)) === 'QPW';
+}
 const DBASE_VERSIONS: ReadonlySet<number> = new Set([0x02, 0x03, 0x04, 0x05, 0x30, 0x31, 0x32, 0x43, 0x63, 0x83, 0x8b, 0x8e, 0xcb, 0xf5, 0xfb]);
 
 function sniffBytes(data: Uint8Array): Sniffed | undefined {
@@ -69,6 +78,8 @@ function sniffBytes(data: Uint8Array): Sniffed | undefined {
   const start = data[0]! | (data[1]! << 8), next = data[2]! | (data[3]! << 8);
   if (WORD_STARTS.has(start)) return found('doc');
   if ((start === 0xdeed && next === 0x0bad) || (start === 0xad0b && next === 0xedde)) return found('ppt'); // PowerPoint 3, of Windows or the Macintosh
+  if (isLotus(start, next, data[4]! | (data[5]! << 8))) return found('lotus');
+  if (isQuattro(data)) return found('quattro');
   if (EXCEL_STARTS.has(start) && next >= 4 && next <= 16) return sniffWorkbook(data);
   // The day it was changed, the length of the header, and a 13 at the end of the list of fields.
   const header = data[8]! | (data[9]! << 8);
@@ -80,7 +91,7 @@ function sniffBytes(data: Uint8Array): Sniffed | undefined {
 
 const LOOKED_AT = 1 << 14;
 const TEXT_NAMES: Readonly<Record<string, FileFormat>> = {
-  csv: 'csv', tsv: 'tsv', tab: 'tsv', md: 'md', markdown: 'md', txt: 'txt', text: 'txt', log: 'txt', slk: 'slk',
+  csv: 'csv', tsv: 'tsv', tab: 'tsv', md: 'md', markdown: 'md', txt: 'txt', text: 'txt', log: 'txt', slk: 'slk', sylk: 'slk', prn: 'prn',
   html: 'html', htm: 'html', xhtml: 'html', mht: 'mht', mhtml: 'mht',
 };
 
@@ -105,6 +116,7 @@ function skipProlog(text: string): string {
 const TEXTS: readonly (readonly [test: RegExp, format: FileFormat])[] = [
   [/^\{\\u?rtf/, 'rtf'],
   [/^ID;P/, 'slk'],
+  [/^socialcalc:version:/i, 'eth'],
   [/^TABLE[ \t]*\r?\n[ \t]*0[ \t]*,[ \t]*1[ \t]*\r?\n/i, 'dif'],
   [/^(?:[\w-]+:.*(?:\r?\n[ \t].*)*\r?\n)*?(?:MIME-Version:|Content-Type:\s*multipart\/related)/i, 'mht'],
   [/^<(?:!doctype\s+html|html|head|body|meta|title|style|table|div|p|h[1-6]|ul|ol|span|font|b|center)\b/i, 'html'],

@@ -16,6 +16,7 @@ export const APPS = {
   'xml-word2003': 'word', 'flat-docx': 'word', html: 'word', mht: 'word', epub: 'word', pages: 'word', md: 'word', txt: 'word',
   xlsx: 'sheets', xlsm: 'sheets', xltx: 'sheets', xltm: 'sheets', xlsb: 'sheets', xls: 'sheets', xlt: 'sheets', ods: 'sheets', ots: 'sheets', fods: 'sheets',
   'xml-excel2003': 'sheets', 'flat-xlsx': 'sheets', csv: 'sheets', tsv: 'sheets', slk: 'sheets', dif: 'sheets', dbf: 'sheets', numbers: 'sheets',
+  lotus: 'sheets', quattro: 'sheets', eth: 'sheets', prn: 'sheets',
   pptx: 'slides', pptm: 'slides', potx: 'slides', potm: 'slides', ppsx: 'slides', ppsm: 'slides', ppt: 'slides', pot: 'slides', pps: 'slides',
   odp: 'slides', otp: 'slides', fodp: 'slides', 'flat-pptx': 'slides',
   vsdx: 'visio', vsdm: 'visio', vstx: 'visio', vstm: 'visio', vssx: 'visio', vssm: 'visio',

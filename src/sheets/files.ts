@@ -25,6 +25,10 @@ const FORMATS = {
   dif: async () => (await import('./dif/index.ts')).dif,
   dbf: async () => (await import('./dbf/index.ts')).dbf,
   numbers: async () => (await import('./numbers/index.ts')).numbers,
+  lotus: async () => (await import('./lotus/index.ts')).lotus,
+  quattro: async () => (await import('./quattro/index.ts')).quattro,
+  eth: async () => (await import('./eth/index.ts')).eth,
+  prn: async () => (await import('./prn/index.ts')).prn,
 } satisfies Record<string, () => Promise<Format<Workbook>>>;
 
 export type WorkbookFormat = keyof typeof FORMATS;
@@ -34,7 +38,11 @@ export interface WorkbookOpenOptions extends OpenOptions, Omit<CsvReadOptions, '
 export const WORKBOOK_FORMATS = Object.keys(FORMATS) as readonly WorkbookFormat[];
 const FILES = {
   noun: 'workbook', formats: FORMATS,
-  readAs: { ooxml: 'xlsx', xlt: 'xls', mht: 'html', txt: 'tsv', tab: 'tsv' },
+  readAs: {
+    ooxml: 'xlsx', xlt: 'xls', xlw: 'xls', mht: 'html', txt: 'tsv', tab: 'tsv', sylk: 'slk',
+    wks: 'lotus', wk1: 'lotus', wk2: 'lotus', wk3: 'lotus', wk4: 'lotus', 123: 'lotus',
+    wq1: 'quattro', wq2: 'quattro', wb1: 'quattro', wb2: 'quattro', wb3: 'quattro', qpw: 'quattro',
+  },
 } as const;
 
 export const savedAs = (): Promise<readonly SavedAs[]> => writtenBy(FILES);

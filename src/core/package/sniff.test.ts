@@ -58,6 +58,17 @@ test('files from before there were containers', () => {
   expect(kind(Uint8Array.from({ length: 80 }, (_, i) => [3, 99, 12, 31, 1, 0, 0, 0, 65, 0][i] ?? (i === 64 ? 13 : 0)))).toBe('dbf');
 });
 
+test('spreadsheets before Excel, by the version in their first record', () => {
+  const start = (...bytes: number[]) => Uint8Array.from({ length: 40 }, (_, i) => bytes[i] ?? 0), wk1 = start(0, 0, 2, 0, 6, 4), wb3 = start(0, 0, 2, 0, 7, 16);
+  for (const data of [wk1, start(0xff, 0, 2, 0, 4, 4), start(0, 0, 26, 0, 0, 16), start(0, 0, 26, 0, 5, 16)]) expect(sniff(data, 'x.txt')).toEqual({ format: 'lotus', app: 'sheets' });
+  for (const data of [start(0, 0, 2, 0, 0x21, 0x51), start(0, 0, 2, 0, 2, 16), cfb({ PerfectOffice_MAIN: wb3 }), cfb({ NativeContent_MAIN: start(1, 0, 14, 0, 0x51, 0x50, 0x57, 0x39) })]) expect(sniff(data)).toEqual({ format: 'quattro', app: 'sheets' });
+  expect(kind(start(0, 0, 2, 0, 9, 9))).toBeUndefined();
+  expect(kind(start(0, 0, 26, 0, 7, 0x80))).toBeUndefined();
+  expect(kind(cfb({ PerfectOffice_MAIN: bytes('\xffWPC and more') }))).toBe('wordperfect');
+  expect(kind('socialcalc:version:1.0\nMIME-Version: 1.0\n')).toBe('eth');
+  expect(kind('Name   Price\nChair    340\n', 'list.PRN')).toBe('prn');
+});
+
 test('XML, by its root', () => {
   const odf = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"';
   expect(kind(`<?xml version="1.0"?>\n<office:document ${odf} office:mimetype="application/vnd.oasis.opendocument.text">`)).toBe('fodt');

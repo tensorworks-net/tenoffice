@@ -63,7 +63,7 @@ const INTEGER = /^-?(?:0|[1-9]\d{0,14})$/, DECIMAL = /^-?(?:0|[1-9]\d{0,14})?\.(
 // Numbers that people do not mean as such: a code with zeros in front, a card's number with more digits than are kept.
 const CODE = /^[+-]?0\d|^[+-]?\d{16,}$/;
 
-function fieldReader({ types = 'typed', locale = 'en-US', formulas = false }: CsvReadOptions): (field: string) => Cell {
+export function fieldReader({ types = 'typed', locale = 'en-US', formulas = false }: CsvReadOptions): (field: string) => Cell {
   const isPoint = parseInput('1.5', { locale }).value === 1.5;
   return (field) => {
     if (types === 'text') return { value: field };

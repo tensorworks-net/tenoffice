@@ -7,7 +7,7 @@ What must hold, the limits and what is left for the application: "Files from str
 Bytes flipped, numbers made huge or negative, parts cut off or gone, records doubled, elements nested or repeated; then read, laid out, painted, drawn as SVG and
 PDF, written in two formats and read again.
 
-- [x] docx, xlsx, pptx (transitional, strict, flat), doc, xls, ppt, xlsb, odt, ods, odp (and flat), rtf, html, mht, markdown, csv, tsv, slk, dif, dbf, SpreadsheetML 2003, WordprocessingML 2003
+- [x] docx, xlsx, pptx (transitional, strict, flat), doc, xls, ppt, xlsb, odt, ods, odp (and flat), rtf, html, mht, markdown, csv, tsv, prn, slk, dif, dbf, eth, Lotus 1-2-3, Quattro Pro, SpreadsheetML 2003, WordprocessingML 2003
 - [x] `--parts`: only pictures, metafiles, fonts, equations, charts, themes or embedded objects within them
 - [x] What went wrong is a test beside the code, with a file that the test makes itself
 - [~] Only files up to 60 KB are damaged. Large ones go through as they are (`--whole`)

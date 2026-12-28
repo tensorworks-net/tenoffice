@@ -11,7 +11,7 @@ Word documents, spreadsheets and presentations are read, laid out, drawn, edited
 | | read and write | alike to LibreOffice, 0 to 100 (2026-12-26, 100 documents each, before the latest fixes) |
 | --- | --- | --- |
 | Word | docx, doc, odt, rtf, html, Markdown, text, EPUB; Pages is read | docx 84, doc 87, odt 85, rtf 78 |
-| Sheets | xlsx, xlsb, xls, ods, csv, SYLK, DIF, dBase, Excel 2003 XML, html; Numbers is read | xlsx 84, xls 77, ods 89 |
+| Sheets | xlsx, xlsb, xls, ods, csv, SYLK, DIF, dBase, Excel 2003 XML, html; Numbers, Lotus 1-2-3, Quattro Pro, SocialCalc and prn are read | xlsx 84, xls 77, ods 89 |
 | Slides | pptx, ppt, odp; Keynote is recognized, not read (a plan is in `checklist/iwork.md`) | pptx 78, ppt 80, odp 92; pptx against PowerPoint's own thumbnails 0.85 of at most 0.92 |
 | all | PDF, SVG and pictures out; printing; old and new passwords in | |
 

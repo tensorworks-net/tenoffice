@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
 import { createWorkbook, gridOf, read, write, type NewSheet, type WorkbookFormat } from './index.ts';
+import { savedAs } from './files.ts';
+import { recordsOf } from './lotus/testing.ts';
 
 const workbook = createWorkbook({
   sheets: [
@@ -39,6 +41,18 @@ test('a name can say what the content does not', async () => {
     (await read(new TextEncoder().encode('1\0,2\0,NAME\0,ANOTHER NAME\n'), { name: 'odd.csv' })).sheets[0]!.grid.cell(0, 1)
       ?.value,
   ).toBe(2);
+});
+
+test('files that are read go by all of their names', async () => {
+  const slk = await write(workbook, 'slk'), xls = await write(workbook, 'xls'), wk1 = recordsOf([0x00, (out) => out.u16(0x0406)], [0x0d, (out) => out.u8(0xff).u16(0).u16(0).u16(12)], [0x01]);
+  const files: readonly (readonly [string, Uint8Array | string, unknown])[] = [
+    ['a.sylk', slk, 'x'], ['a.xlw', xls, 'x'], ['a.wk1', wk1, 12], ['a.123', wk1, 12], ['a.csv', wk1, 12], ['a.prn', 'Chair   12\nTable    9\n', 'Chair'], ['a.txt', 'socialcalc:version:1.0\ncell:A1:v:1\n', 1],
+  ];
+  for (const [name, data, first] of files) expect((await read(typeof data === 'string' ? new TextEncoder().encode(data) : data, { name })).sheets[0]!.grid.cell(0, 0)?.value, name).toBe(first);
+  // Those that are only read have nothing to save them as.
+  const saved = (await savedAs()).map(({ id }) => id);
+  for (const id of ['lotus', 'quattro', 'eth', 'prn']) expect(saved).not.toContain(id);
+  await expect(write(workbook, 'lotus')).rejects.toMatchObject({ name: 'DocumentError', reason: 'unsupported' });
 });
 
 test('a password is asked for if one was given', async () => {

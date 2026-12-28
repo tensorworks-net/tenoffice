@@ -5,6 +5,7 @@ import {
   type Part,
 } from './files.ts';
 import { paragraph } from '../../src/core/text/text.ts';
+import { recordsOf, type Fill } from '../../src/sheets/lotus/testing.ts';
 import { createWorkbook, write as writeSheets } from '../../src/sheets/index.ts';
 import { createDocument, write as writeWord } from '../../src/word/index.ts';
 
@@ -149,5 +150,16 @@ export const BOMBS: Readonly<Record<string, readonly [format: string, make: () =
   'csv-columns': ['csv', () => bytes(`${','.repeat(3e6)}\n`)],
   'csv-lines': ['csv', () => bytes('a\n'.repeat(3e6))],
   'csv-text': ['csv', () => bytes(`${'**a'.repeat(1e5)},${'word '.repeat(1e5)}\n`)],
+  'prn-lines': ['prn', () => bytes('a  b\n'.repeat(1e5))],
+  'prn-columns': ['prn', () => bytes(`${'a  '.repeat(1e6)}\n`.repeat(3))],
+  'eth-cells': ['eth', () => bytes(`socialcalc:version:1.5\n${times(5e5, (i) => `cell:A${i + 1}:v:1:colspan:9999:rowspan:9999\ncol:XFD:w:${i}\n`)}`)],
+  'quattro-series': ['quattro', () => recordsOf([0x01, (out) => out.latin('QPW9').zeros(10)], [0x601, (out) => out.zeros(20)], [0xa01, (out) => out.zeros(10)],
+    ...Array.from({ length: LONG }, (): readonly [number, Fill] => [0xc01, (out) => out.zeros(4).u32(65_535).u8(0x63).u16(65_535).u32(1)]), [0x02])],
+  'quattro-widths': ['quattro', () => recordsOf([0x01, (out) => out.latin('QPW9').zeros(10)], [0x601, (out) => out.zeros(20)], ...Array.from({ length: LONG * 5 }, (_, i): readonly [number, Fill] => [0x635, (out) => out.u32(i % 9).u32(4e9).u16(i)]), [0x02])],
+  'lotus-sheets': ['lotus', () => recordsOf([0x00, (out) => out.u16(0x1005).zeros(8).u8(255).zeros(15)], [0x295], [0x106], ...Array.from({ length: LONG }, (): (readonly [number, Fill?])[] => [[0x106], [0x800, (out) => out.u32(4e9)], [0x106], [0x800, (out) => out.u32(4e9)], [0x801, (out) => out.u16(0).u16(1).zeros(8)], [0x801, (out) => out.u16(0).u16(1).u16(900).zeros(6)], [0x107], [0x107]]).flat(), [0x01])],
+  'lotus-cells': ['lotus', () => {
+    const looks = (row: number, format: number): Fill => (out) => out.u16(0).u16(row).u8(format).zeros(2).u8(0x80).u8(255), start = recordsOf([0x00, (out) => out.u16(0x1000).zeros(24)], [0x13, looks(0, 1)], [0x13, looks(1, 2)]);
+    return joined(start, ...Array.from({ length: 100 }, () => recordsOf(...Array.from({ length: 5000 }, (_, i): readonly [number, Fill] => [0x18, (out) => out.u16(i & 1).u8(i % 256).u8(255).u16(2)]))), recordsOf([0x01]));
+  }],
   'csv-quotes': ['csv', () => bytes('"'.repeat(3e6 + 1))],
 };
