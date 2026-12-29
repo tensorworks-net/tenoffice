@@ -10,6 +10,7 @@ import { loadPainters, needsPainters, paintPage, sizeOf, type Caret, type VisioE
 import type { VisioDocument, VisioPage } from '../../visio/model.ts';
 import { Arrival } from '../kit/arrival.ts';
 import { clamp, h, setAttribute, setStyle, svg } from '../kit/dom.ts';
+import type { Fit, Fits } from '../kit/zoom.ts';
 
 export interface Over {
   readonly shown: VisioDocument;           // while something is dragged, as it would be then
@@ -24,7 +25,9 @@ export interface ViewOptions {
   readonly zoom?: number | undefined;      // absent: all of the page is seen
   readonly page?: number | undefined;      // that is seen first, from 1 on
   readonly top: () => number;              // pixels that the toolbars take, which lie over the desk
+  readonly fitted: () => Fit | undefined;  // what of it is to be seen, whatever the size of the desk
   readonly resized: () => void;
+  readonly strayed: () => void;            // somebody has moved it
 }
 
 type Point = readonly [x: number, y: number];
@@ -40,7 +43,6 @@ export class ChartView {
   environment: VisioEnvironment;
   readonly web: WebFonts;
   index: number;                           // of the page that is seen
-  isFit: boolean;
   readonly #options: ViewOptions;
   readonly #lines = h('div', { class: 'to-grid', 'aria-hidden': 'true' });
   readonly #canvas = h('canvas', { 'aria-hidden': 'true' });
@@ -74,7 +76,6 @@ export class ChartView {
     this.index = clamp(page - 1, 0, document.pages.length - 1);
     this.web = web;
     this.environment = environment;
-    this.isFit = zoom === undefined;
     this.#zoom = zoom ?? 1;
     this.#caret.toggleAttribute('hidden', true);
     this.bench.append(this.paper, this.#lines, this.#canvas, this.#said, this.#above, this.#caret);
@@ -131,10 +132,11 @@ export class ChartView {
   }
   // What is drawn on it, wherever that is.
   get drawn(): Rect | undefined { const drawn = sceneBounds(this.#sceneOf(this.#document)); return drawn.width > 0 && drawn.height > 0 ? drawn : undefined; }
-  // How large it could be for all of that.
-  get fit(): number {
-    const { width, height } = this.#all, { clientWidth, clientHeight } = this.bench, down = clientHeight - this.#options.top() - (this.isBoard ? 2 : 1) * MARGIN - (this.isBoard ? 0 : 40);
-    return clamp(Math.min((clientWidth - 2 * (this.isNarrow ? 12 : MARGIN)) / Math.max(1, width), Math.max(80, down) / Math.max(1, height)) / PIXELS_PER_POINT, 0.05, 1);
+  // How large it could be for all of that, or all of its width. A board has no page to fill the window with, so what is on it does not get larger than it is.
+  get fits(): Fits {
+    const { width, height } = this.#all, { isBoard, bench: { clientWidth, clientHeight } } = this, down = clientHeight - this.#options.top() - (isBoard ? 2 : 1) * MARGIN - (isBoard ? 0 : 40), most = isBoard ? 1 : 10;
+    const wide = (clientWidth - 2 * (this.isNarrow ? 12 : MARGIN)) / Math.max(1, width) / PIXELS_PER_POINT, high = Math.max(80, down) / Math.max(1, height) / PIXELS_PER_POINT;
+    return { page: clamp(Math.min(wide, high), 0.05, most), width: clamp(wide, 0.05, most) };
   }
 
   // All of it in the middle; or as much as there is room for, from the top.
@@ -143,6 +145,18 @@ export class ChartView {
     this.#at = [Math.round((clientWidth - wide) / 2 - x * scale), Math.round(top + Math.max(this.isBoard ? 0 : MARGIN / 2, (room - high) / 2 - (this.isBoard ? 0 : 14)) - y * scale)];
     this.#isPlaced = true;
   }
+  // All of its width in the middle. Up and down it stays where it is, as long as there is something of it to be seen there.
+  #across(): void {
+    const [, y] = this.#at, { y: from, height } = this.#all;
+    this.#place();
+    const [x, top] = this.#at, last = this.bench.clientHeight - MARGIN / 2 - (from + height) * this.scale;
+    if (last < top) this.#at = [x, clamp(y, last, top)];
+  }
+  // By what is in the middle, or under the pointer.
+  #scaleAt([x, y]: Point, before: number): void {
+    const [fromX, fromY] = this.#at, by = this.#zoom / before;
+    this.#at = [x - (x - fromX) * by, y - (y - fromY) * by];
+  }
 
   // ---- moving about ----
 
@@ -150,6 +164,7 @@ export class ChartView {
   pan(dx: number, dy: number): void {
     if (!dx && !dy) return;
     this.#at = this.#held([this.#at[0] + dx, this.#at[1] + dy]);
+    this.#options.strayed();
     this.later();
   }
   // Nobody loses sight of what there is.
@@ -163,10 +178,11 @@ export class ChartView {
 
   zoom(zoom: number, at?: { readonly clientX: number; readonly clientY: number }): void {
     const { bench } = this, { left, top } = bench.getBoundingClientRect(), before = this.#zoom, head = this.#options.top();
-    const [x, y]: Point = at ? [at.clientX - left, at.clientY - top] : [bench.clientWidth / 2, (head + bench.clientHeight) / 2], [fromX, fromY] = this.#at;
+    const fitted = this.#options.fitted();
     this.#zoom = zoom;
-    if (this.isFit) this.#place();
-    else this.#at = [x - (x - fromX) * (zoom / before), y - (y - fromY) * (zoom / before)]; // what is under the pointer stays there
+    if (fitted === 'page') this.#place();
+    else this.#scaleAt(at ? [at.clientX - left, at.clientY - top] : [bench.clientWidth / 2, (head + bench.clientHeight) / 2], before);
+    if (fitted === 'width') this.#across();
     this.later();
   }
 
@@ -194,7 +210,8 @@ export class ChartView {
     this.#document = document;
     this.index = index;
     const now = this.size;
-    if (isOther || (this.isFit && !this.isBoard && (now.width !== width || now.height !== height))) { this.#isPlaced = false; this.#resize(); }
+    if (isOther) this.#isPlaced = false;
+    if (isOther || (this.#options.fitted() && !this.isBoard && (now.width !== width || now.height !== height))) this.#resize();
     this.later();
   }
 
@@ -202,17 +219,19 @@ export class ChartView {
   later(): void { this.#frame ||= requestAnimationFrame(() => { this.#frame = 0; this.#show(); }); }
 
   // What is seen whole stays so when the toolbars take more room, or none: they lie over what is not.
-  fitAgain(): void { if (this.isFit && this.#isPlaced) this.#resize(); }
+  fitAgain(): void { if (this.#options.fitted() && this.#isPlaced) this.#resize(); }
 
   #resize(): void {
     const { clientWidth, clientHeight } = this.bench, [wide, high] = this.#room;
     if (!clientWidth || !clientHeight) return;
-    if (this.isFit) this.#zoom = this.fit;
-    if (this.isFit || !this.#isPlaced) { this.#place(); this.#room = [clientWidth, clientHeight]; }
+    const fitted = this.#options.fitted(), before = this.#zoom;
+    if (fitted) this.#zoom = this.fits[fitted];
+    if (fitted === 'page' || !this.#isPlaced) { this.#place(); this.#room = [clientWidth, clientHeight]; }
     else {                                 // what was in the middle stays there, by whole pixels: what is left is for the next time
       const across = Math.trunc((clientWidth - wide) / 2), down = Math.trunc((clientHeight - high) / 2);
       this.#at = [this.#at[0] + across, this.#at[1] + down];
       this.#room = [wide + 2 * across, high + 2 * down];
+      if (fitted) { this.#scaleAt([clientWidth / 2, (this.#options.top() + clientHeight) / 2], before); this.#across(); }
     }
     this.#options.resized();
     this.#show();
@@ -293,7 +312,7 @@ export class ChartView {
       const now = { ...painters, fonts: this.web.fonts };
       if (this.#isStopped || Object.entries(now).every(([name, value]) => this.environment[name as keyof VisioEnvironment] === value)) { this.#arrival.end(this.#picture); return; }
       this.environment = { ...this.environment, ...now };
-      if (this.isFit && this.isBoard) this.#resize(); // letters of other widths, shapes of another size
+      if (this.#options.fitted() && this.isBoard) this.#resize(); // letters of other widths, shapes of another size
       else this.#show();
     })().catch(() => {
       this.#isLoading = false;

@@ -47,7 +47,8 @@ export async function openVisio(host: HTMLElement, drawing: VisioDocument, optio
   let top = toolbars.offsetHeight;
   const view = new ChartView(shell.main, drawing, {
     web, environment: { fonts: web.fonts, now: new Date(), ...painters }, zoom: options.zoom, page: options.page, top: () => top,
-    resized: () => { if (ui) ui.zoom.fit = view.fit; },
+    fitted: () => { const wish = ui ? ui.zoom.wish : options.zoom ?? 'page'; return typeof wish === 'string' ? wish : undefined; },
+    resized: () => { if (ui) ui.zoom.fits = view.fits; }, strayed: () => { ui?.zoom.stray(); },
   });
   const watch = new ResizeObserver(() => {
     const before = top;
@@ -64,7 +65,7 @@ export async function openVisio(host: HTMLElement, drawing: VisioDocument, optio
       (shell as { on: ChartUi }).on = made;
       return { shell, view };
     });
-    ui.zoom.fit = view.fit;
+    ui.zoom.fits = view.fits;
     equip(shell, ui);
     view.now();
     return ui;

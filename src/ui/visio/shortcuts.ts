@@ -10,7 +10,7 @@ const GROUPS: readonly (readonly [string, readonly (readonly [string, string])[]
   ['Editing', [
     ['Undo', 'Mod+Z'], ['Redo', 'Mod+Shift+Z'], ['Duplicate', 'Mod+D'], ['Delete', 'Delete'], ['Select all', 'Mod+A'], ['Group', 'Mod+G'], ['Ungroup', 'Mod+Shift+G'], ['Write in a shape', 'Enter'], ['Next shape', 'Tab'], ['Move', 'Arrows'], ['Move further', 'Shift+Arrows'],
   ]],
-  ['View', [['Move the page', 'Space + drag'], ['Zoom', 'Mod+wheel'], ['As large as fits', 'Mod+0'], ['Show grid', "Mod+'"], ['Find', 'Mod+F'], ['Search commands', 'Mod+/']]],
+  ['View', [['Move the page', 'Space + drag'], ['Zoom', 'Mod+wheel'], ['Fit page', 'Mod+0'], ['Show grid', "Mod+'"], ['Find', 'Mod+F'], ['Search commands', 'Mod+/']]],
 ];
 
 export function showShortcuts(ui: ChartUi): void {

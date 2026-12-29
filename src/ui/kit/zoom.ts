@@ -26,6 +26,7 @@ export class Zoom {
   #wish: number | Fit | undefined;
   #fits: Fits = { page: 1, width: 1 };
   #said = '';
+  #isAway = false;
   readonly #changed: (zoom: number, at?: MouseEvent) => void;
   readonly #told: ((zoom: ZoomState) => void) | undefined;
   readonly #usual: Fit | undefined;
@@ -43,7 +44,7 @@ export class Zoom {
   get wish(): number | Fit | undefined { return this.#wish ?? this.#usual; }
   get state(): ZoomState {
     const { now } = this, { page, width } = this.#fits;
-    return { now, least: this.#least, fits: { page: isLike(now, page), width: isLike(now, width) } };
+    return { now, least: this.#least, fits: { page: !this.#isAway && isLike(now, page), width: !this.#isAway && isLike(now, width) } };
   }
   get #least(): number { return Math.min(LEAST, this.#fits.page); } // a large slide in a small window
 
@@ -56,15 +57,23 @@ export class Zoom {
 
   set(wish: number | Fit, at?: MouseEvent): void {
     const before = this.now;
+    const isBack = this.#isAway && typeof wish === 'string';
     this.#wish = typeof wish === 'number' ? clamp(wish, this.#least, MOST) : wish;
-    this.#tell(before, at);
+    this.#isAway &&= !isBack;
+    this.#tell(before, at, isBack);
   }
   step(by: -1 | 1): void { this.set((by > 0 ? STEPS.find((step) => step > this.now + 0.005) : STEPS.findLast((step) => step < this.now - 0.005)) ?? this.now); }
   // It stays as large as it is, whatever the window does.
   hold(): void { this.#wish = this.now; }
+  // It was moved from where it had been put to fit, as it can be on a desk without an end. So to fit it does something again, though it is as large as that.
+  stray(): void {
+    if (this.#isAway) return;
+    this.#isAway = true;
+    this.#tell(this.now);
+  }
 
-  #tell(before: number, at?: MouseEvent): void {
-    if (this.now !== before) this.#changed(this.now, at);
+  #tell(before: number, at?: MouseEvent, isBack = false): void {
+    if (this.now !== before || isBack) this.#changed(this.now, at);
     const { state } = this, said = JSON.stringify(state);
     if (said === this.#said) return;
     this.#said = said;

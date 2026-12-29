@@ -3,6 +3,7 @@ import { asFiles } from './file.ts';
 import { arrows } from './menus.ts';
 import { opens } from './opening.ts';
 import { turns } from './turning.ts';
+import { zooms } from './zooming.ts';
 
 type Place = readonly [x: number, y: number];
 
@@ -243,4 +244,22 @@ export default async (trying: Trying): Promise<void> => {
   await check('nothing is deleted when it is only to be read', 1, rows);
   await ask('ui.go(0)');
   await turns(trying, 'drawings', ['order comes', 2]);
+
+  // ---- how large it is seen, on a desk that is moved about ----
+  await zooms(trying, (options) => ask(`app.open(undefined, ${options})`));
+  await ask('app.open()');
+  const seen = `(({ x, y }) => [Math.round(x), Math.round(y)])(document.querySelector('.to-paper').getBoundingClientRect())`, placed = await ask(seen);
+  await ask('void ui.view.pan(150, 90)');
+  await settle();
+  await check('a page that was moved away is not as it fits', false, 'ui.zoom.state.fits.page');
+  await act('zoom-page');
+  await check('and is put back though it gets no larger', [placed, true], `[${seen}, ui.zoom.state.fits.page]`);
+  await act('zoom-width');
+  await ask('void ui.view.pan(40, -20)');
+  await settle();
+  const down = `Math.round(ui.view.middle[1])`, middle = await ask(down);
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await settle();
+  await check('one as wide as the window stays at what is read of it when that changes', [true, true, true], `[ui.zoom.wish === 'width', Math.abs(${down} - ${middle}) <= 1, ((paper) => Math.abs(paper.left + paper.right - innerWidth) <= 2)(document.querySelector('.to-paper').getBoundingClientRect())]`);
+  await page.setViewportSize({ width: 1280, height: 800 });
 };

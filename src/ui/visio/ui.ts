@@ -85,13 +85,14 @@ export class ChartUi implements TextUi, Zoomed, Over {
   #id: string | undefined;                 // of the page, for others may put one in before it
   #mouse: MouseEvent | undefined;          // where it was last seen over the page
   #byKeys = false;
+  #measured: VisioDocument | undefined;    // how large it could be seen is known of this one
 
   constructor(document: VisioDocument, options: VisioOptions, make: (ui: ChartUi) => { readonly shell: Shell<ChartUi>; readonly view: ChartView }) {
     this.options = options;
     this.author = options.author ?? 'Author';
     this.editor = editDrawing<ChartSelection>(document);
     this.editor.selection = NOTHING;
-    this.zoom = new Zoom(options.zoom, (zoom, at) => { this.view.isFit = this.zoom.isFit; this.view.zoom(zoom, at); this.shell.done(); }, options.onZoom);
+    this.zoom = new Zoom(options.zoom, (zoom, at) => { this.view.zoom(zoom, at); this.shell.done(); }, options.onZoom, 'page');
     ({ shell: this.shell, view: this.view } = make(this));
     const { view, shell, editor } = this, { signal } = this.#ending, { bench } = view;
     this.index = view.index;
@@ -103,9 +104,8 @@ export class ChartUi implements TextUi, Zoomed, Over {
       editor, label: 'Page', environment: () => view.environment, page: () => ['pages', this.index], zoom: () => view.scale, pointAt: view.pointAt, isReadOnly: () => this.isReadOnly,
       through: (document, selection, edit) => (this.isReadOnly ? { ops: [], selection } : edit),
       grown: (dx, dy) => {                 // what is seen of it stays where it is
-        const { now } = this.zoom, { scale } = view;
-        this.zoom.set(now);
-        view.isFit = false;                // the zoom says nothing of it, being the same as before
+        const { scale } = view;
+        this.zoom.hold();
         view.pan(-dx * scale, -dy * scale);
       },
       changed: () => { this.changed(); }, menu: (at) => { this.openMenu(at); },
@@ -120,7 +120,11 @@ export class ChartUi implements TextUi, Zoomed, Over {
     this.around = new Around(view, {
       isHand: () => this.mode === 'hand' || this.isReadOnly, isWriting: () => this.isWriting, clicked: (event) => { this.#follow(event); }, changed: () => { this.#showCursor(); },
     });
-    editor.on(() => { this.found = []; options.onChange?.(); });
+    editor.on(() => {
+      this.found = [];
+      if (view.isBoard) this.zoom.hold();  // it does not get smaller because somebody has drawn further to the right
+      options.onChange?.();
+    });
     this.around.listen(shell.main, signal);
     this.#laserOver(bench, signal);
     this.zoom.listen(bench, signal);
@@ -335,7 +339,8 @@ export class ChartUi implements TextUi, Zoomed, Over {
     this.index = index;
     this.#id = pages[index]?.id;
     this.input.select(NOTHING);
-    this.zoom.set(undefined);
+    const { wish = 'page' } = this.zoom;
+    this.zoom.set(typeof wish === 'number' ? 'page' : wish);
     this.changed();
   }
 
@@ -351,6 +356,7 @@ export class ChartUi implements TextUi, Zoomed, Over {
   changed(): void {
     this.#followSelection();
     this.view.update(this.document, this.index);
+    if (this.#measured !== this.document) { this.#measured = this.document; this.zoom.fits = this.view.fits; }
     this.tabs?.show();
     this.#hint.show();
     this.#showCursor();
