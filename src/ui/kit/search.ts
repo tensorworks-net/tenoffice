@@ -22,10 +22,10 @@ export function searchPanel<A>(desk: Desk<A>, leave: (control: Control<A>) => bo
   const take = (control: Control<A>, row: HTMLElement): void => {
     if (!hasContent(control)) {
       kit.closeAll(true);
-      run(desk, () => (control as Extract<Control<A>, { run: unknown }>).run(on, row));
+      run(desk, () => (control as Extract<Control<A>, { run: unknown }>).run(on, row), 'picks' in control && control.picks);
       return;
     }
-    void contentOf(desk, control).then((content) => { if (content && row.isConnected) kit.open({ anchor: row, content: content.node, role: content.role, label: control.label, side: true, byKeys: true, ...(content.width && { width: content.width }) }); });
+    kit.track(contentOf(desk, control).then((content) => { if (content && row.isConnected) kit.open({ anchor: row, content: content.node, role: content.role, label: control.label, side: true, byKeys: true, ...(content.width && { width: content.width }) }); }));
   };
   const mark = (to: number): void => {
     active = Math.max(0, Math.min(rows.length - 1, to));

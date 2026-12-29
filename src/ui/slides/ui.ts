@@ -87,7 +87,7 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
   constructor(document: Presentation, options: SlidesOptions, make: (ui: SlidesUi) => { readonly shell: Shell<SlidesUi>; readonly view: SlidesView }) {
     this.options = options;
     this.author = options.author ?? 'Author';
-    this.editor = editPresentation<PresentationSelection>(document);
+    this.editor = editPresentation<PresentationSelection>(document, options.client === undefined ? {} : { client: options.client });
     this.editor.selection = { drawings: [] };
     this.zoom = new Zoom(options.zoom, (zoom, at) => { this.view.isFit = this.zoom.wish === 'page'; this.view.zoom(zoom, at); this.shell.done(); }, options.onZoom, 'page');
     ({ shell: this.shell, view: this.view } = make(this));

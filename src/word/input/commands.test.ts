@@ -3,7 +3,7 @@ import { get, type Path } from '../../core/document/op.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { rangeOf, select, type TextEdit } from '../../core/text/edit/index.ts';
 import { paragraph, plainText, richText, run } from '../../core/text/text.ts';
-import { deleteSelection, editDocument, typeText } from '../edit/index.ts';
+import { deleteSelection, editDocument, insertEmbed, typeText } from '../edit/index.ts';
 import { deleteTable, mergeCells } from '../edit/tables/index.ts';
 import { table } from '../edit/testing.ts';
 import { wordDocument } from '../layout/testing.ts';
@@ -136,6 +136,16 @@ test('a knob goes from letter to letter, also right after the tap that has selec
   const [, end] = (await import('./knobs.ts')).knobsOf(layout(), editor.selection!, 1), [x, y] = end!.at, letter = 5;
   drag([[x, y], [x + 2 * letter, y]], { clicks: 2, touch: 'drag' });
   expect(rangeOf(editor.document, textAt(editor.selection!))).toMatchObject({ from: 4, to: 9 });
+});
+
+test('undoing a table inserted without a selection leaves an editable body when its cell disappears', () => {
+  const editor = editDocument<WordSelection>(wordDocument([paragraph('end')]));
+  editor.apply(insertEmbed(editor.document, select(['body'], 0), table([['a']])).ops);
+  editor.selection = select(['body', 0, 'rows', 0, 'cells', 0, 'content'], 1);
+  const changed = keepsPlace(editor);
+  editor.undo();
+  changed();
+  expect(editor.selection).toEqual(select(['body'], 0));
 });
 
 test('when somebody else deletes the drawing that is selected, the caret is where it was', () => {

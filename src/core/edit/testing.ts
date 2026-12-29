@@ -287,8 +287,13 @@ export function outcome(start: unknown, changes: Iterable<Change>): unknown {
     }
     return elements;
   };
-  // What one person puts between the same two is in the order in which it was done.
-  const isEarlier = ([client, counter]: Id, other: Id): boolean => client < other[0] || (client === other[0] && counter < other[1]);
+  // In the same gap, a replacement of the letter at the left belongs
+  // before an addition after that letter. Break ties by writer, then time.
+  const replacements = new Set<Slot>();
+  const isEarlier = (a: Slot, b: Slot): boolean => {
+    if (replacements.has(a) !== replacements.has(b)) return replacements.has(a);
+    return a.id[0] < b.id[0] || (a.id[0] === b.id[0] && a.id[1] < b.id[1]);
+  };
   // The rule of YATA as Joseph Gentle has it, for one element.
   const integrate = (slots: Slot[], slot: Slot): void => {
     const at = (id: Id | null, none: number): number => (id ? slots.findIndex((other) => isId(other.id, id)) : none);
@@ -298,7 +303,7 @@ export function outcome(start: unknown, changes: Iterable<Change>): unknown {
       if (!isScanning) place = i;
       if (i === right) break;
       const other = slots[i]!, theirLeft = at(other.left, -1), theirRight = at(other.right, slots.length);
-      if (theirLeft < left || (theirLeft === left && theirRight === right && isEarlier(slot.id, other.id))) break;
+      if (theirLeft < left || (theirLeft === left && theirRight === right && isEarlier(slot, other))) break;
       if (theirLeft === left) isScanning = theirRight < right;
     }
     slots.splice(place, 0, slot);
@@ -361,6 +366,7 @@ export function outcome(start: unknown, changes: Iterable<Change>): unknown {
           if (!moved) beginnings.set(bornId(own), 'write' in op ? (value as Letter).insert : value);
           const around = 'write' in op && op.after && op.before ? lookAround(elementsOf(op.object), op.after, op.before, value as Letter, by) : undefined;
           const slot: Slot = { id: own, left, right: op.before, by, value, ...(moved && { moves: moved[i]! }), ...(around && { around }) };
+          if (!i && 'write' in op && left && elementsOf(op.object).deleted.some((d) => d.by === by && isId(d.id, left))) replacements.add(slot);
           integrate(slots, slot);
           if (moved) moves.push(slot);
         }

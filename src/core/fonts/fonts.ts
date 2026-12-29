@@ -74,3 +74,10 @@ export interface FontMetrics {
   readonly wordGap?: number;            // the gap in Word, where that is not `lineGap`: it gives the fonts of East Asia more room
   readonly size?: number;               // the font's: lines on slides go by it
 }
+
+// How many leaders or fill characters fit. A missing glyph may have no advance.
+// Keep an unusable measurement from allocating an unbounded run of invisible text.
+export function repetitions(room: number, advance: number, tolerance = 0): number {
+  const count = Math.floor(room / advance + tolerance);
+  return advance > 0 && count > 0 && count <= 65_536 ? count : 0;
+}

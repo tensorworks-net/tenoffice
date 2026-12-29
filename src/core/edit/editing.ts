@@ -124,11 +124,15 @@ export class Editing<D, S = unknown> {
     for (let last; (last = from.pop()); ) {
       const { instead, ...step } = last, isUndo = origin === 'undo';
       if (subject.inside?.history.areAll(instead ?? step.changes, isUndo || instead !== undefined)) continue;
+      // Edits made without an interface have no saved selection. Keep the
+      // current user's place through those edits just as for a remote change.
+      const saved = isUndo ? step.before : step.after;
+      const selection = saved === undefined ? keep(this.#selection, subject) : saved;
       const made: ReturnType<Subject<D>['undo']> = isUndo ? subject.undo([step.changes]) : subject.toggle(instead ?? step.changes, instead !== undefined);
       if (made.instead?.length === 0) continue;
       to.push({ ...step, ...(made.instead && { instead: made.instead }), time: -Infinity });
       if (!made.ops.length || equal(before, this.document)) continue;
-      this.#selection = restore(isUndo ? step.before : step.after, subject);
+      this.#selection = restore(selection, subject);
       return this.#tell(before, made.ops, origin);
     }
   }

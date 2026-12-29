@@ -29,6 +29,7 @@ export interface Run<S> {
   length: number;
   readonly left: Id | null;    // what the first element was put after, and before: null at the ends
   readonly right: Id | null;
+  readonly replacing?: boolean; // writing in place of what was on the left
   before: Run<S>[] | undefined; // what hangs on the first element and comes before it, in order
   after: Run<S>[] | undefined; // what hangs on the last one and comes after it
   visible: boolean;            // it is in the document
@@ -89,9 +90,9 @@ export class Sequence<S> {
     return this.#chunks.reduce((sum, chunk) => sum + chunk.visible, 0);
   }
 
-  #run(client: number, counter: number, length: number, left: Id | null, right: Id | null): Run<S> {
+  #run(client: number, counter: number, length: number, left: Id | null, right: Id | null, replacing = false): Run<S> {
     return {
-      client, counter, length, left, right, before: undefined, after: undefined, visible: false, touched: false, value: undefined, state: undefined,
+      client, counter, length, left, right, replacing, before: undefined, after: undefined, visible: false, touched: false, value: undefined, state: undefined,
       chunk: this.#chunks[0]!,
     };
   }
@@ -265,8 +266,8 @@ export class Sequence<S> {
   // ---- changing ----
 
   // Puts in what someone inserted between two elements, where everyone else will put it too. It is not visible yet.
-  integrate(client: number, counter: number, length: number, left: Id | null, right: Id | null): Run<S> {
-    const run = this.#run(client, counter, length, left, right);
+  integrate(client: number, counter: number, length: number, left: Id | null, right: Id | null, replacing = false): Run<S> {
+    const run = this.#run(client, counter, length, left, right, replacing);
     const following = right ? this.#startingWith(right) : undefined, preceding = left ? this.#endingWith(left) : undefined;
     const isBefore = following !== undefined && sameId(following.left, left);
     const siblings = isBefore ? (following.before ??= []) : preceding ? (preceding.after ??= []) : this.#roots;
@@ -300,7 +301,11 @@ export class Sequence<S> {
   // two people write from the end to the beginning is not mixed either. The places of a stretch that is moved in several parts stand
   // between the same two, and stay in the order in which they come.
   #isBefore(a: Run<S>, b: Run<S>): boolean {
-    if (sameId(a.right, b.right)) return a.client < b.client;
+    if (sameId(a.right, b.right)) {
+      // Keep the word someone replaced before what another person typed after it.
+      if (!!a.replacing !== !!b.replacing) return !!a.replacing;
+      return a.client < b.client;
+    }
     return !a.right || (b.right !== null && this.orderOf(a.right) > this.orderOf(b.right));
   }
 

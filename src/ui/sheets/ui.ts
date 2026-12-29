@@ -91,7 +91,7 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
     ({ shell: this.shell, view: this.view } = make(this));
     const { view, shell } = this, { signal } = this.#ending;
     this.zoom = new Zoom(view.zoom, (zoom, at) => { const { wish } = this.zoom; view.setZoom(zoom, at, typeof wish === 'string' ? wish : undefined); shell.done(); }, options.onZoom);
-    this.editor = editWorkbook<WorkbookSelection>(document);
+    this.editor = editWorkbook<WorkbookSelection>(document, options.client === undefined ? {} : { client: options.client });
     this.editor.selection = this.#cells = firstSelection(document, view.index);
     this.input = sheetInput({
       editor: this.editor,
@@ -107,7 +107,7 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
         if (why !== undefined && isWarning) shell.kit.say(why);
         return isWarning ? undefined : why;
       },
-      refused: (why) => { shell.kit.say(why === 'protected' ? PROTECTED : 'This cannot be done here'); },
+      refused: (why) => { shell.kit.say(why === 'protected' ? PROTECTED : 'This cannot be done here', 'error'); },
       hit: (hit) => this.#hit(hit),
       menu: (at) => { this.openMenu(at); },
       pinched: (pinching) => { this.#pinch(pinching); },
@@ -332,13 +332,13 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
   #through(document: Workbook, selection: WorkbookSelection, edit: Edit<WorkbookSelection>): Edit<WorkbookSelection> {
     if (this.isReadOnly) return { ops: [], selection };
     if (!isRefused(document, selection, edit.ops, this.#allowed)) return edit;
-    this.kit.say(PROTECTED);
+    this.kit.say(PROTECTED, 'error');
     return { ops: [], selection };
   }
   #mayWrite(selection: SheetSelection): boolean {
     if (this.isReadOnly) return false;
     if (!this.document.sheets[sheetOf(selection)]?.protection || isEditable(this.document, selection)) return true;
-    this.kit.say(PROTECTED);
+    this.kit.say(PROTECTED, 'error');
     return false;
   }
 

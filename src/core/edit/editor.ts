@@ -60,6 +60,20 @@ export class Editor<D, S = unknown> extends Editing<D, S> {
     this.#epoch = epoch;
     replica.merge(changes);
     if (!session || session.epoch !== epoch) return;
+    this.#restore(session, mayUndo);
+  }
+
+  // When the interface opens before its history is available, it receives the same
+  // changes by merge. Only resume the matching writer, once, before any local edit.
+  resume(session: Session): boolean {
+    if (this.done.length || this.undone.length || session.client !== this.client || session.epoch !== this.#epoch ||
+      (this.version[this.client] ?? 0) !== session.made) return false;
+    this.#restore(session);
+    return true;
+  }
+
+  #restore(session: Session, mayUndo?: ReplicaOptions['mayUndo']): void {
+    const replica = this.#replica;
     // Under another number, one's steps are those of somebody else.
     const { version, client: own } = replica;
     const isMine = ({ changes, instead = [] }: SavedStep): boolean => [...changes, ...instead].every(([whose, seq, count]) =>

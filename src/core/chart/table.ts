@@ -32,10 +32,17 @@ export function sharedCategories(chart: Pick<Chart, 'series'>): ChartData | 'non
 }
 
 export function tableOf(chart: Pick<Chart, 'series'>): ChartTable {
+  const { rows, columns } = columnsOf(chart);
+  return { rows, columns: columns.map((column) => ({ ...column, cells: Array.from({ length: rows }, (_, i) => column.cells[i] ?? null) })) };
+}
+
+// For reading a window of a large table or changing a few values. Columns share
+// the chart's arrays. Read past the end of a shorter one as a blank cell.
+export function columnsOf(chart: Pick<Chart, 'series'>): ChartTable {
   const mains = mainsOf(chart), shared = sharedCategories(chart);
   const rows = mains.reduce((most, [, { categories, values, sizes }]) => Math.max(most, lengthOf(categories), lengthOf(values), lengthOf(sizes)), 0);
   const column = (role: ChartColumn['role'], data: Pick<ChartData, 'values' | 'format'> | undefined, name: DataValue, more: Pick<ChartColumn, 'series' | 'level'> = {}): ChartColumn =>
-    ({ role, ...more, name, cells: Array.from({ length: rows }, (_, i) => data?.values[i] ?? null), ...(data?.format !== undefined && { format: data.format }) });
+    ({ role, ...more, name, cells: data?.values ?? [], ...(data?.format !== undefined && { format: data.format }) });
   const names = (data: ChartData | undefined, series?: number): ChartColumn[] => {
     const levels = (data?.levels ?? []).map((values, i) => column('categories', { values }, null, { ...(series !== undefined && { series }), level: i + 1 }));
     return [...levels.reverse(), column('categories', data, null, { ...(series !== undefined && { series }), level: 0 })];

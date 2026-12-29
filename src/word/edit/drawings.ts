@@ -9,11 +9,12 @@ import { Draft } from '../../core/drawing/edit/draft.ts';
 import { insert as insertInto, picture, shape, textBox, type NewDrawing } from '../../core/drawing/edit/insert.ts';
 import { addMedia, sizeOf } from '../../core/drawing/edit/media.ts';
 import type { DrawingSelection } from '../../core/drawing/edit/places.ts';
-import type { Geometry } from '../../core/drawing/model.ts';
+import { canGroup, editList, type ListAction } from '../../core/drawing/edit/lists.ts';
+import type { Drawing, Geometry } from '../../core/drawing/model.ts';
 import { reachOf } from '../../core/drawing/paint/reach.ts';
 import { equal } from '../../core/equal.ts';
 import type { Patch } from '../../core/text/delta.ts';
-import { blockAt, caret, deletion, edited, insertion, piecesIn, rangeOf, textOf, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { blockAt, caret, deletion, edited, insertion, piecesIn, rangeOf, textOf, textsIn, type Splice, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { embedAt, embeds, type RichText } from '../../core/text/text.ts';
 import type { Anchor, AnchorPosition, InlineDrawing, WordDocument } from '../model.ts';
 import { roomAt, sectionAt } from './tables/insert.ts';
@@ -97,6 +98,67 @@ function objects(document: WordDocument, { drawings }: DrawingSelection): { read
     if (object) found.set(object.join('/'), object);
   }
   return [...found.values()].map((path) => ({ path, embed: get(document, path) as InlineDrawing }));
+}
+
+// Children are already in a list. Whole drawings, though, are single characters
+// of the story they stand in. Work out the affected shapes on a temporary list
+// and splice only their anchors. The text between them keeps its identity.
+export function editDrawingList(document: WordDocument, selection: DrawingSelection, action: ListAction): Edit<DrawingSelection> {
+  const roots = selection.drawings.filter(({ path }) => path.at(-1) === 'drawing');
+  if (!roots.length) return inText(document, selection, (doc, at) => editList(doc, at, action));
+  if (action !== 'duplicate' && action !== 'group' && action !== 'ungroup') return reorder(document, selection, action);
+  const offset = ({ path }: { path: Path }): number => path.at(-1) as number;
+  const parts = objects(document, { drawings: roots }).sort((a, b) => offset(a) - offset(b));
+  const holder = parts[0]?.path.slice(0, -1);
+  if (!holder || parts.length !== selection.drawings.length || !parts.every(({ path }) => samePath(holder, path.slice(0, -1))))
+    throw new Error('Choose drawings in the same text or group.');
+  const text = textOf(document, holder), splices: Splice[] = [], selected: { path: Path }[] = [];
+  let shift = 0;
+  function put(i: number, made: readonly Drawing[], keep = false): void {
+    const part = parts[i]!, start = offset(part), at = start + Number(keep);
+    const [piece] = piecesIn(text, start, start + 1);
+    if (!keep) splices.push({ at, delete: 1 });
+    const insert = made.map((drawing, j) => {
+      const { anchor, margin } = part.embed;
+      const embed: InlineDrawing = { type: 'drawing', drawing, ...(anchor && { anchor }), ...(margin && { margin }) };
+      selected.push({ path: [...holder!, at + shift + j, 'drawing'] });
+      return insertion(embed, piece?.props ?? {});
+    });
+    if (insert.length) splices.push({ at, insert });
+    shift += insert.length - Number(!keep);
+  }
+  function onList(drawings: Drawing[]): Drawing[] {
+    const page = { drawings }, places = drawings.map((_, i) => ({ path: ['drawings', i] }));
+    return applyAll(page, editList(page, { drawings: places }, action).ops).drawings;
+  }
+  const drawings = parts.map(({ embed }) => embed.drawing);
+  if (action === 'duplicate') {
+    const copies = onList(drawings).slice(drawings.length);
+    copies.forEach((copy, i) => put(i, [copy], true));
+  } else if (action === 'ungroup') {
+    drawings.forEach((drawing, i) => {
+      if (drawing.type !== 'group' && drawing.type !== 'diagram') return;
+      const freed = onList([drawing]);
+      if (freed[0] !== drawing) put(i, freed);
+    });
+  } else if (drawings.length > 1 && drawings.every(canGroup)) {
+    let edge = 0;
+    const placed = drawings.map((drawing, i) => {
+      const { anchor } = parts[i]!.embed, { frame } = drawing;
+      if (!frame) return drawing;
+      const x = anchor?.x.offset ?? edge, y = anchor?.y.offset ?? 0;
+      edge = x + frame.width;
+      return { ...drawing, frame: { ...frame, x, y } };
+    });
+    const grouped = onList(placed), group = grouped[0];
+    if (grouped.length === 1 && group?.type === 'group' && group.frame) {
+      const first = placed[0]!.frame!;
+      put(0, [{ ...group, frame: { ...group.frame, x: group.frame.x - first.x, y: group.frame.y - first.y } }]);
+      for (let i = 1; i < parts.length; i++) put(i, []);
+    }
+  }
+  if (!splices.length) return { ops: [], selection };
+  return inText(document, selection, () => ({ ops: edited(holder, splices), selection: { drawings: selected } }));
 }
 
 // ---- where they are ----

@@ -36,8 +36,8 @@ export const kindPanel = (pick: (kind: ChartKind) => void, now?: ChartKind): Nod
 
 export const newChartPanel = (ui: DrawingUi, close: () => void): Node => kindPanel((kind) => {
   close();
-  if (ui.putChart) ui.putChart(kind);
-  else void ui.tool({ make: (frame) => chartDrawing(newChart(kind), frame), size: [360, 216] });
+  if (ui.putChart) ui.kit.track(ui.putChart(kind));
+  else ui.kit.track(ui.tool({ make: (frame) => chartDrawing(newChart(kind), frame), size: [360, 216] }));
 });
 
 export function chartKindPanel(ui: DrawingUi, close: () => void): Node {

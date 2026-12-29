@@ -9,7 +9,7 @@ import { isFromCells, onChart, renumbered, setHidden, touched, type ChartSelecti
 import { countOf as categoriesOf } from '../filter.ts';
 import { isNewer } from '../paint/newer.ts';
 import { simpleText } from '../paint/number.ts';
-import { mainsOf, sharedCategories, tableOf } from '../table.ts';
+import { columnsOf, mainsOf, sharedCategories, tableOf } from '../table.ts';
 import { followBranches, isTree, plotOf } from './points.ts';
 import { fill, followLegend, insertSeries } from './series.ts';
 import { areaOf, formulaOf, type Area } from '../areas.ts';
@@ -73,9 +73,9 @@ function letGo(draft: Draft<unknown>, at: Path): void {
 // beyond the table adds categories and series to it.
 export const setCells = (document: unknown, selection: ChartSelection, row: number, column: number, values: readonly (readonly DataValue[])[]): Edit<ChartSelection> =>
   onChart(document, selection, (draft, at, chart) => {
-    const width = values.reduce((most, line) => Math.max(most, line.length), 0), step = mainsOf(chart).at(-1)?.[1].sizes ? 2 : 1, beyond = column + width - tableOf(chart).columns.length;
+    const width = values.reduce((most, line) => Math.max(most, line.length), 0), step = mainsOf(chart).at(-1)?.[1].sizes ? 2 : 1, beyond = column + width - columnsOf(chart).columns.length;
     if (beyond > 0) insertSeries(draft, at, mainsOf(chart).length, Array.from({ length: Math.ceil(beyond / step) }, () => ({ values: { values: [] }, ...(step === 2 && { sizes: { values: [] } }) })));
-    const { columns } = tableOf(draft.get<Chart>(at)!), mains = mainsOf(draft.get<Chart>(at)!);
+    const { columns } = columnsOf(draft.get<Chart>(at)!), mains = mainsOf(draft.get<Chart>(at)!);
     for (const [i, line] of values.entries()) {
       for (const [j, value] of line.entries()) {
         const found = columns[column + j], r = row + i - 1;
@@ -146,7 +146,7 @@ function changeRows(draft: Draft<unknown>, at: Path, rows: Rows): void {
 }
 
 const onRows = (document: unknown, selection: ChartSelection, rows: (count: number) => Rows | undefined): Edit<ChartSelection> => onChart(document, selection, (draft, at, chart) => {
-  const wanted = rows(tableOf(chart).rows);
+  const wanted = rows(columnsOf(chart).rows);
   if (wanted) changeRows(draft, at, wanted);
   if (!draft.ops.length) return;
   letGo(draft, at);

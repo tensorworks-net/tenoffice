@@ -165,7 +165,9 @@ function openFrom<A>(desk: Desk<A>, anchor: HTMLElement, control: Control<A>, by
   const show = (content: Content | undefined): void => {
     if (content && anchor.isConnected) desk.kit.open({ anchor, content: content.node, role: content.role, label: control.label, byKeys, ...(content.width && { width: content.width }) });
   };
-  contentOf(desk, control).then(show, (error: unknown) => { desk.kit.say(error instanceof Error ? error.message : String(error)); });
+  const loading = contentOf(desk, control);
+  desk.kit.track(loading);
+  loading.then(show, (error: unknown) => { desk.kit.say(error instanceof Error ? error.message : String(error), 'error'); });
 }
 
 const tipOf = <A>({ label, keys }: Control<A>) => () => ({ label, ...(keys && { keys: keysText(keys) }) });
@@ -177,7 +179,7 @@ function buttonView<A>(desk: Desk<A>, control: Exclude<Control<A>, SelectControl
   const button = h('button', { class: 'to-b', type: 'button', 'aria-label': words ? undefined : control.label }, !isText && drawn ? icon(drawn) : undefined, words);
   if (!words || control.keys || isValue) kit.tip(button, tipOf(control));
   if (isValue) button.classList.add('to-value');
-  if (isPlain) onPress(button, () => { kit.closeAll(); run(desk, () => control.run(desk.on, button)); }, control.picks && 'touch');
+  if (isPlain) onPress(button, () => { kit.closeAll(); run(desk, () => control.run(desk.on, button), control.picks); }, control.picks && 'touch');
   else opens(kit, button, (byKeys) => { openFrom(desk, button, control, byKeys); });
   const more = isPlain && control.more !== undefined ? desk.controls.get(control.more) : undefined;
   return {
