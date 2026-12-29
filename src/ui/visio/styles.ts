@@ -65,7 +65,7 @@ export const STYLES = `
 .to-stencil > button > svg { flex: none; }
 .to-stencil > button[aria-expanded=true] > svg { rotate: 90deg; }
 .to-masters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0 1px 6px; }
-.to-master { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 0 5px; border: 0; border-radius: 6px; background: none; font-size: 10.5px; line-height: 1.25; text-align: center; cursor: grab; outline: none; touch-action: pan-y; }
+.to-masters > .to-master { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 0 5px; border: 0; border-radius: 6px; background: none; font-size: 11px; line-height: 1.25; text-align: center; cursor: grab; outline: none; touch-action: pan-y; }
 .to-otherwise { display: grid; gap: 8px; padding: 8px; max-height: min(420px, 60vh); overflow-y: auto; }
 .to-otherwise > div { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
 .to-other { padding: 3px; border: 0; border-radius: 5px; background: #fff; cursor: pointer; outline: none; }
