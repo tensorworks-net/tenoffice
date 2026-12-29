@@ -23,8 +23,9 @@ export interface ShapeReader {
 const PAGE_SHEET = 0x46, TYPES: Readonly<Record<number, VisioShape['type']>> = { 0x47: 'group', 0x48: 'shape', 0x4d: 'guide', 0x4e: 'picture' };
 const SHAPE_LIST = 0x65, LISTED = 0x83, UNIQUE_ID = 0x42, PICTURE = 0x0c, OBJECT = 0x0d, OBJECT_PART = 0x1f, NONE = -1, DEEPEST = 100, SHAPE = 200; // bytes, about
 
-// Where a shape says by number what it is a copy of, and what its styles are.
-const HEADS = { usual: { master: 18, masterShape: 26, lineStyle: 34, fillStyle: 42, textStyle: 50 }, old: { master: 6, masterShape: 8, lineStyle: 12, fillStyle: 10, textStyle: 14 } } as const;
+// Where a shape says by number what it is a copy of, and what its styles are. The first two have changed places since version 5: which is which
+// can be seen where a style sets only lines, or only fills.
+const HEADS = { usual: { master: 18, masterShape: 26, fillStyle: 34, lineStyle: 42, textStyle: 50 }, old: { master: 6, masterShape: 8, lineStyle: 10, fillStyle: 12, textStyle: 14 } } as const;
 
 export type Sheets = Pick<Contents, 'sheet' | 'shapes' | 'connects'>;
 

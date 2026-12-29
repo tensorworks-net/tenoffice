@@ -18,7 +18,7 @@ Word documents, spreadsheets, presentations and drawings are read, laid out, dra
 
 **Drawings** (`visio`, `ui/visio`; what there is and what is open is in `checklist/visio.md`). Of 351 real files of Visio in the lab 349 open, and come back from vsdx and vdx with
 as many pages, shapes and masters; 698 public drawings of Excalidraw come back unchanged. Nothing has been opened in Visio itself, for there is none here: whether it takes our themes and
-our stencils is not known. In some old floor plans walls show through doors and openings. Visio's own stencils are not in here and may not be: the libraries are ours.
+our stencils is not known. Visio's own stencils are not in here and may not be: the libraries are ours.
 
 **Against Office 2021 itself**, whose PDFs of real documents are on server1 (`tools/compare/run.ts <word|sheets|slides> --office`, 0 to 100, 2026-12-27)
 

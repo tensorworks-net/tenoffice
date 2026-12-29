@@ -4,6 +4,7 @@ import { DocumentError } from '../../core/error.ts';
 import { bytesOf, type Writer } from '../../core/ole/biff/bytes.ts';
 import { plainText, type RichText } from '../../core/text/text.ts';
 import type { VisioDocument, VisioField, VisioShape } from '../model.ts';
+import { viewIn } from '../testing.ts';
 import { read } from './read.ts';
 import { cells, drawingWith, fileOf, holder, list, part, record, stream, type Node, type TestRecord } from './testing.ts';
 
@@ -41,6 +42,13 @@ describe('pages and shapes', () => {
 
   test('a small one with nothing but texts, of either kind', () => {
     for (const version of [6, 11] as const) expect(shapesOf(drawingWith(version, ['Pump', 'Tank'])).map(({ text, cells }) => [plainText(text!).trim(), cells['PinY']?.value])).toEqual([['Pump', 9], ['Tank', 7.5]]);
+  });
+
+  test('the fill has the first of the three styles, and the line the second: a white cover without a line hides what is behind it', () => {
+    const style = (id: number, inside: readonly TestRecord[]): TestRecord => holder(0x4a, id, [holder(0x68, 0, inside)], head()), styles = holder(0x1a, 0, [style(0, [group(11, 0x85, { LinePattern: 1 }), group(11, 0x86, { FillPattern: 1 })]), style(2, [group(11, 0x85, { LinePattern: 0 }), group(11, 0x86, { FillPattern: 0 })])]);
+    const found = read(drawing(11, [stream(0x15, page(11, [shape(1, [place(11)], { of: head(-1, -1, [0, 2, 0]) })]))], [stream(0x1a, styles)])), view = viewIn(found, '1');
+    expect(found.pages[0]!.shapes).toMatchObject([{ fillStyle: '0', lineStyle: '2', textStyle: '0' }]);
+    expect([view.number('FillPattern'), view.number('LinePattern')]).toEqual([1, 0]);
   });
 
   test('packed parts are the same', () => {
@@ -146,7 +154,7 @@ describe('masters', () => {
 
   test('a copy has what is its own, and says which rows of its master it has not', () => {
     const { drawing: { masters: all, pages: [first] }, warnings } = opened(drawing(11, [stream(0x15, page(11, [shape(1, [rows(2)], { of: head(0, 5) })]))], masters(master)));
-    expect(all).toMatchObject([{ id: '0', name: 'One', shapes: [{ id: '5', lineStyle: '3', fillStyle: '4', textStyle: '5', sections: { User: { rows: { One: {}, Two: {} } } } }] }]);
+    expect(all).toMatchObject([{ id: '0', name: 'One', shapes: [{ id: '5', fillStyle: '3', lineStyle: '4', textStyle: '5', sections: { User: { rows: { One: {}, Two: {} } } } }] }]);
     expect(first!.shapes[0]).toMatchObject({ master: '0', sections: { User: { rows: { One: { deleted: true } } } } });
     expect(warnings).toEqual([]);
   });
@@ -158,7 +166,7 @@ describe('masters', () => {
 });
 
 describe('version 5', () => {
-  const oldHead = (out: Writer): void => { out.zeros(6).u16(0xffff).u16(0xffff).u16(4).u16(3).u16(5).zeros(4); };
+  const oldHead = (out: Writer): void => { out.zeros(6).u16(0xffff).u16(0xffff).u16(3).u16(4).u16(5).zeros(4); };
   const sheet = holder(0x46, 0, [holder(0x68, 0, [group(5, 0x92, { PageWidth: [IN, 11] })]), holder(0x65, 0, [record(0x83, 0, (out) => { out.u16(6).u16(0); }), record(0x83, 0, (out) => { out.u16(2).u16(0); })])], oldHead);
   const letters = record(0x0e, 0, (out) => { out.zeros(8).latin('Width: \x1e  %\0'); }), width = formula((out) => out.u8(0x75).u16(0x6003).u8(0x20).f64(2).u8(0x05));
   const drawn = holder(0x48, 2, [holder(0x68, 0, [group(5, 0x9b, PLACE, { Width: width }), group(5, 0x85, { LineColor: 2, LinePattern: 1 })]), holder(0x66, 0, [record(0xa1, 0, cells(5, 0xa1, { Value: [0x46, 1], Format: [0xe8, -1] }, { Format: formula((out) => out.u8(0x62).u16(1).u8(0x7a).u16(0x40c2)) }))]), letters], oldHead);

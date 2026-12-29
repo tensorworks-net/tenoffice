@@ -26,7 +26,6 @@ interface in three browsers, as somebody would with the mouse, the keys and fing
 - [x] A part that breaks off or leads nowhere is left out with a warning
 - [x] A small file that stands for many thousands of shapes by copies of large masters is refused
 - [~] A few cells of vsd files are not found: `Copyright` and `HelpTopic` of some shapes, dates of timelines, some connections
-- [ ] Doors and openings of the floor plan stencils: the wall shows through them, where Visio's own preview is white. Nothing that we can read in the file says why (`FillPattern` is 0 there, by the style)
 - [ ] Visio 4 and before
 - [-] Writing vsd: vdx and vsdx can say the same
 
