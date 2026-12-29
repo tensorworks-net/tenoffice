@@ -68,6 +68,6 @@ export default stencil('cloud', [
   zone('Region', 'place,country', { dash: 2, round: 0 }),
   zone('Availability zone', 'data center,failure', { dash: 3, round: 0 }),
   zone('Virtual network', 'vpc,private,isolated', { head: { fill: 'soft', align: 'left' } }),
-  zone('Subnet', 'network,segment', { draw: 'B0 0 216 144', fill: 'fill', line: 'none', head: { ...PLAIN, text: 'text' } }),
+  zone('Subnet', 'network,segment', { draw: 'B0 0 216 144', fill: 'area', line: 'none' }),
   zone('Resource group', 'project,account,together', { dash: 4 }),
 ]);

@@ -27,7 +27,7 @@ const CROSS = 'M20.500 12H27.500V20.500H36V27.500H27.500V36H20.500V27.500H12V20.
 
 // ---- data and pools ----
 
-const PAGE = ['M0 0H27L36 9V48H0Z', '-M27 0V9H36'], paper = (name: string, words: string, parts: readonly Part[]): Shape => icon(name, `${B},data,document,information,${words}`, [36, 48], parts, { draw: PAGE, size: 9 });
+const PAGE = ['M0 0H27L36 9V48H0Z', '-M27 0V9H36'], paper = (name: string, words: string, parts: readonly Part[]): Shape => icon(name, `${B},data,document,information,${words}`, [36, 48], parts, { draw: PAGE, size: 9, round: 0 });
 const POOL: Frame = { high: 24, label: 'Participant', points: '', head: { fill: 'soft' }, about: { msvSDListRequiredCategories: 'Swimlane', msvSDContainerRequiredCategories: 'Swimlane', msvShapeCategories: 'DoNotContain' } };
 const LANE: Frame = { high: 24, label: 'Role', data: { Function: '' }, points: '', about: { msvShapeCategories: 'Swimlane;DoNotContain' } };
 
@@ -47,7 +47,7 @@ export default stencil('bpmn', [
   task('Call activity', 'reuse,global,thick', [], { weight: 3, label: 'Call activity' }),
 
   gateway('Exclusive gateway', 'one of them,xor,cross', [solid('M15.500 14H20L24 20L28 14H32.500L26.300 24L32.500 34H28L24 28L20 34H15.500L21.700 24Z')]),
-  shape('Exclusive gateway without a mark', `${B},gateway,decision,branch,xor,plain`, [48, 48], 'M24 0L48 24L24 48L0 24Z', { square: true, at: 'below', size: 9 }),
+  shape('Exclusive gateway without a mark', `${B},gateway,decision,branch,xor,plain`, [48, 48], 'M24 0L48 24L24 48L0 24Z', { square: true, at: 'below', size: 9, round: 0 }),
   gateway('Parallel gateway', 'all of them,and,plus', [solid(CROSS)]),
   gateway('Inclusive gateway', 'some of them,or,circle', [lines('-O24 24 10.500', { weight: 2.5 })]),
   gateway('Complex gateway', 'rule,star', [lines('-M24 11.500V36.500M11.500 24H36.500M15.200 15.200L32.800 32.800M32.800 15.200L15.200 32.800', { weight: 2.75 })]),
@@ -61,7 +61,7 @@ export default stencil('bpmn', [
   paper('Data output', 'arrow,filled', [solid('M5 9H12V5.500L18.500 11.500L12 17.500V14H5Z')]),
   icon('Data store', `${B},database,storage,cylinder`, [54, 48], ['M0 8A27 8 0 0 1 54 8V40A27 8 0 0 1 0 40Z', '-M0 8A27 8 0 0 0 54 8M0 12.500A27 8 0 0 0 54 12.500M0 17A27 8 0 0 0 54 17'], { size: 9 }),
   icon('Message', `${B},envelope,letter`, [42, 28], ['B0 0 42 28', '-M0 0L21 16L42 0'], { fill: 'paper', size: 9 }),
-  icon('Conversation', `${B},communication,hexagon`, [54, 46], 'M13.500 0H40.500L54 23L40.500 46H13.500L0 23Z', { size: 9 }),
+  icon('Conversation', `${B},communication,hexagon`, [54, 46], 'M13.500 0H40.500L54 23L40.500 46H13.500L0 23Z', { size: 9, round: 0 }),
   shape('Annotation', `${B},text,comment,bracket,note`, [108, 36], '-M10 0H0V36H10', { fill: 'none', keep: [10, 0, 0, 0], align: 'left', size: 9, points: '0 18', label: 'Annotation' }),
   container('Group', `${B},category,dash-dot,around`, [180, 120], { dash: 4, round: 8, high: 20, head: { ...PLAIN, align: 'center' }, label: 'Group' }),
   list('Pool', `${B},participant,swimlane,organization`, [396, 156], 2, { ...POOL, side: 'left' }),

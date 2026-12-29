@@ -3,7 +3,7 @@
 import type { Cell } from '../model.ts';
 
 // A part by its name, one of COLORS, any other color ('#D64545'), or a formula behind '='.
-export type Paint = 'fill' | 'soft' | 'line' | 'open' | 'text' | 'dark' | 'on' | 'paper' | 'accent' | 'accent2' | 'accent3' | 'accent4' | 'accent5' | 'none' | keyof typeof COLORS | `#${string}` | `=${string}`;
+export type Paint = 'fill' | 'area' | 'soft' | 'line' | 'open' | 'text' | 'dark' | 'on' | 'paper' | 'accent' | 'accent2' | 'accent3' | 'accent4' | 'accent5' | 'none' | keyof typeof COLORS | `#${string}` | `=${string}`;
 export interface Look {
   readonly fill?: Paint;
   readonly line?: Paint;
@@ -26,15 +26,21 @@ const themed = (name: string, color: string): string => `THEMEVAL("${name}",${rg
 const onPage = (color: string): string => `IF(LUM(${themed('BackgroundColor', '#FFFFFF')})<120,${rgb('#FFFFFF')},${themed('Dark', color)})`;
 const fill = themed('FillColor', FILL);
 // What is to be read on a strong color is white, or dark on a light one, also after somebody has given it another.
-const ON = `IF(RED(FillForegnd)*0.299+GREEN(FillForegnd)*0.587+BLUE(FillForegnd)*0.114>160,${rgb(TEXT)},${rgb('#FFFFFF')})`;
+const readOn = (own: string): string => `IF(RED(${own})*0.299+GREEN(${own})*0.587+BLUE(${own})*0.114>160,${rgb(TEXT)},${rgb('#FFFFFF')})`, ON = readOn('FillForegnd');
+// A line on a filling has the color of lines, unless that is nearly as light or dark as what it lies on.
+const seenOn = (color: string, own: string): string => `IF(ABS(LUM(${color})-LUM(${own}))<36,${readOn(own)},${color})`;
+// Where other shapes go is pale, however strong the color of shapes is, for these have the same.
+const paper = themed('BackgroundColor', '#FFFFFF'), area = `IF(ABS(LUM(${fill})-LUM(${paper}))<40,${fill},BLEND(${paper},${fill},0.25))`;
 const OF_THEME: Readonly<Record<string, string>> = {
-  fill, soft: `MSOSHADE(${fill},7)`, line: themed('LineColor', LINE), open: onPage(LINE), text: themed('TextColor', TEXT), dark: onPage(TEXT), on: ON, paper: themed('BackgroundColor', '#FFFFFF'), accent: themed('AccentColor', COLORS.blue), accent2: themed('AccentColor2', COLORS.green), accent3: themed('AccentColor3', COLORS.amber), accent4: themed('AccentColor4', COLORS.violet), accent5: themed('AccentColor5', COLORS.red),
+  fill, area, soft: `MSOSHADE(${fill},7)`, line: themed('LineColor', LINE), open: onPage(LINE), text: themed('TextColor', TEXT), dark: onPage(TEXT), on: ON, paper, accent: themed('AccentColor', COLORS.blue), accent2: themed('AccentColor2', COLORS.green), accent3: themed('AccentColor3', COLORS.amber), accent4: themed('AccentColor4', COLORS.violet), accent5: themed('AccentColor5', COLORS.red),
 };
 // The parts of a group ask the whole, so that they go on with it when somebody gives it another color.
 const OF_WHOLE: Readonly<Record<string, string>> = { fill: 'Sheet.1!FillForegnd', soft: 'MSOSHADE(Sheet.1!FillForegnd,7)', line: 'Sheet.1!LineColor', open: 'Sheet.1!LineColor', text: 'Sheet.1!Char.Color' };
+const ON_FILL = { whole: seenOn(themed('LineColor', LINE), 'FillForegnd'), part: seenOn('Sheet.1!LineColor', 'Sheet.1!FillForegnd') } as const;
 
-function colorCell(paint: Paint, isPart: boolean): Cell {
+function colorCell(paint: Paint, { isPart, isOnFill }: Standing): Cell {
   const plain = paint.startsWith('#') ? paint : COLORS[paint as keyof typeof COLORS];
+  if (isOnFill && (paint === 'line' || (isPart && paint === 'open'))) return { value: TEXT, formula: ON_FILL[isPart ? 'part' : 'whole'] };
   return plain ? { value: plain } : { value: TEXT, formula: paint.startsWith('=') ? paint.slice(1) : (isPart && OF_WHOLE[paint]) || OF_THEME[paint]! };
 }
 
@@ -43,17 +49,25 @@ const OF_PAGE = 65_534, THEMED: Readonly<Record<string, Cell>> = Object.fromEntr
 
 export interface Painted { readonly cells: Record<string, Cell>; readonly text: Cell }
 
-export function painted(look: Look, isPart = false): Painted {
+export interface Standing {
+  readonly isPart?: boolean;
+  readonly isOnFill?: boolean;             // whether its lines lie on something filled: what it is a part of, or itself
+  readonly isPlain?: boolean;              // an outline and nothing more, whose corners are as round as the theme has them
+  readonly isOnPaper?: boolean;            // a part of something that has not the color of the shape itself
+}
+
+export function painted(look: Look, standing: Standing = {}): Painted {
+  const { isPart = false, isPlain = false, isOnPaper = false } = standing, hasOwn = look.fill !== undefined && (look.fill.startsWith('#') || look.fill in COLORS);
   // What has no fill of its own stands on the page, and so do its lines, and the parts that ask it for their color
-  const standsAlone = !isPart && ['none', 'paper', 'white'].includes(look.fill ?? ''), { fill = 'fill', line = standsAlone ? 'open' : 'line', text = fill === 'none' && !isPart || fill === 'paper' || fill === 'white' ? 'dark' : 'text', weight = 1, dash = 1, round, begin, end, endSize } = look, isBody = fill === 'fill' && !isPart;
+  const standsAlone = !isPart && ['none', 'paper', 'white', 'area'].includes(look.fill ?? ''), { fill = 'fill', line = standsAlone ? 'open' : 'line', text = fill === 'none' && !isPart || fill === 'paper' || fill === 'white' || fill === 'area' ? 'dark' : hasOwn || (isOnPaper && (fill === 'fill' || fill === 'soft')) ? 'on' : 'text', weight = 1, dash = 1, round, begin, end, endSize } = look, isBody = fill === 'fill' && !isPart;
   const cells: Record<string, Cell> = {
-    ...THEMED, LineWeight: { value: weight / 72, unit: 'PT' }, LinePattern: { value: line === 'none' ? 0 : dash }, FillPattern: { value: fill === 'none' ? 0 : 1 }, FillForegnd: colorCell(fill === 'none' ? 'fill' : fill, isPart), LineColor: colorCell(line === 'none' ? (standsAlone ? 'open' : 'line') : line, isPart),
+    ...THEMED, LineWeight: { value: weight / 72, unit: 'PT' }, LinePattern: { value: line === 'none' ? 0 : dash }, FillPattern: { value: fill === 'none' ? 0 : 1 }, FillForegnd: colorCell(fill === 'none' ? 'fill' : fill, standing), LineColor: colorCell(line === 'none' ? (standsAlone ? 'open' : 'line') : line, standing),
     // The shadows and shadings of a theme are for whole shapes, not for each stroke in one
     ...(!isBody && { FillGradientEnabled: { value: 0 }, ShdwPattern: { value: 0 } }),
   };
-  if (round !== undefined) cells['Rounding'] = { value: round / 72, unit: 'PT' };
+  if (round !== undefined || !isPlain) cells['Rounding'] = { value: (round ?? 0) / 72, unit: 'PT' };
   for (const [name, value] of [['BeginArrow', begin], ['EndArrow', end], ['BeginArrowSize', endSize], ['EndArrowSize', endSize]] as const) if (value !== undefined) cells[name] = { value };
   // What stands out against the rest is to go on doing so when the whole is given one color
   if (isPart && fill !== 'fill' && fill !== 'none') cells['LockFromGroupFormat'] = { value: 1 };
-  return { cells, text: colorCell(text, isPart) };
+  return { cells, text: colorCell(text, standing) };
 }

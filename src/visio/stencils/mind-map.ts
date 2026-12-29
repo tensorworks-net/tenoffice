@@ -17,7 +17,7 @@ export default stencil('mind-map', [
   connector('Branch', 'curved line,thick,mind map', { weight: 2.25 }, 'curved'),
   connector('Thin branch', 'curved line,mind map', {}, 'curved'),
   connector('Relationship', 'dashed,arrow,association,mind map', { dash: 2, end: 12 }, 'curved'),
-  container('Boundary', 'around topics,mind map', [168, 96], { draw: 'B0 0 168 96', fill: 'fill', dash: 2, round: 12, high: 20, cells: { FillForegndTrans: 0.5 }, head: PLAIN, label: 'Boundary' }),
+  container('Boundary', 'around topics,mind map', [168, 96], { draw: 'B0 0 168 96', fill: 'area', dash: 2, round: 12, high: 20, cells: { FillForegndTrans: 0.5 }, head: PLAIN, label: 'Boundary' }),
   shape('Summary', 'brace,sum up,mind map', [16, 84], '-M0 0Q8 0 8 8V34Q8 42 16 42Q8 42 8 50V76Q8 84 0 84', { fill: 'none', keep: [0, 9, 0, 9], points: '16 42', at: 'below' }),
   note('Yellow note', 'idea', '#FCE98B'),
   note('Orange note', 'problem', '#FBCB9A'),

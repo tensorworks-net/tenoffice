@@ -10,9 +10,9 @@ const chip = (name: string, words: string, color: Paint, text: Paint, label: str
 
 export default stencil('kanban', [
   list('Board', `${K},columns`, [450, 324], 0, { high: 24, head: { fill: 'soft' }, label: 'Board', points: '', about: { msvSDContainerMargin: 0.0833, msvSDListSpacing: 0.0833 } }),
-  list('Column', `${K},stage,to do,doing,done,list`, [144, 288], 2, { high: 24, label: 'To do', points: '', draw: 'B0 0 144 288', fill: 'fill', head: { ...PLAIN, align: 'center' }, cells: { FillForegndTrans: 0.35 }, about: { msvSDContainerMargin: 0.125, msvSDListSpacing: 0.0833, msvSDContainerExcludedCategories: '' } }),
+  list('Column', `${K},stage,to do,doing,done,list`, [144, 288], 2, { high: 24, label: 'To do', points: '', draw: 'B0 0 144 288', fill: 'area', head: { ...PLAIN, align: 'center' }, cells: { FillForegndTrans: 0.35 }, about: { msvSDContainerMargin: 0.125, msvSDListSpacing: 0.0833, msvSDContainerExcludedCategories: '' } }),
   list('Column with a limit', `${K},stage,wip limit,doing,list`, [144, 288], 2, {
-    high: 24, label: 'Doing', points: '', draw: 'B0 0 144 288', fill: 'fill', keep: [0, 24, 40, 0], head: PLAIN, data: { Limit: 3 }, cells: { FillForegndTrans: 0.35 }, about: { msvSDContainerMargin: 0.125, msvSDListSpacing: 0.0833, msvSDContainerExcludedCategories: '' },
+    high: 24, label: 'Doing', points: '', draw: 'B0 0 144 288', fill: 'area', keep: [0, 24, 40, 0], head: PLAIN, data: { Limit: 3 }, cells: { FillForegndTrans: 0.35 }, about: { msvSDContainerMargin: 0.125, msvSDListSpacing: 0.0833, msvSDContainerExcludedCategories: '' },
     more: [{ box: [114, 4, 24, 16], fill: 'soft', line: 'none', draw: '+B0 0 24 16 8', label: '#{=Sheet.1!Prop.Limit|0}', size: 9, inset: 0 }],
   }),
   container('Row across the board', `${K},swimlane,epic,class of service`, [450, 108], { side: 'left', high: 24, label: 'Team', points: '' }),

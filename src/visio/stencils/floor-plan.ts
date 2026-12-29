@@ -25,7 +25,7 @@ export default stencil('floor-plan', [
   wall('Glass wall', 'wall,window,partition', [120, 4], { fill: 'paper' }, ['B0 0 120 4', '-M0 2H120']),
   group('Room', `${F},walls,square,space`, [156, 132], [], { size: 9, points: '', draw: 'M0 0H156V132H0ZM6 6V126H150V6Z', fill: 'open', line: 'open', weight: 0.75, keep: [6, 6, 6, 6], text: 'dark', bold: true, label: 'Room' }),
   group('L-shaped room', `${F},walls,corner,space`, [180, 156], [], { size: 9, points: '', draw: 'M0 0H96V66H180V156H0ZM6 6V150H174V72H90V6Z', fill: 'open', line: 'open', weight: 0.75, keep: [6, 6, 6, 6], text: 'dark', at: [6, 76, 168, 70], bold: true, label: 'Room' }),
-  shape('Space', `${F},area,room,zone,square feet`, [144, 120], '+B0 0 144 120', { size: 9, points: '', line: 'none', text: 'dark', cells: { FillForegndTrans: 0.35 }, label: '#Room\n{=Width*Height/144|0} sq. ft.' }),
+  shape('Space', `${F},area,room,zone,square feet`, [144, 120], '+B0 0 144 120', { size: 9, points: '', fill: 'area', line: 'none', cells: { FillForegndTrans: 0.35 }, label: '#Room\n{=Width*Height/144|0} sq. ft.' }),
   shape('Square column', `${F},pillar,post,structure`, [12, 12], 'B0 0 12 12', { ...SMALL, fill: 'open', line: 'open', square: true, at: 'below' }),
   shape('Round column', `${F},pillar,post,structure`, [12, 12], 'O6 6 6', { ...SMALL, fill: 'open', line: 'open', square: true, at: 'below' }),
 

@@ -49,7 +49,12 @@ export async function openVisio(host: HTMLElement, drawing: VisioDocument, optio
     web, environment: { fonts: web.fonts, now: new Date(), ...painters }, zoom: options.zoom, page: options.page, top: () => top,
     resized: () => { if (ui) ui.zoom.fit = view.fit; },
   });
-  const watch = new ResizeObserver(() => { top = toolbars.offsetHeight; shell.root.style.setProperty('--to-over', `${top}px`); });
+  const watch = new ResizeObserver(() => {
+    const before = top;
+    top = toolbars.offsetHeight;
+    shell.root.style.setProperty('--to-over', `${top}px`);
+    if (top !== before) view.fitAgain();
+  });
   watch.observe(toolbars);
   shell.signal.addEventListener('abort', () => { watch.disconnect(); });
   view.start();

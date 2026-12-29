@@ -25,7 +25,7 @@ export default stencil('containers', [
   container('Container with a heading at the side', 'vertical heading', SIZE, { side: 'left' }),
   container('Container with a line', 'underlined heading', SIZE, { draw: [`-M0 ${BAR}H168`, '-M0 108H168'], head: { ...PLAIN, inset: 0 } }),
   container('Bracket container', 'square brackets', SIZE, { draw: ['-M10 0H0V108H10', '-M158 0H168V108H158'], keep: [10, BAR, 10, 0], head: UNLINED }),
-  container('Tinted area', 'background,zone,highlight', SIZE, { draw: '+B0 0 168 108', line: 'none', fill: 'fill', round: 6, cells: { FillForegndTrans: 0.4 }, head: PLAIN }),
+  container('Tinted area', 'background,zone,highlight', SIZE, { draw: '+B0 0 168 108', line: 'none', fill: 'area', round: 6, cells: { FillForegndTrans: 0.4 }, head: PLAIN }),
 
   about('Callout', 'balloon,box', 'B0 0 108 54', [pointer()]),
   about('Round callout', 'balloon,rounded', 'B0 0 108 54 8', [pointer()], { keep: [8, 8, 8, 8] }),

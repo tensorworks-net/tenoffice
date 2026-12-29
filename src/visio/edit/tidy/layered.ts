@@ -157,7 +157,10 @@ const STRONG = 6, WEAK = 0.05;             // how much a long line is worth that
 // The middle of everything, across. First each layer goes by the one before, and then by the one after, and so on; in the end by
 // both, where nothing is moved that is somewhere between what it is joined to: so what is straight stays so.
 function placed(graph: Threaded, order: readonly (readonly number[])[], between: number): readonly number[] {
-  const { widths, count, above, below, aside } = graph, up = above.map((all, i) => (all.length || below[i]!.length ? all : graph.up[i]!)), down = below.map((all, i) => (all.length || above[i]!.length ? all : graph.down[i]!)), xs = new Array<number>(widths.length).fill(0), isLane = (node: number): boolean => node >= count;
+  const { widths, count, above, below, aside } = graph, isLane = (node: number): boolean => node >= count, xs = new Array<number>(widths.length).fill(0);
+  // Of two that it is joined to, a box keeps to the long line: where that comes from or goes to is then straight, instead of close along what is beside it
+  const led = (all: readonly number[], node: number): readonly number[] => { const long = all.filter((one) => isLane(one) && !graph.back.has(one)); return !isLane(node) && all.length === 2 && long.length === 1 ? long : all; };
+  const up = above.map((all, i) => led(all.length || below[i]!.length ? all : graph.up[i]!, i)), down = below.map((all, i) => led(all.length || above[i]!.length ? all : graph.down[i]!, i));
   const apart = (a: number, b: number): number => (widths[a]! + widths[b]!) / 2 + (isLane(a) && isLane(b) ? LANE / 2 : isLane(a) || isLane(b) ? between * 0.6 : between);
   const put = (layer: readonly number[], want: (node: number) => { readonly at: number; readonly weight: number } | undefined): void => {
     const wants = layer.map((node) => want(node) ?? { at: xs[node]!, weight: WEAK });
@@ -171,7 +174,12 @@ function placed(graph: Threaded, order: readonly (readonly number[])[], between:
     for (const layer of order) put(layer, by(up));
     for (const layer of order.toReversed()) put(layer, by(down));
   }
-  const both = (node: number) => {
+  const both = (isDown: boolean) => (node: number) => {
+    // A long line is straight all along: each piece goes by the one before it
+    const piece = isLane(node) && !graph.back.has(node) ? [...(isDown ? up : down)[node]!, ...(isDown ? down : up)[node]!].find(isLane) : undefined;
+    if (piece !== undefined) return { at: xs[piece]!, weight: STRONG };
+    const long = isLane(node) ? [] : [up[node]!, down[node]!].flatMap((side) => (side.length === 1 && isLane(side[0]!) && !graph.back.has(side[0]!) ? [xs[side[0]!]! + aside(node, side[0]!)] : []));
+    if (long.length) return { at: sum(long) / long.length, weight: 2 };
     const all = [...up[node]!, ...down[node]!].map((one) => xs[one]! + aside(node, one)).sort((a, b) => a - b), half = all.length >> 1;
     if (!all.length) return undefined;
     const [low, high] = all.length % 2 ? [all[half]!, all[half]!] : [all[half - 1]!, all[half]!];
@@ -179,10 +187,34 @@ function placed(graph: Threaded, order: readonly (readonly number[])[], between:
     const isSplit = up[node]!.length === 1 && down[node]!.length === 1;
     return { at: isSplit ? Math.min(high, Math.max(low, xs[node]!)) : (low + high) / 2, weight: pull(node, [...up[node]!, ...down[node]!]) };
   };
-  for (let turn = 0; turn < 6; turn++) for (const layer of turn % 2 ? order.toReversed() : order) put(layer, both);
+  for (let turn = 0; turn < 6; turn++) for (const layer of turn % 2 ? order.toReversed() : order) put(layer, both(turn % 2 === 0));
+  for (let turn = 0; turn < 4; turn++) { // and what is below comes along
+    if (turn) for (const layer of order) put(layer, both(true));
+    for (const layer of order) for (const node of layer) joinUp(node);
+  }
   for (const layer of order) straighten(layer, up, down);
   for (const layer of order.toReversed()) straighten(layer, down, up);
   return xs;
+
+  // Where a long line still has a little bend, all that stands in line above it moves, or all below.
+  function joinUp(node: number): void {
+    const one = up[node]!.length === 1 ? up[node]![0]! : undefined;
+    if (one === undefined || (!isLane(node) && !isLane(one)) || graph.back.has(node) || graph.back.has(one)) return;
+    const by = xs[one]! + aside(node, one) - xs[node]!;
+    if (Math.abs(by) < 0.01 || Math.abs(by) > between) return;
+    const columnFrom = (start: number, side: readonly (readonly number[])[]): number[] => {
+      const all = [start];
+      for (let last = start; ;) { const [next, ...more] = side[last]!; if (next === undefined || more.length || Math.abs(xs[next]! + aside(last, next) - xs[last]!) > 0.01) return all; all.push(last = next); }
+    };
+    const hasRoom = (column: readonly number[], off: number): boolean => column.every((each) => {
+      const layer = order[graph.rank[each]!]!, i = layer.indexOf(each), before = layer[i - 1], after = layer[i + 1];
+      return (before === undefined || xs[before]! + apart(before, each) <= xs[each]! + off + 0.01) && (after === undefined || xs[each]! + off + apart(each, after) <= xs[after]! + 0.01);
+    });
+    const ways = [{ column: columnFrom(one, up), side: up, off: -by }, { column: columnFrom(node, down), side: down, off: by }].filter(({ column, off }) => hasRoom(column, off));
+    // Rather those that lead nowhere else, for others stand in the middle of what they lead to
+    const { column = [], off = 0 } = ways.find(({ column, side }) => side[column.at(-1)!]!.length < 2) ?? ways[0] ?? {};
+    for (const each of column) xs[each] = xs[each]! + off;
+  }
 
   // What only just misses to stand under the one that it is joined to is put there, if it has room
   function straighten(layer: readonly number[], first: readonly (readonly number[])[], second: readonly (readonly number[])[]): void {

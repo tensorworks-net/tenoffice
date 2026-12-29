@@ -236,6 +236,9 @@ export default async (trying: Trying): Promise<void> => {
   // ---- nobody who may change it ----
   await ask('app.open(undefined, { readOnly: true, page: 2 })');
   await check('it is opened at a page', [2, 1], '[ui.page, ui.index]');
+  await ask('void (ui.isReadOnly = false)');
+  await check('it is below the toolbars once it may be changed', true, "ui.view.placeOf([0, 0])[1] >= document.querySelector('.to-top').offsetHeight");
+  await ask('void (ui.isReadOnly = true)');
   await press('Control+a', 'Delete');
   await check('nothing is deleted when it is only to be read', 1, rows);
   await ask('ui.go(0)');

@@ -45,6 +45,14 @@ describe('a flow', () => {
     expect(points.every(([x, y]) => !(x > b.x && x < b.x + b.width && y > b.y && y < b.y + b.height))).toBe(true);
   });
 
+  test('a line past other boxes goes straight to where it ends, with room beside them', () => {
+    const drawing = tidy(chart('a>b b>c b>d d>e e>c c>f')), line = drawing.pages[0]!.shapes.findIndex((_, i) => { const view = edit.viewAt(drawing, [...P, 'shapes', i])!, held = (['Begin', 'End'] as const).map((end) => edit.holdOf(view, end)?.shape); return held[0] === drawing.pages[0]!.shapes[indexOf(drawing, 'b')]!.id && held[1] === drawing.pages[0]!.shapes[indexOf(drawing, 'c')]!.id; });
+    const points = wayOnPage(edit.viewAt(drawing, [...P, 'shapes', line])!, sizeOf(drawing, drawing.pages[0]!))!.points, off = (name: string): number => { const { x, width } = boxAt(drawing, name); return Math.min(...points.map(([at]) => Math.max(x - at, at - x - width))); };
+    expect(new Set(points.map(([x]) => Math.round(x))).size).toBe(1);
+    expect(Math.min(off('d'), off('e'))).toBeGreaterThan(12);
+    expect(middle(drawing, 'c')[0]).toBe(middle(drawing, 'f')[0]);
+  });
+
   test('has few lines that cross', () => {
     const boxes = Array.from({ length: 6 }, () => ({ width: 40, height: 20 })), links: Link[] = [[0, 5], [1, 4], [2, 3]].map(([from, to]) => ({ from: from!, to: to! })), places = layered(boxes, [...links, { from: 0, to: 4 }, { from: 1, to: 3 }], { between: 20, layers: 30 });
     const order = (all: number[]): number[] => all.toSorted((a, b) => places[a]![0] - places[b]![0]), upper = order([0, 1, 2]), lower = order([3, 4, 5]);

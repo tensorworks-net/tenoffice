@@ -102,6 +102,21 @@ describe('on a page', () => {
     expect(edit.sitesOf(edit.viewAt(drawing, first)!, sizeOf(drawing, drawing.pages[0]!)).length).toBeGreaterThanOrEqual(4);
   });
 
+  test('what is drawn on a shape is seen on it in every theme, and what is exact keeps its corners', () => {
+    const light = (color: unknown): number => { const [red = 0, green = 0, blue = 0] = String(color).match(/[\dA-F]{2}/gi)!.map((two) => parseInt(two, 16)); return (Math.max(red, green, blue) + Math.min(red, green, blue)) / 2; };
+    for (const theme of edit.THEMES) {
+      const page = done(blankDrawing({ width: 2000, height: 2000 }), edit.applyTheme(blankDrawing({ width: 2000, height: 2000 }), undefined, theme));
+      const drawing = done(page, edit.dropMasters(page, P, [['network', 'Firewall'], ['flowchart', 'Predefined process'], ['floor-plan', 'Outer wall'], ['piping', 'Valve'], ['network', 'Dish']].map(([id, name], i) => ({ ...named(id!, name!), at: [200 + i * 300, 300] as const }))));
+      const sheets = pageSheets(drawing, drawing.pages[0]!), [wall, process, outer, valve, dish] = sheets.shapes, ink = (view = process!) => { const { line } = edit.lookOf(view); return line ? light((line.color as { rgb: string }).rgb) : NaN; };
+      const filled = (view = process!): number => { const { fill } = edit.lookOf(view); return fill.type === 'solid' ? light((fill.color as { rgb: string }).rgb) : NaN; };
+      const bricks = sheets.get(wall!.shape!.shapes!.at(-1)!.id)!;
+      expect([theme.name, Math.abs(ink(bricks) - filled(wall)) > 30 || Number.isNaN(filled(wall))]).toEqual([theme.name, true]);
+      expect([theme.name, Math.abs(ink(process) - filled(process)) > 30 || Number.isNaN(filled(process))]).toEqual([theme.name, true]);
+      expect([outer, valve].map((view) => view!.number('Rounding'))).toEqual([0, 0]);
+      expect(dish!.shape!.shapes!.length).toBeGreaterThan(3);
+    }
+  });
+
   test('text is dark on a light color and light on a dark one, also after it was given another', () => {
     const text = (color: string): unknown => { const chip = drop('kanban', 'Feature'); return edit.textLookOf(edit.viewAt(done(chip, edit.setLook(chip, edit.selectShapes(first), { fill: { type: 'solid', color: { rgb: color } } })), first)!).character.color; };
     expect([text('102030'), text('FFE680')]).toEqual([{ rgb: 'FFFFFF' }, { rgb: '1F2D42' }]);

@@ -201,6 +201,9 @@ export class ChartView {
   // Once for a frame, however much has happened.
   later(): void { this.#frame ||= requestAnimationFrame(() => { this.#frame = 0; this.#show(); }); }
 
+  // What is seen whole stays so when the toolbars take more room, or none: they lie over what is not.
+  fitAgain(): void { if (this.isFit && this.#isPlaced) this.#resize(); }
+
   #resize(): void {
     const { clientWidth, clientHeight } = this.bench, [wide, high] = this.#room;
     if (!clientWidth || !clientHeight) return;

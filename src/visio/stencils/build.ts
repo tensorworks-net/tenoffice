@@ -9,8 +9,9 @@ import { placeOf } from '../formula/parse.ts';
 import { cellValue } from '../formula/value.ts';
 import type { Cell, Cells, Master, Row, Section, Sheet, VisioDocument, VisioField, VisioShape } from '../model.ts';
 import { pageSheets, type SheetView } from '../resolve/sheets.ts';
-import { painted, type Look, type Paint } from './look.ts';
+import { painted, type Look, type Paint, type Standing } from './look.ts';
 import { geometryOf, Grid, short, spotsOf, stretched, type Pin, type Place } from './outline.ts';
+import { partsOn, strokesWithin } from './stands.ts';
 
 export type { Look, Paint, Pin };
 export type Size = readonly [width: number, height: number];
@@ -104,8 +105,8 @@ function letters({ size, bold, italic, underlined, align }: Common, color: Cell)
 
 const piecesOf = (draw: Draw = []): readonly Piece[] => ([draw].flat() as readonly (string | Piece)[]).map((one) => (typeof one === 'string' ? { path: one } : one));
 
-function sheetOf(one: Common, size: Size, grid: Grid, isPart: boolean, show?: string): { readonly cells: Record<string, Cell>; readonly sections: Record<string, Section> } {
-  const look = painted(one, isPart), both = (own?: string): string | undefined => (show && own ? `AND(${show},${own})` : own ?? show);
+function sheetOf(one: Common, size: Size, grid: Grid, standing: Standing, show?: string): { readonly cells: Record<string, Cell>; readonly sections: Record<string, Section> } {
+  const look = painted(one, standing), both = (own?: string): string | undefined => (show && own ? `AND(${show},${own})` : own ?? show);
   const geometries = piecesOf(one.draw).map(({ path, pin: at, show: own }) => geometryOf(path, at ? grid.pinned(at) : grid, both(own)));
   return {
     cells: { ...look.cells, ...textCells(one, size, grid), ...(show && { HideText: formula(`NOT(${show})`) }), ...cellsOf(one.cells ?? {}) },
@@ -138,7 +139,7 @@ function labelled({ label }: Common): { readonly text?: RichText; readonly field
 const withText = (shape: VisioShape, one: Common): VisioShape => { const { text, fields } = labelled(one); return { ...shape, ...(text && { text }), ...(fields && { sections: { ...shape.sections, Field: fields } }) }; };
 const MIDDLE = { LocPinX: formula('Width*0.5'), LocPinY: formula('Height*0.5'), Angle: { value: 0 }, FlipX: { value: 0 }, FlipY: { value: 0 }, ResizeMode: { value: 0 } };
 
-function partOf(part: Part, id: number, whole: Size, outer: Grid): VisioShape {
+function partOf(part: Part, id: number, whole: Size, outer: Grid, standing: Standing): VisioShape {
   const { box, pin: at, show, keep = NONE } = part, around = at ? outer.pinned(at) : outer;
   let place: Record<string, Cell> = { PinX: formula('Sheet.1!Width*0.5'), PinY: formula('Sheet.1!Height*0.5'), Width: formula('Sheet.1!Width*1'), Height: formula('Sheet.1!Height*1') }, size = whole, grid = around;
   if (box) {
@@ -148,7 +149,7 @@ function partOf(part: Part, id: number, whole: Size, outer: Grid): VisioShape {
     size = [w, h];
     grid = new Grid(size, outer.units, stretched(w, keep[0], keep[2]), stretched(h, keep[1], keep[3]));
   }
-  const { cells, sections } = sheetOf(part, size, grid, true, show);
+  const { cells, sections } = sheetOf(part, size, grid, { ...standing, isPart: true }, show);
   return withText({ id: String(id), type: 'shape', ...styled(NORMAL_STYLE), cells: { ...place, ...MIDDLE, ...cells }, sections: { ...sections, ...(part.user && { User: named(Object.fromEntries(Object.entries(part.user).map(([key, value]) => [key, { Value: value }]))) }) } }, part);
 }
 
@@ -184,9 +185,15 @@ function ownRows(one: Shape, grid: Grid, scale: number | undefined): Record<stri
 }
 
 
-function shapesOf(one: Shape, inch: number, scale: number | undefined): readonly VisioShape[] {
+// Libraries of symbols that mean something else with round corners, or are drawn exactly, have those that they were drawn with.
+const IS_SOFT = new Set('basic arrows containers flowchart data-flow org-chart mind-map charts kanban crows-foot chen wireframe'.split(' '));
+
+function shapesOf(given: Shape, inch: number, scale: number | undefined, isSoft: boolean): readonly VisioShape[] {
+  // Lines of which some lie on the filling and some beside it have the color that is seen on both
+  const within = strokesWithin(given), one: Shape = within === 'some' && given.line === undefined ? { ...given, line: 'open' } : given;
   const { of: size, route, parts = [], keep = NONE, square } = one, [w, h] = size, units = { fix: 'User.Fix', inch, room: { Width: 0, Height: 0, isUsed: false } }, grid = new Grid(size, units, stretched(w, keep[0], keep[2]), stretched(h, keep[1], keep[3])), isScaled = inch !== 72, inches = (length: number): number => short(length / inch);
-  const { cells, sections } = sheetOf(one, size, grid, false), inner = parts.map((part, i) => partOf(part, i + 2, size, new Grid(size, { ...units, fix: 'Sheet.1!User.Fix' }, grid.x, grid.y)));
+  const isOnPaper = one.fill !== undefined && one.fill !== 'fill' && one.fill !== 'soft', { cells, sections } = sheetOf(one, size, grid, { isOnFill: within === 'all', isPlain: isSoft && !isScaled && !parts.length && !isOnPaper });
+  const inner = partsOn(one, parts).map(({ part, isOnFill }, i) => partOf(part, i + 2, size, new Grid(size, { ...units, fix: 'Sheet.1!User.Fix' }, grid.x, grid.y), { isOnFill, isOnPaper }));
   const [left, , , bottom] = one.margin ?? NONE, own = { ShapeKeywords: { value: one.words, unit: 'STR' }, ...(square && { LockAspect: { value: 1 } }) }, group = { SelectMode: { value: square ? 0 : 1 }, DisplayMode: { value: one.draw && one.fill !== 'none' && !one.front ? 1 : 2 } };
   if (route && route !== 'line') {
     const line = newLine('1', { from: [0, 0], to: [0, 0], route, name: '' }, () => CONNECTOR_STYLE), { name: _, ...rest } = line, ends = { BeginX: { value: 0 }, BeginY: { value: inches(h) }, EndX: { value: inches(w) }, EndY: { value: 0 } };
@@ -223,7 +230,7 @@ function uniqueId(name: string): string {
 function masterOf(id: string, one: Shape, index: number, scale: number | undefined): Master {
   const inch = scale ? 1 : 72, [left, top, right, bottom] = one.margin ?? NONE, [w, h] = one.of, page = pageSheet((left + w + right) / inch * 72, (top + h + bottom) / inch * 72), unique = uniqueId(`${id}/${one.name}`);
   const real = scale && { PageScale: { value: 1, unit: 'IN' }, DrawingScale: { value: scale, unit: 'IN' }, DrawingScaleType: { value: 3 } };
-  return { id: String(index + 2), name: one.name, uniqueId: unique, baseId: unique, sheet: { ...page, cells: { ...page.cells, ...real } }, shapes: shapesOf(one, inch, scale) };
+  return { id: String(index + 2), name: one.name, uniqueId: unique, baseId: unique, sheet: { ...page, cells: { ...page.cells, ...real } }, shapes: shapesOf(one, inch, scale, IS_SOFT.has(id)) };
 }
 
 // What the fields of a text show.

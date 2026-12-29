@@ -9,7 +9,7 @@ export default stencil('flowchart', [
   shape('Decision', 'if,question,branch,condition,yes no,flowchart', [108, 72], 'M54 0L108 36L54 72L0 36Z', { at: [22, 14, 64, 44] }),
   shape('Start or end', 'terminator,begin,stop,terminal,flowchart', [96, 36], 'B0 0 96 36', PILL),
   shape('Document', 'paper,report,print,flowchart', SIZE, 'M0 0H96V51C76 43 64 45 48 52C32 60 18 62 0 54Z', { at: [0, 0, 96, 46], points: '48 0,96 30,48 52,0 30' }),
-  shape('Several documents', 'papers,reports,multiple,flowchart', SIZE, ['M12 0H96V42C92 40.500 90 41 90 41V48C87 47 84 47 84 47V54C68 47 58 50 44 55C30 60.500 16 61 0 56V12H6V6H12Z', '-M6 12H84V47M12 6H90V41'], { at: [0, 12, 84, 36], points: '54 0,96 24,42 56,0 34' }),
+  shape('Several documents', 'papers,reports,multiple,flowchart', SIZE, ['M12 0H96V42C92 40.500 90 41 90 41V48C87 47 84 47 84 47V54C68 47 58 50 44 55C30 60.500 16 61 0 56V12H6V6H12Z', '-M6 12H84V47M12 6H90V41'], { at: [0, 12, 84, 36], points: '54 0,96 24,42 56,0 34', round: 0 }),
   shape('Data', 'input,output,io,parallelogram,flowchart', SIZE, 'M{Controls.Slant} 0H96L{Width-Controls.Slant} 60H0Z', { at: [16, 4, 64, 52], points: '48 0,{Width-Controls.Slant*0.5} 30,48 60,{Controls.Slant*0.5} 30', controls: { Slant: ['Width*0.18', 'GUARD(Height)', 'How far it leans'] } }),
   shape('Predefined process', 'subprocess,subroutine,function,module,flowchart', SIZE, ['B0 0 96 60', '-M10 0V60M86 0V60'], { keep: [10, 0, 10, 0], at: [10, 0, 76, 60] }),
   shape('Database', 'magnetic disk,storage,data,cylinder,flowchart', [72, 72], ['M0 10A36 10 0 0 1 72 10V62A36 10 0 0 1 0 62Z', '-M0 10A36 10 0 0 0 72 10'], { keep: [0, 20, 0, 10], at: [0, 20, 72, 46] }),

@@ -132,7 +132,7 @@ function costOf(a: { readonly at: Point; readonly side?: Side }, b: { readonly a
 // works for whom they go from one side to the one that faces it, and in a flow chart with the stream: one that leads back goes
 // around on a side.
 const TREES: ReadonlyMap<number, 0 | 1> = new Map([[3, 1], [4, 0], [7, 1], [8, 0], [10, 1], [11, 0], [14, 1], [15, 0]]), FLOWS: ReadonlyMap<number, readonly [Side, Side]> = new Map([[5, ['bottom', 'top']], [6, ['right', 'left']], [12, ['top', 'bottom']], [13, ['left', 'right']]]);
-const ACROSS: Readonly<Record<Side, 0 | 1>> = { left: 0, right: 0, top: 1, bottom: 1 }, AGAINST = 300, ASIDE = 90, AROUND = 300;
+const ACROSS: Readonly<Record<Side, 0 | 1>> = { left: 0, right: 0, top: 1, bottom: 1 }, AGAINST = 300, ASIDE = 90, INTO_SIDE = 150, AROUND = 300; // the side of a wide shape is nearer than its top
 type Leaving = { readonly at: Point; readonly side?: Side };
 function usualIn(style: number): (a: Leaving, b: Leaving) => number {
   const axis = TREES.get(style), flow = FLOWS.get(style);
@@ -141,7 +141,7 @@ function usualIn(style: number): (a: Leaving, b: Leaving) => number {
   const [out, into] = flow;
   return (a, b) => {
     if (!a.side || !b.side) return 0;
-    const turned = (a.side === out ? 0 : a.side === into ? AGAINST : ASIDE) + (b.side === into ? 0 : b.side === out ? AGAINST : ASIDE);
+    const turned = (a.side === out ? 0 : a.side === into ? AGAINST : ASIDE) + (b.side === into ? 0 : b.side === out ? AGAINST : INTO_SIDE);
     // `costOf` takes it for impossible to leave one and come to the other on the same side
     return a.side === b.side && ACROSS[a.side] !== ACROSS[out] ? turned + 2 * ROOM + 60 + Math.abs(b.at[0] - a.at[0]) + Math.abs(b.at[1] - a.at[1]) - costOf(a, b) : turned;
   };
