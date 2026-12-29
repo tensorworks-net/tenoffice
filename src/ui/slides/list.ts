@@ -175,7 +175,8 @@ export class SlideList {
   get #width(): number { return this.#isNarrow ? Math.min(SMALL, (54 * this.#document.width) / this.#document.height) : this.#wide ||= this.#order[0]?.room.clientWidth ?? 0; }
   #size({ room }: Row): void {
     const { width, height } = this.#document;
-    setStyle(room, { flex: this.#isNarrow ? `0 0 ${this.#width}px` : undefined, 'aspect-ratio': `${width} / ${height}` });
+    // Its width, not only its `flex-basis`: Safari does not count that for the row around it, and they would cover each other.
+    setStyle(room, { ...(this.#isNarrow ? { flex: 'none', width: `${this.#width}px` } : { flex: undefined, width: undefined }), 'aspect-ratio': `${width} / ${height}` });
   }
 
   readonly #headings = new Map<string, HTMLElement>();

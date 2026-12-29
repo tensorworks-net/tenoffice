@@ -274,6 +274,11 @@ export default async (trying: Trying): Promise<void> => {
   // ---- a phone, and nobody who may change it ----
   await page.setViewportSize({ width: 390, height: 780 });
   await check('the list is a strip', true, 'ui.view.list.isAcross');
+  await ask('app.open()');                 // Safari counts what is in the row only then
+  await check('in which each slide is beside the one before', [0, 92], `(() => {
+    const boxes = [...document.querySelectorAll('.to-thumb > div')].map((thumb) => thumb.getBoundingClientRect());
+    return [boxes.slice(1).filter(({ left }, before) => left < boxes[before].right).length, Math.round(boxes[0].width)];
+  })()`);
   await page.setViewportSize({ width: 1280, height: 800 });
   await ask('app.open(undefined, { readOnly: true, page: 4 })');
   await check('it is opened at a slide', [4, 'true'], `[ui.page, document.querySelectorAll('.to-thumb')[3].getAttribute('aria-selected')]`);
