@@ -64,7 +64,7 @@ export class Orders {
     else if ('format' in op) this.#format(by, id, order, op);
     else if ('move' in op) this.#move(by, id, order, op);
     else if ('bring' in op) this.#bring(by, id, order, op);
-    else this.#insert(id, order, op);
+    else this.#insert(id, order, op, by);
   }
 
   // Letters behind the last ones that somebody typed. `op` is the one with which they began, `isNew` whether something came between.
@@ -103,9 +103,12 @@ export class Orders {
     for (const range of ranges) for (const run of sequence.covering(range)) this.#touch(sequence, moved, run);
   }
 
-  #insert([client, counter]: Id, order: Order, op: InsertOp): void {
+  #insert([client, counter]: Id, order: Order, op: InsertOp, by?: Applied): void {
     const { sequence, elements } = order;
-    const run = sequence.integrate(client, counter, opLength(op), op.after, op.before);
+    // A replacement is written after the letters it deletes. Only this very change
+    // counts, so the answer is the same however others' edits reached us.
+    const replacing = !!(by && 'write' in op && op.after && sequence.find(op.after).run.state?.deletedBy?.includes(by));
+    const run = sequence.integrate(client, counter, opLength(op), op.after, op.before, replacing);
     run.value = 'insert' in op ? (this.#grids ? op.insert.map(this.#grids.unpack) : op.insert)
       : 'write' in op ? written(op.write)
       : elements.blank!(op.add);

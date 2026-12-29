@@ -3,6 +3,7 @@ import type { ColorContext } from '../../core/color.ts';
 import type { Edit } from '../../core/document/op.ts';
 import type { Media } from '../../core/document/document.ts';
 import type { DrawingSelection } from '../../core/drawing/edit/places.ts';
+import type { ListAction } from '../../core/drawing/edit/lists.ts';
 import { drawingAt } from '../../core/drawing/edit/places.ts';
 import type { Mode } from '../../core/drawing/edit/pointer/grips.ts';
 import type { Tool } from '../../core/drawing/edit/pointer/drag.ts';
@@ -79,7 +80,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
     }, options.onZoom);
     ({ shell: this.shell, view: this.view } = make(this, this.zoom));
     const { view, shell } = this, { signal } = this.#ending;
-    this.editor = editDocument<WordSelection>(document);
+    this.editor = editDocument<WordSelection>(document, options.client === undefined ? {} : { client: options.client });
     this.editor.selection = select(['body'], 0);
     this.input = new WordInput({
       editor: this.editor,
@@ -90,7 +91,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
       recording: () => this.#recording,
       through: (now, selection, edit) => this.#through(now, selection, edit),
       isReadOnly: () => this.isReadOnly,
-      refused: () => { shell.kit.say('This part of the document is protected'); },
+      refused: () => { shell.kit.say('This part of the document is protected', 'error'); },
       menu: (at) => { this.openMenu(at); },
       pinched: (pinching) => { this.#pinch(pinching); },
       changed: () => { this.#changed(); },
@@ -183,6 +184,10 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   // Whether it would do anything.
   can(command: WordCommand): boolean { return this.takesText && (command(this.document, this.at)?.ops.length ?? 0) > 0; }
   draw(command: DrawingCommand): boolean { return this.input.run((document, selection) => (isDrawn(selection) ? command(document, selection) as Edit<DrawingSelection> : undefined)); }
+  async editList(action: ListAction): Promise<boolean> {
+    const { editDrawingList } = await import('../../word/edit/drawings.ts');
+    return this.input.run((document, selection) => isDrawn(selection) ? editDrawingList(document, selection, action) : undefined);
+  }
   select(selection: WordSelection): void {
     this.input.select(selection);
     this.focus();

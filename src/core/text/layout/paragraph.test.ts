@@ -220,6 +220,12 @@ describe('tabs', () => {
     const result = layout('a\tb', 200, { tabs: [{ at: 50, align: 'end', leader: 'dot' }] });
     expect(result.lines[0]!.fragments[1]).toMatchObject({ kind: 'tab', x: 5, width: 40, leader: { text: '........', width: 40 } });
   });
+  test.each([0, 1e-12, NaN])('a leader of unusable width %s still advances to the tab stop', (width) => {
+    const missing: Fonts = { ...fonts, width: (text, font, options) => text === '.' ? width : fonts.width(text, font, options) };
+    const result = layoutParagraph(para('a\tb', { tabs: [{ at: 50, align: 'end', leader: 'dot' }] }), { fonts: missing, width: 200 });
+    expect(result.lines[0]!.fragments[1]).toMatchObject({ kind: 'tab', width: 40, leader: { text: '', width: 0 } });
+    expect(places(result)).toEqual([['a', 0], ['b', 45]]);
+  });
   test('a tab that an object brings along', () => {
     expect(places(layout([{ text: 'a', style }, { embed, style, tab: { at: 80, align: 'end' } }, { text: 'bc', style }],
       200))).toEqual([['a', 0], ['bc', 70]]);

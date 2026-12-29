@@ -49,7 +49,7 @@ export function keepsPlace(editor: Editing<WordDocument, WordSelection>): () => 
         const row = Math.min(inside[0], table.rows.length - 1), cell = { table: at, row, cell: Math.min(inside[1], table.rows[row]!.cells.length - 1) };
         editor.selection = uncovered(document, cell) ?? endOf(document, cell);
       }
-    }
+    } else editor.selection = caret(['body'], 0);
   };
 }
 

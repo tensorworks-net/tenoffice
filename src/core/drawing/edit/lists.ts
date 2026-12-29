@@ -45,6 +45,16 @@ const follow = (draft: Draft<unknown>, { drawings }: DrawingSelection): DrawingS
 // ---- order ----
 
 export type Reorder = 'front' | 'back' | 'forward' | 'backward';
+export type ListAction = Reorder | 'duplicate' | 'group' | 'ungroup';
+
+export function editList<D>(document: D, selection: DrawingSelection, action: ListAction, options: DrawingOptions = {}): Edit<DrawingSelection> {
+  switch (action) {
+    case 'duplicate': return duplicate(document, selection, options);
+    case 'group': return group(document, selection, options);
+    case 'ungroup': return ungroup(document, selection);
+    default: return reorder(document, selection, action);
+  }
+}
 
 // Several keep their order among each other.
 export function reorder<D>(document: D, selection: DrawingSelection, to: Reorder): Edit<DrawingSelection> {

@@ -2,6 +2,7 @@
 // its edge.
 import type { Edit, Path } from '../../core/document/op.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
+import { EMPTY_TEXT } from '../../core/text/text.ts';
 import { placeOf } from '../formula/parse.ts';
 import type { Cell, VisioDocument } from '../model.ts';
 import { sizeOf } from '../resolve/pages.ts';
@@ -31,7 +32,8 @@ export function addCallout(drawing: VisioDocument, target: Path, { text = '', at
   const draft = new Draft(drawing), id = newId(contents), shape = newShape(id, { x: 0, y: 0, width, height, text }, stylesIn(draft)), box = boxOf(view, sizeOf(drawing, contents)), path = [...page, 'shapes', contents.shapes.length];
   const [x, y] = at ?? [box.x + box.width + 18, box.y - height - 18], flags = shape.sections['Geometry1']!.cells!;
   draft.insert([...page, 'shapes'], contents.shapes.length, [{
-    ...shape, name: `Callout.${id}`,
+    // The editor selects the label as part of inserting the callout, even when it starts blank.
+    ...shape, name: `Callout.${id}`, text: shape.text ?? EMPTY_TEXT,
     cells: { ...shape.cells, ObjType: plain(4), DisplayLevel: plain(25000), ShapePlaceStyle: plain(15), Relationships: related(new Map([[RELATION.target, [view.id]]])) },
     sections: {
       ...shape.sections,

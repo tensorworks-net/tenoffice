@@ -38,10 +38,11 @@ export async function contentOf<A>(desk: Desk<A>, control: Control<A>): Promise<
 }
 
 // Whatever fails is said, and does not take the interface with it.
-export function run<A>(desk: Desk<A>, act: () => unknown): void {
-  const failed = (error: unknown): void => { desk.kit.say(error instanceof Error ? error.message : String(error)); };
+export function run<A>(desk: Desk<A>, act: () => unknown, picks = false): void {
+  const failed = (error: unknown): void => { desk.kit.say(error instanceof Error ? error.message : String(error), 'error'); };
   try {
     const result = act();
+    desk.kit.track(result, picks);
     if (result instanceof Promise) result.then(() => { desk.done(); }, failed);
   } catch (error) { failed(error); }
   desk.done();
@@ -79,7 +80,7 @@ function itemRow<A>(desk: Desk<A>, item: Item<A>): HTMLElement {
   onPress(row, () => {
     const from = desk.kit;
     from.closeAll(true);
-    run(desk, () => act?.(desk.on, row));
+    run(desk, () => act?.(desk.on, row), item.picks);
   }, 'touch');
   return row;
 }
@@ -101,9 +102,9 @@ function opening<A>(desk: Desk<A>, item: Item<A>, content: () => Promise<Content
     const now = ++wanted, made = await content();
     if (made && now === wanted && row.isConnected) kit.open({ anchor: row, content: made.node, role: made.role, label: item.label, side: true, isOver, byKeys, ...(made.width && { width: made.width }) });
   };
-  row.addEventListener('pointerenter', ({ pointerType }) => { if (pointerType === 'mouse' && !item.off) void open(false, true); });
+  row.addEventListener('pointerenter', ({ pointerType }) => { if (pointerType === 'mouse' && !item.off) kit.track(open(false, true)); });
   row.addEventListener('pointerleave', () => { wanted++; });
-  onPress(row, ({ type, detail }) => { void open(type === 'click' && !detail); }, 'touch'); // what a finger has opened would be under it, and take the rest of its press
+  onPress(row, ({ type, detail }) => { kit.track(open(type === 'click' && !detail)); }, 'touch'); // what a finger has opened would be under it, and take the rest of its press
   return row;
 }
 // The pointer has gone on to another row than that which something is open beside.
@@ -224,7 +225,8 @@ export function swatches(palette: { readonly theme: readonly (readonly Swatch[])
   any.addEventListener('change', () => { take(any.value); });
   field.addEventListener('keydown', (event) => { if (event.key === 'Enter') take(field.value); });
   return h('div', {},
-    ...(palette.theme[0] ? [h('div', { class: 'to-heading' }, 'Theme'), grid(palette.theme[0]), grid(palette.theme.slice(1).flat()), h('div', { class: 'to-heading' }, 'Standard')] : []), grid(palette.standard),
+    ...(palette.theme[0] ? [h('div', { class: 'to-heading' }, 'Theme'), grid(palette.theme[0]), grid(palette.theme.slice(1).flat())] : []),
+    h('div', { class: 'to-heading' }, 'Standard'), grid(palette.standard),
     ...(recent.length ? [h('div', { class: 'to-heading' }, 'Recent'), grid(recent.map((color) => ({ color, css: palette.css(color), label: 'rgb' in color ? `#${color.rgb}` : 'Color' })))] : []),
     h('div', { style: { display: 'flex', gap: '6px', padding: '4px 6px 2px' } }, any, field));
 }

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { sourceFromCells } from '../cells.ts';
 import { createChart } from '../create.ts';
 import type { Chart } from '../model.ts';
-import { tableOf } from '../table.ts';
+import { columnsOf, tableOf } from '../table.ts';
 import { hideCategories, insertCategories, moveCategories, newChart, removeCategories, setCells, switchRowsAndColumns } from './data.ts';
 import { setKind } from './kind.ts';
 import { addSeries, hideSeries, moveSeries, removeSeries, setSource } from './series.ts';
@@ -14,6 +14,15 @@ const source = {
 };
 const chart = (): Chart => newChart('column', source);
 const cells = (of: Chart): unknown[] => tableOf(of).columns.map(({ name, cells }) => [name, ...cells]);
+
+test('a window into the data can use the series arrays without padding the shorter ones', () => {
+  const made = newChart('column', { ...source, series: [...source.series, { values: { values: [7] } }] });
+  const { rows, columns } = columnsOf(made);
+  expect(rows).toBe(3);
+  expect(columns.at(-1)!.cells).toBe(made.series.at(-1)!.values!.values);
+  expect(columns.at(-1)!.cells).toEqual([7]);
+  expect(tableOf(made).columns.at(-1)!.cells).toEqual([7, null, null]);
+});
 
 test('a new chart without data has a sample to be typed over', () => {
   expect(cells(newChart('column'))[0]).toEqual([null, 'Category 1', 'Category 2', 'Category 3', 'Category 4']);

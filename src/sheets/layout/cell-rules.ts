@@ -1,5 +1,6 @@
 // What room text has in its cell and how high that makes a row: by the rules of Excel, and for OpenDocument files by those of
 // LibreOffice, which measures every row again that was not set by hand, whatever height the file has for it.
+import { repetitions } from '../../core/fonts/fonts.ts';
 import type { TextStyle } from '../../core/text/layout.ts';
 import type { CellFont, Workbook } from '../model.ts';
 import { indentStep } from '../ods/indent.ts';
@@ -52,7 +53,7 @@ const EXCEL: CellRules = {
   forGeneral: (width) => width,
   characters: (room, digit) => Math.floor(room / digit), // each counts as a digit
   mostCharacters: 11,
-  hashes: (room, width) => Math.max(1, Math.floor(room / width)),
+  hashes: (room, width) => repetitions(room, width) || 1,
   isMeasured: () => false,                 // or always, which comes to the same
   single: (_size, line) => line,
   several: (lines) => lines,

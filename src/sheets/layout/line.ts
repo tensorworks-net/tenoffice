@@ -1,6 +1,6 @@
 // The text of a cell in one line, which is what nearly every cell shows: the value in its number format, with room as wide
 // as some other character ('_)'), and a character repeated up to the cell's width ('*-').
-import type { Fonts } from '../../core/fonts/fonts.ts';
+import { repetitions, type Fonts } from '../../core/fonts/fonts.ts';
 import { symbolText } from '../../core/fonts/symbols.ts';
 import type { Item, Paint, PathCommand, Scene, Stroke } from '../../core/paint/scene.ts';
 import { layoutParagraph, paintLines, type LayoutParagraph, type ParagraphLayout } from '../../core/text/layout.ts';
@@ -174,7 +174,7 @@ export function paintLine(
   const write = (text: string, x: number, width: number): Item => ({ type: 'text', x, y, text, font, fill: paint, width, ...(features && { features }) });
   const items = line.pieces.map(({ text, x: at, width }, i) => write(text, x + at + (fill && i >= fill.after ? gap : 0), width));
   if (fill && fill.width > 0 && /\S/.test(fill.text)) {
-    const count = Math.floor(gap / fill.width + 1e-6), first = line.pieces[fill.after], start = first ? first.x : line.width;
+    const count = repetitions(gap, fill.width, 1e-6), first = line.pieces[fill.after], start = first ? first.x : line.width;
     if (count > 0) items.push(write(fill.text.repeat(count), x + start + gap - count * fill.width, count * fill.width));
   }
   if (!style.underline && !style.strike) return items;

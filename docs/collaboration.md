@@ -76,6 +76,10 @@ order:
 | sorting cells, moving rows | what somebody enters goes along with its row. Of two who sort the same rows the later one has their way |
 
 What two people write at the same place is never mixed, forward or backward. `sequence.ts` keeps the tree that settles it.
+When one replaces a word and another types after it, the replacement comes first. For example, replacing “red” with
+“blue” while somebody adds “ flag” leaves “blue flag” in either delivery order. A replacement deletes the letter on
+its left in the same change. Writers still break ties between two replacements or two additions by their client numbers.
+This ordering is part of `OPERATIONS` version 4.
 
 ## What is moved
 

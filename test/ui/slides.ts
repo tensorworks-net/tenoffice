@@ -52,7 +52,12 @@ const app = {
   // How far each picture in the list is from the edges of what is seen around it when it is selected.
   margins: (): number[][] => [...document.querySelectorAll('.to-thumb')].map((row) => {
     const around = row.getBoundingClientRect(), own = row.querySelector('canvas')!.getBoundingClientRect();
-    return [own.top - around.top, around.right - own.right, around.bottom - own.bottom].map((value) => Math.round(value * 2) / 2);
+    return [own.top - around.top, around.right - own.right, around.bottom - own.bottom, own.left - around.left].map((value) => Math.round(value * 2) / 2);
+  }),
+  numbered: (): boolean => [...document.querySelectorAll('.to-thumb')].every((row, i) => {
+    const picture = row.querySelector('canvas')!.getBoundingClientRect(), number = row.querySelector('.to-slide-number')!;
+    const label = number.getBoundingClientRect(), right = picture.right - label.right, bottom = picture.bottom - label.bottom;
+    return number.textContent === String(i + 1) && label.width > 0 && label.height > 0 && right > 0 && right < 10 && bottom > 0 && bottom < 10;
   }),
   // How many pixels are neither in nor out where a circle is cut from something on a canvas that is in no page.
   softPixels: (): number => {

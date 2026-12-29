@@ -90,7 +90,7 @@ export class ChartUi implements TextUi, Zoomed, Over {
   constructor(document: VisioDocument, options: VisioOptions, make: (ui: ChartUi) => { readonly shell: Shell<ChartUi>; readonly view: ChartView }) {
     this.options = options;
     this.author = options.author ?? 'Author';
-    this.editor = editDrawing<ChartSelection>(document);
+    this.editor = editDrawing<ChartSelection>(document, options.client === undefined ? {} : { client: options.client });
     this.editor.selection = NOTHING;
     this.zoom = new Zoom(options.zoom, (zoom, at) => { this.view.zoom(zoom, at); this.shell.done(); }, options.onZoom, 'page');
     ({ shell: this.shell, view: this.view } = make(this));

@@ -1,5 +1,5 @@
 // Breaks a paragraph into lines and places everything in them.
-import type { FontMetrics } from '../../fonts/fonts.ts';
+import { repetitions, type FontMetrics } from '../../fonts/fonts.ts';
 import { symbolShape } from '../../fonts/symbol-shapes.ts';
 import { symbolText } from '../../fonts/symbols.ts';
 import type { Fragment, LayoutOptions, LayoutParagraph, Line, ParagraphLayout } from '../layout.ts';
@@ -425,8 +425,8 @@ class ParagraphLayouter {
   }
 
   private leaderOf(item: Item, char: string, room: number): Fragment['leader'] {
-    const width = this.analysis.measureText(item, char), count = Math.max(0, Math.floor(room / width));
-    return { text: char.repeat(count), width: width * count };
+    const width = this.analysis.measureText(item, char), count = repetitions(room, width);
+    return { text: char.repeat(count), width: count ? width * count : 0 };
   }
 
   // ---- justification ----

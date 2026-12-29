@@ -208,6 +208,10 @@ export class EditorInput<D, S> {
     };
   };
 
+  // Before changing the selection or saving programmatically, wait for input such as
+  // a paste whose contents had to be read asynchronously.
+  settled(): Promise<void> { return this.#order.settled(); }
+
   #loading(): Promise<unknown> | undefined {
     const { document, selection } = this.#options.editor;
     return selection === undefined ? undefined : this.#commands.ready?.(document, selection);

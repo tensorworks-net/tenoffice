@@ -39,6 +39,7 @@ export interface FileOptions {
 
 // What is asked of whoever opens a document, whatever kind it is.
 export interface OfficeOptions<A> extends ShellOptions<A>, FileOptions {
+  readonly client?: number;                // the client of a session to resume after merging its changes
   readonly fonts?: WebFonts | Promise<WebFonts>; // `webFonts`. Without it those of the computer
   readonly fontNames?: readonly string[];  // to choose from
   readonly author?: string;                // for comments and tracked changes
@@ -246,11 +247,11 @@ export class Shell<A> implements Desk<A> {
   act(id: string): void {
     const control = this.#controls.get(id);
     if (!control || control.look?.(this.on).off) return;
-    if (control.kind === undefined || control.kind === 'button') { run(this, () => control.run(this.on, this.root)); return; }
-    void import('./content.ts').then(async ({ contentOf }) => {
+    if (control.kind === undefined || control.kind === 'button') { run(this, () => control.run(this.on, this.root), control.picks); return; }
+    this.kit.track(import('./content.ts').then(async ({ contentOf }) => {
       const made = await contentOf(this, control), { left, width, top } = this.main.getBoundingClientRect();
       if (made) this.kit.open({ anchor: { x: left + (width - (made.width ?? 240)) / 2, y: top + 8 }, content: made.node, role: made.role, label: control.label, byKeys: true, ...(made.width && { width: made.width }) });
-    });
+    }));
   }
 
   stop(): void {

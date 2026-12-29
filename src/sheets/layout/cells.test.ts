@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import type { Fonts } from '../../core/fonts/fonts.ts';
 import { richText } from '../../core/text/text.ts';
 import type { CellFormat, Workbook } from '../model.ts';
 import { parseRange } from '../refs.ts';
@@ -46,6 +47,16 @@ test('a number that does not fit is written with fewer digits, or as #', () => {
   expect(wordsIn(paint({ cells: { A1: { value: 1e9, format: { number: '#,##0.00' } } } }))).toEqual(['########']);
   const open = workbookOf({ cells: { A1: { value: 1e9, format: { number: '#,##0.00' } } } }, { dialect: 'opendocument' });
   expect(wordsIn(paintCells(open, 0, parseRange('A1')!, environment, PAPER))).toEqual(['###']);
+});
+
+test.each([0, 1e-12])('overflow and fill with a glyph whose width is %s', (advance) => {
+  const fonts: Fonts = { ...environment.fonts, width: (text, font, options) =>
+    text === '#' || text === '-' ? advance : environment.fonts.width(text, font, options) };
+  const sheet = workbookOf({ cells: {
+    A1: { value: 1e9, format: { number: '#,##0.00' } },
+    B1: { value: 32, format: { number: '*-0' } },
+  } });
+  expect(wordsIn(paintCells(sheet, 0, parseRange('A1:B1')!, { ...environment, fonts }, PAPER))).toEqual(['#', '32']);
 });
 
 test('in an OpenDocument a number has all the digits that there is room for between the sides of its cell, or as many decimals as the file says', () => {

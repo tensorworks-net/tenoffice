@@ -4,9 +4,19 @@ import type { Control, Look } from '../kit/control.ts';
 import * as icons from '../kit/icons/draw.ts';
 import * as insert from '../kit/icons/insert.ts';
 import type { DrawingCommand, DrawingUi } from './ui.ts';
+import type { ListAction } from '../../core/drawing/edit/lists.ts';
 
 type Edits = typeof import('../../core/drawing/edit/index.ts');
 const edits = (): Promise<Edits> => import('../../core/drawing/edit/index.ts');
+
+const list = (id: ListAction, label: string, icon: string, look: (ui: DrawingUi) => Look, keys?: string): Control<DrawingUi> => ({
+  id: `draw-${id}`, label, icon, group: 'Picture and shape', look, ...(keys && { keys }),
+  run: async (ui) => {
+    if (ui.editList) return ui.editList(id);
+    const { editList } = await import('../../core/drawing/edit/lists.ts');
+    return ui.draw((document, selection, options) => editList(document, selection, id, options));
+  },
+});
 
 const some = ({ drawn }: DrawingUi): Look => (drawn.length ? {} : { off: true });
 const several = ({ drawn }: DrawingUi): Look => (drawn.length > 1 ? {} : { off: true });
@@ -36,7 +46,7 @@ export const chooseFile = (accept: string): Promise<File | undefined> => new Pro
 
 async function choosePicture(use: (media: ReturnType<typeof import('../../core/drawing/edit/media.ts').pictureFrom>) => unknown): Promise<void> {
   const [file, { pictureFrom }] = await Promise.all([chooseFile(pictureFile), import('../../core/drawing/edit/media.ts')]);
-  if (file) use(pictureFrom(new Uint8Array(await file.arrayBuffer()), file.type, file.name));
+  if (file) await use(pictureFrom(new Uint8Array(await file.arrayBuffer()), file.type, file.name));
 }
 
 export const DRAWING_CONTROLS: readonly Control<DrawingUi>[] = [
@@ -91,10 +101,10 @@ export const DRAWING_CONTROLS: readonly Control<DrawingUi>[] = [
   },
 
   menu('order', 'Order', icons.front, some, ['front', 'forward', 'backward', 'back'], 'front back arrange'),
-  act('front', 'Bring to front', icons.front, some, ({ reorder }) => (document, selection) => reorder(document, selection, 'front')),
-  act('forward', 'Bring forward', icons.forward, some, ({ reorder }) => (document, selection) => reorder(document, selection, 'forward')),
-  act('backward', 'Send backward', icons.backward, some, ({ reorder }) => (document, selection) => reorder(document, selection, 'backward')),
-  act('back', 'Send to back', icons.back, some, ({ reorder }) => (document, selection) => reorder(document, selection, 'back')),
+  list('front', 'Bring to front', icons.front, some),
+  list('forward', 'Bring forward', icons.forward, some),
+  list('backward', 'Send backward', icons.backward, some),
+  list('back', 'Send to back', icons.back, some),
   menu('align', 'Align', icons.alignLeft, several, ['align-left', 'align-center', 'align-right', '-', 'align-top', 'align-middle', 'align-bottom', '-', 'spread-across', 'spread-down'], 'distribute arrange'),
   ...([['left', 'Align left edges', icons.alignLeft], ['center', 'Align centers', icons.alignCenter], ['right', 'Align right edges', icons.alignRight], ['top', 'Align top edges', icons.alignTop], ['middle', 'Align middles', icons.alignMiddle], ['bottom', 'Align bottom edges', icons.alignBottom]] as const)
     .map(([to, label, icon]) => act(`align-${to}`, label, icon, several, ({ align }) => (document, selection, options) => align(document, selection, to, options))),
@@ -105,9 +115,9 @@ export const DRAWING_CONTROLS: readonly Control<DrawingUi>[] = [
   act('rotate-left', 'Rotate left 90°', icons.rotateLeft, some, ({ rotate }) => (document, selection, options) => rotate(document, selection, -90, options)),
   act('flip-across', 'Flip horizontally', icons.flipAcross, some, ({ flip }) => (document, selection, options) => flip(document, selection, 'horizontal', options)),
   act('flip-down', 'Flip vertically', icons.flipDown, some, ({ flip }) => (document, selection, options) => flip(document, selection, 'vertical', options)),
-  act('group', 'Group', icons.group, several, ({ group }) => (document, selection, options) => group(document, selection, options), { keys: 'Mod+G' }),
-  act('ungroup', 'Ungroup', icons.ungroup, ({ drawn }) => (drawn.some(({ type }) => type === 'group') ? {} : { off: true }), ({ ungroup }) => (document, selection) => ungroup(document, selection), { keys: 'Mod+Shift+G' }),
-  act('duplicate', 'Duplicate', icons.duplicate, some, ({ duplicate }) => (document, selection, options) => duplicate(document, selection, options), { keys: 'Mod+D' }),
+  list('group', 'Group', icons.group, several, 'Mod+G'),
+  list('ungroup', 'Ungroup', icons.ungroup, ({ drawn }) => (drawn.some(({ type }) => type === 'group') ? {} : { off: true }), 'Mod+Shift+G'),
+  list('duplicate', 'Duplicate', icons.duplicate, some, 'Mod+D'),
   { id: 'draw-size', label: 'Size and position', icon: icons.size, group: 'Picture and shape', words: 'width height rotation', look: some, run: async (ui) => { await (await import('./dialogs.ts')).sizeDialog(ui); } },
   { id: 'draw-alt', label: 'Description', icon: icons.alt, group: 'Picture and shape', words: 'alt text accessibility', look: some, run: async (ui) => { await (await import('./dialogs.ts')).altDialog(ui); } },
 ];

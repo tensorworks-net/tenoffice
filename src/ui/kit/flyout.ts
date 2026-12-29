@@ -25,6 +25,14 @@ export interface Flyout {
 const ITEMS = ':is(button, input, select, textarea, [tabindex="0"]):not([disabled], [hidden])';
 
 export class Kit {
+  // A host that drives the editor can wait for commands and menus loaded on demand.
+  // A file picker has to be answered before its work can finish.
+  onTask?: (task: Promise<unknown>, picks: boolean) => void;
+  onNotice?: (text: string, severity: 'info' | 'error') => void;
+  track(task: unknown, picks = false): void {
+    if (task instanceof Promise) this.onTask?.(task, picks);
+  }
+
   readonly root: HTMLElement;
   readonly recent = new Map<string, readonly unknown[]>(); // colors, symbols: what somebody took last, for as long as this is open
   readonly #open: Flyout[] = [];
@@ -149,7 +157,8 @@ export class Kit {
   }
 
   // Something to know that asks for nothing.
-  say(text: string): void {
+  say(text: string, severity: 'info' | 'error' = 'info'): void {
+    this.onNotice?.(text, severity);
     this.#said?.remove();
     const said = (this.#said = h('div', { class: 'to-toast', role: 'status' }, text));
     this.root.append(said);

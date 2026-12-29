@@ -47,7 +47,7 @@ async function groups(pick: (preset: string) => void): Promise<Node[]> {
 }
 
 export async function shapePanel(ui: DrawingUi, close: () => void): Promise<Node> {
-  const take = (tool: Tool): void => { close(); void ui.tool(tool); };
+  const take = (tool: Tool): void => { close(); ui.kit.track(ui.tool(tool)); };
   const lines = LINES.map(([label, path, tool]) => tile(label, svg('svg', { viewBox: '0 0 24 24', width: 20, height: 20, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg('path', { d: path })), () => { take(tool()); }));
   return h('div', {}, heading('Lines'), gallery(...lines), ...await groups((preset) => { take({ make: (frame) => shape(preset, frame), size: [96, 72] }); }));
 }

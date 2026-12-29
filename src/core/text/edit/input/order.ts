@@ -5,6 +5,9 @@ export class Order {
 
   get isWaiting(): boolean { return this.#last !== undefined; }
 
+  // Wait for all work put in order up through this call.
+  settled(): Promise<void> { return this.#last ?? Promise.resolve(); }
+
   // At once, unless something before it is not done yet. Who gives a promise is done when that is.
   do(work: () => unknown): void {
     const going = this.#last ? this.#last.then(work) : work();

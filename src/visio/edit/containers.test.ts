@@ -158,6 +158,12 @@ describe('callouts', () => {
   const called = edit.addCallout(start, pathOf(start, a), { text: 'New', at: [220, 60] }), drawing = done(start, called), [callout] = called.ids as [string];
   const tip = (now: VisioDocument): number[] => { const { x, y } = JSON.parse(view(now, callout).string(edit.cellNamed('User.msvSDTargetIntersection')).replace(/PNT\((.*),(.*)\)/, '{"x":$1,"y":$2}')) as { x: number; y: number }; return [x * 72, 600 - y * 72].map(Math.round); };
 
+  test('a blank callout already has an editable label in its insertion', () => {
+    const added = edit.addCallout(start, pathOf(start, a)), now = done(start, added);
+    const path = pathOf(now, added.ids[0]!);
+    expect(edit.openText(now, path)).toMatchObject({ ops: [], selection: { focus: { path: [...path, 'text'], offset: 0 } } });
+  });
+
   test('point at the edge of their shape and go where it goes', () => {
     expect(edit.targetOf(view(drawing, callout))?.id).toBe(a);
     expect(tip(drawing)).toEqual([172, 108]);

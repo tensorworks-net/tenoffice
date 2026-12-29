@@ -11,9 +11,11 @@ test('what comes while something takes a while waits for it, and else nothing wa
   order.do(async () => { await Promise.resolve(); said.push('d'); });
   order.do(() => said.push('e'));
   expect([said.join(''), order.isWaiting]).toEqual(['a', true]);
+  const settled = order.settled();
   release();
-  await expect.poll(() => said.join('')).toBe('abcde');
-  await expect.poll(() => order.isWaiting).toBe(false);
+  await settled;
+  expect(said.join('')).toBe('abcde');
+  expect(order.isWaiting).toBe(false);
   order.do(() => said.push('f'));
   expect(said.at(-1)).toBe('f');
 });

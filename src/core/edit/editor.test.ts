@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest';
 import type { Op, TextPosition } from '../document/op.ts';
 import { plainText, richText } from '../text/text.ts';
 import { Editor } from './editor.ts';
+import { outcome, spelled } from './testing.ts';
 
 const start = { body: richText('hello'), slides: [{ name: 'a' }, { name: 'b' }] };
 type Doc = typeof start;
@@ -12,6 +13,40 @@ const caret = (offset: number): Selection => ({ anchor: at(offset), focus: at(of
 const type = (offset: number, text: string): Op => ({ path: ['body'], delta: [{ retain: offset }, { insert: text }] });
 const open = (client = 1) => new Editor<Doc, Selection>(start, { client });
 const text = (editor: Editor<Doc, Selection>) => plainText(editor.document.body);
+
+test('undo and redo of an edit made without a selection keep the current caret with its text', () => {
+  const writer = open();
+  writer.apply(type(1, 'xyz'));
+  const ui = open();
+  ui.merge(writer.changes({}));
+  expect(ui.resume(JSON.parse(JSON.stringify(writer.session)))).toBe(true);
+  ui.selection = caret(7);
+  ui.undo();
+  expect(ui.selection).toEqual(caret(4));
+  ui.redo();
+  expect(ui.selection).toEqual(caret(7));
+});
+
+test('a word replaced while others type on both sides stays between them in either delivery order', () => {
+  for (const who of [1, 4]) {
+    const editor = open(who), left = open(2), right = open(3);
+    editor.apply({ path: ['body'], delta: [{ delete: 5 }, { insert: 'world' }] });
+    left.apply(type(0, 'hello '));
+    right.apply(type(5, '!'));
+    for (const edits of [[left, editor, right], [right, editor, left]]) {
+      const copy = open(5);
+      for (const source of edits) expect(copy.merge(source.changes({}))).toEqual([]);
+      expect(text(copy)).toBe('hello world!');
+      expect(outcome(start, copy.changes({}))).toEqual(spelled({ ...start, body: richText('hello world!') }));
+    }
+    editor.merge([...left.changes({}), ...right.changes({})]);
+    expect(text(editor)).toBe('hello world!');
+    editor.undo();
+    expect(text(editor)).toBe('hello hello!');
+    editor.redo();
+    expect(text(editor)).toBe('hello world!');
+  }
+});
 
 test('typing is one step, and undo brings back the selection', () => {
   const editor = open();
@@ -134,6 +169,23 @@ test('undoing the insertion of a picture leaves its file, which others may have 
   ann.merge(bob.changes());
   expect(ann.document).toEqual({ media: { 'x.png': { data: 'x' } }, slides: ['x.png'] });
   expect(ann.canUndo).toBe(false);
+});
+
+test('a session can arrive after the editor opens, only with its changes and on its own client', () => {
+  const ann = open(1), bob = open(2);
+  ann.apply(type(5, '!'));
+  bob.merge(ann.changes());
+  bob.apply(type(0, 'Oh, '));
+  const reader = open(1);
+  expect(reader.resume(ann.session)).toBe(false);
+  reader.merge(bob.changes());
+  expect(reader.resume(bob.session)).toBe(false);
+  expect(reader.resume(ann.session)).toBe(true);
+  expect(reader.resume(ann.session)).toBe(false);
+  reader.undo();
+  expect(text(reader)).toBe('Oh, hello');
+  reader.redo();
+  expect(text(reader)).toBe('Oh, hello!');
 });
 
 test('whoever comes back can go on undoing and redoing what they did before', () => {
