@@ -19,7 +19,7 @@ const FORMATS: Readonly<Record<App, readonly string[]>> = {
   word: ['docx', 'docm', 'dotx', 'dotm', 'doc', 'dot', 'odt', 'ott', 'fodt', 'rtf', 'epub', 'pages'],
   sheets: ['xlsx', 'xlsm', 'xltx', 'xltm', 'xlsb', 'xls', 'xlt', 'ods', 'ots', 'fods', 'csv', 'tsv', 'slk', 'dif', 'numbers'],
   slides: ['pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm', 'ppt', 'pot', 'pps', 'odp', 'otp', 'fodp'],
-  visio: ['vsdx', 'vsdm', 'vstx', 'vstm', 'vssx', 'vssm'],
+  visio: ['vsdx', 'vsdm', 'vstx', 'vstm', 'vssx', 'vssm', 'vsd', 'vss', 'vst', 'vdx', 'vsx', 'vtx', 'excalidraw'],
 };
 
 // Which directory of the application reads a format. Those not listed are read by the one of their own name.
@@ -27,7 +27,7 @@ const READERS: Readonly<Record<string, string>> = {
   docm: 'docx', dotx: 'docx', dotm: 'docx', 'flat-docx': 'docx', 'xml-word2003': 'wordml', dot: 'doc', ott: 'odt', fodt: 'odt',
   xlsm: 'xlsx', xltx: 'xlsx', xltm: 'xlsx', 'flat-xlsx': 'xlsx', xlt: 'xls', 'xml-excel2003': 'spreadsheetml', ots: 'ods', fods: 'ods', tsv: 'csv',
   pptm: 'pptx', potx: 'pptx', potm: 'pptx', ppsx: 'pptx', ppsm: 'pptx', 'flat-pptx': 'pptx', pot: 'ppt', pps: 'ppt', otp: 'odp', fodp: 'odp',
-  vsdm: 'vsdx', vstx: 'vsdx', vstm: 'vsdx', vssx: 'vsdx', vssm: 'vsdx',
+  vsdm: 'vsdx', vstx: 'vsdx', vstm: 'vsdx', vssx: 'vsdx', vssm: 'vsdx', vss: 'vsd', vst: 'vsd', vsx: 'vdx', vtx: 'vdx',
 };
 
 export class NotThere extends Error {

@@ -43,6 +43,7 @@ function sniffCfb(root: CfbStorage, extension: string): Sniffed | undefined {
     return found(extension === 'pps' || extension === 'pot' ? extension : 'ppt', encrypted ? { encrypted } : {});
   }
   if (readStream(root, 'PP40', 0)) return found('ppt'); // PowerPoint 4
+  if (readStream(root, 'VisioDocument', 0)) return found(extension === 'vss' || extension === 'vst' ? extension : 'vsd');
   if (['NativeContent_MAIN', 'PerfectOffice_MAIN'].some((name) => isQuattro(readStream(root, name, 8)))) return found('quattro');
   const workbook = readStream(root, 'Workbook', 4096) ?? readStream(root, 'Book', 4096);
   return workbook ? sniffWorkbook(workbook) : other(otherCompound(root));
@@ -92,7 +93,7 @@ function sniffBytes(data: Uint8Array): Sniffed | undefined {
 const LOOKED_AT = 1 << 14;
 const TEXT_NAMES: Readonly<Record<string, FileFormat>> = {
   csv: 'csv', tsv: 'tsv', tab: 'tsv', md: 'md', markdown: 'md', txt: 'txt', text: 'txt', log: 'txt', slk: 'slk', sylk: 'slk', prn: 'prn',
-  html: 'html', htm: 'html', xhtml: 'html', mht: 'mht', mhtml: 'mht',
+  html: 'html', htm: 'html', xhtml: 'html', mht: 'mht', mhtml: 'mht', excalidraw: 'excalidraw',
 };
 
 function decodeStart(data: Uint8Array): string {
@@ -116,6 +117,7 @@ function skipProlog(text: string): string {
 const TEXTS: readonly (readonly [test: RegExp, format: FileFormat])[] = [
   [/^\{\\u?rtf/, 'rtf'],
   [/^ID;P/, 'slk'],
+  [/^\{[^]*?"type"\s*:\s*"excalidraw(?:\/clipboard)?"/, 'excalidraw'],
   [/^socialcalc:version:/i, 'eth'],
   [/^TABLE[ \t]*\r?\n[ \t]*0[ \t]*,[ \t]*1[ \t]*\r?\n/i, 'dif'],
   [/^(?:[\w-]+:.*(?:\r?\n[ \t].*)*\r?\n)*?(?:MIME-Version:|Content-Type:\s*multipart\/related)/i, 'mht'],
@@ -124,7 +126,7 @@ const TEXTS: readonly (readonly [test: RegExp, format: FileFormat])[] = [
 
 function sniffText(data: Uint8Array, extension: string): Sniffed | undefined {
   const text = decodeStart(data), named = entryOf(TEXT_NAMES, extension);
-  const content = skipProlog(text), known = sniffXml(content) ?? other(otherText(text));
+  const content = skipProlog(text), known = sniffXml(content, extension) ?? other(otherText(text));
   if (known) return known;
   const format = TEXTS.find(([test]) => test.test(content))?.[1];
   // Excel's web pages, and those that programs pass off as workbooks.
@@ -139,7 +141,7 @@ function sniffText(data: Uint8Array, extension: string): Sniffed | undefined {
 
 const FLAT: Partial<Record<FileFormat, FileFormat>> = { odt: 'fodt', ott: 'fodt', ods: 'fods', ots: 'fods', odp: 'fodp', otp: 'fodp' };
 
-function sniffXml(text: string): Sniffed | undefined {
+function sniffXml(text: string, extension: string): Sniffed | undefined {
   const root = /^<(?:[\w.-]+:)?([\w.-]+)([^>]*)/.exec(skipProlog(text.replace(/^<!DOCTYPE[^>[]*(?:\[[^\]]*\]\s*)?>/i, '')));
   if (!root) return undefined;
   const [, name = '', attributes = ''] = root;
@@ -150,6 +152,7 @@ function sniffXml(text: string): Sniffed | undefined {
   }
   if (name === 'Workbook' && attributes.includes('urn:schemas-microsoft-com:office:spreadsheet')) return found('xml-excel2003');
   if (name === 'wordDocument' && attributes.includes('http://schemas.microsoft.com/office/word/2003/wordml')) return found('xml-word2003');
+  if (name === 'VisioDocument') return found(extension === 'vsx' || extension === 'vtx' ? extension : 'vdx');
   if (name !== 'package' || !attributes.includes('http://schemas.microsoft.com/office/2006/xmlPackage')) return other(otherXml(name, attributes));
   const app = APPS[mainType(text) ?? 'docx'];
   return found(app === 'sheets' ? 'flat-xlsx' : app === 'slides' ? 'flat-pptx' : 'flat-docx');

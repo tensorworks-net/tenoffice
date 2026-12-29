@@ -10,7 +10,7 @@ import { icon } from './dom.ts';
 
 interface Asked { readonly label: string; readonly half?: true }
 export type FormField =
-  | Asked & { readonly kind: 'text'; readonly value?: string; readonly long?: true; readonly hint?: string }
+  | Asked & { readonly kind: 'text'; readonly value?: string; readonly long?: true | number; readonly hint?: string } // `long`: several lines, or so many
   | Asked & { readonly kind: 'number'; readonly value?: number | undefined; readonly unit?: 'length' | 'pt' | '%' | '°'; readonly min?: number; readonly max?: number; readonly step?: number; readonly optional?: true }
   | Asked & { readonly kind: 'choice'; readonly value?: string; readonly options: readonly (readonly [value: string, label: string])[] }
   | Asked & { readonly kind: 'check'; readonly value?: boolean }
@@ -126,7 +126,7 @@ function fieldOf(kit: Kit, field: FormField, unit: ReturnType<typeof lengthUnit>
     return [h('label', {}, shownUnit ? `${label} (${shownUnit})` : label, input), () => (input.value === before ? value : read())];
   }
   if (field.kind === 'text' && field.long) {
-    const area = h('textarea', { class: 'to-field', placeholder: field.hint, oninput: changed });
+    const area = h('textarea', { class: 'to-field', placeholder: field.hint, oninput: changed, ...(typeof field.long === 'number' && { rows: String(field.long) }) });
     area.value = field.value ?? '';
     return [h('label', {}, label, area), () => area.value];
   }

@@ -184,7 +184,7 @@ export const setShapeLayers: Command<[ids: readonly string[], how?: 'only' | 'ad
 
 // ---- protection ----
 
-const LOCKS = { move: ['MoveX', 'MoveY'], size: ['Width', 'Height'], aspect: ['Aspect'], rotate: ['Rotate'], delete: ['Delete'], text: ['TextEdit'], format: ['Format'], group: ['Group'], ends: ['Begin', 'End'] } as const;
+const LOCKS = { move: ['MoveX', 'MoveY'], size: ['Width', 'Height'], aspect: ['Aspect'], rotate: ['Rotate'], delete: ['Delete'], text: ['TextEdit'], format: ['Format'], group: ['Group'], ends: ['Begin', 'End'], select: ['Select'] } as const;
 export type Lock = keyof typeof LOCKS;
 export const locksOf = (view: SheetView): Lock[] => (Object.keys(LOCKS) as Lock[]).filter((lock) => LOCKS[lock].every((what) => isLocked(view, what)));
 export const lockShapes: Command<[locks: readonly Lock[], on: boolean]> = (drawing, selection, locks, on) => {

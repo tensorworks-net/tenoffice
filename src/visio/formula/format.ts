@@ -9,7 +9,7 @@ const PICTURES: Readonly<Record<number, string>> = {
   0: '0.####', 1: '0.#### u', 2: '0', 3: '0u', 4: '0.0', 5: '0.0 u', 6: '0.00', 7: '0.00 u', 8: '0.000', 9: '0.000 u', 10: '<,FEET/INCH>0.000 u', 11: '<,rad>0.#### u', 12: '<,deg>0.# u',
   13: '<,FEET/INCH># #/# u', 14: '<,FEET/INCH># #/## u', 15: '0 #/#', 16: '0 #/# u', 17: '0 #/##', 18: '0 #/## u',
   20: 'ddddd', 21: 'dddddd', 22: 'M/d/yy', 23: 'MM/dd/yy', 24: 'MMM d, yyyy', 25: 'MMMM d, yyyy', 26: 'd/M/yy', 27: 'dd/MM/yy', 28: 'd MMM, yyyy', 29: 'd MMMM, yyyy',
-  30: 'T', 31: 'h:mm', 32: 'hh:mm', 33: 'H:mm', 34: 'HH:mm', 35: 'h:mm tt', 36: 'hh:mm tt', 37: '@', 38: '@+', 39: '@-',
+  30: 'T', 31: 'h:mm', 32: 'hh:mm', 33: 'H:mm', 34: 'HH:mm', 35: 'h:mm tt', 36: 'hh:mm tt', 37: '@', 38: '@-', 39: '@+',
   200: 'M/d/yyyy',
 };
 export const fieldPicture = (index: number): string => (index >= 0 && index <= 18 ? `esc(${index})` : `{<${index}>}`);
@@ -35,8 +35,9 @@ export function formatValue(value: Value, picture: string, { from = '', to = '',
   return /^(?:[^"\\]|"[^"]*"|\\.)*?(?:[dMyHhTt]|s+)/.test(format) && !/[0#]/.test(format) ? formatDate(number, format) : formatNumber(number / (last?.size ?? 1), format, last?.shown ?? '');
 }
 
+// Of a picture in parts, for what is above, below and at zero, the fourth is for texts.
 const formatText = (text: string, format: string): string => (format.includes('@')
-  ? format.replace(/@([+-]?)/g, (_, change: string) => (change === '+' ? text.toUpperCase() : change === '-' ? text.toLowerCase() : text)) : text);
+  ? (format.split(';')[3] ?? format).replace(/@([+-]?)/g, (_, change: string) => (change === '+' ? text.toUpperCase() : change === '-' ? text.toLowerCase() : text)) : text);
 
 // ---- numbers ----
 

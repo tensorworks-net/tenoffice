@@ -122,6 +122,13 @@ export class Presence<S> {
     if (!equal(known?.other, this.#known.get(client)?.other)) this.#tellHere();
   }
 
+  // Nobody is there anymore: whoever carries the signs has seen them go, or the line to them is lost.
+  forget(): void {
+    if (!this.#known.size) return;
+    this.#known.clear();
+    this.#tellHere();
+  }
+
   subscribe(run: (others: readonly Other<S>[]) => void): () => void {
     this.#listeners.add(run);
     run(this.others);

@@ -11,10 +11,10 @@ import { evaluate, type Scope } from '../formula/evaluate.ts';
 import { parseFormula, placeOf, type CallNode, type CellNode, type CellPlace, type SheetReference } from '../formula/parse.ts';
 import { errorOf, FormulaError, isPoint, numberOf, textOf, unknown, type Value } from '../formula/value.ts';
 import { NO_FORMULA, THEMED, type Cell, type Contents, type Master, type ShapeImage, type Sheet, type StyleSheet, type VisioDocument, type VisioShape } from '../model.ts';
-import { findCell, hasRow, rowKeys, rowType, sectionNames, type Levels, type Styles } from './cascade.ts';
+import { findCell, hasRow, rowKeys, rowType, sectionNames, type Found, type Levels, type Styles } from './cascade.ts';
 import { drawingColor } from './colors.ts';
 import { lookAround } from './formulas.ts';
-import { callAbout } from './shape-functions.ts';
+import { callAbout, sheetFound } from './shape-functions.ts';
 import { themeValue } from './theme.ts';
 
 const DEEPEST_FORMULA = 400;               // cells that lead to one another. What is deeper keeps the value it had
@@ -276,14 +276,19 @@ export class SheetView {
   }
 
   #value(place: CellPlace): Value | FormulaError | undefined {
-    const { key } = place;
-    if (this.#values.has(key)) return this.#values.get(key);
+    const { key } = place, known = this.#values.get(key);
+    if (known !== undefined || this.#values.has(key)) return known;
+    const found = this.find(place), plain = found && this.#isLiteral(found) ? found.cell.value : undefined;
+    if (!found || typeof plain === 'number') { // most of all cells, and there are hundreds of them in each shape
+      this.#values.set(key, plain);
+      return plain;
+    }
     if (this.#busy.has(key) || depth > DEEPEST_FORMULA) return this.#lastValue(place); // it leads to itself
     this.#busy.add(key);
     depth++;
     let value: Value | FormulaError | undefined;
     try {
-      value = this.#evaluate(place);
+      value = this.#evaluate(place, found);
     } finally {
       depth--;
       this.#busy.delete(key);
@@ -292,16 +297,18 @@ export class SheetView {
     return value;
   }
 
-  #evaluate(place: CellPlace): Value | FormulaError | undefined {
-    const found = this.find(place);
-    if (!found) return undefined;
-    const { cell, formula, level, own } = found;
-    if (own && !this.page.common.anew && cell.value !== undefined && cell.value !== THEMED) return this.#literal(cell, place);
-    if (formula === undefined || formula === NO_FORMULA || formula === '') return this.#literal(cell, place);
+  // Whether it is the value of the cell that counts.
+  #isLiteral({ cell, formula, own }: Found): boolean {
+    return (own && !this.page.common.anew && cell.value !== undefined && cell.value !== THEMED) || formula === undefined || formula === NO_FORMULA || formula === '';
+  }
+
+  #evaluate(place: CellPlace, found: Found): Value | FormulaError | undefined {
+    const { cell, formula, level } = found;
+    if (formula === undefined || this.#isLiteral(found)) return this.#literal(cell, place);
     try {
       const value = coordinate(evaluate(parseFormula(formula), new Place(this, place, level)), place);
       // Fonts and languages have names in files but numbers in formulas, and what these mean is written nowhere
-      return typeof value === 'number' && NAMED.test(place.cell) && typeof cell.value === 'string' ? cell.value : value;
+      return typeof value === 'number' && NAMED.test(place.cell) && typeof cell.value === 'string' && cell.value !== THEMED ? cell.value : value;
     } catch (error) {
       if (!(error instanceof FormulaError)) throw error;
       return error.code ? error : this.#literal(cell, place); // what this library cannot tell, the file does
@@ -382,7 +389,7 @@ export class Place implements Scope {
   sheet(reference: SheetReference): SheetView { return this.view.uses(this.#sheet(reference)); }
 
   #sheet({ shape, of, page: pageName, master, found }: SheetReference): SheetView {
-    if (found) throw unknown();
+    if (found) return sheetFound(found, this);
     const { common } = this.view.page, { drawing } = common;
     if (of === 'document') return common.document ??= new SheetView(this.view.page, drawing.sheet ?? EMPTY);
     if (of === 'style') {

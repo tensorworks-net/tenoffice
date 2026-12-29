@@ -35,7 +35,7 @@ export const paintKnob = (at: At, [from, to]: readonly [At, At], radius: number,
   { type: 'path', path: line(from, to), stroke: { paint: solid(color), width: radius / 4 } }, { type: 'path', path: circle(at, radius), fill: solid(color) },
 ];
 
-export function paintGrips({ outlines, grips }: Grips, dragged?: Dragged, { zoom = 1, color = BLUE, size = 1 }: GripLook = {}): Scene {
+export function paintGrips({ outlines, grips }: Grips, dragged?: Partial<Omit<Dragged, 'edit'>> & { readonly edit?: unknown }, { zoom = 1, color = BLUE, size = 1 }: GripLook = {}): Scene {
   const pixel = 1 / zoom, stroke = (of: Rgba, more: Partial<Stroke> = {}): Stroke => ({ paint: solid(of), width: pixel, ...more }), dash = [3 * pixel, 3 * pixel];
   const draw = (path: PathData, more: Partial<PathItem>): Item => ({ type: 'path', path, ...more });
   const isShown = ({ does }: Grip): boolean => !dragged || does === 'end' || does === 'point' || does === 'crop'; // the others would only hide what comes of it

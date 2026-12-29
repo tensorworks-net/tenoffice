@@ -14,7 +14,7 @@ export function fits({ label, group = '', words = '' }: Pick<Control<never>, 'la
 }
 
 export function searchPanel<A>(desk: Desk<A>, leave: (control: Control<A>) => boolean = () => false): Node {
-  const { kit, on, controls } = desk, all = [...controls.values()].filter((control) => !leave(control));
+  const { kit, on, controls } = desk, all = [...controls.values()].filter((control) => !leave(control) && !lookOf(control, on).gone);
   const field = h('input', { class: 'to-field', type: 'text', role: 'combobox', 'aria-label': 'Search commands', placeholder: 'Search commands', 'data-first': true, autocomplete: 'off', spellcheck: 'false' });
   const list = h('div', { class: 'to-list', style: { 'padding-top': '6px' } });
   let active = 0, rows: HTMLElement[] = [];

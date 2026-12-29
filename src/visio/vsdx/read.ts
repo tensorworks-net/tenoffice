@@ -7,13 +7,16 @@ import { MediaReader } from '../../core/drawing/ooxml/context.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { Package } from '../../core/package/opc.ts';
 import { child, decodeXml, elements, XmlError, type XmlElement } from '../../core/package/xml.ts';
-import type { Connect, Contents, DrawingSettings, Master, ShapeImage, Sheet, StyleSheet, ThemePart, VisioDocument, VisioPage, VisioShape } from '../model.ts';
+import type { Contents, DrawingSettings, Master, ShapeImage, Sheet, StyleSheet, ThemePart, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { isTrue, readSheet } from './cells.ts';
+import { readComments } from './comments.ts';
+import { checkCopies } from './copies.ts';
 import { DOCUMENT_PART, SETTINGS, SHAPE_TYPES, SHORTCUT } from './names.ts';
+import { numbers, readConnect } from './shared.ts';
 import { readText } from './text.ts';
 
-// Relationships that the model has a place for. What else the document leads to is kept: windows, macros, comments, data.
-const MODELED: ReadonlySet<string> = new Set(['pages', 'masters', 'theme']);
+// Relationships that the model has a place for. What else the document leads to is kept: windows, macros, data.
+const MODELED: ReadonlySet<string> = new Set(['pages', 'masters', 'theme', 'comments']);
 const MODELED_BY_FILE: ReadonlySet<string> = new Set(['document', ...PROPERTY_RELATIONSHIPS, 'origin']); // origin: of signatures, which a change breaks
 const OWN_PARTS = /^application\/vnd\.ms-visio\.(pages?|masters?)\+xml$/;
 
@@ -73,9 +76,11 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     return { ...readContents(entry, claimPage(wanted), pagesPart!, PAGE), ...(isTrue(background) && { background: true }), ...(behind !== undefined && { behind }) };
   });
 
+  checkCopies({ pages, masters });
+
   // ---- the document ----
 
-  const keep = keeping(source), colors: Record<string, string> = {}, styles: StyleSheet[] = [];
+  const keep = keeping(source), colors: Record<string, string> = {}, styles: StyleSheet[] = [], styleIds = new Set<string>();
   let settings: DrawingSettings | undefined, sheet: Sheet | undefined;
   for (const element of elements(root)) {
     if (element.name === 'vis:DocumentSettings') settings = readSettings(element, keep);
@@ -86,7 +91,8 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     } else if (element.name === 'vis:StyleSheets') {
       for (const style of elements(element, 'vis:StyleSheet')) {
         const { ID: id, Name: name, NameU: universal } = style.attributes;
-        if (id === undefined || styles.some((other) => other.id === id)) continue;
+        if (id === undefined || styleIds.has(id)) continue;
+        styleIds.add(id);
         styles.push({ id, name: name ?? universal ?? id, ...(universal !== undefined && name !== undefined && universal !== name && { universalName: universal }), ...readSheet(style, keep, NAMED) });
       }
     } else if (element.name === 'vis:DocumentSheet') sheet = readSheet(element, keep);
@@ -97,6 +103,8 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     const bytes = file.data(target), id = target.slice(target.lastIndexOf('/') + 1).replace(/\.\w+$/, '');
     return bytes ? [{ id, xml: decodeXml(bytes) }] : [];
   });
+
+  const commentsPart = file.related(source, 'comments'), comments = commentsPart === undefined ? [] : readComments(load(commentsPart, 'list of comments'), keeping(commentsPart));
 
   // Last, for much of this is kept by now, with the XML that refers to it
   for (const { id, type, target, external, uri } of file.relationships(source)) {
@@ -113,6 +121,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     ...(themeParts.length > 0 && { themeParts }),
     ...(Object.keys(colors).length > 0 && { colors }),
     ...(settings && { settings }),
+    ...(comments.length > 0 && { comments }),
     media: media.media,
     properties: readProperties(file, warn),
     ...(Object.keys(keeper.parts).length > 0 && { kept: { format: 'vsdx', parts: keeper.parts } }),
@@ -168,19 +177,6 @@ interface ShapeContext {
   readonly claim: (wanted: string | undefined) => string;
 }
 
-// Gives out numbers: the one that is wanted if nobody has it, else one that nobody wants. Formulas and connections go by
-// them, so the first of two that want the same keeps it.
-function numbers(wanted: Iterable<string | undefined>, first: number): (wanted: string | undefined) => string {
-  const taken = new Set<string>();
-  let next = first;
-  for (const one of wanted) if (one !== undefined && /^\d{1,10}$/.test(one)) next = Math.max(next, Number(one) + 1);
-  return (one) => {
-    const id = one !== undefined && /^\d{1,10}$/.test(one) && !taken.has(one) ? one : String(next++);
-    taken.add(id);
-    return id;
-  };
-}
-
 function claimer(content: XmlElement | undefined): (wanted: string | undefined) => string {
   const ids: (string | undefined)[] = [], open = [child(content, 'vis:Shapes')];
   for (let list = open.pop(); list; list = open.pop()) {
@@ -223,12 +219,4 @@ function readImage(element: XmlElement, { file, part, media }: ShapeContext): Sh
   const isObject = element.attributes['ForeignType'] === 'Object';
   const picture = isObject ? id && entryOf(media.media, id)?.relationships?.find(({ type }) => type === 'image')?.target : id;
   return { ...(picture && { media: picture }), ...(isObject && id && { object: id }), ...(Object.keys(element.attributes).length > 0 && { attributes: element.attributes }) };
-}
-
-function readConnect({ attributes }: XmlElement): Connect[] {
-  const { FromSheet: from, FromCell: fromCell, FromPart: fromPart, ToSheet: to, ToCell: toCell, ToPart: toPart } = attributes;
-  if (from === undefined || to === undefined) return [];
-  const part = (text: string | undefined): number | undefined => (text !== undefined && /^-?\d+$/.test(text) ? Number(text) : undefined);
-  const first = part(fromPart), second = part(toPart);
-  return [{ from, ...(fromCell && { fromCell }), ...(first !== undefined && { fromPart: first }), to, ...(toCell && { toCell }), ...(second !== undefined && { toPart: second }) }];
 }

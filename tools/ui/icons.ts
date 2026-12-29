@@ -53,6 +53,14 @@ const GROUPS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     recalculate: 'refresh', gridlines: 'grid-4x4', insertRow: 'row-insert-top', insertColumn: 'column-insert-left', deleteRow: 'row-remove', deleteColumn: 'column-remove', fillDown: 'arrow-bar-to-down', fillRight: 'arrow-bar-to-right',
     palette: 'palette', protect: 'shield-lock', precedents: 'arrow-ramp-right', calendar: 'calendar', clock: 'clock', fraction: 'math-1-divide-2', scientific: 'superscript', general: 'abc', accounting: 'coin', eraser: 'eraser', subtotal: 'list-tree',
   },
+  visio: {
+    pointer: 'pointer', hand: 'hand-stop', pencil: 'pencil', eraser: 'eraser', laser: 'focus-2', rectangle: 'square', ellipse: 'circle', diamond: 'square-rotated', line: 'line', arrow: 'arrow-narrow-right', text: 'letter-t',
+    shapes: 'triangle-square-circle', stencil: 'layout-grid', grid: 'grid-dots', ruler: 'ruler-2', template: 'template', bring: 'file-import', send: 'file-export', stroke: 'circle', dashes: 'line-dashed', sharp: 'border-corner-square',
+    round: 'border-corner-rounded', heads: 'arrows-diagonal', layers: 'stack-2', data: 'list-details', cells: 'math-function', container: 'layout-navbar', callout: 'bubble-text', arrange: 'sitemap', theme: 'palette', comment: 'message', edit: 'copy',
+    order: 'stack-front', align: 'layout-align-left', pages: 'files', scale: 'dimensions', field: 'variable', straight: 'line', corners: 'corner-down-right', curved: 'vector-spline', connector: 'route', canvas: 'background', diagram: 'schema',
+    scribble: 'scribble', lock: 'lock', find: 'search', web: 'world', pageAdd: 'file-plus', fitPage: 'box-margin', guides: 'border-inner', union: 'layers-union', intersect: 'layers-intersect', subtract: 'layers-subtract', combine: 'layers-difference',
+    replace: 'replace', keys: 'keyboard', landscape: 'rectangle', portrait: 'rectangle-vertical', master: 'cube-plus', space: 'arrows-horizontal', list: 'layout-list',
+  },
   slide: {
     slideAdd: 'layout-grid-add', layout: 'layout', present: 'player-play', presentHere: 'player-track-next', theme: 'palette', background: 'background', transition: 'transition-right', animate: 'sparkles', notes: 'notes', slides: 'presentation',
     size: 'dimensions', master: 'template', section: 'section', hide: 'eye-off', duplicate: 'copy-plus', footer: 'layout-bottombar', overview: 'layout-grid', next: 'arrow-right', previous: 'arrow-left', pointer: 'pointer', timer: 'clock',

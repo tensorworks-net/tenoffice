@@ -1,0 +1,139 @@
+// Writes Visio's drawings of 2003 to 2010 as one XML file. Visio reads files that do not say everything: what is missing comes
+// from the master and the styles, as in the model.
+import type { DocumentProperties, Media, WriteOptions } from '../../core/document/document.ts';
+import { toBase64 } from '../../core/base64.ts';
+import { entryOf } from '../../core/entries.ts';
+import { sniff } from '../../core/image/sniff.ts';
+import { child, elements, isElement, parseXml, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
+import type { Contents, DrawingComment, DrawingSettings, Master, Section, Sheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
+import { drawingColor } from '../resolve/colors.ts';
+import { SETTINGS, SHAPE_TYPES } from '../vsdx/names.ts';
+import { writeConnect } from '../vsdx/shared.ts';
+import { writeGroups, writeSections, type SheetWriter } from './cells.ts';
+import { isShared, PROPERTIES } from './names.ts';
+import { withoutFileHeader } from './pictures.ts';
+import { plainer } from './plain.ts';
+import { writeText } from './text.ts';
+
+const VERSION = '14.0', COLORS = 24;       // that every drawing has
+// The attributes that are kept and written again, for later versions have others.
+const ATTRIBUTES: ReadonlySet<string> = new Set('UniqueID ViewScale ViewCenterX ViewCenterY ReviewerID AssociatedPage MatchByName IconSize PatternFlags Prompt Hidden IconUpdate AlignName'.split(' '));
+const attributesOf = ({ attributes = {} }: Sheet | Contents) => Object.fromEntries(Object.entries(attributes).filter(([key]) => ATTRIBUTES.has(key)));
+
+// What stands after the pages, in this order.
+const LAST = ['Windows', 'EventList', 'HeaderFooter', 'VBProjectData', 'EmailRoutingData', 'SolutionXML'];
+
+export function write(given: VisioDocument, { onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
+  const warn = (message: string): void => onWarning?.({ message }), drawing = withComments(plainer(given, warn)), { pages, masters, styles, sheet, settings, media } = drawing;
+  const fonts = new Map<string, number>(), writer: SheetWriter = { font: (name) => fonts.get(name) ?? fonts.set(name, fonts.size + 1).get(name)! };
+
+  const sheetOf = (name: string, one: Sheet, own: Readonly<Record<string, string | number | undefined>> = {}, ...more: (XmlElement | undefined)[]): XmlElement => xml(name, {
+    ...own, ...attributesOf(one), LineStyle: one.lineStyle, FillStyle: one.fillStyle, TextStyle: one.textStyle,
+  }, writeGroups(one.cells, writer), writeSections(one.sections, writer), kept(one.extra), more);
+
+  const shapeOf = (shape: VisioShape): XmlElement => {
+    const { id, name, universalName, uniqueId, master, masterShape, deleted, text, image, shapes } = shape, picture = image && pictureOf(shape, media, warn);
+    return sheetOf('vdx:Shape', shape, {
+      ID: id, NameU: universalName ?? name, Name: name, Type: SHAPE_TYPES[shape.type], UniqueID: uniqueId, Master: master, MasterShape: masterShape, Del: deleted && 1,
+    }, text && writeText(text), picture, shapes && xml('vdx:Shapes', null, shapes.map(shapeOf)));
+  };
+  const contentsOf = (name: string, contents: Contents, own: Readonly<Record<string, string | number | undefined>>): XmlElement => {
+    const { id, universalName, sheet: page, shapes, connects = [], extra } = contents;
+    return xml(name, { ID: id, NameU: universalName ?? contents.name, Name: contents.name, ...own, ...attributesOf(contents) }, sheetOf('vdx:PageSheet', page), shapes.length > 0 && xml('vdx:Shapes', null, shapes.map(shapeOf)),
+      kept(extra), connects.length > 0 && xml('vdx:Connects', null, connects.map((one) => writeConnect(one, 'vdx:Connect'))));
+  };
+
+  const more = kept(drawing.extra), named = (name: string): XmlElement[] => more.filter((one) => one.name === `vdx:${name}`), rank = ({ name }: XmlElement): number => LAST.indexOf(name.replace(/^\w+:/, ''));
+  const shortcuts = named('MasterShortcut'), known = [...shortcuts, ...named('DocumentProperties'), ...named('PrintSetup'), ...named('Fonts')];
+  const content = [
+    styles.length > 0 && xml('vdx:StyleSheets', null, styles.map((style) => sheetOf('vdx:StyleSheet', style, { ID: style.id, NameU: style.universalName ?? style.name, Name: style.name }))),
+    sheet && sheetOf('vdx:DocumentSheet', sheet, { NameU: 'TheDoc', Name: 'TheDoc' }),
+    (masters.length > 0 || shortcuts.length > 0) && xml('vdx:Masters', null, masters.map((master: Master) => contentsOf('vdx:Master', master, { UniqueID: master.uniqueId, BaseID: master.baseId })), shortcuts),
+    xml('vdx:Pages', null, pages.map((page: VisioPage) => contentsOf('vdx:Page', page, { Background: page.background && 1, BackPage: page.behind }))),
+  ];
+  const root = xml('vdx:VisioDocument', { version: VERSION, 'xml:space': 'preserve' },
+    writeProperties(drawing.properties, named('DocumentProperties')[0]), settings && writeSettings(settings), writeColors(drawing), named('PrintSetup'), named('Fonts'),
+    xml('vdx:FaceNames', null, [...fonts].map(([name, id]) => xml('vdx:FaceName', { ID: id, Name: name }))), content,
+    more.filter((one) => !known.includes(one)).sort((a, b) => (rank(a) < 0 ? LAST.length : rank(a)) - (rank(b) < 0 ? LAST.length : rank(b))));
+  return new TextEncoder().encode(writeXml(root, { prefix: 'vdx' }));
+}
+
+// XML that was kept, if it is of these formats or the same in all.
+function kept(text: string | undefined): XmlElement[] {
+  if (!text) return [];
+  return elements(parseXml(`<kept>${text}</kept>`)).flatMap((element) => {
+    if (element.name.startsWith('vis:')) return isShared(element.name.slice(4)) ? [renamed(element)] : [];
+    return element.name.startsWith('r:') ? [] : [element];
+  });
+}
+const renamed = (element: XmlElement): XmlElement => ({ ...element, name: element.name.replace('vis:', 'vdx:'), children: element.children.map((node) => (isElement(node) ? renamed(node) : node)) });
+
+const writeSettings = (settings: DrawingSettings): XmlElement =>
+  xml('vdx:DocumentSettings', Object.fromEntries(Object.entries(SETTINGS).map(([key, name]) => [name, settings[key as keyof typeof SETTINGS]])), kept(settings.extra));
+
+const writeColors = (drawing: VisioDocument): XmlElement => {
+  const count = Object.keys(drawing.colors ?? {}).map(Number).reduce((most, index) => (index < 1e4 ? Math.max(most, index + 1) : most), COLORS);
+  return xml('vdx:Colors', null, Array.from({ length: count }, (_, i) => xml('vdx:ColorEntry', { IX: i, RGB: drawingColor(drawing, i) })));
+};
+
+// Times without a zone, as Visio writes them.
+const timeOf = (date: string): string => date.replace(/(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?$/, '');
+
+function writeProperties(properties: DocumentProperties, more: XmlElement | undefined): XmlElement | false {
+  const own = Object.entries(PROPERTIES).flatMap(([name, key]) => { const value = properties[key]; return value ? [xml(`vdx:${name}`, null, name.startsWith('Time') ? timeOf(value) : value)] : []; });
+  const custom = Object.entries(properties.custom ?? {}).map(([name, value]) => xml('vdx:CustomProp', { Name: name, PropType: typeof value === 'number' ? 'Number' : typeof value === 'boolean' ? 'Boolean' : 'String' }, String(typeof value === 'boolean' ? Number(value) : value)));
+  const all = [...own, ...(custom.length ? [xml('vdx:CustomProps', null, custom)] : []), ...elements(more)];
+  return all.length > 0 && xml('vdx:DocumentProperties', null, all);
+}
+
+// ---- pictures ----
+
+const COMPRESSIONS: Readonly<Record<string, string>> = { 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/gif': 'GIF', 'image/tiff': 'TIFF', 'image/bmp': 'DIB' };
+const PLACEABLE = 22, isPlaceable = (data: Uint8Array): boolean => data[0] === 0xd7 && data[1] === 0xcd && data[2] === 0xc6 && data[3] === 0x9a; // the header that only files of metafiles have
+
+function pictureOf({ image = {} }: VisioShape, media: Readonly<Record<string, Media>>, warn: (message: string) => void): XmlElement | undefined {
+  const { ForeignType: _, CompressionType: __, ...attributes } = image.attributes ?? {}, object = image.object === undefined ? undefined : entryOf(media, image.object);
+  const element = (own: Readonly<Record<string, string>>, data: Uint8Array): XmlElement => xml('vdx:ForeignData', { ...own, ...attributes }, toBase64(data));
+  if (object) return element({ ForeignType: 'Object' }, object.data);
+  const picture = image.media === undefined ? undefined : entryOf(media, image.media), type = picture && (sniff(picture.data)?.type ?? picture.type), compression = entryOf(COMPRESSIONS, type ?? '');
+  if (!picture) return undefined;
+  if (type === 'image/x-emf') return element({ ForeignType: 'EnhMetaFile' }, picture.data);
+  if (type === 'image/x-wmf') return element({ ForeignType: 'MetaFile' }, isPlaceable(picture.data) ? picture.data.subarray(PLACEABLE) : picture.data);
+  if (compression) return element({ ForeignType: 'Bitmap', CompressionType: compression }, compression === 'DIB' ? withoutFileHeader(picture.data) : picture.data);
+  warn(`Visio had no pictures of the type ${type} before 2013: one is left out`);
+  return undefined;
+}
+
+// ---- comments ----
+
+// In rows of the sheets, see read.ts. Those about a shape stand where it is, and say no more that they are about it.
+function withComments(drawing: VisioDocument): VisioDocument {
+  const { comments = [], sheet = { cells: {}, sections: {} } } = drawing;
+  if (!comments.length) return drawing;
+  const people = [...new Map(comments.map(({ author, initials }) => [author, initials ?? author.split(/\s+/).map((word) => word[0] ?? '').join('')]))], number = (author: string): number => people.findIndex(([name]) => name === author) + 1;
+  const reviewers: Section = { rows: Object.fromEntries(people.map(([name, initials], i) => [String(i), { cells: {
+    Name: { value: name, unit: 'STR' }, Initials: { value: initials, unit: 'STR' }, Color: { value: i % COLORS }, ReviewerID: { value: i + 1 }, CurrentIndex: { value: comments.filter(({ author }) => author === name).length },
+  } }])) };
+  const counts = new Map<string, number>(), sectionFor = (page: VisioPage): Section | undefined => {
+    const own = comments.filter((one) => one.page === page.id);
+    return own.length ? { rows: Object.fromEntries(own.map((one, i) => {
+      const index = (counts.get(one.author) ?? 0) + 1, [x, y] = placeOfComment(one, page);
+      counts.set(one.author, index);
+      return [String(i), { cells: {
+        X: { value: x }, Y: { value: y }, ReviewerID: { value: number(one.author) }, MarkerIndex: { value: index }, ...(one.date && { Date: { value: timeOf(one.date), unit: 'DATE' } }), Comment: { value: one.text, unit: 'STR' }, LangID: { value: 'en-US' },
+      } }];
+    })) } : undefined;
+  };
+  return {
+    ...drawing, sheet: { ...sheet, sections: { ...sheet.sections, Reviewer: reviewers } },
+    pages: drawing.pages.map((page) => { const section = sectionFor(page); return section ? { ...page, sheet: { ...page.sheet, sections: { ...page.sheet.sections, Annotation: section } } } : page; }),
+  };
+}
+
+function placeOfComment({ shape, extra }: DrawingComment, { shapes, sheet }: VisioPage): readonly [number, number] {
+  const said = extra?.startsWith('<vdx:Annotation') ? parseXml(extra) : undefined, known = (name: string): number => Number(child(said, `vdx:${name}`)?.children[0] ?? Number.NaN);
+  if (Number.isFinite(known('X')) && Number.isFinite(known('Y'))) return [known('X'), known('Y')];
+  const about = shapes.find(({ id }) => id === shape)?.cells, at = (cells: Sheet['cells'] | undefined, name: string): number => Number(entryOf(cells, name)?.value ?? 0);
+  return about ? [at(about, 'PinX'), at(about, 'PinY')] : [0.25, at(sheet.cells, 'PageHeight') - 0.25];
+}
+

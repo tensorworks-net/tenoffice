@@ -1,0 +1,208 @@
+import { describe, expect, test } from 'vitest';
+import type { Warning } from '../../core/document/document.ts';
+import { DocumentError } from '../../core/error.ts';
+import { bytesOf, type Writer } from '../../core/ole/biff/bytes.ts';
+import { plainText, type RichText } from '../../core/text/text.ts';
+import type { VisioDocument, VisioField, VisioShape } from '../model.ts';
+import { read } from './read.ts';
+import { cells, drawingWith, fileOf, holder, list, part, record, stream, type Node, type TestRecord } from './testing.ts';
+
+const PLACE = { PinX: [0x41, 2], PinY: [0x41, 3], Width: [0x46, 4], Height: [0x20, 1] } as const, IN = 0x41;
+const group = (version: number, type: number, given: Parameters<typeof cells>[2], formulas?: Parameters<typeof cells>[3]): TestRecord => record(type, 0, cells(version, type, given, formulas));
+const place = (version: number): TestRecord => holder(0x68, 0, [group(version, 0x9b, PLACE)]);
+const formula = (write: (out: Writer) => Writer): Uint8Array => bytesOf((out) => { write(out).u8(0xfe); });
+
+// What a shape is a copy of, and its styles.
+const head = (master = -1, shape = -1, styles: readonly number[] = [-1, -1, -1]) => (out: Writer): void => { out.zeros(10).u32(master).zeros(4).u32(shape).zeros(4).u32(styles[0]!).zeros(4).u32(styles[1]!).zeros(4).u32(styles[2]!).zeros(20); };
+const shape = (id: number, inside: readonly TestRecord[], { type = 0x48, of = head() as (out: Writer) => void, order = [] as readonly number[] } = {}): TestRecord => holder(type, id, inside, of, order);
+const order = (...ids: readonly number[]): TestRecord => holder(0x65, 0, ids.map((id, i) => record(0x83, i + 1, (out) => { out.u32(id).zeros(6); })), undefined, ids.map((_, i) => i + 1));
+const names = (...of: readonly (readonly [name: number, of: number])[]): (out: Writer) => void => (out) => { out.u32(of.length); for (const [name, one] of of) out.u32(name).u32(name).u32(one).u8(0); };
+const text = (version: number, letters: string): TestRecord => record(0x0e, 0, (out) => { out.zeros(8); if (version < 11) out.latin(`${letters}\0`); else out.utf16(`${letters}\0`); });
+const words = (version: number, letters: string): Node => part(0x33, (out) => { out.zeros(4); if (version < 11) out.latin(`${letters}\0`); else out.utf16(`${letters}\0`); });
+
+const page = (version: number, shapes: readonly TestRecord[], sheet: readonly TestRecord[] = []): TestRecord =>
+  holder(0x15, 0, [holder(0x46, 0, [holder(0x68, 0, [group(version, 0x92, { PageWidth: [IN, 11], PageHeight: [IN, 8.5] })]), ...sheet], head()), ...shapes], (out) => { out.u32(-1 >>> 0).zeros(20); });
+const drawing = (version: number, pages: readonly (Node | undefined)[], more: readonly Node[] = [], front = pages.map((_, i) => i)): Uint8Array => fileOf(version, list(0x14, [...more, list(0x27, pages, { order: front })]));
+const one = (version: number, ...shapes: readonly TestRecord[]): Uint8Array => drawing(version, [stream(0x15, page(version, shapes))]);
+
+const opened = (data: Uint8Array): { drawing: VisioDocument; warnings: string[] } => { const warnings: string[] = [], onWarning = ({ message }: Warning): void => { warnings.push(message); }; return { drawing: read(data, { onWarning }), warnings }; };
+const shown = (text: RichText | undefined): string => plainText(text!, (embed) => (embed as VisioField).text);
+const shapesOf = (data: Uint8Array): readonly VisioShape[] => read(data).pages[0]!.shapes;
+
+describe('pages and shapes', () => {
+  test('pages with their size, and shapes with their cells, from the back to the front', () => {
+    const shapes = [shape(5, [place(11)]), shape(8, []), shape(6, [])], data = drawing(11, [stream(0x15, page(11, shapes, [order(8, 5, 6), record(0xc9, -1, names([1, 5]))]))], [list(0x32, [undefined, words(11, 'Pumpe')])]);
+    const { drawing: { pages: [first], masters }, warnings } = opened(data);
+    expect(first!.sheet.cells).toMatchObject({ PageWidth: { value: 11, unit: 'IN' }, PageHeight: { value: 8.5, unit: 'IN' } });
+    expect(first!.shapes.map(({ id }) => id)).toEqual(['8', '5', '6']);
+    expect(first!.shapes[1]).toMatchObject({ type: 'shape', name: 'Pumpe', cells: { PinX: { value: 2, unit: 'IN' }, Width: { value: 4, unit: 'MM' }, Height: { value: 1 } } });
+    expect([masters, warnings]).toEqual([[], []]);
+  });
+
+  test('a small one with nothing but texts, of either kind', () => {
+    for (const version of [6, 11] as const) expect(shapesOf(drawingWith(version, ['Pump', 'Tank'])).map(({ text, cells }) => [plainText(text!).trim(), cells['PinY']?.value])).toEqual([['Pump', 9], ['Tank', 7.5]]);
+  });
+
+  test('packed parts are the same', () => {
+    const shapes = [shape(5, [place(11), text(11, 'a text of some length')])], packed = drawing(11, [{ ...stream(0x15, page(11, shapes)), isPacked: true }]);
+    expect(read(packed)).toEqual(read(one(11, ...shapes)));
+    expect(plainText(shapesOf(packed)[0]!.text!)).toBe('a text of some length');
+  });
+
+  test('pages in their order, and those that only lie behind others after them', () => {
+    const behind = holder(0x15, 0, [holder(0x46, 0, [], head())], (out) => { out.u32(2).zeros(20); }), data = drawing(11, [stream(0x15, behind), stream(0x15, page(11, [])), stream(0x15, page(11, []))], [], [1, 0]);
+    expect(read(data).pages.map(({ id, background, behind }) => [id, background, behind])).toEqual([['1', undefined, undefined], ['0', undefined, '2'], ['2', true, undefined]]);
+  });
+
+  test('groups hold the shapes that their lists name, each of which stands in one place', () => {
+    const inner = shape(2, [order(3, 1, 3)], { type: 0x47 }), outer = shape(1, [order(2)], { type: 0x47 });
+    expect(shapesOf(one(11, outer, inner, shape(3, [])))).toMatchObject([{ id: '1', type: 'group', shapes: [{ id: '2', shapes: [{ id: '3' }] }] }]);
+  });
+
+  test('what a program kept in a shape does not hide what comes after it', () => {
+    const texts = [0x10, 0x11, 0x12].map((type, i) => record(type, i, (out) => { out.zeros(2).utf16(`<${i}>\0`); })), [first, second] = shapesOf(one(11, shape(1, texts), shape(2, [])));
+    expect(first!.extra).toBe('<vis:Data1>&lt;0&gt;</vis:Data1><vis:Data2>&lt;1&gt;</vis:Data2><vis:Data3>&lt;2&gt;</vis:Data3>');
+    expect(second!.id).toBe('2');
+  });
+
+  test('rows of geometry in their order, with splines whose numbers are apart', () => {
+    const curve = record(0xd1, 9, (out) => { out.zeros(16).f64(1).u16(3).u8(0).u8(1).u32(1).f64(0.5).f64(0.25).f64(0).f64(1); }), nurbs = cells(11, 0xc3, { X: 4, Y: 1, A: 1, B: 1, C: 0, D: 1 });
+    new DataView(nurbs.buffer).setInt32(55, 9, true);
+    const line = cells(11, 0x8b, { X: 2, Y: 0 }), start = cells(11, 0x8a, { X: 0, Y: 0 }), geometry = holder(0x6c, 7, [record(0x89, 0, cells(11, 0x89, { NoFill: 1 })), record(0xc3, 3, nurbs), record(0x8b, 2, line), record(0x8a, 1, start)], undefined, [1, 2, 3]);
+    const { Geometry1 } = shapesOf(one(11, shape(1, [holder(0x2c, 0, [curve]), geometry], { order: [7] })))[0]!.sections;
+    expect(Geometry1!.cells!['NoFill']).toEqual({ value: 1 });
+    expect(Object.values(Geometry1!.rows).map(({ type }) => type)).toEqual(['MoveTo', 'LineTo', 'NURBSTo']);
+    expect(Geometry1!.rows['2']!.cells['E']).toMatchObject({ value: 'NURBS(1,3,0,1,0.5,0.25,0,1)', unit: 'NURBS' });
+  });
+});
+
+describe('cells', () => {
+  const cellsOf = (...records: readonly TestRecord[]): VisioShape['cells'] => shapesOf(one(11, shape(1, [holder(0x68, 0, records)])))[0]!.cells;
+  const user = (data: Uint8Array): unknown => shapesOf(one(11, shape(1, [holder(0x67, 0, [record(0xb4, 1, data)])])))[0]!.sections['User']!.rows['Row_1']!.cells['Value'];
+
+  test('formulas beside values, and constants that are none', () => {
+    const half = formula((out) => out.u8(0x75).u32(0x60000002).u8(0x20).f64(0.5).u8(0x05)), five = formula((out) => out.u8(IN).f64(5));
+    expect(cellsOf(group(11, 0x9b, { LocPinX: [IN, 1], Width: [IN, 5] }, { LocPinX: half, Width: five }))).toMatchObject({ LocPinX: { value: 1, unit: 'IN', formula: 'Width*0.5' }, Width: { value: 5, unit: 'IN' } });
+  });
+
+  test('locks are one or nothing, and colors a number of the list or their own', () => {
+    const line = cells(11, 0x85, { LineColor: 255 });
+    line.set([0x12, 0xab, 0xff], 10);
+    expect(cellsOf(group(11, 0xa0, { LockAspect: 16, LockWidth: 0 }), record(0x85, 0, line), group(11, 0x86, { FillForegnd: 4 }))).toMatchObject({ LockAspect: { value: 1 }, LockWidth: { value: 0 }, LineColor: { value: '#12abff' }, FillForegnd: { value: 4 } });
+  });
+
+  test('values that are more than a number', () => {
+    const object = (kind: number, write: (out: Writer) => void): Uint8Array => bytesOf((out) => { const inside = bytesOf(write); out.bytes(cells(11, 0xb4, { Value: [0xe9, 0] })).u32(6 + 16 + inside.length).u8(4).u8(0).u8(kind).zeros(15).bytes(inside); });
+    expect(user(object(0x84, (out) => out.bytes([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])))).toMatchObject({ value: '{04030201-0605-0807-090A-0B0C0D0E0F10}', unit: 'GUID' });
+    expect(user(object(0x85, (out) => out.u8(IN).f64(6).u8(IN).f64(3)))).toMatchObject({ value: 'PNT(6,3)', unit: 'PNT' });
+    expect(user(object(0x83, (out) => out.f64(144).u8(0x42).u8(2)))).toMatchObject({ value: 144, unit: 'FT^2' });
+    expect(user(object(0x99, (out) => out.zeros(20)))).toBeUndefined();
+    expect(user(cells(11, 0xb4, { Value: [0x28, 40_000.5] }))).toMatchObject({ value: '2009-07-06T12:00:00', unit: 'DATE' });
+    expect(user(cells(11, 0xb4, { Value: [0x20, Number.NaN] }))).toBeUndefined();
+  });
+
+  test('texts of cells stand apart', () => {
+    const texts = holder(0x2c, 0, [record(0x2d, 3, (out) => { out.utf16('Höhe\0'); })]), rows = holder(0x67, 0, [record(0xb4, 1, cells(11, 0xb4, { Value: [0xe8, 3], Prompt: -4 }))]);
+    expect(shapesOf(one(11, shape(1, [texts, rows])))[0]!.sections['User']!.rows['Row_1']!.cells).toEqual({ Value: { value: 'Höhe', unit: 'STR' }, Prompt: { value: '', unit: 'STR' } });
+  });
+});
+
+describe('text', () => {
+  const run = (version: number, id: number, letters: number, more: Parameters<typeof cells>[2]): TestRecord => { const data = cells(version, 0x94, more); new DataView(data.buffer).setUint32(0, letters, true); return record(0x94, id, data); };
+
+  test('rows count the letters that they are for, and the last one all that are left', () => {
+    const rows = holder(0x69, 0, [run(11, 2, 4, { Style: 1 }), run(11, 5, 0, { Style: 2 })], undefined, [2, 5]), [{ text: found, sections }] = shapesOf(one(11, shape(1, [rows, text(11, 'boldslanted')]))) as [VisioShape];
+    expect(found!.blocks).toMatchObject([{ content: [{ text: 'bold', props: {} }, { text: 'slanted', props: { style: '1' } }] }]);
+    expect(sections['Character']!.rows).toMatchObject({ 0: { cells: { Style: { value: 1 } } }, 1: { cells: { Style: { value: 2 } } } });
+  });
+
+  test('fields show what their value comes to', () => {
+    const picture = (which: number): Uint8Array => formula((out) => out.u8(0x62).u16(which).u8(0x7a).u32(0x400000c2)), data = cells(11, 0xa1, { Value: [0x45, 1 / 2.54], Format: [0xe8, -1] }, { Format: picture(5) }), area = bytesOf((out) => {
+      out.bytes(cells(11, 0xa1, { Value: [0xe9, 0], Format: [0xe8, -1] }, { Format: picture(1) })).u32(6 + 26).u8(4).u8(0).u8(0x83).zeros(15).f64(288).u8(0x42).u8(2);
+    });
+    const [{ text: found }] = shapesOf(one(11, shape(1, [holder(0x66, 0, [record(0xa1, 1, data), record(0xa1, 2, area)]), text(11, 'as wide as \ufffc of \ufffc')]))) as [VisioShape];
+    expect(shown(found)).toBe('as wide as 1.0 cm of 2 ft.^2');
+  });
+
+  test('a length in the unit of the drawing is shown in that of the page', () => {
+    const field = record(0xa1, 1, cells(11, 0xa1, { Value: [0x40, 180 / 2.54], Format: [0xe8, -1] }, { Format: formula((out) => out.u8(0x62).u16(5).u8(0x7a).u32(0x400000c2)) }));
+    const inside = [holder(0x46, 0, [holder(0x68, 0, [group(11, 0x92, { PageScale: [IN, 1], DrawingScale: [0x45, 40] })])], head()), shape(1, [holder(0x66, 0, [field]), text(11, '\ufffc')])];
+    const [{ text: found, sections }] = shapesOf(drawing(11, [stream(0x15, holder(0x15, 0, inside, (out) => { out.u32(-1 >>> 0).zeros(20); }))])) as [VisioShape];
+    expect([shown(found), sections['Field']!.rows['0']!.cells['Value']!.unit]).toEqual(['180.0 cm', 'CM']);
+  });
+
+  test('version 6 has a byte for a letter, and the font says what it means', () => {
+    const fonts = holder(0x18, 0, [record(0x19, 0, (out) => { out.zeros(2).u8(204).zeros(3).latin('Arial\0'); })]), data = drawing(6, [stream(0x15, page(6, [shape(1, [holder(0x69, 0, [run(6, 1, 0, { Font: 0 })]), text(6, '\xcf\xf0\xe8')])]))], [stream(0x18, fonts)]);
+    const [{ text: found, sections }] = shapesOf(data) as [VisioShape];
+    expect(plainText(found!)).toBe('При');
+    expect(sections['Character']!.rows['0']!.cells['Font']).toEqual({ value: 'Arial' });
+  });
+});
+
+describe('masters', () => {
+  const user = (id: number): TestRecord => record(0xb4, id, cells(11, 0xb4, { Value: 1 })), rows = (...ids: readonly number[]): TestRecord => holder(0x67, 0, [record(0xc9, -1, names(...ids.map((id) => [id, id] as const))), ...ids.map(user)]);
+  const masters = (...of: readonly (Node | undefined)[]): readonly Node[] => [list(0x32, [words(11, 'Zero'), words(11, 'One'), words(11, 'Two')]), list(0x1d, [...of, part(0xc9, names([1, 0]))])];
+  const master = list(0x1e, [stream(0x46, holder(0x46, 0, [], head())), stream(0x48, shape(5, [place(11), rows(1, 2)], { of: head(-1, -1, [3, 4, 5]) }))]);
+
+  test('a copy has what is its own, and says which rows of its master it has not', () => {
+    const { drawing: { masters: all, pages: [first] }, warnings } = opened(drawing(11, [stream(0x15, page(11, [shape(1, [rows(2)], { of: head(0, 5) })]))], masters(master)));
+    expect(all).toMatchObject([{ id: '0', name: 'One', shapes: [{ id: '5', lineStyle: '3', fillStyle: '4', textStyle: '5', sections: { User: { rows: { One: {}, Two: {} } } } }] }]);
+    expect(first!.shapes[0]).toMatchObject({ master: '0', sections: { User: { rows: { One: { deleted: true } } } } });
+    expect(warnings).toEqual([]);
+  });
+
+  test('one that was deleted has no length, and is no loss', () => {
+    const { drawing: { masters: all }, warnings } = opened(drawing(11, [stream(0x15, page(11, []))], masters(part(0x1e), master)));
+    expect([all.map(({ id }) => id), warnings]).toEqual([['1'], []]);
+  });
+});
+
+describe('version 5', () => {
+  const oldHead = (out: Writer): void => { out.zeros(6).u16(0xffff).u16(0xffff).u16(4).u16(3).u16(5).zeros(4); };
+  const sheet = holder(0x46, 0, [holder(0x68, 0, [group(5, 0x92, { PageWidth: [IN, 11] })]), holder(0x65, 0, [record(0x83, 0, (out) => { out.u16(6).u16(0); }), record(0x83, 0, (out) => { out.u16(2).u16(0); })])], oldHead);
+  const letters = record(0x0e, 0, (out) => { out.zeros(8).latin('Width: \x1e  %\0'); }), width = formula((out) => out.u8(0x75).u16(0x6003).u8(0x20).f64(2).u8(0x05));
+  const drawn = holder(0x48, 2, [holder(0x68, 0, [group(5, 0x9b, PLACE, { Width: width }), group(5, 0x85, { LineColor: 2, LinePattern: 1 })]), holder(0x66, 0, [record(0xa1, 0, cells(5, 0xa1, { Value: [0x46, 1], Format: [0xe8, -1] }, { Format: formula((out) => out.u8(0x62).u16(1).u8(0x7a).u16(0x40c2)) }))]), letters], oldHead);
+  const data = (pageOf: TestRecord): Uint8Array => fileOf(5, list(0x14, [list(0x27, [stream(0x15, pageOf), part(0xc9, (out) => { out.u16(1).u16(2).u16(0); })], { order: [0] }), part(0x32, (out) => { out.u32(1).u16(3).latin('One\0').zeros(2).zeros(2).latin('xy').u16(1).latin('Plan\0\0'); })]));
+
+  test('its shorter records hold the same', () => {
+    const { drawing: { pages: [first] }, warnings } = opened(data(holder(0x15, 0, [sheet, drawn, holder(0x48, 6, [], oldHead)], (out) => { out.u16(0xffff).zeros(2); })));
+    expect(first!.name).toBe('Plan'); // the one between was deleted
+    expect(first!.sheet.cells['PageWidth']).toEqual({ value: 11, unit: 'IN' });
+    expect(first!.shapes).toMatchObject([{ id: '6' }, { id: '2', lineStyle: '3', fillStyle: '4', textStyle: '5', cells: { PinX: { value: 2, unit: 'IN' }, Width: { value: 4, unit: 'MM', formula: 'Height*2' }, LineColor: { value: 2 } } }]);
+    expect(shown(first!.shapes[1]!.text)).toBe('Width: 25.4 mm');
+    expect(warnings).toEqual([]);
+  });
+});
+
+describe('damaged files', () => {
+  test('what is no drawing, or of a version that nobody knows, is refused', () => {
+    expect(() => read(new Uint8Array(3000))).toThrow(DocumentError);
+    const wrong = one(11, shape(1, [])), at = Buffer.from(wrong).indexOf('Visio (TM)');
+    for (const [version, message] of [[4, 'before version 5'], [12, 'version 12']] as const) expect(() => read(wrong.with(at + 0x1a, version))).toThrow(message);
+    expect(() => read(wrong.with(at, 0))).toThrow(DocumentError);
+    expect(() => read(wrong.with(at + 0x24 + 11, 0xff))).toThrow('cannot be found');
+  });
+
+  test('a part that is not there costs only that part, and is said', () => {
+    const lost = { ...stream(0x15, page(11, [])), pointer: [0x7fffffff, 100] as const }, { drawing: { pages }, warnings } = opened(drawing(11, [lost, stream(0x15, page(11, []))]));
+    expect([pages.map(({ id }) => id), warnings]).toEqual([['1'], ['A page could not be read']]);
+  });
+
+  test('a page that breaks off has what comes before', () => {
+    const { drawing: { pages: [first] }, warnings } = opened(one(11, shape(1, []), { ...shape(2, []), type: 0xffff }, shape(3, [])));
+    expect([first!.shapes.map(({ id }) => id), warnings]).toEqual([['1'], ['A page could not be read completely']]);
+  });
+
+  test('groups that are deeper than anybody makes them, or in one another', () => {
+    const deep = Array.from({ length: 3000 }, (_, i) => shape(i + 1, [order(i + 2)], { type: 0x47 })), circle = [shape(1, [order(2)], { type: 0x47 }), shape(2, [order(1)], { type: 0x47 })];
+    let depth = 0;
+    for (let [now] = shapesOf(one(11, ...deep)); now; now = now.shapes?.[0]) depth++;
+    expect(depth).toBe(101);
+    expect(shapesOf(one(11, ...circle))).toMatchObject([{ id: '1', shapes: [{ id: '2', shapes: [] }] }]);
+  });
+
+  test('a file of a few thousand bytes that asks for the same part again and again', () => {
+    const large = part(0x15, new Uint8Array(200_000)), pages = Array.from({ length: 5000 }, (_, i) => (i ? { ...part(0x15), pointer: [64, 200_000] as const } : large));
+    expect(() => read(drawing(11, pages))).toThrow(DocumentError);
+  });
+});

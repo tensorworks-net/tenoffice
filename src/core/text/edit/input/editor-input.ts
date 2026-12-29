@@ -71,6 +71,7 @@ export interface EditorInputOptions<D, S> {
   readonly menu?: (at: MouseEvent) => void; // a finger or a pen was held down there, and what is there is selected now
   // Fetches a picture that a page only has the address of, when that is pasted. Absent: such pictures are not fetched, and nobody hears of it.
   readonly picture?: LoadPicture;
+  readonly scroll?: (dx: number, dy: number) => void; // moves what is seen by so many pixels, where no element scrolls but the application does that
   readonly pinched?: (pinching: Pinching) => void; // by two fingers that no command wants: the page is to be zoomed. Absent: the browser does that
 }
 
@@ -270,7 +271,7 @@ export class EditorInput<D, S> {
 
   // What is to be told of a button or a finger that has gone down there. `tell` answers whether the document is another now.
   #taken(down: MouseEvent, element: HTMLElement, clicks: number, touch?: Pointer<S>['touch']): { readonly tell: (event: MouseEvent, phase: Phase) => boolean; readonly stop: () => void } {
-    const { editor } = this.#options, before = editor.selection, scroller = scrollerOf(element);
+    const { editor, scroll } = this.#options, before = editor.selection, scroller = scrollerOf(element);
     let timer: ReturnType<typeof setTimeout> | undefined, isOver = false;
     const tell = (event: MouseEvent, phase: Phase): boolean => {
       clearTimeout(timer);
@@ -281,7 +282,8 @@ export class EditorInput<D, S> {
       // the same line all the time.
       if (x || y) {
         timer = setTimeout(() => {
-          if (scroller.scrollLeft === scrollLeft && scroller.scrollTop === scrollTop) scroller.scrollBy(x * STEP, y * STEP);
+          if (scroll) scroll(x * STEP, y * STEP);
+          else if (scroller.scrollLeft === scrollLeft && scroller.scrollTop === scrollTop) scroller.scrollBy(x * STEP, y * STEP);
           tell(event, phase);
         }, 50);
       }

@@ -100,6 +100,11 @@ test('a workbook with a text document inside is a workbook', () => {
   assert.equal(sniff(Buffer.from(writeCfb({ entries: [['Broken', inside]] })))?.format, 'doc');
 });
 
+test('drawings from before 2013, binary and XML, and stencils by their names', () => {
+  const binary = Buffer.from(writeCfb({ entries: [['VisioDocument', new Uint8Array(64)]] })), xml = Buffer.from('<?xml version="1.0"?><VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core"/>');
+  assert.deepEqual([sniff(binary), sniff(binary, 'vss'), sniff(xml), sniff(xml, 'vtx')].map((one) => [one?.format, one?.app]), [['vsd', 'visio'], ['vss', 'visio'], ['vdx', 'visio'], ['vtx', 'visio']]);
+});
+
 test('a second index reads only what changed and says the same', async () => {
   const root = await mkdtemp(join(tmpdir(), 'corpus-'));
   try {

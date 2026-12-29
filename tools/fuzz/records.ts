@@ -4,7 +4,7 @@ import { pick, type Dice } from '../../test/dice.ts';
 
 interface Piece { readonly head: Uint8Array; readonly data: Uint8Array; readonly type: number }
 
-interface RecordFormat {
+export interface RecordFormat {
   readonly of: RegExp;                     // the names of the streams or parts
   readonly split: (data: Uint8Array) => Piece[];
   readonly headOf: (piece: Piece) => Uint8Array; // for its data as it is now

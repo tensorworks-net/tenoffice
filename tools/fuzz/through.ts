@@ -19,7 +19,7 @@ export type Said = { readonly step: string } | { readonly step: string; readonly
 type Library = { read(data: Uint8Array, options?: object): Promise<OfficeDocument>; write(document: OfficeDocument, format: string): Promise<Uint8Array> };
 const LIBRARIES = { word, sheets, slides, visio } as unknown as Readonly<Record<App, Library>>;
 // Beside its own format a document is written in one very different.
-const OTHERS: Readonly<Record<App, readonly string[]>> = { word: ['docx', 'odt', 'rtf', 'html', 'doc', 'md', 'xml-word2003'], sheets: ['xlsx', 'ods', 'xls', 'xlsb', 'html', 'xml-excel2003'], slides: ['pptx', 'odp', 'ppt'], visio: ['vsdx'] };
+const OTHERS: Readonly<Record<App, readonly string[]>> = { word: ['docx', 'odt', 'rtf', 'html', 'doc', 'md', 'xml-word2003'], sheets: ['xlsx', 'ods', 'xls', 'xlsb', 'html', 'xml-excel2003'], slides: ['pptx', 'odp', 'ppt'], visio: ['vsdx', 'vdx', 'excalidraw'] };
 const PAGES = 6, SLOW = 3000, MUCH = 700; // pages of a document, ms of the processor, MB
 
 const OBJECT = Object.getOwnPropertyNames(Object.prototype).length, ARRAY = Object.getOwnPropertyNames(Array.prototype).length;

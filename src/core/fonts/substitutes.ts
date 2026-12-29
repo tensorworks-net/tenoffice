@@ -87,7 +87,8 @@ const TABLE: Readonly<Record<string, string>> = {
   'Gill Sans MT': `Gill Sans, ${SOURCE_SANS}, Lato`, Optima: 'Lato', Rockwell: 'Caladea', Impact: 'Anton', Haettenschweiler: 'Anton, Impact',
   Garamond: GARAMOND, 'Adobe Garamond Pro': GARAMOND, Perpetua: GARAMOND, 'Goudy Old Style': GARAMOND, 'Californian FB': GARAMOND,
   Centaur: GARAMOND, 'Bell MT': GEORGIA, 'Bodoni MT': `Bodoni 72, ${GEORGIA}`, 'Bradley Hand ITC': HAND, 'Kristen ITC': HAND,
-  'Ink Free': HAND,
+  'Ink Free': HAND, Excalifont: `Virgil, ${HAND}`, Virgil: `Excalifont, ${HAND}`, Cascadia: 'Cascadia Code, Cascadia Mono, Source Code Pro, Consolas, Menlo', 'Comic Shanns': `Comic Mono, Source Code Pro, ${COUSINE}`,
+  Nunito: `Nunito Sans, ${SOURCE_SANS}, Lato`, Assistant: SOURCE_SANS, 'Lilita One': 'Belanosima, Lato Black, Arial Black',
   'Myriad Pro': 'Source Sans 3, Source Sans Pro', 'Source Sans Pro': 'Source Sans 3', 'Source Serif Pro': 'Source Serif 4',
   'Minion Pro': 'Source Serif 4', 'Droid Sans': 'Open Sans, Noto Sans', 'Droid Serif': 'Noto Serif',
   'Bitstream Vera Sans': 'DejaVu Sans', 'Bitstream Vera Serif': 'DejaVu Serif', 'Bitstream Vera Sans Mono': 'DejaVu Sans Mono',
@@ -130,7 +131,7 @@ const ELSEWHERE = new Set(`Arimo, Tinos, Cousine, Liberation Sans Narrow, Nimbus
 DejaVu Sans Condensed, DejaVu Serif Condensed, Apple Color Emoji, Menlo, Monaco, Optima, Adobe Garamond Pro, Myriad Pro, Source Sans Pro,
 Source Serif Pro, Minion Pro, Droid Sans, Droid Serif, Bitstream Vera Sans, Bitstream Vera Serif, Bitstream Vera Sans Mono,
 Linux Libertine, Linux Biolinum, Zapf Dingbats, StarSymbol, STSong, PingFang SC, PingFang TC, Hiragino Kaku Gothic Pro,
-Hiragino Mincho Pro, TH Sarabun New, TH SarabunPSK`.toLowerCase().split(/,\s/));
+Hiragino Mincho Pro, TH Sarabun New, TH SarabunPSK, Excalifont, Virgil, Cascadia, Comic Shanns, Nunito, Assistant, Lilita One`.toLowerCase().split(/,\s/));
 const hasOffice = (name: string): boolean => BY_NAME.has(name) && !ELSEWHERE.has(name);
 
 // The font that Office takes because the document names it beside one that is not there. It goes before all that we think is like that

@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import { luminance, parseRgb, type Color, type Rgba } from '../../core/color.ts';
+import { applyAll, type Edit, type Path } from '../../core/document/op.ts';
+import { createDrawing } from '../create.ts';
+import { read, write } from '../files.ts';
+import type { VisioDocument } from '../model.ts';
+import { themeOf } from '../resolve/theme-part.ts';
+import { addComment, applyTheme, lookOf, makeTheme, pageColorOf, quickStyles, selectShapes, setLook, setPageColor, setPageLook, setQuickStyle, setVariant, settled, textLookOf, themeColors, THEMES, themeOn, themesIn, viewAt } from './index.ts';
+
+const P: Path = ['pages', 0], at = (i: number, page = 0): Path => ['pages', page, 'shapes', i], done = (drawing: VisioDocument, change: Edit<unknown>): VisioDocument => applyAll(drawing, settled(drawing, change).ops);
+const box = (name: string, x: number) => ({ name, x, y: 20, width: 90, height: 40, text: name });
+const two = (): VisioDocument => createDrawing({ pages: [{ shapes: [box('a', 20), { ...box('b', 200), look: { fill: { type: 'solid', color: { rgb: 'ABCDEF' } } } }] }, { shapes: [box('c', 20)] }] });
+const look = (drawing: VisioDocument, path: Path) => lookOf(viewAt(drawing, path)!), fill = (drawing: VisioDocument, path: Path): unknown => { const { fill } = look(drawing, path); return fill.type === 'solid' ? 'rgb' in fill.color && fill.color.rgb : fill.type; };
+const theme = (name: string) => THEMES.find((one) => one.name === name)!, contrast = (a: Rgba, b: Rgba): number => { const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y) as [number, number]; return (high + 0.05) / (low + 0.05); };
+const shown = (color: Color): Rgba => parseRgb((color as { rgb: string }).rgb), letters = (drawing: VisioDocument, path: Path) => textLookOf(viewAt(drawing, path)!).character;
+
+describe('ready themes', () => {
+  it('have all that a theme of Visio has', () => {
+    for (const choice of THEMES) {
+      const part = done(two(), applyTheme(two(), undefined, choice)).themeParts![0]!, read = themeOf(part)!;
+      expect([read.name, read.index, read.background, read.font.latin]).toEqual([choice.name, choice.number, choice.background, choice.font]);
+      expect(read.variants.map(({ colors, styles }) => [colors.length, styles.length])).toEqual([[7, 4], [7, 4], [7, 4], [7, 4]]);
+      for (const formats of [read.shapes, read.connectors]) expect([formats.fills.length, formats.lines.length, formats.effects.length, formats.letters.length, formats.ends.length]).toEqual([6, 6, 6, 6, 7]);
+    }
+  });
+
+  it('have text that can be read on every quick style', () => {
+    for (const choice of THEMES) for (const variant of [0, 1, 2, 3]) {
+      const drawing = applyAll(two(), applyTheme(two(), undefined, choice, { variant }).ops);
+      for (const { fill, text, color, format } of quickStyles(drawing, P)) {
+        const colors = fill.type === 'solid' ? [fill.color] : fill.type === 'gradient' ? fill.stops.map((stop) => stop.color) : [];
+        for (const one of colors) expect(contrast(shown(one), shown(text)), `${choice.name} ${variant} ${color}/${format}`).toBeGreaterThan(4);
+      }
+    }
+  });
+
+  it('come back from a file', async () => {
+    const drawing = done(two(), applyTheme(two(), undefined, theme('Harbor'), { variant: 2 })), again = await read(await write(drawing));
+    expect(themeOn(again, P)).toMatchObject({ theme: { name: 'Harbor', colors: theme('Harbor').colors, variants: theme('Harbor').variants }, variant: 2 });
+    expect(look(again, at(0))).toEqual(look(drawing, at(0)));
+  });
+});
+
+describe('applying a theme', () => {
+  it('changes all that nobody gave a look of its own', () => {
+    const drawing = done(two(), applyTheme(two(), undefined, theme('Citrus')));
+    expect([at(0), at(1), at(0, 1)].map((path) => fill(drawing, path))).toEqual(['4F7F00', 'ABCDEF', '4F7F00']);
+    expect(letters(drawing, at(0))).toMatchObject({ font: { latin: 'Candara' }, color: { rgb: 'FFFFFF' } });
+  });
+
+  it('leaves nothing behind when it is taken away', () => {
+    const before = two(), themed = done(before, applyTheme(before, undefined, theme('Citrus'))), after = done(themed, applyTheme(themed, undefined, null));
+    expect(after.themeParts).toBeUndefined();
+    for (const path of [at(0), at(1), at(0, 1)]) { expect(look(after, path)).toEqual(look(before, path)); expect(letters(after, path)).toEqual(letters(before, path)); }
+  });
+
+  it('is for one page, and others stay without', () => {
+    const before = two(), one = done(before, applyTheme(before, undefined, theme('Citrus'), { page: P })), both = done(one, applyTheme(one, undefined, theme('Ember'), { page: ['pages', 1] }));
+    expect([fill(one, at(0)), fill(one, at(0, 1)), themeOn(one, ['pages', 1])]).toEqual(['4F7F00', 'FFFFFF', undefined]);
+    expect([fill(both, at(0)), fill(both, at(0, 1)), themesIn(both).map(({ name }) => name)]).toEqual(['4F7F00', 'BF4328', ['Citrus', 'Ember']]);
+    expect(themesIn(done(both, applyTheme(both, undefined, theme('Ember')))).map(({ name }) => name)).toEqual(['Ember']);
+  });
+
+  it('takes along what was given a look by hand, if that is wanted', () => {
+    expect(fill(done(two(), applyTheme(two(), undefined, theme('Citrus'), { reset: true })), at(1))).toBe('4F7F00');
+  });
+
+  it('has variants', () => {
+    const drawing = done(two(), applyTheme(two(), undefined, theme('Citrus'))), next = done(drawing, setVariant(drawing, undefined, 2, P));
+    expect([fill(next, at(0)), fill(next, at(0, 1)), themeOn(next, P)!.variant]).toEqual(['B05A00', '4F7F00', 2]);
+  });
+
+  it('colors the page if it is a dark one', () => {
+    const drawing = done(two(), applyTheme(two(), undefined, theme('Midnight'))), plain = done(drawing, applyTheme(drawing, undefined, theme('Plain')));
+    expect(pageColorOf(drawing, 0)).toEqual({ color: { rgb: '1B1D2A' }, follows: true });
+    expect([plain.pages.length, pageColorOf(plain, 0)]).toEqual([2, undefined]);
+  });
+
+  it('takes one that somebody made of colors', () => {
+    const own = makeTheme({ name: 'Ours', colors: ['123456', '654321'], font: 'Arial' }), drawing = done(two(), applyTheme(two(), undefined, own));
+    expect(themeOn(drawing, P)?.theme).toMatchObject({ name: 'Ours', colors: ['#123456', '#654321', '#123456', '#654321', '#123456', '#654321'], font: 'Arial' });
+  });
+});
+
+describe('quick styles', () => {
+  it('give a shape a color and a format, in place of what it was given by hand', () => {
+    const drawing = done(two(), applyTheme(two(), undefined, theme('Citrus'))), styled = done(drawing, setQuickStyle(drawing, selectShapes(at(1)), { color: 3, format: 4 }));
+    expect([fill(styled, at(0)), fill(styled, at(1))]).toEqual(['4F7F00', 'B05A00']);
+    expect(fill(done(styled, applyTheme(styled, undefined, theme('Harbor'))), at(1))).toBe('237A85');
+  });
+
+  it('are there without a theme, for that shape alone', () => {
+    const before = two(), drawing = done(before, setQuickStyle(before, selectShapes(at(0)), { color: 4, format: 4 }));
+    expect([fill(drawing, at(0)), fill(drawing, at(0, 1)), themeOn(drawing, P)]).toEqual(['AD6B12', 'FFFFFF', undefined]);
+    expect(fill(done(drawing, applyTheme(drawing, undefined, theme('Harbor'))), at(0))).toBe('A8662A');
+  });
+
+  it('look as they are shown', () => {
+    const drawing = done(two(), applyTheme(two(), undefined, theme('Orchard'), { variant: 1 }));
+    for (const style of quickStyles(drawing, P).filter((_, i) => i % 5 === 0)) {
+      const styled = done(drawing, setQuickStyle(drawing, selectShapes(at(0)), style));
+      expect(look(styled, at(0))).toMatchObject({ fill: style.fill, line: style.line });
+    }
+  });
+});
+
+describe('colors by the names of a theme', () => {
+  it('go on with it', () => {
+    const lighter = { theme: 'accent2', changes: [['lumMod', 0.4], ['lumOff', 0.6]] } as const;
+    const drawing = done(two(), setLook(two(), selectShapes(at(0)), { fill: { type: 'solid', color: { theme: 'accent2' } }, line: { fill: { type: 'solid', color: lighter } } })), themed = done(drawing, applyTheme(drawing, undefined, theme('Harbor')));
+    expect([fill(drawing, at(0)), fill(themed, at(0))]).toEqual(['2F8A5B', '237A85']);
+    expect(themeColors(themed, P).accent2).toEqual({ rgb: '237A85' });
+    expect(parseRgb((look(themed, at(0)).line!.color as { rgb: string }).rgb)[2]).toBeGreaterThan(0xc0);
+  });
+});
+
+describe('the color of a page', () => {
+  it('lies behind it and is as large, also later', () => {
+    const drawing = done(two(), setPageColor(two(), undefined, 0, { rgb: 'FFEEDD' })), larger = done(drawing, setPageLook(drawing, undefined, 0, { width: 1000 }));
+    expect([pageColorOf(larger, 0), pageColorOf(larger, 1)]).toEqual([{ color: { rgb: 'FFEEDD' }, follows: false }, undefined]);
+    expect(viewAt(larger, at(0, 2))!.number('Width') * 72).toBeCloseTo(1000);
+  });
+
+  it('is another one or none again', () => {
+    const drawing = done(two(), setPageColor(two(), undefined, 0, { rgb: 'FFEEDD' })), other = done(drawing, setPageColor(drawing, undefined, 0, { rgb: '112233' }));
+    expect([other.pages.length, pageColorOf(other, 0)!.color]).toEqual([3, { rgb: '112233' }]);
+    expect(done(other, setPageColor(other, undefined, 0, null)).pages).toHaveLength(2);
+    const said = done(other, addComment(other, undefined, ['pages', 2, 'shapes', 0], { author: 'Ann', text: 'nice' })), gone = done(said, setPageColor(said, undefined, 0, null));
+    expect([said.comments?.length, gone.comments ?? []]).toEqual([1, []]);
+  });
+});

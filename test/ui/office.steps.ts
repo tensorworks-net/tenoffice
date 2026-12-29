@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { read, type AnyDocument, type Workbook } from '../../src/index.ts';
+import type { VisioDocument } from '../../src/visio/model.ts';
 import type { Trying } from '../ui.browser.ts';
 
 // The example as somebody uses it: something new of each kind, saved, and opened again.
@@ -29,6 +30,13 @@ export default async ({ page, check }: Trying): Promise<void> => {
   await page.locator('.to-thumb').first().waitFor();
   await page.locator('.to-top').getByRole('button', { name: 'New slide', exact: true }).click();
   await check('has another slide', 2, 'document.querySelectorAll(".to-thumb").length');
+
+  await button('New drawing').click();
+  await check('a drawing instead', 'Drawing.vsdx', name);
+  await page.locator('.to-top').getByRole('button', { name: 'Rectangle', exact: true }).click();
+  await page.mouse.click(600, 400);
+  const { document: drawing } = await saved();
+  await check('is saved with its shape', 1, String((drawing as VisioDocument).pages[0]!.shapes.length));
 
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button('Open…').click()]);
   await chooser.setFiles({ name: 'Again.docx', mimeType: '', buffer: await readFile(path) });

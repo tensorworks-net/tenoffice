@@ -4,10 +4,10 @@ import type { Op, Path } from '../../core/document/op.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
 import { edited, textProblems, textsIn } from '../../core/text/edit/index.ts';
 import { newPage } from '../blank.ts';
-import type { Contents, VisioDocument, VisioShape } from '../model.ts';
+import type { Contents, DrawingComment, VisioDocument, VisioShape } from '../model.ts';
 import { pagesBehind } from '../resolve/pages.ts';
 import { placeIn } from './context.ts';
-import { everyShape, letGo, renumbered } from './refs.ts';
+import { dropComments, everyShape, letGo, renumbered } from './refs.ts';
 
 const twice = (ids: readonly string[]): string[] => ids.filter((id, i) => ids.indexOf(id) !== i);
 const isRound = (drawing: VisioDocument, index: number): boolean => { const page = drawing.pages[index]!; return pagesBehind(drawing, page).some(({ behind }) => behind === page.id) || page.behind === page.id; };
@@ -18,7 +18,7 @@ function* contentsOf({ pages, masters }: VisioDocument): Generator<{ readonly pa
 }
 
 export function* validate(drawing: VisioDocument): Generator<string> {
-  const { pages, masters, styles } = drawing;
+  const { pages, masters, styles, comments = [] } = drawing;
   if (!pages.length && !masters.length) yield 'there is no page';
   for (const [what, list] of [['pages', pages], ['masters', masters], ['styles', styles]] as const) for (const id of twice(list.map((one) => one.id))) yield `two ${what} have the id ${id}`;
   for (const [i, { name, behind }] of pages.entries()) {
@@ -26,7 +26,15 @@ export function* validate(drawing: VisioDocument): Generator<string> {
     if (isRound(drawing, i)) yield `${name} lies behind itself`;
   }
   for (const { path, contents } of contentsOf(drawing)) for (const fault of faultsIn(contents)) yield `${path.join('/')}: ${fault}`;
+  for (const id of twice(comments.map((one) => one.id))) yield `two comments have the id ${id}`;
+  for (const one of comments) { const fault = faultOf(drawing, one); if (fault) yield `the comment ${one.id} ${fault}`; }
   for (const { path, text } of textsIn({ pages, masters })) for (const { message } of textProblems(text)) yield `${path.join('/')}: ${message}`;
+}
+
+function faultOf({ pages, comments = [] }: VisioDocument, { page, shape, parent }: DrawingComment): string | undefined {
+  const contents = pages.find(({ id }) => id === page);
+  if (!contents || (shape !== undefined && !placeIn(contents, shape))) return 'is about something that is not there';
+  return parent !== undefined && comments.find(({ id }) => id === parent)?.parent !== undefined || (parent !== undefined && !comments.some(({ id }) => id === parent)) ? 'answers none' : undefined;
 }
 
 const known = new WeakMap<Contents, readonly string[]>();
@@ -55,7 +63,17 @@ export function repair(drawing: VisioDocument): readonly Op[] {
   for (const [i, { behind }] of draft.document.pages.entries()) if (behind !== undefined && (!draft.document.pages.some(({ id, background }) => id === behind && background) || isRound(draft.document, i))) draft.set(['pages', i, 'behind'], undefined);
   for (const { path } of [...contentsOf(draft.document)]) repairContents(draft, path);
   for (const { path, text } of textsIn({ pages: draft.document.pages, masters: draft.document.masters })) for (const op of edited(path, [...textProblems(text)].flatMap(({ fix }) => fix))) draft.add(op);
+  repairComments(draft);
   return draft.ops;
+}
+
+// Those about what is gone go as well. An answer to one that is gone stands by itself.
+function repairComments(draft: Draft<VisioDocument>): void {
+  const about = ({ page, shape }: DrawingComment): boolean => faultOf(draft.document, { id: '', page, author: '', text: '', ...(shape !== undefined && { shape }) }) !== undefined;
+  dropComments(draft, about);
+  const ids = (draft.document.comments ?? []).map(({ id }) => id);
+  for (const [i, id] of ids.entries()) if (ids.indexOf(id) !== i) draft.set(['comments', i, 'id'], String(Math.max(...(draft.document.comments ?? []).map((one) => Number(one.id) || 0)) + 1));
+  for (const [i, one] of (draft.document.comments ?? []).entries()) if (faultOf(draft.document, one)) draft.set(['comments', i, 'parent'], undefined);
 }
 
 function repairContents(draft: Draft<VisioDocument>, path: Path): void {

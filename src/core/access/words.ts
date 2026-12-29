@@ -21,6 +21,7 @@ export interface AccessWords {
   readonly table: string;
   readonly things: Readonly<Record<Thing, string>>;
   readonly unnamed: (thing: string, inside: string) => string; // a diagram, and the first of what it says
+  readonly connects: (thing: string, from: string, to: string) => string; // a line of a drawing, and what it holds on to: '' for nothing
   readonly placeholder: (what: string) => string;
   readonly field: string;
   readonly checkbox: string;
@@ -130,6 +131,7 @@ export const ENGLISH: AccessWords = {
     art: 'Decorative text', control: 'Control', textBox: 'Text box', equation: 'Equation',
   },
   unnamed: (thing, inside) => (inside ? `${thing}: ${inside}` : thing),
+  connects: (thing, from, to) => `${thing}${from ? ` from ${from}` : ''}${to ? ` to ${to}` : ''}`,
   placeholder: (what) => `Empty placeholder: ${what}`,
   field: 'Text field', checkbox: 'Checkbox', choice: 'List to choose from',
   chart: {

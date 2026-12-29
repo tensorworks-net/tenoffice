@@ -13,6 +13,7 @@ import { sizeOf } from '../resolve/pages.ts';
 import type { Master, VisioDocument, VisioShape } from '../model.ts';
 import { outlinesOf } from '../resolve/geometry.ts';
 import { pageSheets, type SheetView } from '../resolve/sheets.ts';
+import { characterCells, characterProps } from '../resolve/text.ts';
 import { Carrier, onLayers } from './carry.ts';
 import { contentsAt, isLocked, newId, nothing, pickedIn, putCell, rounded, selectShapes, viewAt, type Command, type Picked, type ShapeSelection } from './context.ts';
 import { standalone } from './detach.ts';
@@ -21,6 +22,7 @@ import { hold, holdOf, type End, type EndPlace, type Hold } from './glue.ts';
 import { putLook } from './look.ts';
 import { newLine, newShape, type NewLine, type NewShape } from './make.ts';
 import { idsOf, letGo } from './refs.ts';
+import { leaving, passOn, withContents } from './structure.ts';
 
 export type { EndPlace, NewLine, NewShape, Reorder };
 export type Made = Edit<ShapeSelection> & { readonly ids: readonly string[] };
@@ -34,7 +36,7 @@ const add = (draft: Draft<VisioDocument>, page: Path, shape: VisioShape): Path =
 };
 // Styles go by their names. One that the drawing does not have yet comes with the first shape that has it.
 const NEW = blankDrawing();
-const stylesIn = (draft: Draft<VisioDocument>): ((id: string) => string) => { const carrier = new Carrier(draft, NEW); return (id) => carrier.style(id); };
+export const stylesIn = (draft: Draft<VisioDocument>): ((id: string) => string) => { const carrier = new Carrier(draft, NEW); return (id) => carrier.style(id); };
 const made = (draft: Draft<VisioDocument>, paths: readonly Path[]): Made => ({ ops: draft.ops, selection: selectShapes(...paths), ids: paths.map((path) => draft.get<VisioShape>(path)!.id) });
 const needPage = (drawing: VisioDocument, page: Path): void => { if (!contentsAt(drawing, page)) throw new RangeError(`There is no page at ${page.join('/')}`); };
 
@@ -51,6 +53,7 @@ export function insertShapes(drawing: VisioDocument, page: Path, shapes: readonl
     const path = [...list, start + i], view = viewAt(document, path)!;
     if ('from' in one) for (const [end, to] of [['Begin', one.from], ['End', one.to]] as const) { setEnd(draft, path, end, isPlace(to) ? to : middleOf(document, page, to), view); if (!isPlace(to)) hold(draft, path, end, to); }
     if (one.look) putLook(draft, path, view, one.look);
+    if ('letters' in one && one.letters) for (const [name, cell] of Object.entries(characterCells(one.letters, characterProps(view)))) putCell(draft, path, placeOf(name, 'Character', '0'), cell);
   }
   return made(draft, shapes.map((_, i) => [...list, start + i]));
 }
@@ -120,10 +123,11 @@ export function dropMasters(drawing: VisioDocument, page: Path, masters: readonl
     const sheets = pageSheets(draft.document, master), member = (shape: VisioShape): string => sheets.get(shape.masterShape ?? (master.shapes.length === 1 ? master.shapes[0]!.id : ''))?.string('LayerMember') ?? '';
     const [shape] = onLayers(draft, page, master, [copyOf(master, own, () => String(++last))], member), size = sizeOf(draft.document, master), paper = sizeOf(draft.document, contents), path = add(draft, page, shape!);
     if (master.shapes.length > 1) boxAround(draft, path, master, sheets.shapes.map((view) => frameOf(view, size)), size);
-    const view = viewAt(draft.document, path)!, now = frameOf(view, paper), enlarged = size.scale === 72 && paper.scale !== 72 ? 72 / paper.scale : 1; // what is drawn without a scale is as large on paper anywhere
-    if (isLine(view)) { const [[ax, ay], [bx, by]] = endsOf(view, paper), dx = at[0] - (ax + bx) / 2, dy = at[1] - (ay + by) / 2; setEnd(draft, path, 'Begin', [ax + dx, ay + dy]); setEnd(draft, path, 'End', [bx + dx, by + dy]); return path; }
+    const view = viewAt(draft.document, path)!, now = frameOf(view, paper), ratio = size.scale / paper.scale, enlarged = size.scale === 72 || ratio <= 1 / 8 || ratio >= 8 ? ratio : 1; // what is drawn without a scale is as large on paper anywhere, and so is what would be lost on it or cover it
     const wide = width ?? now.width * enlarged, high = height ?? now.height * enlarged;
     setFrame(draft, path, { ...now, width: wide, height: high, x: at[0] - wide / 2, y: at[1] - high / 2 });
+    // Of a line that puts the ends in their places. A wall is as thick as well as it is long
+    if (isLine(view) && Math.abs(high - now.height) > 1e-6 && !view.find({ cell: 'Height', key: 'Height' })?.formula) putCell(draft, path, placeOf('Height'), { value: rounded(high / paper.scale) });
     return path;
   }));
 }
@@ -142,9 +146,10 @@ function boxAround(draft: Draft<VisioDocument>, path: Path, master: Master, fram
 // ---- taking out ----
 
 export const deleteShapes: Command = (drawing, selection) => {
-  const draft = new Draft(drawing), picked = pickedIn(drawing, selection).filter(({ view }) => !isLocked(view, 'Delete'));
+  // A container goes with what is in it, and a shape with its callouts
+  const draft = new Draft(drawing), own = pickedIn(drawing, selection).filter(({ view }) => !isLocked(view, 'Delete')), picked = withContents(drawing, own).filter(({ view }) => !isLocked(view, 'Delete'));
   const pages = new Map<string, { readonly page: Path; readonly gone: Set<string> }>();
-  for (const { path, shape, view } of picked.reverse()) {
+  for (const { path, shape, view } of picked.toReversed()) {
     const page = path.slice(0, 2), key = page.join('/'), { gone } = pages.get(key) ?? { gone: new Set<string>() }, list = path.slice(0, -1);
     pages.set(key, { page, gone });
     for (const id of idsOf([shape])) gone.add(id);
@@ -214,12 +219,14 @@ export const groupShapes: Command = (drawing, selection) => {
   if (picked.length < 2) return nothing(selection);
   const draft = new Draft(drawing), list = picked[0]!.path.slice(0, -1), page = picked[0]!.path.slice(0, 2), contents = contentsAt(drawing, page)!, size = sizeOf(drawing, contents), places = picked.map(({ view }) => whereabouts(drawing, view));
   const box = around(picked.map(({ view }) => frameOf(view, size))), indexes = picked.map(({ path }) => path.at(-1) as number), at = indexes.at(-1)! - picked.length + 1, id = newId(contents), { cells, lineStyle, fillStyle, textStyle } = newShape(id, { ...box }, stylesIn(draft));
+  const gone = new Set(picked.map(({ shape }) => shape.id));
   const styles = { ...(lineStyle && { lineStyle }), ...(fillStyle && { fillStyle }), ...(textStyle && { textStyle }) };
   for (const index of indexes.toReversed()) draft.remove(list, index);
-  draft.insert(list, at, [{ id, type: 'group', ...styles, cells, sections: {}, shapes: picked.map(({ shape }) => shape) }]);
+  draft.insert(list, at, [{ id, type: 'group', ...styles, cells, sections: {}, shapes: picked.map(({ shape }) => leaving(shape, gone)) }]);
   const path = [...list, at];
   setFrame(draft, path, box);
   putBack(draft, places.map((at, i) => ({ path: [...path, 'shapes', i], at })));
+  passOn(draft, page, picked.map(({ shape }) => shape), [id]);
   return { ops: draft.ops, selection: selectShapes(path) };
 };
 
@@ -236,6 +243,7 @@ export const ungroupShapes: Command = (drawing, selection) => {
     draft.insert(list, index, [...(isSeen ? [{ ...rest, type: 'shape' as const }] : []), ...inner]);
     const first = index + (isSeen ? 1 : 0);
     putBack(draft, places.map((at, i) => ({ path: [...list, first + i], at })));
+    passOn(draft, page, [shape], inner.map(({ id }) => id));
     if (!isSeen) letGo(draft, page, new Set([shape.id]));
     const more = inner.length + first - index - 1;
     for (const [i, one] of freed.entries()) if (one.path.slice(0, -1).join('/') === list.join('/')) freed[i] = { ...one, path: [...list, (one.path.at(-1) as number) + more] };

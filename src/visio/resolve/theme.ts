@@ -1,29 +1,30 @@
 // What a shape has from its theme. Cells say which one and which of its parts, 'quick styles': a color each for lines, fills,
 // shadows and letters, and a format each for lines, fills, effects and letters. Cells that follow the theme have the formula
 // THEMEVAL(), and others ask for something by name: THEMEVAL("FillColor").
-import { BLACK, parseRgb, toHex, toHsl, type Rgba } from '../../core/color.ts';
+import { BLACK, parseRgb, toHex, toHsl, type ColorContext, type Rgba } from '../../core/color.ts';
 import type { Fill, GradientFill } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import { placeOf, type CellPlace } from '../formula/parse.ts';
 import { unknown, type Value } from '../formula/value.ts';
 import type { Contents } from '../model.ts';
+import { USUAL_COLORS } from './colors.ts';
 import type { Place, SheetView } from './sheets.ts';
 import { rgbaIn, themeOf, type Formats, type LineLook, type VisioTheme } from './theme-part.ts';
 
-const OF_PAGE = 65_534;                    // 'the same as the page'
+export const OF_PAGE = 65_534;                    // 'the same as the page'
 
 // ---- which theme, and which of its parts ----
 
 const setting = (view: SheetView, cell: string, usual = 0): number => {
-  const own = view.number(cell);
+  const own = view.shape ? view.number(cell) : OF_PAGE;
   if (own !== OF_PAGE) return own;
   const { sheet } = view.uses(view.page.sheet), value = entryOf(sheet.cells, cell)?.value; // not what the page's styles say: they have no theme
   return typeof value === 'number' ? value : usual;
 };
 
-type Scheme = 'ColorSchemeIndex' | 'EffectSchemeIndex' | 'ConnectorSchemeIndex' | 'FontSchemeIndex' | 'ThemeIndex';
+export type Scheme = 'ColorSchemeIndex' | 'EffectSchemeIndex' | 'ConnectorSchemeIndex' | 'FontSchemeIndex' | 'ThemeIndex';
 
-function themeFor(view: SheetView, scheme: Scheme): VisioTheme | undefined {
+export function themeFor(view: SheetView, scheme: Scheme): VisioTheme | undefined {
   const { drawing } = view.page.common, { themeParts: themes } = drawing, isMaster = !(drawing.pages as readonly Contents[]).includes(view.page.contents);
   const index = setting(view, scheme, isMaster ? 0 : -1); // a page that names none has the first, but a master none
   if (!index || !themes) return undefined;
@@ -71,6 +72,13 @@ function numbered(view: SheetView, theme: VisioTheme, number: number): Rgba {
 }
 
 const hex = (color: Rgba): string => `#${toHex(color)}`;
+
+export const variantOf = (view: SheetView): number => setting(view, 'VariationColorIndex');
+// The theme's colors by the names that all applications here have for them, for menus of colors: see colors.ts.
+export function namedColors(view: SheetView): NonNullable<ColorContext['theme']> {
+  const theme = themeFor(view, 'ColorSchemeIndex');
+  return theme ? { ...theme.colors, dk2: { rgb: toHex(numbered(view, theme, 100)) }, lt2: { rgb: theme.background.slice(1) } } : USUAL_COLORS;
+}
 
 // ---- what there is by name ----
 

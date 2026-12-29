@@ -12,6 +12,7 @@ export {
   type Formatting, type Shared, type Toggle,
 } from './format.ts';
 export { anythingBefore, lettersOf, MARKER, OBJECT } from './letters.ts';
+export { resizeText, toggleBullets } from './lists.ts';
 export { linkAt, setLink, type LinkAt } from './links.ts';
 export { isMarker, markersIn, pairAround, type Markers, type Pair } from './markers.ts';
 export { move, moveOffset, selectAll, selectParagraphs, selectWord, stepFrom, type Direction, type Unit } from './move.ts';

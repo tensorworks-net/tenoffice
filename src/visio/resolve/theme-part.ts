@@ -11,6 +11,7 @@ import { attribute, child, elements, parseXml, type XmlElement } from '../../cor
 import type { ThemePart } from '../model.ts';
 
 export interface VisioTheme {
+  readonly name: string;
   readonly index: number;                  // what cells call it
   readonly colors: Theme['colors'];
   readonly font: { readonly latin: string; readonly eastAsian: string; readonly complex: string };
@@ -65,7 +66,7 @@ function read({ xml }: ThemePart): VisioTheme | undefined {
   const styles = elements(extensions.get('vist:variationStyleSchemeLst'), 'vist:variationStyleScheme');
   const background = readColor(extensions.get('vist:bkgnd'));
   return {
-    index: whole(elements(child(schemes, 'a:extLst'), 'a:ext').map((one) => child(one, 'vist:schemeID')).find(Boolean), 'schemeEnum', -1),
+    name: theme.name, index: whole(elements(child(schemes, 'a:extLst'), 'a:ext').map((one) => child(one, 'vist:schemeID')).find(Boolean), 'schemeEnum', -1),
     colors: theme.colors, font: theme.minor,
     background: `#${background ? toHex(resolveColor(background, { theme: theme.colors })) : 'FFFFFF'}`,
     variants: elements(extensions.get('vist:variationClrSchemeLst'), 'vist:variationClrScheme').map((one, at) => ({

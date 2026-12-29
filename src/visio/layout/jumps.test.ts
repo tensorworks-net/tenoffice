@@ -1,0 +1,44 @@
+import { expect, test } from 'vitest';
+import { applyAll, type Edit } from '../../core/document/op.ts';
+import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import type { Item } from '../../core/paint/scene.ts';
+import { createDrawing } from '../create.ts';
+import * as edit from '../edit/index.ts';
+import type { VisioDocument } from '../model.ts';
+import { paintPage } from './index.ts';
+
+const environment = { fonts: fixedFonts() }, box = (name: string, x: number, y: number) => ({ name, x, y, width: 40, height: 40 });
+const crossed = createDrawing({ pages: [{ width: 300, height: 300, shapes: [box('left', 10, 130), box('right', 250, 130), box('top', 130, 10), box('bottom', 130, 250)], lines: [{ from: 'left', to: 'right' }, { from: 'top', to: 'bottom' }] }] });
+const done = (drawing: VisioDocument, change: Edit<unknown>): VisioDocument => applyAll(drawing, edit.settled(drawing, change).ops), line = (i: number) => edit.selectShapes(['pages', 0, 'shapes', i]);
+const scene = (drawing: VisioDocument) => paintPage(drawing, drawing.pages[0]!, environment);
+const kinds = (item: Item | undefined): string => (item?.type === 'group' ? item.items.map(kinds).join(' ') : item?.type === 'path' ? item.path.map(([kind]) => kind).join('') : '');
+const lines = (drawing: VisioDocument): string[] => scene(drawing).slice(4).map(kinds);
+
+test('the line that goes across jumps over the other, unless the page says otherwise', () => {
+  expect(lines(crossed)).toEqual(['MLCCL', 'ML']);
+  expect(lines(done(crossed, edit.setPageJumps(crossed, undefined, 0, { which: 'none' })))).toEqual(['ML', 'ML']);
+  expect(lines(done(crossed, edit.setPageJumps(crossed, undefined, 0, { which: 'upright', style: 'gap' })))).toEqual(['ML', 'MLML']);
+  expect(lines(done(crossed, edit.setPageJumps(crossed, undefined, 0, { which: 'upper', style: 'square' })))).toEqual(['ML', 'MLLLLL']);
+});
+
+test('a line may say that it never jumps, or always', () => {
+  const never = done(crossed, edit.setLineJumps(crossed, line(4), 'never'));
+  expect(lines(never)).toEqual(['ML', 'ML']);
+  expect(lines(done(never, edit.setLineJumps(never, line(5), 'always')))).toEqual(['ML', 'MLCCL']);
+});
+
+test('a jump goes up, as wide as the page says, and is in the middle of the crossing', () => {
+  const [item] = scene(crossed).slice(4, 5).flatMap((one) => (one.type === 'group' ? one.items : [])), path = item?.type === 'path' ? item.path : [];
+  expect(path.flatMap((command) => (command[0] === 'C' || command[0] === 'L' ? [command.slice(-2).map((value) => Math.round(Number(value) * 10) / 10)] : []))).toEqual([[97, path[0]![2]], [100, expect.closeTo(path[0]![2] as number - 3, 1)], [103, path[0]![2]], [200, path[0]![2]]].map(([x, y]) => [x, typeof y === 'number' ? Math.round(y * 10) / 10 : y]));
+});
+
+test('only the line that jumps is painted again when the other is moved away', () => {
+  const before = scene(crossed), away = done(crossed, edit.deleteShapes(crossed, line(5))), after = scene(away);
+  expect(kinds(after[4])).toBe('ML');
+  expect(after.slice(0, 4).every((item, i) => item === before[i])).toBe(true);
+});
+
+test('lines that meet at a shape do not jump', () => {
+  const drawing = createDrawing({ pages: [{ width: 300, height: 300, shapes: [box('left', 10, 130), box('right', 250, 130), box('top', 130, 10)], lines: [{ from: 'left', to: 'right' }, { from: 'left', to: 'right' }] }] });
+  expect(scene(drawing).slice(3).map(kinds).every((kind) => !kind.includes('C'))).toBe(true);
+});

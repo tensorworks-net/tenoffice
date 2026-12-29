@@ -56,7 +56,7 @@ export function onPress(element: HTMLElement, act: (event: MouseEvent) => void, 
     done = false;
     if (event.button || isOff() || (waits && event.pointerType !== 'mouse')) return;
     done = true;
-    restOfPress(element.ownerDocument.defaultView!);
+    restOfPress(element, event);
     act(event);
   });
   element.addEventListener('mousedown', (event) => { event.preventDefault(); });
@@ -67,11 +67,22 @@ export function onPress(element: HTMLElement, act: (event: MouseEvent) => void, 
 }
 
 // The button may be gone by then, and `mousedown`, which comes after `pointerdown`, would go to what was behind it.
-function restOfPress(window: Window): void {
-  const ending = new AbortController(), { signal } = ending;
-  window.addEventListener('mousedown', (event) => { event.preventDefault(); event.stopPropagation(); }, { capture: true, once: true, signal });
-  window.addEventListener('pointerup', () => { ending.abort(); }, { capture: true, once: true, signal });
+// Those of a finger come once it is up again, with all that a mouse would do there.
+function restOfPress(element: HTMLElement, { pointerType }: PointerEvent): void {
+  const window = element.ownerDocument.defaultView!, ending = new AbortController(), { signal } = ending, stop = (event: Event): void => { event.preventDefault(); event.stopPropagation(); };
+  window.addEventListener('mousedown', stop, { capture: true, once: true, signal });
+  if (pointerType === 'mouse') { window.addEventListener('pointerup', () => { ending.abort(); }, { capture: true, once: true, signal }); return; }
+  for (const type of ['mouseup', 'click'] as const) {
+    window.addEventListener(type, (event) => {
+      if (!element.contains(event.target as Node)) stop(event);
+      if (type === 'click') ending.abort();
+    }, { capture: true, signal });
+  }
+  window.addEventListener('pointerdown', () => { ending.abort(); }, { capture: true, once: true, signal }); // it has scrolled, or was held
 }
+
+// There is no mouse, and hardly a keyboard: nothing is said of keys.
+export const isTouched = (): boolean => 'matchMedia' in globalThis && matchMedia('(hover: none) and (pointer: coarse)').matches;
 
 let ids = 0;
 export const newId = (): string => `tenoffice-${++ids}`;

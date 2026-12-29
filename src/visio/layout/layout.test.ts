@@ -93,6 +93,13 @@ describe('what is where', () => {
   });
 });
 
+test('a label whose width only a formula says stands about its middle, as when that has been worked out', () => {
+  const line = shapeOf('1', { ...PLACED, Width: 4, TxtPinX: 1, TxtPinY: 0, TxtLocPinX: [0.2, 'TxtWidth*0.5'], TxtLocPinY: 0.1, TxtHeight: 0.2, LeftMargin: 0, RightMargin: 0 }, { text: richText('Line') });
+  const middles = (scene: Scene, from = 0): number[] => scene.flatMap((item) => (item.type === 'group' ? middles(item.items, from + (item.transform?.[4] ?? 0)) : item.type === 'text' ? [from + item.x + item.width / 2] : []));
+  const middle = (width: object): number => { const drawing = drawingOf([{ ...line, cells: { ...line.cells, TxtWidth: { ...width, formula: 'TEXTWIDTH(TheText)' } } }]); return middles(paintPage(drawing, drawing.pages[0]!, environment))[0]!; };
+  expect(middle({})).toBeCloseTo(middle({ value: 0.4 }), 3);
+});
+
 test('texts are measured with their margins, in one line or in a block', () => {
   const measure = measuring(environment), view = viewIn(drawingOf([shapeOf('1', PLACED, { text: richText('some words to measure'), sections: { Geometry1: rowsOf(['MoveTo', { X: 0, Y: 0 }]) } })]), '1'), wide = measure(view), narrow = measure(view, 0.8);
   expect(wide.width).toBeGreaterThan(narrow.width);

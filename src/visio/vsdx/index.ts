@@ -6,7 +6,7 @@ import type { VisioDocument } from '../model.ts';
 import { says } from './text.ts';
 
 // Most drawings have no letters that look other than their rows say, and need nothing of what that takes.
-const withOwnRows = async (drawing: VisioDocument): Promise<VisioDocument> =>
+export const withOwnRows = async (drawing: VisioDocument): Promise<VisioDocument> =>
   ([...drawing.pages, ...drawing.masters].some(({ shapes }) => says(shapes)) ? (await import('./rows.ts')).withRows(drawing) : drawing);
 
 const kind = (id: string, name: string, type: string, macros: boolean): Format<VisioDocument> => ({

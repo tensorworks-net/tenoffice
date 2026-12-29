@@ -11,6 +11,13 @@ const FORMATS = {
   vstm: async () => (await import('./vsdx/index.ts')).vstm,
   vssx: async () => (await import('./vsdx/index.ts')).vssx,
   vssm: async () => (await import('./vsdx/index.ts')).vssm,
+  vsd: async () => (await import('./vsd/index.ts')).vsd,
+  vss: async () => (await import('./vsd/index.ts')).vss,
+  vst: async () => (await import('./vsd/index.ts')).vst,
+  vdx: async () => (await import('./vdx/index.ts')).vdx,
+  vsx: async () => (await import('./vdx/index.ts')).vsx,
+  vtx: async () => (await import('./vdx/index.ts')).vtx,
+  excalidraw: async () => (await import('./excalidraw/index.ts')).excalidraw,
 } satisfies Record<string, () => Promise<Format<VisioDocument>>>;
 
 export type VisioFormat = keyof typeof FORMATS;

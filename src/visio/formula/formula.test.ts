@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { drawingOf, PLACED, shapeOf, viewIn } from '../testing.ts';
 import { formatValue } from './format.ts';
 import { isFormula, parseFormula, placeOf } from './parse.ts';
-import { toNumber, unitOf } from './units.ts';
+import { toNumber, unitInFile, unitNamed, unitOf } from './units.ts';
 import { cellValue, type Value } from './value.ts';
 
 // What a formula comes to in a shape that is 2 inches wide and 1 high.
@@ -122,6 +122,14 @@ test('units by any of their names', () => {
   expect(unitOf('constructor')).toBeUndefined();
 });
 
+test('units of areas, which only the binary files name', () => {
+  expect(unitNamed('AC')!.size).toBeCloseTo(43_560 * 144);
+  expect(unitNamed('CM^2')).toMatchObject({ size: expect.closeTo(1 / 2.54 ** 2, 9) });
+  expect([unitNamed('constructor'), unitNamed('X^2'), unitNamed()]).toEqual([undefined, undefined, undefined]);
+  expect([unitInFile('CM^2'), unitInFile('CM')]).toEqual([undefined, 'CM']);
+  expect(formatValue(6_272_640, '0 u', { unit: unitNamed('AC') })).toBe('1 acre');
+});
+
 test('values as fields show them', () => {
   const shown = (value: number | string, picture: string, unit?: string): string => formatValue(value, picture, { unit: unit === undefined ? undefined : unitOf(unit) });
   expect(() => shown(1, '0'.repeat(300))).toThrow(); // nobody writes that
@@ -131,6 +139,8 @@ test('values as fields show them', () => {
   expect(shown(2.75, '# #/#')).toBe('2 3/4');
   expect(shown(-0.001, '0.0')).toBe('0.0');
   expect(shown('abc', '@+')).toBe('ABC');
+  expect([shown('Abc', '{<38>}'), shown('Abc', '{<39>}')]).toEqual(['abc', 'ABC']);
+  expect([shown('80 m', '0.####;;;@'), shown('', '0.####;;;@')]).toEqual(['80 m', '']);
   expect(shown(45353.75, 'yyyy-MM-dd HH:mm')).toBe('2024-03-02 18:00');
   expect(shown(0.256, '0.0%')).toBe('25.6%');
   expect(shown(12, '')).toBe('');

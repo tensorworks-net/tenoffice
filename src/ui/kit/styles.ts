@@ -69,6 +69,7 @@ export const STYLES = `
 .to-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 36px; padding: 4px 8px; border: 0; border-radius: 4px; background: none; color: #fff; text-align: left; white-space: nowrap; cursor: pointer; outline: none; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .to-item > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .to-item > kbd { font: inherit; font-size: 12px; color: #ffffffb8; }
+@media (hover: none) and (pointer: coarse) { .to-item > kbd { display: none; } }
 .to-item > svg, .to-item > i { flex: none; width: 18px; }
 .to-flyout[data-way=left] .to-way, .to-item[data-way=left] > .to-way { transform: scaleX(-1); } /* the way it opens */
 .to-flyout .to-item[data-way=right] > .to-way { transform: none; }
@@ -150,6 +151,13 @@ input[type=color].to-field { padding: 3px; cursor: pointer; }
 .to-side[data-at=left] { grid-column: 1; border: 0; border-right: 1px solid var(--to-line); width: 240px; }
 .to-side > header { display: flex; align-items: center; justify-content: space-between; height: 44px; flex: none; padding: 0 4px 0 14px; font-weight: 600; }
 .to-side > div { flex: 1; min-height: 0; overflow: auto; }
+.to-side .to-form label { color: var(--to-muted); }
+.to-side .to-field { border-color: var(--to-line); background: var(--to-canvas); color: var(--to-ink) !important; }
+.to-side .to-field::placeholder { color: var(--to-muted); }
+.to-side .to-field:focus { border-color: var(--to-accent); background: var(--to-canvas); }
+.to-side .to-do { display: flex; align-items: center; gap: 6px; padding: 0 12px 0 9px; background: var(--to-hover); color: var(--to-ink); }
+.to-side .to-do:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--to-ink) 14%, var(--to-surface)); }
+.to-side .to-do[aria-disabled=true] { opacity: 0.4; cursor: default; }
 @media (max-width: 700px) { .to-side { position: absolute; inset: 0 0 0 auto; z-index: 3; box-shadow: 0 0 40px #0005; } .to-side[data-at=left] { inset: 0 auto 0 0; } }
 .to-entry { display: block; width: 100%; padding: 7px 14px; border: 0; background: none; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; outline: none; }
 .to-entry:is(:hover, :focus-visible) { background: var(--to-hover); }

@@ -4,17 +4,47 @@ Drawings of Visio since 2013: read, shown, edited and written. The specification
 found by comparing with the previews that Visio itself puts into its files. In the model a shape is what it is in Visio, a
 sheet of cells with values and formulas, for these are what makes a connector follow its shapes (`visio/model.ts`).
 Beside the tests of each part, `visio/edit/edit.fuzz.test.ts` tries all commands at random, alone and by two people at once, and
-`visio/edit/fits.fuzz.test.ts` what strangers may send. There is no interface for it yet.
+`visio/edit/fits.fuzz.test.ts` what strangers may send. `test/ui.browser.ts visio` works with the
+interface in three browsers, as somebody would with the mouse, the keys and fingers.
 
 ## Files (`visio/vsdx`)
 
 - [x] vsdx vstx vssx, and with macros vsdm vstm vssm, read and written, with a password too
 - [x] Pages, those that lie behind others, masters, style sheets, themes, colors, pictures, properties of the document
 - [x] Cells with value, unit, formula and error; rows and sections, also those that only say that the master's is gone
-- [x] What the model has no place for is kept and written again: windows, data connections, comments, macros, embedded files, icons of masters
+- [x] What the model has no place for is kept and written again: windows, data connections, macros, embedded files, icons of masters
 - [x] What was not changed is written as it was read, and the same drawing gives the same bytes
 - [x] Two shapes, pages or masters with the same number: the later one gets another. Parts that lead to one another in circles come to an end
-- [ ] Drawings from before 2013: vsd vss vst, for which there is no specification, and vdx vsx vtx in XML. They are named, not read
+
+## Files from before 2013 (`visio/vdx`, `visio/vsd`)
+
+- [x] vdx vsx vtx, one XML file of Visio 2003 to 2010, read and written. What was written of real files is valid by the schema `visio.xsd`
+- [x] What only those files have (`SolutionXML`, windows, event lists) is kept and written again; what both have, such as `GlueSettings`, goes along to vsdx and back
+- [x] Writing vdx: themes become the colors they come to, gradients the shading that is nearest. Glows, soft edges and what else Visio did not have then is left out, and `onWarning` says so
+- [x] vsd vss vst, binary, read: Visio 2000 to 2010, and Visio 5. There is no specification: how they are built was found by comparing files with what they are as vdx and vsdx
+- [x] Of those: pages, backgrounds, masters and copies, groups, all rows of geometries, lines, fills, shadows, texts with their fields, styles, layers, pictures, connections, shape data, hyperlinks, comments, formulas
+- [x] A part that breaks off or leads nowhere is left out with a warning
+- [x] A small file that stands for many thousands of shapes by copies of large masters is refused
+- [~] A few cells of vsd files are not found: `Copyright` and `HelpTopic` of some shapes, dates of timelines, some connections
+- [ ] Doors and openings of the floor plan stencils: the wall shows through them, where Visio's own preview is white. Nothing that we can read in the file says why (`FillPattern` is 0 there, by the style)
+- [ ] Visio 4 and before
+- [-] Writing vsd: vdx and vsdx can say the same
+
+## Drawings of Excalidraw (`visio/excalidraw`, `visio/board.ts`)
+
+Such a drawing is a document with one page that is a board: no edges, and places below zero too. One unit there is 0.75 pt. What its file said is
+kept with each shape (`own`), and writing says anew only what is different now. `excalidraw.fuzz.test.ts` edits drawings at random, writes and reads
+them, and damages files; 698 public drawings and libraries came out as they went in, to the byte apart from white space.
+
+- [x] Rectangles, ellipses, diamonds, lines, arrows with all heads, also curved and with corners, freehand strokes with pressure, texts, pictures with crop, frames, groups in groups, links, locks, opacity
+- [x] Hachure, cross-hatch, zigzag and solid fills, roughness and seed, the look of new shapes (`appState.currentItem…`), background and grid
+- [x] Texts of shapes and arrows are the text of the shape; what holds on to what is glue, at the same place and distance
+- [x] Changed shapes get a new version, worked out of what was there: no clock and no dice, so several people who save the same drawing get the same file
+- [x] New shapes with ids made of theirs. What Excalidraw has no word for becomes lines with the same outline, and `onWarning` says so: other shapes, gradients, other patterns, shadows, mixed letters
+- [x] Pages of a drawing of Visio side by side, each in a frame; a board for export, PDF and pictures is one page as large as what is on it (`pages`)
+- [x] Embedded pages are boxes with their link. Nothing is fetched
+- [ ] `currentItemRoundness` for new shapes. It is kept
+- [-] Elements that are deleted or that nobody knows here: kept, not shown
 
 ## Formulas (`visio/formula`)
 
@@ -39,8 +69,10 @@ Beside the tests of each part, `visio/edit/edit.fuzz.test.ts` tries all commands
 - [x] Groups in groups, mirrored and turned; scales of pages; pages that lie behind; layers that are not seen or not printed
 - [x] Canvas, SVG, PDF and print, as for every document here
 - [x] After a change only what is different is painted: with a thousand shapes on a page some 2 ms
-- [ ] Bevels, turning in three dimensions, and lines as if drawn by hand (Sketch). They are kept
-- [ ] Lines that jump over others where they cross. The settings are kept
+- [x] Lines and fills as if drawn by hand (Sketch): bowed strokes, twice over, the same ones each time from the seed of the shape. The changes of width along a line are not shown
+- [ ] Bevels and turning in three dimensions. They are kept
+- [x] Lines that jump over others where they cross: arcs, gaps and corners, by what the page and the line say. Curved lines do not jump
+- [x] Header and footer in the margins of every page of a PDF and in print, with their codes for pages, names and dates
 - [ ] Patterns, line ends and fills that somebody made as a master (`USE("…")`): the plain ones are shown
 - [ ] Data graphics are shown as the shapes that they are, and do not follow the data
 
@@ -58,9 +90,33 @@ Beside the tests of each part, `visio/edit/edit.fuzz.test.ts` tries all commands
 - [x] Shape data, layers, links, locks
 - [x] Pages: add, copy, delete, move, rename, size, scale, fitted to what is on them, one behind another
 - [x] Undo and redo, and several people at once: `editDrawing`, `repair`
-- [~] Lines go around shapes, not around one another; those that run along each other are not moved apart
-- [ ] Containers, lists and callouts: they are groups or single shapes, and what is in them does not come along
-- [ ] Laying out a whole page by itself, and keeping the same distance when shapes are put in
-- [ ] New masters and stencils out of shapes, other themes and variants
-- [ ] Comments: kept, not shown, not made
-- [ ] An interface: toolbars, stencils beside the page, and what turns keys and the pointer into these commands (`visio/input`)
+- [x] Lines go around shapes, and those that would run along each other are moved apart. Corners can be moved by hand and stay; `resetRoutes` finds new ways, `reverseLines` turns lines around
+- [x] A line stays as it is until something moves that it goes by: with another color or a new shape on the page none of 695 lines in files of others goes another way
+- [x] Containers and lists: what is in them comes along, they grow with it, and shapes are put in, taken out and lined up; lanes; callouts that point at their shape
+- [x] Laying out a page or some shapes by itself (`tidyShapes`): as a flow, a tree, a circle or a grid; the same distance between shapes (`spaceShapes`); a shape put into a line, two shapes swapped
+- [x] Twelve themes of our own with four variants each, also for drawings without one, themes from given colors, quick styles by the theme, the color of a page
+- [x] Another shape in place of one, which keeps number, text, data, look, layers, containers, comments and lines (`replaceShapes`); the look of one shape for others (`copyLook`, `applyLook`)
+- [x] Union, combine, fragment, intersect and subtract of outlines (`mergeShapes`)
+- [x] Masters made of shapes, renamed and deleted: copies of one that goes stay as they look. A stencil out of masters (`stencilOf`, written as vssx)
+- [x] Comments on pages and shapes, with answers and a mark for those that are done
+- [x] A page that gets larger by whole sheets when shapes are put beside it (`growPage`)
+- [ ] Whether Visio takes themes with numbers of our own, 200 and up, as it takes its own: not tried, for there is no Visio here
+- [ ] Join, trim and offset; a page that gets smaller again by itself
+
+## Working on a drawing (`visio/input`, `ui/visio`)
+
+- [x] Select, also by a frame or more with Shift; into groups by another click; move, resize, turn, bend lines and take the yellow handles of a shape, with guides, a grid and Shift for straight ways
+- [x] Shapes, lines and texts that are drawn, dragged out of a library or put down by a click; the arrows beside a shape put the next one there with a line
+- [x] Writing in a shape or on a line, with everything that text has here; the keyboard for all of it, and fingers and pens on a screen that is touched
+- [x] Copy and paste among drawings, sketches and files, pictures, text from Excalidraw and flowcharts from Mermaid; files dropped on the page
+- [x] By hand, with an eraser and a laser pointer that others see
+- [x] Libraries: flowchart, blocks, networks, floor plans, UML, databases, BPMN and more, with a search; stencils from files; shapes of one's own that are kept with the drawing, or as a stencil
+- [x] Panels for shape data, layers, comments and all cells; size and position; links; fields; containers, lanes and callouts; themes and quick styles; automatic layout
+- [x] Another shape in place of one, shapes combined, the choices that a shape itself offers
+- [x] Pages: add, rename, move, copy, delete, size, scale, background, header and footer, how lines cross
+- [x] Find and replace; zoom; several people at once, with what they select, drag and point at; to be read only, and back
+- [x] Download as PDF, Visio, Excalidraw, PNG and SVG; print
+- [x] A sketch has few of these: what Excalidraw has, and no more in sight
+- [ ] Rulers, and guides that stay on the page
+- [ ] Pictures and data linked to a source outside; macros
+- [ ] A presentation of the pages, one after another

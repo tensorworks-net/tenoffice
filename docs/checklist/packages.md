@@ -86,13 +86,15 @@ By content; the name only decides where that leaves it open.
 
 - [x] docx docm dotx dotm, xlsx xlsm xltx xltm xlsb, pptx pptm potx potm ppsx ppsm, by the type of the main part, or by its name
 - [x] vsdx vsdm vstx vstm vssx vssm, by the type of the main part
+- [x] vsd by its stream `VisioDocument`, vdx by its root; vss vst and vsx vtx are the same inside: told by the name
 - [x] odt ott ods ots odp otp odg, fodt fods fodp
 - [x] doc dot xls xlt ppt, and Word and Excel files from before compound files
 - [~] pps and pot are the same as ppt inside: told by the name
 - [x] Files of Office 2003 in XML, packages in one XML file
+- [x] excalidraw, by the `type` that its JSON begins with; as `excalidraw` too what Excalidraw puts on the clipboard
 - [x] rtf, html, mht, slk, dif, dbf, epub, and Pages and Numbers since 2013
 - [x] Lotus 1-2-3, Quattro Pro (by itself or in a compound file) and Works, by the version in their first record; eth by its first line; prn by its name only
-- [x] What cannot be read has a name for people (`noun`: "a PDF", "a Visio drawing from before 2013"): `others.ts`, and the last column in formats.md
+- [x] What cannot be read has a name for people (`noun`: "a PDF", "a Publisher document"): `others.ts`, and the last column in formats.md
 - [~] csv, tsv, md, txt: by the name if it has one of theirs, else guessed from the first lines, which is right for most tables but not for all
 - [ ] Text in UTF-32: taken for binary data
 - [x] Whether it has a password. Of an encrypted OOXML file only the name tells which it is, else the format is `ooxml`

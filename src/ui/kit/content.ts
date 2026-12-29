@@ -64,7 +64,8 @@ function rowOf<A>(desk: Desk<A>, entry: Entry<A>): Node | undefined {
   if (typeof entry !== 'string') return 'heading' in entry ? h('div', { class: 'to-heading' }, entry.heading) : 'node' in entry ? entry.node() : itemRow(desk, entry);
   const control = desk.controls.get(entry);
   if (!control) return undefined;
-  const { off, on, icon: other } = lookOf(control, desk.on), { label, keys, one } = control, shown = other ?? control.icon, isTold = on !== undefined && !('opens' in control && control.opens);
+  const { off, on, icon: other, gone } = lookOf(control, desk.on), { label, keys, one } = control, shown = other ?? control.icon, isTold = on !== undefined && !('opens' in control && control.opens);
+  if (gone) return undefined;
   const item: Item<A> = { label, ...(shown && { icon: shown }), ...(keys && { note: keysText(keys) }), ...(off && { off }), ...(isTold && { on }), ...(one && { one }) };
   if (!hasContent(control)) return itemRow(desk, { ...item, run: (ui, anchor) => (control as Extract<Control<A>, { run: unknown }>).run(ui, anchor), ...('picks' in control && control.picks && { picks: true }) });
   return opening(desk, item, () => contentOf(desk, control));
@@ -223,8 +224,7 @@ export function swatches(palette: { readonly theme: readonly (readonly Swatch[])
   any.addEventListener('change', () => { take(any.value); });
   field.addEventListener('keydown', (event) => { if (event.key === 'Enter') take(field.value); });
   return h('div', {},
-    h('div', { class: 'to-heading' }, 'Theme'), grid(palette.theme[0]!), grid(palette.theme.slice(1).flat()),
-    h('div', { class: 'to-heading' }, 'Standard'), grid(palette.standard),
+    ...(palette.theme[0] ? [h('div', { class: 'to-heading' }, 'Theme'), grid(palette.theme[0]), grid(palette.theme.slice(1).flat()), h('div', { class: 'to-heading' }, 'Standard')] : []), grid(palette.standard),
     ...(recent.length ? [h('div', { class: 'to-heading' }, 'Recent'), grid(recent.map((color) => ({ color, css: palette.css(color), label: 'rgb' in color ? `#${color.rgb}` : 'Color' })))] : []),
     h('div', { style: { display: 'flex', gap: '6px', padding: '4px 6px 2px' } }, any, field));
 }

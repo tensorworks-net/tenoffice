@@ -53,13 +53,6 @@ export const STYLES = `
 .to-deck[data-narrow] .to-below { flex-wrap: wrap; }
 .to-deck[data-narrow] .to-notes { flex-basis: 100%; }
 
-.to-side .to-form label { color: var(--to-muted); }
-.to-side .to-field { border-color: var(--to-line); background: var(--to-canvas); color: var(--to-ink) !important; }
-.to-side .to-field:focus { border-color: var(--to-accent); background: var(--to-canvas); }
-.to-side .to-do { display: flex; align-items: center; gap: 6px; padding: 0 12px 0 9px; background: var(--to-hover); color: var(--to-ink); }
-.to-side .to-do:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--to-ink) 14%, var(--to-surface)); }
-.to-side .to-do[aria-disabled=true] { opacity: 0.4; cursor: default; }
-
 .to-show { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; width: 100%; height: 100%; background: #000; outline: none; cursor: none; touch-action: none; user-select: none; }
 .to-show[data-awake] { cursor: default; }
 .to-remote { position: absolute; left: 16px; bottom: 16px; display: flex; gap: 2px; padding: 4px; border-radius: 8px; background: rgb(30 32 36 / 0.82); color: #fff; visibility: hidden; }

@@ -29,6 +29,8 @@ import { toWoff } from './woff.ts';
 // for Palatino, Bookman, Century Gothic, Century Schoolbook, Monotype Corsiva and Arial Narrow, instead of those under the AGPL.
 const MORE: readonly Source[] = [
   { name: 'texgyre', license: 'GUST-Font-License', deb: 'fonts-texgyre', flatten: true, include: ['**/texgyre{pagella,bonum,adventor,schola,chorus,heroscn}-*.otf', '**/copyright'] },
+  // The hand that Excalidraw draws with (visio/excalidraw). It says its license itself.
+  { name: 'excalifont', license: 'OFL-1.1', include: ['*.woff2'], urls: ['https://excalidraw.nyc3.cdn.digitaloceanspaces.com/fonts/Excalifont-Regular.woff2'] },
   // How often each character is used, as Google found on the web: its division of Chinese, Japanese and Korean fonts.
   { name: 'slices', license: 'Apache-2.0', include: ['*.txt'], urls: ['japanese', 'korean', 'simplified-chinese', 'traditional-chinese'].map((name) =>
     `https://raw.githubusercontent.com/googlefonts/nam-files/533d55837754572ad40588fc1821c21adbf65b3e/slices/${name}_default.txt`) },
@@ -58,7 +60,17 @@ const { values: options, positionals: [target] } = parseArgs({ allowPositionals:
 if (!target) throw new Error('Say where to put it');
 const only = options.only?.split(',');
 const sources = join(LAB, 'cache/font-pack');
-for (const source of [...MORE, PATTERNS]) await fetchSource(source, { target: sources, log: console.log });
+for (const source of [...MORE, PATTERNS]) await fetchSource(source, { target: sources, log: console.log, finish: unpacked });
+
+// Fonts that are only to be had as they go to browsers, as plain ones beside them.
+async function unpacked(directory: string): Promise<void> {
+  for (const name of readdirSync(directory).filter((file) => file.endsWith('.woff2'))) {
+    const program = 'import sys; from fontTools.ttLib import TTFont; font = TTFont(sys.argv[1], recalcTimestamp=False); font.flavor = None; font.save(sys.argv[2])';
+    const process = spawn(join(LAB, 'venv/bin/python'), ['-I', '-c', program, join(directory, name), join(directory, name.replace(/woff2$/, 'ttf'))], { stdio: ['ignore', 'ignore', 'inherit'] });
+    const code = await new Promise((done) => { process.on('close', done); });
+    if (code !== 0) throw new Error(`${name} could not be unpacked`);
+  }
+}
 
 // ---- which fonts ----
 
@@ -73,8 +85,8 @@ interface Family { readonly license: License; readonly copyright: string; readon
 
 const families = new Map<string, Family>(), refused = new Map<string, string>();
 const files = [...new Set(Object.entries(lab.families).filter(([family]) => !only || only.includes(family)).flatMap(([, { faces }]) => faces.map(({ file }) => join(root, file))))];
-const more = join(sources, 'texgyre');
-for (const file of [...files, ...readdirSync(more).filter((name) => name.endsWith('.otf')).map((name) => join(more, name))]) {
+const more = ['texgyre', 'excalifont'].flatMap((name) => readdirSync(join(sources, name)).filter((file) => /\.[ot]tf$/.test(file)).map((file) => join(sources, name, file)));
+for (const file of [...files, ...more]) {
   let fonts: FontFile[];
   try { fonts = readFonts(readFileSync(file)); } catch (error) { if (error instanceof FontError) continue; throw error; }
   for (const [index, font] of fonts.entries()) {
@@ -228,7 +240,7 @@ function licenses(): string {
   const texts: Record<License, string> = {
     'OFL-1.1': readFileSync(join(root, 'gelasio/OFL.txt'), 'utf8').replace(/^[\s\S]*?(?=-{5,}\s*SIL OPEN FONT LICENSE)/, ''),
     'Apache-2.0': readFileSync('/usr/share/common-licenses/Apache-2.0', 'utf8'),
-    'Bitstream-Vera': section('/opt/libreoffice26.8/LICENSE', /^## Deja ?Vu/m), 'GUST-Font-License': readFileSync(join(more, 'copyright'), 'utf8'),
+    'Bitstream-Vera': section('/opt/libreoffice26.8/LICENSE', /^## Deja ?Vu/m), 'GUST-Font-License': readFileSync(join(sources, 'texgyre', 'copyright'), 'utf8'),
   };
   const used = [...new Set([...families.values()].map(({ license }) => license))];
   return [

@@ -22,6 +22,12 @@ describe('cells', () => {
     expect(view(wider, 1).number('LocPinY')).toBe(1);
   });
 
+  test('one that a file has without its value is left so, until what it reads changes', () => {
+    const bare = applyAll(start, [{ path: [...at(1), 'cells', 'TxtWidth'], set: { formula: 'Height*2' } }]), cell = (drawing: VisioDocument) => drawing.pages[0]!.shapes[1]!.cells['TxtWidth'];
+    expect(cell(done(bare, edit.setLook(bare, pick(1), { line: { width: 3 } })))).toEqual({ formula: 'Height*2' });
+    expect(cell(done(bare, edit.resizeShapes(bare, pick(1), 's', [0, 72])))).toEqual({ value: 4, formula: 'Height*2' });
+  });
+
   test('of rows and of the page, by name', () => {
     const made = done(done(start, edit.setCell(start, undefined, at(0), 'User.Rate', 5)), edit.setCell(start, undefined, P, 'PageWidth', 20));
     expect(view(made).number(edit.cellNamed('User.Rate'))).toBe(5);
@@ -72,6 +78,16 @@ describe('looks', () => {
   test('nothing is changed on what is locked', () => {
     const locked = done(start, edit.lockShapes(start, pick(0), ['format'], true));
     expect(edit.setLook(locked, pick(0), { rounding: 9 }).ops).toEqual([]);
+  });
+
+  test('a part that is to stand out from its group keeps its colors, unless it is picked itself', () => {
+    const inner = (i: number): Path => [...at(0), 'shapes', i], group = done(start, edit.groupShapes(start, pick(0, 1))), apart = done(group, edit.setCell(group, undefined, inner(1), 'LockFromGroupFormat', '1'));
+    const RED = { rgb: 'FF0000' }, fills = (drawing: VisioDocument): unknown[] => [0, 1].map((i) => fillOf(edit.viewAt(drawing, inner(i))!)), before = fills(apart);
+    expect(fills(done(apart, edit.setLook(apart, pick(0), { fill: { type: 'solid', color: RED } })))).toEqual([expect.objectContaining({ type: 'solid' }), before[1]]);
+    expect(fills(done(apart, edit.setLook(apart, edit.selectShapes(inner(1)), { fill: { type: 'solid', color: RED } })))[1]).not.toEqual(before[1]);
+    const text = done(apart, edit.setTextLook(apart, pick(0), { character: { size: 20, color: RED } })), looks = [0, 1].map((i) => edit.textLookOf(edit.viewAt(text, inner(i))!).character);
+    expect(looks.map(({ size }) => Math.round(size!))).toEqual([20, 20]);
+    expect(looks[1]!.color).not.toEqual(looks[0]!.color);
   });
 });
 

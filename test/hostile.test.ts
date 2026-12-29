@@ -4,6 +4,7 @@
 import { describe, expect, test } from 'vitest';
 import type { OfficeDocument, Warning } from '../src/core/document/document.ts';
 import type { Drawing } from '../src/core/drawing/model.ts';
+import { DocumentError } from '../src/core/error.ts';
 import { LIMITS, setLimits } from '../src/core/limits.ts';
 import { readZip, writeZip } from '../src/core/package/zip.ts';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
@@ -12,6 +13,7 @@ import { plainText } from '../src/core/text/text.ts';
 import * as sheets from '../src/sheets/index.ts';
 import * as slides from '../src/slides/index.ts';
 import * as visio from '../src/visio/index.ts';
+import { fileOf, list, part, type Node } from '../src/visio/vsd/testing.ts';
 import * as word from '../src/word/index.ts';
 import { type App, pagesOf } from '../tools/documents.ts';
 import { bytes, docx, drawing, BOX, INK, nested, odf, p, pptx, RECT, rows, saying, shape, table, times, xlsx } from '../tools/fuzz/files.ts';
@@ -138,5 +140,25 @@ describe('presentations', () => {
     const shadow = shape(RECT, `${INK}<a:effectLst><a:outerShdw blurRad="2147483647" dist="2147483647"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst>`);
     const { pages } = await through('slides', 'x.pptx', pptx(frame + shadow, { name: 'ppt/charts/chart1.xml', type: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml', rel: 'chart', id: 'c1', data: chart }));
     expect(JSON.stringify(pages[0]!.scene)).toContain('"blur":400');
+  });
+});
+
+describe('drawings', () => {
+  const page = (shapes: string, before = ''): Uint8Array => bytes(`<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core">${before}<Pages><Page ID="0"><PageSheet/><Shapes>${shapes}</Shapes></Page></Pages></VisioDocument>`);
+
+  test('groups in groups, deeper than the stack', async () => {
+    const group = '<Shape Type="Group"><XForm><Width>1</Width><Height>1</Height></XForm><Shapes>';
+    expect((await through('visio', 'x.vdx', page(nested(400, group, '<Shape/>', '</Shapes></Shape>')), ['vdx', 'vsdx'])).pages).toHaveLength(1);
+    await expect(through('visio', 'x.vdx', page(nested(20_000, group, '', '</Shapes></Shape>')))).rejects.toThrow(DocumentError);
+  });
+
+  test('hundreds of copies of a group of hundreds', async () => {
+    const master = `<Masters><Master ID="1"><PageSheet/><Shapes><Shape ID="1" Type="Group"><Shapes>${times(500, (i) => `<Shape ID="${i + 2}"/>`)}</Shapes></Shape></Shapes></Master></Masters>`;
+    await expect(through('visio', 'x.vdx', page(times(400, (i) => `<Shape ID="${i}" Type="Group" Master="1"/>`), master))).rejects.toThrow(DocumentError);
+  });
+
+  test('thousands of parts of a binary drawing that are one and the same', async () => {
+    const again: Node = { ...part(0x15), pointer: [64, 1e5] }, data = fileOf(11, list(0x14, [list(0x27, [part(0x15, new Uint8Array(1e5)), ...Array.from({ length: 5000 }, () => again)])]));
+    await expect(through('visio', 'x.vsd', data)).rejects.toThrow(DocumentError);
   });
 });

@@ -44,6 +44,7 @@ test(`${RUNS} random sessions leave valid drawings, and undo takes all of it bac
     expect([...pages(editor.document, environment)].length, `seed ${seed}`).toBeGreaterThan(0);
     const back = await read(await write(editor.document)), again = await read(await write(back));
     expect(equal(again.pages, back.pages), `seed ${seed} is saved again as it was`).toBe(true);
+    expect(back.comments ?? [], `seed ${seed}, comments`).toEqual((editor.document.comments ?? []).map((one) => ({ ...one, initials: one.initials ?? one.author[0] })));
     while (editor.canUndo) editor.undo();
     if (!equal(bare(editor.document), bare(start))) expect(bare(editor.document), `seed ${seed}, all undone: ${done.join(' ')}`).toEqual(bare(start));
     restore();

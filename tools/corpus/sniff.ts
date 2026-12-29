@@ -38,7 +38,7 @@ const APPS: Record<App, string[]> = {
     'numbers',
   ],
   slides: ['pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm', 'ppam', 'ppt', 'pot', 'pps', 'odp', 'otp', 'fodp', 'flat-pptx'],
-  visio: ['vsdx', 'vsdm', 'vstx', 'vstm', 'vssx', 'vssm'],
+  visio: ['vsdx', 'vsdm', 'vstx', 'vstm', 'vssx', 'vssm', 'vsd', 'vss', 'vst', 'vdx', 'vsx', 'vtx', 'excalidraw'],
 };
 
 export const APP_OF = new Map(
@@ -282,12 +282,12 @@ function sniffBiff(stream: Buffer): { encrypted: boolean; template: boolean } {
   return found;
 }
 
-const MAIN_STREAMS = ['EncryptedPackage', 'WordDocument', 'PowerPoint Document', 'PP97_DUALSTORAGE', 'PP40', 'Workbook', 'Book'];
+const MAIN_STREAMS = ['EncryptedPackage', 'WordDocument', 'PowerPoint Document', 'PP97_DUALSTORAGE', 'PP40', 'Workbook', 'Book', 'VisioDocument'];
 
 function sniffCfb(data: Buffer, extension: string): Sniffed | undefined {
   const entries = readCfb(data);
   if (!entries) {
-    const format = { doc: 'doc', dot: 'dot', xls: 'xls', xlt: 'xlt', ppt: 'ppt', pps: 'pps', pot: 'pot' }[extension];
+    const format = { doc: 'doc', dot: 'dot', xls: 'xls', xlt: 'xlt', ppt: 'ppt', pps: 'pps', pot: 'pot', vsd: 'vsd', vss: 'vss', vst: 'vst' }[extension];
     return format ? sniffed(format, 'corrupt') : undefined;
   }
   const named = (from: readonly CfbEntry[], name: string) => from.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
@@ -332,6 +332,7 @@ function sniffCfb(data: Buffer, extension: string): Sniffed | undefined {
       book.name === 'Book' && !find('Workbook') && 'legacy',
     );
   }
+  if (find('VisioDocument')) return sniffed(extension === 'vss' || extension === 'vst' ? extension : 'vsd', macro);
   return undefined;
 }
 
@@ -347,7 +348,7 @@ export function decodeStart(data: Buffer, limit = 1 << 16): string | undefined {
   return head.includes(0) ? undefined : head.toString('utf8', start);
 }
 
-function sniffXml(text: string): Sniffed | undefined {
+function sniffXml(text: string, extension: string): Sniffed | undefined {
   const root = /<(?![?!])([\w.-]+:)?([\w.-]+)([^>]*)/.exec(text);
   if (!root) return undefined;
   const [, , name, attributes = ''] = root;
@@ -362,6 +363,7 @@ function sniffXml(text: string): Sniffed | undefined {
   }
   if (name === 'Workbook' && text.includes('urn:schemas-microsoft-com:office:spreadsheet')) return sniffed('xml-excel2003');
   if (name === 'wordDocument' && text.includes('schemas.microsoft.com/office/word/2003/wordml')) return sniffed('xml-word2003');
+  if (name === 'VisioDocument') return sniffed(extension === 'vsx' || extension === 'vtx' ? extension : 'vdx');
   if (name === 'package' && text.includes('schemas.microsoft.com/office/2006/xmlPackage')) {
     const main = MAIN_TYPES.find(([type]) => text.includes(`"${type}"`))?.[1] ?? 'docx';
     return sniffed(`flat-${{ word: 'docx', sheets: 'xlsx', slides: 'pptx', visio: 'vsdx' }[APP_OF.get(main)!]}`);
@@ -387,9 +389,10 @@ export function sniff(data: Buffer, extension = ''): Sniffed | undefined {
   if (extension === 'rtf' && data[0] === 0x7b) return sniffed('rtf', 'corrupt');
   // Text in an encoding without a byte order mark looks binary.
   if (text === undefined) return delimited;
-  if (/^\s*</.test(text)) return sniffXml(text) ?? (/^\s*<(\?xml|!doctype|html)/i.test(text) ? undefined : delimited);
+  if (/^\s*</.test(text)) return sniffXml(text, extension) ?? (/^\s*<(\?xml|!doctype|html)/i.test(text) ? undefined : delimited);
   if (/^ID;P/.test(text) || (extension === 'slk' && /^(ID|C|F|B|P);/m.test(text))) return sniffed('slk');
   if (/^\s*TABLE\r?\n\s*0,\s*1/i.test(text)) return sniffed('dif');
   if (text.startsWith('version https://git-lfs')) return undefined;
+  if (/^\s*\{[^]*?"type"\s*:\s*"excalidraw(?:\/clipboard)?"/.test(text)) return sniffed('excalidraw');
   return delimited;
 }

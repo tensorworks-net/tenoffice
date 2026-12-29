@@ -4,6 +4,7 @@ import { ellipticalArc } from '../../core/drawing/geometry/arc.ts';
 import type { PathCommand, PathData } from '../../core/paint/scene.ts';
 import { placeOf } from '../formula/parse.ts';
 import { isCurve, type Curve, type Point } from '../formula/value.ts';
+import { boardOf } from './pages.ts';
 import type { SheetView } from './sheets.ts';
 
 export interface Outline {
@@ -134,12 +135,13 @@ function nurbs(pen: Pen, to: Point, row: { readonly lastKnot: number; readonly l
 
 // ---- rows ----
 
-export function outlinesOf(view: SheetView, size: number): Outline[] {
-  const width = view.number('Width'), height = view.number('Height'), rounding = view.number('Rounding') * 72;
+// `isSharp`: as they would be without round corners.
+export function outlinesOf(view: SheetView, size: number, isSharp = false): Outline[] {
+  const width = view.number('Width'), height = view.number('Height'), rounding = isSharp ? 0 : view.number('Rounding') * 72;
   return view.sections().filter((name) => /^Geometry\d+$/.test(name)).sort((a, b) => Number(a.slice(8)) - Number(b.slice(8))).flatMap((section): Outline[] => {
     const says = (cell: string): boolean => view.is(placeOf(cell, section));
     if (says('NoShow')) return [];
-    const path = pathOf(view, section, width, height, size), rounded = rounding > 0 ? withRoundCorners(path, rounding) : path;
+    const path = pathOf(view, section, width, height, size), rounded = rounding > 0 ? withRoundCorners(path, rounding, boardOf(view) !== undefined) : path;
     return path.length > 1 ? [{ section, path: rounded, filled: !says('NoFill'), lined: !says('NoLine') }] : [];
   });
 }
@@ -204,19 +206,20 @@ function pathOf(view: SheetView, section: string, width: number, height: number,
 type Spot = readonly [number, number];
 const ROUND = 0.5523;                      // of the way to a corner: where the points of a curve stand that is nearly a quarter of a circle
 
-function withRoundCorners(path: readonly PathCommand[], radius: number): PathData {
+// On a board the corners of a shape take no more than a quarter of each side, and always as much, however pointed they are.
+function withRoundCorners(path: readonly PathCommand[], radius: number, onBoard: boolean): PathData {
   const out: PathCommand[] = [];
   for (let from = 0; from < path.length;) {
     let to = from + 1;
     while (to < path.length && path[to]![0] !== 'M') to++;
     const part = path.slice(from, to), isStraight = part.length > 2 && part.every(([name]) => name === 'M' || name === 'L' || name === 'Z');
-    if (isStraight) out.push(...rounded(part, radius)); else out.push(...part);
+    if (isStraight) out.push(...rounded(part, radius, onBoard)); else out.push(...part);
     from = to;
   }
   return out;
 }
 
-function rounded(part: readonly PathCommand[], radius: number): PathCommand[] {
+function rounded(part: readonly PathCommand[], radius: number, onBoard: boolean): PathCommand[] {
   const isClosed = part.at(-1)![0] === 'Z', spots = part.filter(([name]) => name !== 'Z').map(([, x, y]) => [x, y] as Spot);
   if (isClosed && spots.length > 1 && Math.hypot(spots[0]![0] - spots.at(-1)![0], spots[0]![1] - spots.at(-1)![1]) < 1e-4) spots.pop();
   const count = spots.length, out: PathCommand[] = [];
@@ -225,7 +228,7 @@ function rounded(part: readonly PathCommand[], radius: number): PathCommand[] {
     const before = spots[(index + count - 1) % count]!, at = spots[index]!, after = spots[(index + 1) % count]!;
     const a = Math.hypot(before[0] - at[0], before[1] - at[1]), b = Math.hypot(after[0] - at[0], after[1] - at[1]);
     const angle = Math.acos(Math.max(-1, Math.min(1, ((before[0] - at[0]) * (after[0] - at[0]) + (before[1] - at[1]) * (after[1] - at[1])) / (a * b || 1))));
-    const cut = Math.min(radius / Math.max(Math.tan(angle / 2), 1e-3), a / 2, b / 2), toward = (end: Spot, long: number, by: number): Spot => [at[0] + (end[0] - at[0]) / (long || 1) * by, at[1] + (end[1] - at[1]) / (long || 1) * by];
+    const share = onBoard && isClosed ? 4 : 2, cut = Math.min(onBoard ? radius : radius / Math.max(Math.tan(angle / 2), 1e-3), a / share, b / share), toward = (end: Spot, long: number, by: number): Spot => [at[0] + (end[0] - at[0]) / (long || 1) * by, at[1] + (end[1] - at[1]) / (long || 1) * by];
     const start = toward(before, a, cut), stop = toward(after, b, cut);
     out.push([out.length ? 'L' : 'M', ...start], ['C', ...toward(before, a, cut * (1 - ROUND)), ...toward(after, b, cut * (1 - ROUND)), ...stop]);
   };

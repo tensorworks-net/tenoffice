@@ -35,7 +35,8 @@ export const OFFERED: Readonly<Record<Kind, readonly Offered[]>> = {
     { format: 'ppt', label: 'PowerPoint 97\u20132003', type: 'application/vnd.ms-powerpoint' },
   ],
   visio: [
-    PDF, { format: 'vsdx', label: 'Visio', type: 'application/vnd.ms-visio.drawing' }, { format: 'png', label: 'This page as a picture', type: 'image/png' }, { format: 'vstx', label: 'Visio template', type: 'application/vnd.ms-visio.template' },
+    PDF, { format: 'vsdx', label: 'Visio', type: 'application/vnd.ms-visio.drawing' }, { format: 'png', label: 'This page as a picture', type: 'image/png' }, { format: 'svg', label: 'This page as a vector picture', type: 'image/svg+xml' }, { format: 'vstx', label: 'Visio template', type: 'application/vnd.ms-visio.template' },
+    { format: 'excalidraw', label: 'Excalidraw', type: 'application/json' },
   ],
 };
 
@@ -53,13 +54,14 @@ export function nameOf({ kind, properties }: AnyDocument, given?: string): strin
 
 export async function download(ui: FileUi, { format, type }: Offered): Promise<void> {
   const file = await patiently(ui, async (document, name) => ({ name: `${name}.${format}`, type, data: await dataOf(ui, document, format, name) }));
-  (ui.options.onFile ?? downloaded)(file);
+  giveFile(ui, file);
 }
+export const giveFile = ({ options }: Pick<FileUi, 'options'>, file: OfficeFile): void => { (options.onFile ?? downloaded)(file); };
 
 async function dataOf({ view: { web }, index = 0 }: FileUi, document: AnyDocument, format: string, title: string): Promise<Uint8Array<ArrayBuffer>> {
   const paper = { fonts: web, now: new Date(), fileName: title };
   if (format === 'pdf') return write(document, 'pdf', { ...paper, title: document.properties?.title ?? title });
-  if (format === 'png') return picture(document, { ...paper, slides: { hidden: true }, page: index + 1 });
+  if (format === 'png' || format === 'svg') return picture(document, { ...paper, slides: { hidden: true }, page: index + 1, type: format });
   // (the format is one of this kind, by the list above)
   return write(document as never, format as never, (format === 'csv' ? { sheet: index } : {}) as never);
 }

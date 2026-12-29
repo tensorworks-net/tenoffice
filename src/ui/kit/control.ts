@@ -12,6 +12,8 @@ export interface Look {
   readonly on?: boolean;
   readonly value?: string;                 // what a select says, or the color of a color button, for CSS
   readonly icon?: string;                  // another icon than the usual one
+  readonly tint?: string;                  // a color that is seen under the icon of a button, for CSS
+  readonly gone?: boolean;                 // there is nothing here that it could ever be for, so it is not there
 }
 
 interface Described<A> {

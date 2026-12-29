@@ -3,6 +3,8 @@
 import { IDENTITY, multiply, type Matrix } from '../../core/paint/scene.ts';
 import { formatValue } from '../formula/format.ts';
 import { placeOf } from '../formula/parse.ts';
+import { unitNamed } from '../formula/units.ts';
+import type { Value } from '../formula/value.ts';
 import type { Contents, VisioDocument, VisioField, VisioPage, VisioShape } from '../model.ts';
 import { findCell } from './cascade.ts';
 import { pageSheets, type PageSheets, type SheetView } from './sheets.ts';
@@ -36,6 +38,9 @@ export function matrixOnPage(view: SheetView, page: PageSize): Matrix {
   return matrix;
 }
 
+// What a page is that is a board. A master is none.
+export const boardOf = ({ page: { contents } }: SheetView): VisioPage['board'] => (contents as VisioPage).board;
+
 // ---- layers ----
 
 // A shape is on some layers, or on none. It is seen if one of them is.
@@ -52,16 +57,20 @@ export function fieldText(view: SheetView, field: VisioField, front?: VisioPage)
   const place = placeOf('Value', 'Field', field.field), formula = view.find(place)?.formula ?? '', about = /\bPAGE(NUMBER|NAME|COUNT)\(/i.exec(formula)?.[1]?.toUpperCase();
   if (about && formula.length < about.length + 9) { // whatever it was then. On a page behind another one it is about that
     const { drawing } = view.page.common, pages = drawing.pages.filter(({ background }) => !background), page = front ?? pages.find(({ id }) => id === view.page.contents.id);
-    if (about === 'COUNT') return String(pages.length);
+    if (about === 'COUNT') return shownAs(view, field, pages.length);
     if (page) return about === 'NAME' ? page.name : String(pages.indexOf(page) + 1);
   }
   // A text that is the master's shows what the value was there
   const value = view.value(place), from = (view.levels as readonly VisioShape[]).findIndex(({ text: own }) => own !== undefined), was = findCell(view.levels.slice(Math.max(0, from)), view.page.common.styles, place)?.cell.value;
   if (value === undefined || value === was || (typeof value === 'number' && typeof was === 'number' && Math.abs(value - was) < 1e-9)) return field.text;
   if (typeof was === 'string' && String(value) === was) return field.text;
+  return shownAs(view, field, value);
+}
+
+function shownAs(view: SheetView, field: VisioField, value: Value): string {
   try {
-    const picture = view.string(placeOf('Format', 'Field', field.field));
-    return formatValue(value, picture || '@');
+    const picture = view.string(placeOf('Format', 'Field', field.field)), unit = view.find(placeOf('Value', 'Field', field.field))?.cell.unit;
+    return formatValue(value, picture || '@', { unit: unitNamed(unit) });
   } catch {
     return field.text;
   }

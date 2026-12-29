@@ -2,13 +2,14 @@
 // shapes.
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
+import { unitInFile } from '../formula/units.ts';
 import type { Cell, Cells, Row, Section, Sheet } from '../model.ts';
 import { sectionKey, sectionName } from './names.ts';
 
 export const isTrue = (text: string | undefined): boolean => text === '1' || text === 'true';
 
 // A number if it is one, and is written like one again: '007' and '1.50' stay as they are.
-function readValue(text: string, unit: string | undefined): number | string {
+export function readValue(text: string, unit: string | undefined): number | string {
   if (unit === 'STR' || text === '' || text.length > 24) return text;
   const code = text.charCodeAt(0);
   if (code !== 45 && (code < 48 || code > 57)) return text;
@@ -85,7 +86,7 @@ const NOTHING: ReadonlySet<string> = new Set();
 // ---- writing ----
 
 const writeCells = (cells: Cells): XmlElement[] => Object.entries(cells).map(([name, { value, unit, formula, error }]) =>
-  xml('vis:Cell', { N: name, V: value, U: unit, E: error, F: formula }));
+  xml('vis:Cell', { N: name, V: value, U: unitInFile(unit), E: error, F: formula }));
 
 // A row that is known by a name has that for its key; numbers are those of rows without one, or with one besides.
 const isNumber = (key: string): boolean => /^\d+$/.test(key);

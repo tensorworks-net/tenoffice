@@ -19,7 +19,10 @@ import { drag, inSteps, pinching, type Dragged, type DragOptions, type Pair, typ
 import { boxOf, cursorOf, distance, gripAt, gripsOf, into, type Grip, type Grips, type Held, type Mode } from './grips.ts';
 import { placesOf, type Place } from './moving.ts';
 
+export { knobsFor, paintKnobs, type Knob } from './knobs.ts';
 export { paintGrips, paintKnob, type GripLook } from './paint.ts';
+export { inSteps, snappedSize, toStep, type Sized } from './drag.ts';
+export { cursorOf, distance, gripAt, sidesOf, type Held } from './grips.ts';
 export type { Dragged, Tool } from './drag.ts';
 export type { Grip, Grips, Mode, Outline, PlacedGrip } from './grips.ts';
 
