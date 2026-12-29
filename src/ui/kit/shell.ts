@@ -1,4 +1,4 @@
-// What the interfaces of all three applications have around the document: toolbars above it, a corner with the zoom, room for something
+// What the interfaces of all three applications have around the document: toolbars above it, a corner at the bottom, room for something
 // at its sides, keys, and how all of that is kept as somebody likes it.
 import { type Desk, menuOf, run } from './content.ts';
 import { type Control, type Controls, controlsOf, type Entries } from './control.ts';
@@ -9,6 +9,7 @@ import { close, customize as customizeIcon, dots, search as searchIcon } from '.
 import { addStyles } from './styles.ts';
 import { Toolbar } from './toolbar.ts';
 import { mended, rowsOf, type Toolbars } from './toolbars.ts';
+import type { ZoomState } from './zoom.ts';
 import type { WebFonts } from '../../core/fonts/web.ts';
 
 export interface ShellOptions<A> {
@@ -19,7 +20,8 @@ export interface ShellOptions<A> {
   readonly menu?: Entries<A>;              // more for the menu at the end of the toolbar: what the application around it can do
   readonly customizable?: boolean;         // false: the toolbars stay as they are
   readonly zoom?: number;                  // 1 for 100%. Without it as large as there is room for, up to that
-  readonly onZoom?: (zoom: number) => void;
+  readonly onZoom?: (zoom: ZoomState) => void; // how large it is seen, to begin with and whenever that changes, or what it could be
+  readonly hasZoom?: false;                // the toolbars have no button for it: the application around it has one, for `onZoom` and `zoom` of the interface
 }
 
 // The document in another format, for whoever is to have it.
@@ -59,6 +61,7 @@ interface Side { readonly element: HTMLElement; readonly title: string; readonly
 
 const PATIENCE = 500;                      // milliseconds
 const EDGE = 8, ROW = 38;                  // pixels: `to-top` in styles.ts
+const isZoom = (id: string): boolean => /^zoom(-|$)/.test(id);
 
 export class Shell<A> implements Desk<A> {
   readonly root: HTMLElement;
@@ -71,6 +74,8 @@ export class Shell<A> implements Desk<A> {
   readonly #ending = new AbortController();
   #parts: ShellParts<A> | undefined;
   #controls: Controls<A> = new Map();
+  #offered: Controls<A> = this.#controls;  // those that a toolbar may have
+  #standard: Toolbars = [];
   #bars: Toolbars = [];
   #rows: Toolbar<A>[] = [];
   #frame = 0;
@@ -129,7 +134,7 @@ export class Shell<A> implements Desk<A> {
 
   // The tools come after the document is seen.
   equip(parts: ShellParts<A>): void {
-    const { toolbars, controls = [], menu = [], customizable = true } = this.#options;
+    const { toolbars, controls = [], menu = [], customizable = true, hasZoom = true } = this.#options;
     this.#parts = parts;
     const own: Control<A>[] = [
       { id: 'more', label: 'More', icon: dots, kind: 'menu', entries: () => ['search-commands', '-', ...menu, ...(menu.length ? ['-'] : []), ...parts.menu, ...(customizable ? ['-', 'customize'] : [])] },
@@ -137,7 +142,9 @@ export class Shell<A> implements Desk<A> {
       { id: 'customize', label: 'Customize toolbars', icon: customizeIcon, group: 'View', words: 'buttons edit', run: () => this.customize() },
     ];
     this.#controls = controlsOf(parts.controls, own, controls);
-    this.#bars = mended(toolbars, parts.standard, (id) => this.#controls.has(id));
+    this.#offered = hasZoom ? this.#controls : new Map([...this.#controls].filter(([id]) => !isZoom(id)));
+    this.#standard = parts.standard.filter(({ items }) => items.some((id) => this.#offered.has(id)));
+    this.#bars = mended(toolbars, this.#standard, (id) => this.#offered.has(id));
     this.#build();
     this.root.addEventListener('keydown', (event) => { this.#key(event); }, { signal: this.signal });
     this.root.addEventListener('focusin', () => { this.#idle(); }, { signal: this.signal });
@@ -150,7 +157,7 @@ export class Shell<A> implements Desk<A> {
     for (const row of this.#rows) row.stop();
     this.#top.replaceChildren();
     this.#rows = numbers.map((number) => {
-      const row = new Toolbar<A>(this, { label: number < 0 ? 'Status' : label, isThere, folds: number >= 0, ...(number === 0 && { last: 'more' }) });
+      const row = new Toolbar<A>(this, { label: number < 0 ? 'Status' : label, isThere: (when) => (when === 'reading' ? this.#isReadOnly : isThere(when)), folds: number >= 0, ...(number === 0 && { last: 'more' }) });
       if (number < 0) this.foot.replaceChildren(row.element);
       else this.#top.append(row.element);
       row.set(this.#bars.filter((bar) => (bar.row ?? 0) === number));
@@ -166,7 +173,7 @@ export class Shell<A> implements Desk<A> {
 
   async customize(): Promise<void> {
     const { customize } = await import('./customize.ts');
-    customize(this.kit, this.#controls, { bars: () => this.#bars, standard: this.#parts!.standard, change: (bars) => { this.setToolbars(bars); } });
+    customize(this.kit, this.#offered, { bars: () => this.#bars, standard: this.#standard, change: (bars) => { this.setToolbars(bars); } });
   }
 
   // The toolbars are to say how things are. That is done once for a frame, after the document was painted.

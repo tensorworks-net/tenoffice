@@ -2,7 +2,7 @@ import { FILE_CONTROLS } from '../../file/controls.ts';
 import type { Control } from '../../kit/control.ts';
 import { redo, undo } from '../../kit/icons/base.ts';
 import { wrap, wrapInline } from '../../kit/icons/draw.ts';
-import { ZOOM_CONTROLS } from '../../kit/zoom.ts';
+import { zoomControls } from '../../kit/zoom.ts';
 import { CHART_CONTROLS } from '../../drawing/chart-controls.ts';
 import { DRAWING_CONTROLS } from '../../drawing/controls.ts';
 import type { Wrapping } from '../../../word/edit/drawings.ts';
@@ -27,5 +27,5 @@ export const WORD_CONTROLS: readonly Control<WordUi>[] = [
       run: async (ui) => { const { setWrapping } = await import('../../../word/edit/drawings.ts'); ui.input.run((document, selection) => ('drawings' in selection ? setWrapping(document, selection, wrapping) : undefined)); },
     })),
   },
-  ...CHART_CONTROLS as readonly Control<WordUi>[], ...FILE_CONTROLS as unknown as readonly Control<WordUi>[], ...WORD_PAGE, ...WORD_REVIEW, ...WORD_VIEW, ...ZOOM_CONTROLS as unknown as readonly Control<WordUi>[],
+  ...CHART_CONTROLS as readonly Control<WordUi>[], ...FILE_CONTROLS as unknown as readonly Control<WordUi>[], ...WORD_PAGE, ...WORD_REVIEW, ...WORD_VIEW, ...zoomControls('zoom-actual') as unknown as readonly Control<WordUi>[],
 ];

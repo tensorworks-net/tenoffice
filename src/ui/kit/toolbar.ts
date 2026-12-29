@@ -171,11 +171,12 @@ function openFrom<A>(desk: Desk<A>, anchor: HTMLElement, control: Control<A>, by
 const tipOf = <A>({ label, keys }: Control<A>) => () => ({ label, ...(keys && { keys: keysText(keys) }) });
 
 function buttonView<A>(desk: Desk<A>, control: Exclude<Control<A>, SelectControl<A> | ColorControl<A>>): View {
-  const { kit } = desk, isPlain = control.kind === undefined || control.kind === 'button', isText = 'text' in control && control.text;
+  const { kit } = desk, isPlain = control.kind === undefined || control.kind === 'button', isText = 'text' in control && control.text, isValue = isText && !isPlain;
   const words = isText || !control.icon ? h('span', {}, control.label) : undefined;
   let drawn = control.icon;
   const button = h('button', { class: 'to-b', type: 'button', 'aria-label': words ? undefined : control.label }, !isText && drawn ? icon(drawn) : undefined, words);
-  if (!words || control.keys) kit.tip(button, tipOf(control));
+  if (!words || control.keys || isValue) kit.tip(button, tipOf(control));
+  if (isValue) button.classList.add('to-value');
   if (isPlain) onPress(button, () => { kit.closeAll(); run(desk, () => control.run(desk.on, button)); }, control.picks && 'touch');
   else opens(kit, button, (byKeys) => { openFrom(desk, button, control, byKeys); });
   const more = isPlain && control.more !== undefined ? desk.controls.get(control.more) : undefined;
@@ -184,7 +185,10 @@ function buttonView<A>(desk: Desk<A>, control: Exclude<Control<A>, SelectControl
     show({ off = false, on, value, icon: other = control.icon }) {
       setAttribute(button, 'disabled', off);
       if (on !== undefined) setAttribute(button, 'aria-pressed', String(on));
-      if (words && value !== undefined && words.textContent !== value) words.textContent = value;
+      if (words && value !== undefined && words.textContent !== value) {
+        words.textContent = value;
+        if (isValue) setAttribute(button, 'aria-label', `${control.label}, ${value}`);
+      }
       if (!isText && other && other !== drawn) button.querySelector('svg')?.replaceWith(icon((drawn = other)));
     },
   };

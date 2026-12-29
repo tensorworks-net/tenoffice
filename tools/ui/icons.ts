@@ -9,7 +9,7 @@ const GROUPS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   base: {
     undo: 'arrow-back-up', redo: 'arrow-forward-up', dots: 'dots', plus: 'plus', minus: 'minus', check: 'check', close: 'x', search: 'search', down: 'chevron-down', up: 'chevron-up', left: 'chevron-left',
     right: 'chevron-right', customize: 'adjustments-horizontal', trash: 'trash', edit: 'pencil', copy: 'copy', cut: 'cut', paste: 'clipboard', print: 'printer', download: 'download', keys: 'keyboard', info: 'info-circle',
-    grip: 'grip-vertical', reset: 'restore', zoomIn: 'zoom-in', zoomOut: 'zoom-out', eye: 'eye', eyeOff: 'eye-off', lock: 'lock', settings: 'settings', replace: 'replace', file: 'file', selectAll: 'select-all',
+    grip: 'grip-vertical', reset: 'restore', zoomIn: 'zoom-in', zoomOut: 'zoom-out', fitWidth: 'arrows-horizontal', fitPage: 'maximize', actualSize: '=M5 9l3-2v10M12 10l0 .01M12 14l0 .01M16 9l3-2v10', eye: 'eye', eyeOff: 'eye-off', lock: 'lock', settings: 'settings', replace: 'replace', file: 'file', selectAll: 'select-all',
   },
   text: {
     bold: 'bold', italic: 'italic', underline: 'underline', strike: 'strikethrough', superscript: 'superscript', subscript: 'subscript', clear: 'clear-formatting', letterCase: 'letter-case', highlight: 'highlight',

@@ -15,6 +15,7 @@ import type { LaidPage } from '../../word/layout/types.ts';
 import type { WordDocument } from '../../word/model.ts';
 import { Arrival } from '../kit/arrival.ts';
 import { h, setStyle } from '../kit/dom.ts';
+import type { Fits } from '../kit/zoom.ts';
 
 // What is over the pages: what is selected, what drawings are taken by, the caret.
 export interface Over {
@@ -34,7 +35,8 @@ interface Seen {
   access?: AccessLayer;
 }
 
-const NARROW = 600, MARGIN = 14, QUIET = 300; // milliseconds until those who do not see it are told, too
+const NARROW = 600, MARGIN = 14, GAP = 16; // pixels. Around a page there is as much as `stackPages` leaves
+const QUIET = 300;                         // milliseconds until those who do not see it are told, too
 
 export class WordView {
   readonly scroller = h('div', { class: 'to-view', tabindex: '-1' });
@@ -94,10 +96,12 @@ export class WordView {
   get scale(): number { return this.#scale * PIXELS_PER_POINT; }
   get options(): WordLayoutOptions { return this.#used; }
   get isNarrow(): boolean { return this.#used.pageless !== undefined; }
-  // How large a page could be for all of its width to be seen.
-  get fit(): number {
-    const width = this.pages.shown.layout.pages[0]?.width ?? 595;
-    return Math.max(0.1, (this.scroller.clientWidth - 2 * MARGIN) / (width * PIXELS_PER_POINT));
+  // How large a page could be for all of its width to be seen, and all of it.
+  get fits(): Fits {
+    if (this.isNarrow) return { page: 1, width: 1 };
+    const { width: across = 595, height: down = 842 } = this.pages.shown.layout.pages[0] ?? {}, { clientWidth, clientHeight } = this.scroller;
+    const [width, height] = [[clientWidth, across], [clientHeight, down]].map(([room, size]) => Math.max(0.1, (room! - 2 * GAP) / (size! * PIXELS_PER_POINT))) as [number, number];
+    return { page: Math.min(width, height), width };
   }
   // Whether a phone gets lines as long as it is wide, or pages after all.
   set isPageless(is: boolean) {

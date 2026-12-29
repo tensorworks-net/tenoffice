@@ -8,6 +8,7 @@ import { PIXELS_PER_POINT, showPage } from '../../core/paint/show.ts';
 import { loadPainters, needsPainters, type Painters } from '../../core/drawing/paint/load.ts';
 import type { Calculation } from '../../sheets/formula/calculation.ts';
 import type { CellRange } from '../../sheets/grid.ts';
+import { placedDrawings } from '../../sheets/layout/drawings.ts';
 import type { SheetEnvironment } from '../../sheets/layout/environment.ts';
 import { cellRect, geometryOf } from '../../sheets/layout/geometry.ts';
 import type { HeadingColors } from '../../sheets/layout/headings.ts';
@@ -19,6 +20,7 @@ import type { Sheet, Workbook } from '../../sheets/model.ts';
 import type { Place } from '../../sheets/refs.ts';
 import { Arrival } from '../kit/arrival.ts';
 import { h, setStyle } from '../kit/dom.ts';
+import type { Fit, Fits } from '../kit/zoom.ts';
 
 // What is over the sheet: what is selected, what drawings are taken by, the cell that is written in.
 export interface SheetOver {
@@ -33,6 +35,7 @@ interface Seen { readonly document: Workbook; readonly index: number; readonly w
 interface Scrolled { readonly track: ScrollTrack; x: number; y: number; extent?: SheetExtent | undefined }
 
 const NEAR = 0.75;                         // points: a pixel
+const LEAST = 0.1;                         // of what fits a window: smaller than that nothing is to be read
 const FAR = 4;                             // times as much room as there is any use for
 const QUIET = 300;                         // milliseconds until those who do not see it are told, too
 
@@ -146,8 +149,19 @@ export class SheetsView {
     this.refresh();
   }
 
-  // What is under the pointer stays there.
-  setZoom(zoom: number, at?: { readonly clientX: number; readonly clientY: number }): void {
+  // How large all columns with something in them could be for them to be seen, and all rows as well. Not larger than on paper: there are always more.
+  get fits(): Fits {
+    const { sheet, window: { geometry, headings, outline, zoom } } = this, { used } = sheet.grid;
+    if (sheet.type === 'chartsheet') return { page: 1, width: 1 };
+    const frames = placedDrawings(sheet, geometry).map(({ frame }) => frame), { columns, rows } = geometry;
+    const right = Math.max(used ? columns.end(used.right) : 0, ...frames.map(({ x, width }) => x + width)), bottom = Math.max(used ? rows.end(used.bottom) : 0, ...frames.map(({ y, height }) => y + height));
+    const width = Math.min(1, this.#size.width / PIXELS_PER_POINT / ((headings.width + outline.width) / zoom + right)), height = this.#size.height / PIXELS_PER_POINT / ((headings.height + outline.height) / zoom + bottom);
+    return { page: Math.max(LEAST, Math.min(width, height)), width: Math.max(LEAST, width) };
+  }
+  get size(): { readonly width: number; readonly height: number } { return this.#size; }
+
+  // What is under the pointer stays there. What is to `fit` is seen from its beginning.
+  setZoom(zoom: number, at?: { readonly clientX: number; readonly clientY: number }, fit?: Fit): void {
     const { window, sheet } = this, { left, top } = this.seen.getBoundingClientRect(), main = window.panes.at(-1)!;
     const point = at ? [(at.clientX - left) / PIXELS_PER_POINT, (at.clientY - top) / PIXELS_PER_POINT] as const : undefined, pane = point ? paneAt(window, ...point) : undefined;
     this.zoom = zoom;
@@ -156,7 +170,7 @@ export class SheetsView {
       this.#goTo((x - columns.start(frozenColumns)) * zoom - (point[0] - main.rect.x), (y - rows.start(frozenRows)) * zoom - (point[1] - main.rect.y));
     } else {
       const { x, y } = scrolledTo(window.geometry, sheet, this.#scrolled(window.zoom), zoom);
-      this.#goTo(x, y);
+      this.#goTo(fit ? 0 : x, fit === 'page' ? 0 : y);
     }
     this.#shown = undefined;
     this.#show();

@@ -3,6 +3,7 @@ import { asFiles } from './file.ts';
 import { arrows, switches } from './menus.ts';
 import { opens } from './opening.ts';
 import { turns } from './turning.ts';
+import { zooms } from './zooming.ts';
 
 export default async (trying: Trying): Promise<void> => {
   const { page, ask, check, act, press, settle } = trying;
@@ -218,13 +219,15 @@ export default async (trying: Trying): Promise<void> => {
 
   // ---- charts, comments, rules ----
   await select('A1', 'B5');
-  await button('Chart').click();
+  await button('Insert').click();          // where there is no room for all of it
+  await flyout.getByRole('button', { name: 'Chart', exact: true }).click();
   await flyout.getByRole('button', { name: /^Columns?/ }).first().click();
   await check('a chart of the cells', 2, 'ui.sheet.drawings.length');
   await press('Delete');
   await check('deleted', 1, 'ui.sheet.drawings.length');
   await click('B3');
-  await button('Comment').click();
+  await button('Insert').click();
+  await flyout.getByRole('button', { name: 'Comment', exact: true }).click();
   await page.getByRole('textbox', { name: 'Comment on B3' }).fill('Really?');
   await press('Enter');
   await check('a comment', ['B3', 'Ada'], '(ui.sheet.comments ?? []).flatMap(({ cell, author }) => [cell, ui.document.people[author]])');
@@ -306,4 +309,5 @@ export default async (trying: Trying): Promise<void> => {
   await ask('ui.focus()');
   await press('Escape', 'Control+z');
   await check('until it may be changed again', 4820, `app.value('B4')`);
+  await zooms(trying, (options) => ask(`app.open(undefined, ${options})`), { hasPages: false });
 };

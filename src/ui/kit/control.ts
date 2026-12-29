@@ -37,6 +37,7 @@ export interface ButtonControl<A> extends Described<A> {
 }
 export interface MenuControl<A> extends Described<A> {
   readonly kind: 'menu';
+  readonly text?: true;                    // its button says what its look says, as of a value that one chooses
   entries(on: A): Entries<A> | Promise<Entries<A>>;
 }
 // Anything: a gallery, a form, a grid to choose the size of a table from.

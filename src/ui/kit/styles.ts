@@ -24,6 +24,7 @@ export const STYLES = `
 .to-b { display: flex; flex: none; position: relative; align-items: center; justify-content: center; gap: 6px; min-width: 36px; height: 36px; padding: 0 8px; border: 0; border-radius: 0; background: none; color: var(--to-ink);
   font-size: 12px; white-space: nowrap; cursor: pointer; outline: none; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .to-b svg { flex: none; }
+.to-b.to-value { min-width: 56px; font-variant-numeric: tabular-nums; }
 .to-b.to-chevron { min-width: 18px; width: 18px; padding: 0; }
 .to-bar > :first-child, .to-bar > :first-child > :first-child { border-top-left-radius: 7px; border-bottom-left-radius: 7px; }
 .to-bar > :last-child, .to-bar > :last-child > :last-child { border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
@@ -160,7 +161,7 @@ input[type=color].to-field { padding: 3px; cursor: pointer; }
 .to-float { position: absolute; top: 0; right: 20px; z-index: 3; width: 340px; max-width: calc(100% - 28px); padding: 8px; border-radius: 8px; background: var(--to-flyout); color: #fff; color-scheme: dark; box-shadow: 0 18px 36px -14px #00000080; }
 .to-toast { position: absolute; left: 50%; bottom: 56px; z-index: 5; translate: -50% 0; max-width: calc(100% - 24px); padding: 8px 14px; border-radius: 8px; background: var(--to-flyout); color: #fff; box-shadow: 0 18px 36px -14px #00000080; }
 
-.to-page { position: absolute; background: #fff; box-shadow: 0 1px 3px #0003, 0 6px 18px -6px #0003; }
+.to-page { position: absolute; overflow: clip; background: #fff; box-shadow: 0 1px 3px #0003, 0 6px 18px -6px #0003; }
 .to-page canvas { position: absolute; inset: 0; }
 .to-marks { position: absolute; top: 0; left: 0; transform-origin: 0 0; pointer-events: none; mix-blend-mode: multiply; }
 .to-marks i { position: absolute; background: #b5d5ff; }

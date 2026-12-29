@@ -15,6 +15,7 @@ import { sheetAt } from '../../slides/resolve/index.ts';
 import type { Presentation } from '../../slides/model.ts';
 import { Arrival } from '../kit/arrival.ts';
 import { h, setAttribute, setStyle, svg } from '../kit/dom.ts';
+import type { Fits } from '../kit/zoom.ts';
 import { SlideList, type Marks } from './list.ts';
 
 export interface Over {
@@ -116,11 +117,15 @@ export class SlidesView {
     return sheet ? sizeOfSheet(sheet) : this.#document;
   }
   get #margin(): number { return this.isNarrow ? 12 : 26; } // there is room for what drawings are turned by above it
-  // How large it could be for all of it to be seen.
-  get fit(): number {
-    const { width, height } = this.#size, { clientWidth, clientHeight } = this.scroller, room = 2 * this.#margin;
-    return Math.max(0.05, Math.min((clientWidth - room) / width, (clientHeight - room) / height) / PIXELS_PER_POINT);
+  // How large it could be for all of it to be seen, for which no bar is needed to scroll with, whether there is one now or not; and all of its width.
+  // Then it may need one, for which there has to be room beside it, also if it would need none as small as that: or else it would come and go without end.
+  get fits(): Fits {
+    const { width, height } = this.#size, { clientWidth, offsetWidth, offsetHeight } = this.scroller, room = 2 * this.#margin, scale = (across: number, down = Infinity): number => Math.max(0.05, Math.min((across - room) / width, (down - room) / height) / PIXELS_PER_POINT);
+    this.#bar = Math.max(this.#bar, offsetWidth - clientWidth);
+    const wide = scale(offsetWidth), isHigher = height * wide * PIXELS_PER_POINT + room > offsetHeight;
+    return { page: scale(offsetWidth, offsetHeight), width: isHigher ? scale(offsetWidth - this.#bar) : wide };
   }
+  #bar = 0;                                // how wide it is where it takes room
 
   update(document: Presentation, sheet: Path | undefined, marks: Marks): void {
     const { width, height } = this.#size;
@@ -159,7 +164,7 @@ export class SlidesView {
       setAttribute(this.#main, 'data-narrow', isNarrow ? '' : undefined);
       this.list.isNarrow = isNarrow;
     }
-    if (this.isFit) this.#zoom = this.fit;
+    if (this.isFit) this.#zoom = this.fits.page;
     this.#resized();
     this.#show();
   }
@@ -170,9 +175,9 @@ export class SlidesView {
     this.page.hidden = !sheet;
     if (sheet) {
       const { width, height } = sizeOfSheet(sheet), wide = width * scale, high = height * scale, room = 2 * this.#margin;
-      const across = Math.max(scroller.clientWidth, Math.ceil(wide + room)), down = Math.max(scroller.clientHeight, Math.ceil(high + room));
+      const across = this.isFit ? scroller.offsetWidth : Math.max(scroller.clientWidth, Math.ceil(wide + room)), down = this.isFit ? scroller.offsetHeight : Math.max(scroller.clientHeight, Math.ceil(high + room));
       this.#at = { left: Math.round((across - wide) / 2), top: Math.round((down - high) / 2), width: across, height: down };
-      const { left, top } = this.#at, isLarger = across > scroller.clientWidth || down > scroller.clientHeight;
+      const { left, top } = this.#at, isLarger = !this.isFit && (across > scroller.clientWidth || down > scroller.clientHeight);
       setStyle(this.bench, { width: isLarger ? `${across}px` : undefined, height: isLarger ? `${down}px` : undefined });
       setStyle(this.page, { left: `${left}px`, top: `${top}px`, width: `${wide}px`, height: `${high}px` });
       const { fonts } = this.environment, scene = paintSheet(sheet, this.environment), before = this.#painted, isTime = this.#arrival.isTimeFor(this.web);

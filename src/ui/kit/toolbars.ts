@@ -6,7 +6,7 @@ export interface Bar {
   readonly icon?: string;                  // the name of a control, whose icon that button has
   readonly items: readonly string[];       // names of controls
   readonly row?: number;                   // 1 for a second row, and so on; -1 for the corner at the bottom
-  readonly when?: string;                  // it is there only then: in a `table`, with a `drawing` selected
+  readonly when?: string;                  // it is there only then: in a `table`, with a `drawing` selected, while one is only `reading`
   readonly hidden?: boolean;
   readonly own?: true;                     // somebody added it, so it can be thrown away
 }

@@ -1,7 +1,7 @@
 import { FILE_CONTROLS } from '../../file/controls.ts';
 import type { Control } from '../../kit/control.ts';
 import { print, redo, undo } from '../../kit/icons/base.ts';
-import { percent, ZOOM_CONTROLS } from '../../kit/zoom.ts';
+import { zoomControls } from '../../kit/zoom.ts';
 import { CHART_CONTROLS } from '../../drawing/chart-controls.ts';
 import type { PrintSettings } from '../../../slides/model.ts';
 import type { SlidesUi } from '../ui.ts';
@@ -26,6 +26,5 @@ export const SLIDES_CONTROLS: readonly Control<SlidesUi>[] = [
     id: 'print-as', label: 'Print notes and handouts', icon: print, kind: 'menu', group: 'File', words: 'paper pages outline speaker',
     entries: () => PRINTED.map(([label, slides]) => ({ label, run: async (ui) => (await import('../../file/save.ts')).printOf(ui, { slides }) })),
   },
-  ...ZOOM_CONTROLS as unknown as readonly Control<SlidesUi>[],
-  { id: 'zoom', label: 'Fit to the window', text: true, group: 'View', keys: 'Mod+0', words: 'zoom 100% actual size', look: ({ zoom }) => ({ value: percent(zoom.now) }), run: ({ zoom }) => { zoom.set(zoom.isFit ? 1 : undefined); } },
+  ...zoomControls('zoom-page') as unknown as readonly Control<SlidesUi>[],
 ];

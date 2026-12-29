@@ -1,47 +1,75 @@
-// How large a document is seen: 1 is as large as on paper. Without a wish it is as large as there is room for, but not larger than that,
-// or than `most`: a slide is to fill the window, however large that is.
+// How large a document is seen: 1 is as large as on paper. Somebody may want it as large as lets all of a page be seen, or all of its width,
+// and then it stays so whatever the window does. Without a wish it is as `usual`, or, if that is not said, as wide as there is room for,
+// but not larger than on paper.
 import { clamp } from './dom.ts';
-import { minus, plus } from './icons/base.ts';
-import type { Control } from './control.ts';
+import { actualSize, fitPage, fitWidth, minus, plus, zoomIn } from './icons/base.ts';
+import type { Control, Look } from './control.ts';
 
 export interface Zoomed {
   readonly zoom: Zoom;
 }
 
-const STEPS = [0.25, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 3, 4];
+export type Fit = 'page' | 'width';
+export type Fits = Readonly<Record<Fit, number>>;
+
+// All that a button for it has to know, and the menu under that.
+export interface ZoomState {
+  readonly now: number;
+  readonly least: number;                  // it does not get smaller
+  readonly fits: Readonly<Record<Fit, boolean>>; // whether that is how large it is now, whoever wanted it
+}
+
+const LEAST = 0.1, MOST = 10, STEPS = [LEAST, 0.17, 0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 3, 4, 6, 8, MOST];
+const isLike = (zoom: number, other: number): boolean => Math.abs(zoom - other) < 0.0005;
 
 export class Zoom {
-  #wish: number | undefined;
-  #fit = 1;
+  #wish: number | Fit | undefined;
+  #fits: Fits = { page: 1, width: 1 };
+  #said = '';
   readonly #changed: (zoom: number, at?: MouseEvent) => void;
-  readonly #told: ((zoom: number) => void) | undefined;
-  readonly #most: number;
+  readonly #told: ((zoom: ZoomState) => void) | undefined;
+  readonly #usual: Fit | undefined;
 
-  constructor(wish: number | undefined, changed: (zoom: number, at?: MouseEvent) => void, told?: (zoom: number) => void, most = 1) {
+  constructor(wish: number | undefined, changed: (zoom: number, at?: MouseEvent) => void, told?: (zoom: ZoomState) => void, usual?: Fit) {
     this.#wish = wish;
     this.#changed = changed;
     this.#told = told;
-    this.#most = most;
+    this.#usual = usual;
   }
-  get now(): number { return this.#wish ?? Math.min(this.#most, this.#fit); }
-  get isFit(): boolean { return this.#wish === undefined; }
-
-  // How large it can be for all of its width, or of it, to be seen.
-  set fit(fit: number) {
-    const before = this.now;
-    this.#fit = clamp(fit, 0.1, 10);
-    if (this.now !== before) this.#changed(this.now);
+  get now(): number {
+    const { wish } = this;
+    return typeof wish === 'number' ? wish : wish ? this.#fits[wish] : Math.min(1, this.#fits.width);
   }
-  get fit(): number { return this.#fit; }
+  get wish(): number | Fit | undefined { return this.#wish ?? this.#usual; }
+  get state(): ZoomState {
+    const { now } = this, { page, width } = this.#fits;
+    return { now, least: this.#least, fits: { page: isLike(now, page), width: isLike(now, width) } };
+  }
+  get #least(): number { return Math.min(LEAST, this.#fits.page); } // a large slide in a small window
 
-  set(zoom: number | undefined, at?: MouseEvent): void {
+  // How large it can be for that much of it to be seen. Whoever shows it says so as often as it may have changed.
+  set fits({ page, width }: Fits) {
     const before = this.now;
-    this.#wish = zoom === undefined ? undefined : clamp(zoom, 0.1, 10);
-    if (this.now === before) return;
-    this.#changed(this.now, at);
-    this.#told?.(this.now);
+    this.#fits = { page: Math.min(page, MOST), width: Math.min(width, MOST) };
+    this.#tell(before);
+  }
+
+  set(wish: number | Fit, at?: MouseEvent): void {
+    const before = this.now;
+    this.#wish = typeof wish === 'number' ? clamp(wish, this.#least, MOST) : wish;
+    this.#tell(before, at);
   }
   step(by: -1 | 1): void { this.set((by > 0 ? STEPS.find((step) => step > this.now + 0.005) : STEPS.findLast((step) => step < this.now - 0.005)) ?? this.now); }
+  // It stays as large as it is, whatever the window does.
+  hold(): void { this.#wish = this.now; }
+
+  #tell(before: number, at?: MouseEvent): void {
+    if (this.now !== before) this.#changed(this.now, at);
+    const { state } = this, said = JSON.stringify(state);
+    if (said === this.#said) return;
+    this.#said = said;
+    this.#told?.(state);
+  }
 
   // With the wheel and Ctrl, which is also what two fingers on a touchpad do.
   listen(element: HTMLElement, signal: AbortSignal): void {
@@ -56,8 +84,18 @@ export class Zoom {
 
 export const percent = (zoom: number): string => `${Math.round(zoom * 100)}%`;
 
-export const ZOOM_CONTROLS: readonly Control<Zoomed>[] = [
-  { id: 'zoom-out', label: 'Smaller', icon: minus, group: 'View', keys: 'Mod+-', words: 'zoom out', run: ({ zoom }) => { zoom.step(-1); } },
-  { id: 'zoom-in', label: 'Larger', icon: plus, group: 'View', keys: 'Mod+=', words: 'zoom in', run: ({ zoom }) => { zoom.step(1); } },
-  { id: 'zoom', label: 'Zoom', text: true, group: 'View', keys: 'Mod+0', words: '100% actual size', look: ({ zoom }) => ({ value: percent(zoom.now) }), run: ({ zoom }) => { zoom.set(zoom.now === 1 ? undefined : 1); } },
-];
+// One button that says how large it is, and has all there is to do about that under it. `home`: what Mod+0 goes back to,
+// where these keys are not for something else, as in a workbook, whose columns they hide.
+export function zoomControls(home?: 'zoom-actual' | 'zoom-page'): readonly Control<Zoomed>[] {
+  const control = (id: string, label: string, icon: string, off: (state: ZoomState) => boolean, run: (zoom: Zoom) => void, more: { readonly keys?: string; readonly words?: string } = {}): Control<Zoomed> => ({
+    id, label, icon, group: 'View', ...(id === home && { keys: 'Mod+0' }), ...more, look: ({ zoom }): Look => ({ off: off(zoom.state) }), run: ({ zoom }) => { run(zoom); },
+  });
+  return [
+    { id: 'zoom', label: 'Zoom', icon: zoomIn, kind: 'menu', text: true, group: 'View', look: ({ zoom }) => ({ value: percent(zoom.now) }), entries: () => ['zoom-actual', 'zoom-width', 'zoom-page', '-', 'zoom-in', 'zoom-out'] },
+    control('zoom-actual', 'Actual size', actualSize, ({ now }) => isLike(now, 1), (zoom) => { zoom.set(1); }, { words: 'zoom 100%' }),
+    control('zoom-width', 'Fit width', fitWidth, ({ fits }) => fits.width, (zoom) => { zoom.set('width'); }, { words: 'zoom window' }),
+    control('zoom-page', 'Fit page', fitPage, ({ fits }) => fits.page, (zoom) => { zoom.set('page'); }, { words: 'zoom window slide whole' }),
+    control('zoom-in', 'Zoom in', plus, ({ now }) => now >= MOST, (zoom) => { zoom.step(1); }, { keys: 'Mod+=', words: 'larger' }),
+    control('zoom-out', 'Zoom out', minus, ({ now, least }) => now <= least, (zoom) => { zoom.step(-1); }, { keys: 'Mod+-', words: 'smaller' }),
+  ];
+}

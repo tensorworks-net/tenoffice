@@ -392,6 +392,9 @@ drawings have in all three). It uses only what the entry points give to everybod
 - **Toolbars are data as well** (`kit/toolbars.ts`): names of controls in groups, in rows or in the corner at the bottom, some of them only `when` there is a
   table or a drawing. `customize.ts` changes them, `onToolbars` gives them out to be kept, `mended` brings what was kept up to date with the
   controls that there are now. What is in no toolbar is in the menu at the end.
+- **How large it is seen** (`kit/zoom.ts`) is one button that says it, with a menu under it: actual size, fit width, fit page, a step larger or smaller. It is above the document, and in the corner at the bottom
+  when one only reads (`when: 'reading'`), for then there are no toolbars. What is fitted stays so as the window changes. A view says what would fit (`fits`), always with room for a bar to scroll with where one could be needed, or else it would come and go without end.
+  A sheet has no pages: what fits there is all that is on it, never larger than on paper, and only until somebody edits. An application with a button of its own says `hasZoom: false`, is told by `onZoom` and calls `ui.zoom.set` and `ui.zoom.step`.
 - **Seen once, and complete.** `openWord`, `openSheets` and `openSlides` fetch the document's painters, the commands with their toolbars and the fonts at the same time, and `Shell.appear` shows it all when it is there,
   after half a second at most. Nothing that is seen moves for what comes later: the toolbars have their place kept (`test/ui/opening.ts` watches that). Dialogs, panels and galleries come by `import()` when somebody opens them.
 - **Reading and writing are one view.** `ui.isReadOnly` can be set at any time (`readOnly` says how it begins): the toolbars and whatever else is `to-writes` go or come by one attribute, `through` lets no change pass, nothing is undone, and no

@@ -4,7 +4,7 @@ import { DRAWING_CONTROLS } from '../../drawing/controls.ts';
 import { FILE_CONTROLS } from '../../file/controls.ts';
 import type { Control } from '../../kit/control.ts';
 import * as base from '../../kit/icons/base.ts';
-import { ZOOM_CONTROLS } from '../../kit/zoom.ts';
+import { zoomControls } from '../../kit/zoom.ts';
 import { PARAGRAPH_CONTROLS, TEXT_CONTROLS } from '../../text/controls.ts';
 import type { SheetsUi } from '../ui.ts';
 import { inWords, type Summary } from '../summary.ts';
@@ -37,4 +37,4 @@ const ALL: readonly Control<SheetsUi>[] = [
     run: async (ui, anchor) => { (await import('../copied.ts')).openSummary(ui, anchor); },
   },
 ];
-export const SHEETS_CONTROLS: readonly Control<SheetsUi>[] = [...ALL.map(entersFirst), ...FILE_CONTROLS as unknown as readonly Control<SheetsUi>[], ...ZOOM_CONTROLS as readonly Control<SheetsUi>[]];
+export const SHEETS_CONTROLS: readonly Control<SheetsUi>[] = [...ALL.map(entersFirst), ...FILE_CONTROLS as unknown as readonly Control<SheetsUi>[], ...zoomControls() as readonly Control<SheetsUi>[]];

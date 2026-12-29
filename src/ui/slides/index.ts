@@ -44,7 +44,7 @@ export async function openSlides(host: HTMLElement, presentation: Presentation, 
   addStyles(shell.root, STYLES);
   const view = new SlidesView(shell.main, presentation, {
     web, environment: { fonts: web.fonts, now: new Date(), prompts: !options.readOnly, ...painters }, zoom: options.zoom, page: options.page,
-    resized: () => { if (ui) ui.zoom.fit = view.fit; },
+    resized: () => { if (ui) ui.zoom.fits = view.fits; },
   });
   view.below.append(shell.foot);
   view.start();
@@ -54,7 +54,7 @@ export async function openSlides(host: HTMLElement, presentation: Presentation, 
       (shell as { on: SlidesUi }).on = made;
       return { shell, view };
     });
-    ui.zoom.fit = view.fit;
+    ui.zoom.fits = view.fits;
     equip(shell, ui);
     view.now();
     return ui;

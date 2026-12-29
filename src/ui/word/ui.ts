@@ -71,7 +71,12 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   constructor(document: WordDocument, options: WordOptions, make: (ui: WordUi, zoom: Zoom) => { readonly shell: Shell<WordUi>; readonly view: WordView }) {
     this.options = options;
     this.author = options.author ?? 'Author';
-    this.zoom = new Zoom(options.zoom, (zoom, at) => { this.view.zoom(zoom, at); this.shell.done(); }, options.onZoom);
+    this.zoom = new Zoom(options.zoom, (zoom, at) => {
+      const { page } = this;
+      this.view.zoom(zoom, at);
+      if (this.zoom.wish === 'page') this.page = page; // it, and not the ends of two
+      this.shell.done();
+    }, options.onZoom);
     ({ shell: this.shell, view: this.view } = make(this, this.zoom));
     const { view, shell } = this, { signal } = this.#ending;
     this.editor = editDocument<WordSelection>(document);
@@ -292,7 +297,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
       this.shell.done();
     }
     const { selection } = this.shown, { scale } = this.view, place = placeOf(shown.layout, selection, shown.layout.pages);
-    if (this.zoom.isFit) this.zoom.fit = this.view.isNarrow ? 1 : this.view.fit;
+    this.zoom.fits = this.view.fits;
     this.#caret.hidden = !place || isDrawn(selection) || this.isReadOnly;
     if (!place) return;
     // Who only reads has no caret, so what gets the keys stays in sight: Safari goes to it now and then as it gets the focus.

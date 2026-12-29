@@ -3,6 +3,7 @@ import { asFiles } from './file.ts';
 import { arrows, switches } from './menus.ts';
 import { opens } from './opening.ts';
 import { turns } from './turning.ts';
+import { zooms } from './zooming.ts';
 
 export default async (trying: Trying): Promise<void> => {
   const { page, ask, check, act, press, settle } = trying;
@@ -289,4 +290,5 @@ export default async (trying: Trying): Promise<void> => {
   await ask('void (ui.isReadOnly = false)');
   await press('Control+z');
   await check('but after that', 6, 'ui.document.slides.length');
+  await zooms(trying, (options) => ask(`app.open(undefined, ${options})`));
 };

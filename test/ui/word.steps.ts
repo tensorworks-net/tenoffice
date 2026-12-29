@@ -3,6 +3,7 @@ import { asFiles } from './file.ts';
 import { arrows } from './menus.ts';
 import { opens } from './opening.ts';
 import { turns } from './turning.ts';
+import { zooms } from './zooming.ts';
 
 export default async (trying: Trying): Promise<void> => {
   const { page, ask, check, act, press, settle } = trying;
@@ -162,4 +163,5 @@ export default async (trying: Trying): Promise<void> => {
   await keyboard.type('No');
   await press('Control+z');
   await check('and stays as it is once it is only to be read again', 'Yes The Workshop in 2026', 'app.text(0)');
+  await zooms(trying, (options) => ask(`app.open(undefined, ${options})`));
 };

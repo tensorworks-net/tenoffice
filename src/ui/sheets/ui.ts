@@ -90,7 +90,7 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
     const calculation = this.calculation = new Calculation(document);
     ({ shell: this.shell, view: this.view } = make(this));
     const { view, shell } = this, { signal } = this.#ending;
-    this.zoom = new Zoom(view.zoom, (zoom, at) => { view.setZoom(zoom, at); shell.done(); }, options.onZoom);
+    this.zoom = new Zoom(view.zoom, (zoom, at) => { const { wish } = this.zoom; view.setZoom(zoom, at, typeof wish === 'string' ? wish : undefined); shell.done(); }, options.onZoom);
     this.editor = editWorkbook<WorkbookSelection>(document);
     this.editor.selection = this.#cells = firstSelection(document, view.index);
     this.input = sheetInput({
@@ -115,6 +115,8 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
     });
     this.editor.on(({ document: now, ops }) => {
       this.found = [];
+      this.zoom.hold();                    // it does not get smaller because somebody has written further to the right
+      this.#fitted = '';
       calculation.update(now, ops);
       this.calculate();
       options.onChange?.();
@@ -420,6 +422,17 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
   }
 
   #pinched = 1;
+  // How large the sheet can be for all of it to be seen is asked again when it is another, and the window or the sheet has another size: the rows
+  // that come into sight then may be higher than was thought. While somebody scrolls it stays as it is.
+  fit(): void {
+    const { view, zoom } = this, { width, height } = view.size, fitted = `${view.index} ${width} ${height} ${zoom.now}`;
+    if (fitted === this.#fitted) return;
+    if (!this.#fitted.startsWith(`${view.index} `)) zoom.hold();
+    this.#fitted = fitted;
+    queueMicrotask(() => { if (!this.#ending.signal.aborted) zoom.fits = view.fits; }); // after the picture, for it may take another one
+  }
+  #fitted = '';
+
   #pinch({ phase, from, to }: Pinching): void {
     const far = ([a, b]: readonly [MouseEvent, MouseEvent]): number => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
     if (phase === 'down') this.#pinched = this.zoom.now;
