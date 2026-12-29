@@ -216,7 +216,7 @@ export default async (trying: Trying): Promise<void> => {
   await press('Escape');
   await check('its title is selected', 1, 'ui.drawn.length');
   await ask('void (ui.isReadOnly = true)');
-  await check('who only reads sees slides', [false, true], `[ui.standing !== undefined, document.querySelector('.to-thumb[aria-selected=true] > i').textContent === String(ui.page)]`);
+  await check('who only reads sees slides', [false, true], `[ui.standing !== undefined, document.querySelector('.to-thumb[aria-selected=true] .to-slide-number').textContent === String(ui.page)]`);
   await ask('void (ui.isReadOnly = false)');
   await act('master');
   await page.getByRole('option', { name: 'Master', exact: true }).or(page.getByRole('option', { name: /Office Theme/ })).first().click();
@@ -254,6 +254,7 @@ export default async (trying: Trying): Promise<void> => {
   await ask('app.open()');
   const even = 'app.margins().flat().every((margin, _, [first]) => margin === first && margin > 0)';
   await check('all pictures in the list have as much around them on each side', true, even);
+  await check('each slide number sits inside the lower right corner of its picture', true, 'app.numbered()');
   await page.locator('.to-thumb').nth(0).click();
   await page.locator('.to-thumb').nth(2).click({ modifiers: ['Shift'] });
   await check('from one to another', 'slides 0,1,2', 'app.chosen()');
@@ -262,6 +263,16 @@ export default async (trying: Trying): Promise<void> => {
   await page.locator('.to-thumb').nth(0).click();
   await page.setViewportSize({ width: 1280, height: 480 });
   await check('and beside a bar to scroll with', [true, true], `[document.querySelector('.to-slides').scrollHeight > document.querySelector('.to-slides').clientHeight, ${even}]`);
+  // At this width the fitted slide measures a fraction of a pixel more than the room for it.
+  await page.setViewportSize({ width: 641, height: 700 });
+  const fitted = 'ui.view.scroller.scrollWidth === ui.view.scroller.clientWidth && ui.view.page.clientWidth === ui.view.scroller.clientWidth - 52';
+  await check('the slide fits the width of a half page without a scrollbar', true, fitted);
+  await act('zoom-in');
+  await check('a larger slide can still be scrolled', true, 'ui.view.scroller.scrollWidth > ui.view.scroller.clientWidth');
+  await act('zoom-page');
+  await check('and fits again when asked', true, fitted);
+  await ask('app.open({ ...ui.document, width: 4032, height: 2268 })');
+  await check('a large slide fits even below 10% zoom', true, `ui.zoom.now === ui.view.fits.page && ui.zoom.now < 0.1 && ${fitted}`);
   await page.setViewportSize({ width: 1280, height: 800 });
   await ask(`app.open(app.hanging())`);
   await check('what reaches over the edge is seen there, for it can be taken by that', [true, false], '[app.isMarked(480, 560), app.isMarked(100, 560)]');

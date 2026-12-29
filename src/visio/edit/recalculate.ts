@@ -45,7 +45,9 @@ function sayAnew(draft: Draft<VisioDocument>, page: Path, now: PageSheets, past:
     for (const cell of formulasOf(view)) {
       const own = draft.get<Cell>(cellPath(path, cell)), value = view.value(cell);
       if (value === undefined) continue;
-      if (own?.value !== undefined && old ? isSame(old.value(cell), value) : own ? isSame(own.value, value) : isSame(old ? old.value(cell) : inherited(view, cell), value)) continue;
+      // A file may have a formula without its value. What goes by it has been worked out by other fonts, and would not go along
+      const isUntouched = own !== undefined && old?.find(cell)?.cell === own;
+      if ((own?.value !== undefined || isUntouched) && old ? isSame(old.value(cell), value) : own ? isSame(own.value, value) : isSame(old ? old.value(cell) : inherited(view, cell), value)) continue;
       const unit = own?.unit ?? view.find(cell)?.cell.unit, type = cell.section === undefined || cell.row === undefined ? undefined : view.rowType(cell.section, cell.row);
       putCell(draft, path, cell, { value: cellValue(value, unit), ...(unit !== undefined && { unit }), formula: own ? own.formula ?? NO_FORMULA : INHERITED }, type);
       if (cell.section === 'Field' && cell.cell === 'Value' && cell.row !== undefined) fields.add(cell.row);

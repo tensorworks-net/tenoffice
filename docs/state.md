@@ -1,19 +1,24 @@
 # Where it stands
 
-Updated 2026-12-27. This says what works, what is open and what to do next. The details are in
+Updated 2026-12-28. This says what works, what is open and what to do next. The details are in
 `docs/checklist/*.md` (`[ ]` open, `[~]` partly), the rules for working with several agents in `docs/agents.md`, the tools in
 `docs/development.md`.
 
 ## What there is
 
-Word documents, spreadsheets and presentations are read, laid out, drawn, edited (alone and together) and written, without dependencies.
+Word documents, spreadsheets, presentations and drawings are read, laid out, drawn, edited (alone and together) and written, without dependencies.
 
 | | read and write | alike to LibreOffice, 0 to 100 (2026-12-26, 100 documents each, before the latest fixes) |
 | --- | --- | --- |
 | Word | docx, doc, odt, rtf, html, Markdown, text, EPUB; Pages is read | docx 84, doc 87, odt 85, rtf 78 |
 | Sheets | xlsx, xlsb, xls, ods, csv, SYLK, DIF, dBase, Excel 2003 XML, html; Numbers, Lotus 1-2-3, Quattro Pro, SocialCalc and prn are read | xlsx 84, xls 77, ods 89 |
 | Slides | pptx, ppt, odp; Keynote is recognized, not read (a plan is in `checklist/iwork.md`) | pptx 78, ppt 80, odp 92; pptx against PowerPoint's own thumbnails 0.85 of at most 0.92 |
+| Drawings | vsdx, vstx, vssx and those with macros, vdx, vsx, vtx, Excalidraw; vsd, vss, vst are read; Mermaid's flowcharts can be put in | not measured |
 | all | PDF, SVG and pictures out; printing; old and new passwords in | |
+
+**Drawings** (`visio`, `ui/visio`; what there is and what is open is in `checklist/visio.md`). Of 351 real files of Visio in the lab 349 open, and come back from vsdx and vdx with
+as many pages, shapes and masters; 698 public drawings of Excalidraw come back unchanged. Nothing has been opened in Visio itself, for there is none here: whether it takes our themes and
+our stencils is not known. Visio's own stencils are not in here and may not be: the libraries are ours.
 
 **Against Office 2021 itself**, whose PDFs of real documents are on server1 (`tools/compare/run.ts <word|sheets|slides> --office`, 0 to 100, 2026-12-27)
 

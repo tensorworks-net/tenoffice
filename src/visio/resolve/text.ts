@@ -1,6 +1,6 @@
 // How the letters and paragraphs of a shape look, and the block that they stand in: from the rows of its sections to the
 // properties that all of this library shares, and back again.
-import type { Color } from '../../core/color.ts';
+import { resolveColor, type Color } from '../../core/color.ts';
 import type { TextBody } from '../../core/drawing/model.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import type { Bullet, CharacterProps, ParagraphProps, TabStop } from '../../core/text/properties.ts';
@@ -8,8 +8,9 @@ import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts
 import { placeOf } from '../formula/parse.ts';
 import type { Cell, VisioField } from '../model.ts';
 import { tabsRow } from '../vsdx/text.ts';
-import { colorAt } from './colors.ts';
+import { colorAt, colorCell, plainColor } from './colors.ts';
 import type { SheetView } from './sheets.ts';
+import { namedColors } from './theme.ts';
 
 const INCH = 72, SMALLEST = 1;             // point. Letters of size 0 are shown in that
 
@@ -71,11 +72,14 @@ export function paragraphProps(view: SheetView, row = '0', tabs = '0'): Paragrap
 }
 
 const ANCHORS = ['top', 'center', 'bottom'] as const;
+// A block that is as wide as its text has it in one line, also where another font than the one meant is a little wider.
+const AS_WIDE = /^\s*(?:GUARD\(\s*)?(?:MAX\(\s*)?TEXTWIDTH\(\s*TheText\s*\)/i;
+const isAsWide = (view: SheetView): boolean => { const own = view.find(placeOf('TxtWidth')); return AS_WIDE.test((own ? own.formula : view.find(placeOf('Width'))?.formula) ?? ''); };
 export function textBody(view: SheetView): TextBody {
   const margin = (cell: string): number => view.number(cell) * INCH;
   return {
     insetLeft: margin('LeftMargin'), insetRight: margin('RightMargin'), insetTop: margin('TopMargin'), insetBottom: margin('BottomMargin'), anchor: ANCHORS[view.number('VerticalAlign', 1)] ?? 'center',
-    ...(view.is('TextDirection') && { direction: 'eastAsian' }),
+    ...(view.is('TextDirection') && { direction: 'eastAsian' }), ...(isAsWide(view) && { wrap: false }),
   };
 }
 
@@ -87,7 +91,8 @@ export function resolvedText(view: SheetView, text: RichText, field: (field: Vis
   const lookOf = ({ style = '0', ...own }: CharacterProps): CharacterProps => {
     let props = letters.get(style);
     if (!props) letters.set(style, props = characterProps(view, style));
-    return Object.keys(own).length ? { ...props, ...own } : props;
+    if (!Object.keys(own).length) return props;
+    return { ...props, ...own, ...(own.color && 'theme' in own.color && { color: plainColor(resolveColor(own.color, { theme: namedColors(view) })) }) };
   };
   const shown = (inline: Inline): Inline => {
     const props = lookOf(inline.props), words = view.number(placeOf('Case', 'Character', inline.props.style ?? '0')) === 2;
@@ -107,7 +112,6 @@ export function resolvedText(view: SheetView, text: RichText, field: (field: Vis
 
 type Written = Readonly<Record<string, Cell>>;
 const number = (value: number, unit?: string): Cell => ({ value: Number(value.toPrecision(15)), ...(unit && { unit }) });
-const colorCell = (color: Color): Cell => ('rgb' in color ? { value: `#${color.rgb.toLowerCase()}` } : { value: 0 });
 const alphaOf = (color: Color): number => color.changes?.reduce((alpha, [name, value]) => (name === 'alpha' ? value : name === 'alphaMod' ? alpha * value : alpha), 1) ?? 1;
 
 // `before` is what counts now: bold, italic and the like share one cell.

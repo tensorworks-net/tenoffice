@@ -1,6 +1,6 @@
 // What is at a point of a page, and between places in texts and points: for selecting, dragging and writing. A filled shape
 // is hit anywhere inside of its outline, one without a fill only near its line or on its text, and shapes in front hide
-// those behind.
+// those behind. On a board, where most have no fill, the inside of the smallest one is hit as well if nothing else is there.
 import { get, type Path, type TextPosition } from '../../core/document/op.ts';
 import { distanceTo, flatten, isInside, type Polyline } from '../../core/drawing/geometry/path.ts';
 import { intoText, type TextLayout } from '../../core/drawing/paint/text.ts';
@@ -38,15 +38,21 @@ export function hitTest(drawing: VisioDocument, page: Path, x: number, y: number
     }
     return undefined;
   };
-  return find(sheets.shapes, contents.shapes, page);
+  const hit = find(sheets.shapes, contents.shapes, page);
+  if (hit || !('board' in contents) || !contents.board) return hit;
+  const around = sheets.shapes.filter((view) => !isHidden(view, hidden) && isInside(linesOf(view, size).hollow, transformPoint(invertMatrix(matrixOnPage(view, size)), x, y), 'evenodd'));
+  const smallest = around.reduce<SheetView | undefined>((least, view) => (least && areaOf(least) < areaOf(view) ? least : view), undefined), index = smallest ? contents.shapes.findIndex(({ id }) => id === smallest.id) : -1;
+  return smallest && index >= 0 ? { path: [...page, 'shapes', index], shape: smallest.id, part: 'inside' } : undefined;
 }
 
-const flat = new WeakMap<object, { readonly scale: number; readonly inside: readonly Polyline[]; readonly along: readonly Polyline[] }>();
+const areaOf = (view: SheetView): number => Math.abs(view.number('Width') * view.number('Height'));
+
+const flat = new WeakMap<object, { readonly scale: number; readonly inside: readonly Polyline[]; readonly hollow: readonly Polyline[]; readonly along: readonly Polyline[] }>();
 function linesOf(view: SheetView, { scale }: PageSize) {
   let known = flat.get(view.identity);
   if (known?.scale !== scale) {
     const outlines = outlinesOf(view, scale), of = (which: 'filled' | 'lined'): readonly Polyline[] => outlines.filter((one) => one[which]).flatMap(({ path }) => flatten(path, 0.25)), isPainted = view.is('FillPattern') || view.is('FillGradientEnabled');
-    flat.set(view.identity, known = { scale, inside: isPainted ? of('filled') : [], along: of('lined') });
+    flat.set(view.identity, known = { scale, inside: isPainted ? of('filled') : [], hollow: isPainted ? [] : of('filled'), along: of('lined') });
   }
   return known;
 }
@@ -107,4 +113,12 @@ export function moveLine(drawing: VisioDocument, { path, offset, side = 1 }: Tex
   if (!here || !next) return undefined;
   const goal = x ?? lines.caretAt(here.part.layout, offset - here.part.start, fonts, side).x, { part, line: { top, height } } = next, found = lines.offsetAt(part.layout, goal, top + height / 2, fonts);
   return { offset: part.start + found.offset, side: found.side, x: goal };
+}
+
+// The ends of the line that a place is in.
+export function lineEdges(drawing: VisioDocument, { path, offset, side = 1 }: TextPosition & { readonly side?: -1 | 1 }, environment: VisioEnvironment): { readonly start: number; readonly end: lines.TextPoint } | undefined {
+  const layout = layoutAt(drawing, path, environment), part = layout?.block.parts.findLast(({ start }) => offset >= start), line = part?.lines[lines.lineAt(part.layout, offset - part.start, side)];
+  if (!part || !line) return undefined;
+  const end = lines.endOf(line);
+  return { start: part.start + Math.ceil(line.start), end: { offset: part.start + end.offset, side: end.side } };
 }

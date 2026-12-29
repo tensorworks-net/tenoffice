@@ -4,6 +4,7 @@ import { entryOf } from '../../core/entries.ts';
 import { resolveGeometry } from '../../core/drawing/geometry/shape.ts';
 import type { Presets } from '../../core/drawing/geometry/presets.ts';
 import type { PathData, Rect } from '../../core/paint/scene.ts';
+import type { CharacterProps } from '../../core/text/properties.ts';
 import { richText, type RichText } from '../../core/text/text.ts';
 import { cells, CONNECTOR_STYLE, NORMAL_STYLE, TEXT_STYLE } from '../blank.ts';
 import type { Cell, Cells, Row, Section, VisioShape } from '../model.ts';
@@ -13,14 +14,17 @@ import type { ShapeLook } from './look.ts';
 
 export interface NewShape {
   readonly outline?: string;               // default 'rect'. Beyond the plainest it takes the `presets` of core/drawing/geometry/presets.ts
+  readonly path?: PathData;                // instead: one of its own, in points from its top left. What is not closed has no fill
   readonly x: number;                      // in points on the page
   readonly y: number;
   readonly width: number;
   readonly height: number;
   readonly rotation?: number;
   readonly text?: string | RichText;
+  readonly fits?: 'text' | 'height';       // it is always as large as its text, or as high as that takes, and grows from its top left
   readonly name?: string;
   readonly look?: ShapeLook;
+  readonly letters?: CharacterProps;       // of its text, also as long as it has none
 }
 export interface NewLine {
   readonly from: EndPlace;                 // a shape, or a place on the page
@@ -77,20 +81,27 @@ function outlineOf(name: string, width: number, height: number, presets?: Preset
   };
 }
 
+// What a hand has drawn: lines only hold on to it as a whole.
+const drawnBy = (path: PathData, width: number, height: number): Outline => ({ sections: { Geometry1: section(rowsOf(path, width, height), !path.some(([kind]) => kind === 'Z')) }, sites: [] });
+
 export const textFrom = (text: string | RichText): RichText => (typeof text === 'string' ? richText(text.replace(/\r\n?/g, '\n')) : text);
 const styled = (style: string): Pick<VisioShape, 'lineStyle' | 'fillStyle' | 'textStyle'> => ({ lineStyle: style, fillStyle: style, textStyle: style });
 const PLACE = cells({ PinX: 0, PinY: 0, Width: 0, Height: 0 });
 const inner = (width = 0, height = 0): Cells => ({ LocPinX: of('Width', 0.5, width), LocPinY: of('Height', 0.5, height), Angle: { value: 0 }, FlipX: { value: 0 }, FlipY: { value: 0 }, ResizeMode: { value: 0 } });
 
+const fittingCells = (fits: 'text' | 'height', wide: number, high: number): Cells => ({
+  ...(fits === 'text' && { Width: { value: rounded(wide), formula: 'TEXTWIDTH(TheText)' } }), Height: { value: rounded(high), formula: 'TEXTHEIGHT(TheText,Width)' }, LocPinX: of('Width', 0), LocPinY: of('Height', 1, high),
+});
+
 // It stands nowhere yet: `setFrame` puts it into its place.
 // `styleOf` gives the drawing's own number of a style that is known here by that of a new drawing.
-export function newShape(id: string, { outline = 'rect', width, height, text, name }: NewShape, styleOf: (id: string) => string, presets?: Presets): VisioShape {
-  const isText = outline === 'text', { sections, sites, text: box, rounding } = outlineOf(isText ? 'rect' : outline, width, height, presets), inches = (points: number): number => rounded(points / 72), wide = width / 72, high = height / 72;
+export function newShape(id: string, { outline = 'rect', path, width, height, text, fits, name }: NewShape, styleOf: (id: string) => string, presets?: Presets): VisioShape {
+  const isText = outline === 'text', { sections, sites, text: box, rounding } = path ? drawnBy(path, width, height) : outlineOf(isText ? 'rect' : outline, width, height, presets), inches = (points: number): number => rounded(points / 72), wide = width / 72, high = height / 72;
   const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.01, isAll = !box || (near(box.x, 0) && near(box.y, 0) && near(box.width, width) && near(box.height, height));
   return {
     id, type: 'shape', ...(name !== undefined && { name }), ...styled(styleOf(isText ? TEXT_STYLE : NORMAL_STYLE)),
     cells: {
-      ...PLACE, ...inner(wide, high), Width: { value: inches(width) }, Height: { value: inches(height) }, ...(rounding && { Rounding: { value: inches(rounding) } }),
+      ...PLACE, ...inner(wide, high), Width: { value: inches(width) }, Height: { value: inches(height) }, ...(fits && fittingCells(fits, wide, high)), ...(rounding && { Rounding: { value: inches(rounding) } }),
       ...(!isAll && box && {
         TxtPinX: of('Width', (box.x + box.width / 2) / width, wide), TxtPinY: of('Height', 1 - (box.y + box.height / 2) / height, high), TxtWidth: of('Width', box.width / width, wide), TxtHeight: of('Height', box.height / height, high),
         TxtLocPinX: of('TxtWidth', 0.5, box.width / 72), TxtLocPinY: of('TxtHeight', 0.5, box.height / 72), TxtAngle: { value: 0 },
@@ -109,7 +120,7 @@ export function newLine(id: string, { text, name, route }: NewLine, styleOf: (id
     return {
       ...common, ...styled(styleOf(NORMAL_STYLE)), cells: {
         PinX: { value: 0, formula: '(BeginX+EndX)/2' }, PinY: { value: 0, formula: '(BeginY+EndY)/2' }, Width: { value: 0, formula: 'SQRT((EndX-BeginX)^2+(EndY-BeginY)^2)' }, Height: { value: 0 }, ...inner(),
-        Angle: { value: 0, unit: 'DEG', formula: 'ATAN2(EndY-BeginY,EndX-BeginX)' }, ...ends, FillPattern: { value: 0 },
+        Angle: { value: 0, unit: 'DEG', formula: 'ATAN2(EndY-BeginY,EndX-BeginX)' }, ...ends, FillPattern: { value: 0 }, QuickStyleType: { value: 3 },
       },
       sections: { Geometry1: section([{ type: 'MoveTo', cells: { X: of('Width', 0), Y: of('Height', 0) } }, { type: 'LineTo', cells: { X: of('Width', 1), Y: of('Height', 0) } }], true) },
     };

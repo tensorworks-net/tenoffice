@@ -4,6 +4,7 @@ import { evaluate } from '../formula/evaluate.ts';
 import type { CallNode, Node } from '../formula/parse.ts';
 import { errorOf, integerOf, isPoint, numberOf, textOf, unknown, type Point, type Value } from '../formula/value.ts';
 import type { VisioField, VisioPage } from '../model.ts';
+import { hasCategory, RELATION, relationsOf } from './relations.ts';
 import type { Place, SheetView } from './sheets.ts';
 import { fromPage, toPage } from './transform.ts';
 import { isThemed, themeProperty } from './theme.ts';
@@ -69,6 +70,7 @@ function shapeText(node: CallNode, place: Place): string {
 function measured(node: CallNode, place: Place): { readonly width: number; readonly height: number } {
   const { measure } = place.view.page.common, most = given(node, 1, place);
   if (!measure) throw unknown();
+  place.view.uses(place.view.page.sheet);   // letters are as large as they are on any page: how much of the drawing they take goes by its scale
   return measure(subject(node.arguments[0], place), most === undefined ? undefined : numberOf(most));
 }
 
@@ -80,6 +82,27 @@ const named = (node: CallNode, place: Place, one: { readonly name?: string; read
 
 const front = (place: Place): readonly VisioPage[] => place.view.page.common.drawing.pages.filter(({ background }) => !background);
 const property = (key: 'title' | 'subject' | 'author' | 'manager' | 'company' | 'category' | 'keywords' | 'description'): About => (_, place) => place.view.page.common.drawing.properties[key] ?? '';
+
+// What a container says of who is in it, and a shape of what it is in.
+const related = (view: SheetView, place: Place, ...kinds: number[]): SheetView[] => { place.view.uses(view); return [...new Set(kinds.flatMap((kind) => relationsOf(view).get(kind) ?? []))].flatMap((id) => { const other = view.page.get(id); return other ? [place.view.uses(other)] : []; }); };
+const count = (...kinds: number[]): About => (node, place) => related(sheetOf(node, place), place, ...kinds).length;
+
+// The sheet that a function finds: CONTAINERSHEETREF(1,"Swimlane")!Width.
+export function sheetFound(node: CallNode, place: Place): SheetView {
+  const start = sheetOf(node, place);
+  if (node.name === 'SHEETREF') return start;
+  if (node.name === 'CALLOUTTARGETREF' || node.name === 'LISTSHEETREF') {
+    const [found] = related(start, place, node.name === 'LISTSHEETREF' ? RELATION.list : RELATION.target);
+    if (!found) throw errorOf('#REF!');
+    return found;
+  }
+  if (node.name !== 'CONTAINERSHEETREF') throw unknown();
+  // The first may be a shape to begin with
+  const [head] = node.arguments, isNested = head?.kind === 'call' && /SHEETREF$|TARGETREF$/.test(head.name), from = isNested ? sheetFound(head, place) : start, index = given(node, isNested ? 1 : 0, place), category = given(node, isNested ? 2 : 1, place);
+  const order = [...from.page.all()], all = related(from, place, RELATION.containers, RELATION.list).sort((a, b) => order.indexOf(b) - order.indexOf(a)).filter((one) => category === undefined || hasCategory(one, textOf(category))), found = all[integerOf(index ?? 1) - 1];
+  if (!found) throw errorOf('#REF!');
+  return found;
+}
 
 const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
   ['THEMEVAL', (node, place) => themeProperty(place, node.arguments.length ? textOf(given(node, 0, place) ?? '') : undefined, node.arguments[1] && (() => evaluate(node.arguments[1]!, place)))],
@@ -112,6 +135,10 @@ const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
     const found = (cell.sheet ? place.sheet(cell.sheet) : place.view).find(cell);
     return found !== undefined && found.level === 0 && found.formula !== undefined;
   }],
+
+  ['CONTAINERCOUNT', count(RELATION.containers, RELATION.list)], ['CONTAINERMEMBERCOUNT', count(RELATION.members, RELATION.items)], ['LISTMEMBERCOUNT', count(RELATION.items)], ['CALLOUTCOUNT', count(RELATION.callouts)],
+  ['LISTORDER', (node, place) => { const view = sheetOf(node, place), [list] = related(view, place, RELATION.list); return list ? related(list, place, RELATION.items).indexOf(view) + 1 : 0; }],
+  ['HASCATEGORY', (node, place) => hasCategory(place.view.uses(sheetOf(node, place)), textOf(given(node, 0, place) ?? ''))],
 
   ['PAGENAME', (node, place) => named(node, place, place.view.page.contents, '')],
   ['PAGENUMBER', (_, place) => front(place).indexOf(place.view.page.contents as VisioPage) + 1],

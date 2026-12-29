@@ -20,6 +20,7 @@ export const APPS = {
   pptx: 'slides', pptm: 'slides', potx: 'slides', potm: 'slides', ppsx: 'slides', ppsm: 'slides', ppt: 'slides', pot: 'slides', pps: 'slides',
   odp: 'slides', otp: 'slides', fodp: 'slides', 'flat-pptx': 'slides',
   vsdx: 'visio', vsdm: 'visio', vstx: 'visio', vstm: 'visio', vssx: 'visio', vssm: 'visio',
+  vsd: 'visio', vss: 'visio', vst: 'visio', vdx: 'visio', vsx: 'visio', vtx: 'visio', excalidraw: 'visio',
   ooxml: undefined,
 } as const satisfies Record<string, App | undefined>;
 

@@ -4,11 +4,13 @@ import type { Page } from '../../core/paint/scene.ts';
 import type { VisioDocument } from '../model.ts';
 import type { VisioEnvironment } from './environment.ts';
 import { sizeOf } from '../resolve/pages.ts';
+import { boardPage } from './board.ts';
+import { headerFooter } from './header-footer.ts';
 import { paintPage } from './paint.ts';
 
 export { loadPainters, needsPainters } from '../../core/drawing/paint/load.ts';
 export type { VisioEnvironment } from './environment.ts';
-export { caretAt, hitTest, layoutAt, moveLine, offsetAt, selectionRects, type Caret, type Hit, type HitOptions } from './hit.ts';
+export { caretAt, hitTest, layoutAt, lineEdges, moveLine, offsetAt, selectionRects, type Caret, type Hit, type HitOptions } from './hit.ts';
 export { measuring } from './measure.ts';
 export { paintContents, paintPage, shapeText, type ShapeSource } from './paint.ts';
 export { hiddenLayers, layersOf, matrixOnPage, pagesBehind, sizeOf, type PageSize } from '../resolve/pages.ts';
@@ -24,8 +26,9 @@ function paperFor(environment: VisioEnvironment): VisioEnvironment {
 // All pages but those that only lie behind others, which are seen on these.
 export function* pages(drawing: VisioDocument, environment: VisioEnvironment): Generator<Page> {
   const paper = paperFor(environment), front = drawing.pages.filter(({ background }) => !background);
-  for (const page of front) {
+  for (const [i, page] of front.entries()) {
+    if (page.board) { yield boardPage(page, paintPage(drawing, page, paper)); continue; }
     const { width, height } = sizeOf(drawing, page);
-    yield { width, height, scene: paintPage(drawing, page, paper), anchors: { [page.name]: [0, 0] } };
+    yield { width, height, scene: [...paintPage(drawing, page, paper), ...headerFooter(drawing, page, i + 1, front.length, paper)], anchors: { [page.name]: [0, 0] } };
   }
 }

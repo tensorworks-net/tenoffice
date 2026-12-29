@@ -7,9 +7,11 @@ import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import { MediaWriter } from '../../core/drawing/ooxml/context.ts';
 import { Package } from '../../core/package/opc.ts';
 import { elements, parseXml, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
-import type { Connect, Contents, DrawingSettings, Sheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
+import type { Contents, DrawingSettings, Sheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { sheetAttributes, sheetContent } from './cells.ts';
+import { COMMENTS_PART, writeComments } from './comments.ts';
 import { DOCUMENT_ORDER, DOCUMENT_PART, relationshipOf, SETTINGS, SHAPE_TYPES, SHORTCUT, THEME_TYPE, typeOf } from './names.ts';
+import { writeConnect } from './shared.ts';
 import { writeText } from './text.ts';
 
 export interface WriteSettings {
@@ -20,7 +22,9 @@ export interface WriteSettings {
 
 const PAGES = '/visio/pages/pages.xml', MASTERS = '/visio/masters/masters.xml';
 // Kept parts that were out of the way of these before stay where they are.
-const RESERVED = /^\/visio\/(document\.xml|(pages|masters|theme)\/(?!kept\d+-)[^/]+)$/i;
+const RESERVED = /^\/visio\/(document\.xml|comments\.xml|(pages|masters|theme)\/(?!kept\d+-)[^/]+)$/i;
+
+const OLDER = /^(?:vdx|vx|v14):/;            // what a file of before 2013 had, and these do not
 
 export function write(drawing: VisioDocument, { type, macros, onWarning }: WriteSettings): Promise<Uint8Array<ArrayBuffer>> {
   const file = new Package(), { pages, masters, styles, themeParts = [], sheet, colors, settings } = drawing;
@@ -33,7 +37,7 @@ export function write(drawing: VisioDocument, { type, macros, onWarning }: Write
 
   const kept = (text: string | undefined, part: string): XmlElement[] => {
     const restored = text && restore(text, file, part, place);
-    return restored ? [...elements(parseXml(`<kept>${restored}</kept>`))] : [];
+    return restored ? elements(parseXml(`<kept>${restored}</kept>`)).filter(({ name }) => !OLDER.test(name)) : [];
   };
   const set = (part: string, name: string, root: XmlElement): void => file.set(part, typeOf(name), writeXml({ ...root, attributes: { ...root.attributes, 'xml:space': 'preserve' } }, { prefix: 'vis' }));
   const sheetElement = (name: string, one: Sheet, part: string, own: Record<string, string | undefined> = {}): XmlElement =>
@@ -65,7 +69,7 @@ export function write(drawing: VisioDocument, { type, macros, onWarning }: Write
       if (one === 'page') for (const master of mastersOf(shapes)) if (masterParts.has(master)) file.relate(target, 'master', masterParts.get(master)!, { uri: relationshipOf('master') });
       set(target, one, xml(`${name}Contents`, null,
         shapes.length > 0 && xml('vis:Shapes', null, shapes.map((shape) => writeShape(shape, target))),
-        connects.length > 0 && xml('vis:Connects', null, connects.map(writeConnect)),
+        connects.length > 0 && xml('vis:Connects', null, connects.map((one) => writeConnect(one))),
         kept(contents.contentExtra, target)));
       return xml(name, { ID: id, NameU: universalName ?? contents.name, Name: contents.name, ...own(contents), ...contents.attributes },
         sheetElement('vis:PageSheet', contents.sheet, part), kept(contents.extra, part), xml('vis:Rel', { 'r:id': file.relate(part, one, target, { uri: relationshipOf(one) }) }));
@@ -89,6 +93,7 @@ export function write(drawing: VisioDocument, { type, macros, onWarning }: Write
     file.set(part, THEME_TYPE, text);
     file.relate(DOCUMENT_PART, 'theme', part);
   }
+  writeComments(drawing, file, set, (text) => kept(text, COMMENTS_PART));
   const own = [
     settings && writeSettings(settings, kept(settings.extra, DOCUMENT_PART)),
     colors && xml('vis:Colors', null, Object.entries(colors).map(([index, color]) => xml('vis:ColorEntry', { IX: index, RGB: `#${color}` }))),
@@ -105,9 +110,6 @@ export function write(drawing: VisioDocument, { type, macros, onWarning }: Write
 
 const writeSettings = (settings: DrawingSettings, more: XmlElement[]): XmlElement =>
   xml('vis:DocumentSettings', Object.fromEntries(Object.entries(SETTINGS).map(([key, name]) => [name, settings[key as keyof typeof SETTINGS]])), more);
-
-const writeConnect = ({ from, fromCell, fromPart, to, toCell, toPart }: Connect): XmlElement =>
-  xml('vis:Connect', { FromSheet: from, FromCell: fromCell, FromPart: fromPart, ToSheet: to, ToCell: toCell, ToPart: toPart });
 
 // Every page names the masters that its shapes are copies of.
 function mastersOf(shapes: readonly VisioShape[], into = new Set<string>()): ReadonlySet<string> {

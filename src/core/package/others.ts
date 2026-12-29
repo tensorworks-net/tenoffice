@@ -9,7 +9,7 @@ export const OTHERS = {
   // Pages that are done
   pdf: 'a PDF', postscript: 'a PostScript document', xps: 'an XPS document', djvu: 'a DjVu document',
   // What belongs to an office and is no text, table or presentation
-  visio: 'a Visio drawing from before 2013', publisher: 'a Publisher document', project: 'a Project plan', onenote: 'a OneNote notebook', access: 'an Access database', outlook: 'an Outlook message',
+  publisher: 'a Publisher document', project: 'a Project plan', onenote: 'a OneNote notebook', access: 'an Access database', outlook: 'an Outlook message',
   odg: 'an OpenDocument drawing', 'odf-formula': 'an OpenDocument formula', 'odf-chart': 'an OpenDocument chart', odb: 'an OpenDocument database', autocad: 'an AutoCAD drawing',
   // Texts, tables and presentations of other programs
   key: 'a Keynote presentation', pages09: 'a document of Pages ’09', numbers09: 'a spreadsheet of Numbers ’09', works: 'a Microsoft Works document', write: 'a Windows Write document',
@@ -45,7 +45,7 @@ export const otherBytes = (data: Uint8Array): OtherFormat | undefined =>
 // ---- by what a compound file has in it ----
 
 const STREAMS: Readonly<Record<string, OtherFormat>> = {
-  VisioDocument: 'visio', VisioInformation: 'visio', Quill: 'publisher', '__properties_version1.0': 'outlook', FileHeader: 'hwp', MatOST: 'works', SPELLING: 'works', MM: 'works', PerfectOffice_MAIN: 'wordperfect', PerfectOffice_OBJECTS: 'wordperfect',
+  Quill: 'publisher', '__properties_version1.0': 'outlook', FileHeader: 'hwp', MatOST: 'works', SPELLING: 'works', MM: 'works', PerfectOffice_MAIN: 'wordperfect', PerfectOffice_OBJECTS: 'wordperfect',
   StarWriterDocument: 'staroffice', StarCalcDocument: 'staroffice', StarDrawDocument: 'staroffice', StarDrawDocument3: 'staroffice', StarImpressDocument: 'staroffice', StarChartDocument: 'staroffice', StarMathDocument: 'staroffice',
   TBkMark: 'project',
 };
@@ -73,7 +73,7 @@ export function otherZip(data: Uint8Array): OtherFormat {
 
 // ---- by the first element ----
 
-const ROOTS: Readonly<Record<string, OtherFormat>> = { svg: 'svg', FictionBook: 'fb2', abiword: 'abiword', awml: 'abiword', Workbook: 'gnumeric', book: 'docbook', article: 'docbook', UOF: 'uof', VisioDocument: 'visio', Project: 'project' };
+const ROOTS: Readonly<Record<string, OtherFormat>> = { svg: 'svg', FictionBook: 'fb2', abiword: 'abiword', awml: 'abiword', Workbook: 'gnumeric', book: 'docbook', article: 'docbook', UOF: 'uof', Project: 'project' };
 export const otherXml = (name: string, attributes: string): OtherFormat | undefined => {
   const format = entryOf(ROOTS, name);
   if (format === 'docbook') return /docbook/i.test(attributes) ? format : undefined;

@@ -55,7 +55,7 @@ export function textOf(value: Value): string {
 
 // ---- in cells ----
 
-export const rounded = (value: number): number => Number(value.toPrecision(15)) || 0;
+export const rounded = (value: number): number => (Number.isInteger(value) && Math.abs(value) < 1e15 ? value : Number(value.toPrecision(15))) || 0;
 
 // A value the way that a file has it.
 export function cellValue(value: Value, unit?: string): number | string {

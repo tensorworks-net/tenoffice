@@ -31,7 +31,7 @@ function listOf(ui: SlidesUi): Masters {
   const { all, element } = ui.view.list, own = h('div', { role: 'listbox', 'aria-label': 'Masters and layouts' });
   let shown: readonly unknown[] = [], rows: { readonly id: string; readonly element: HTMLElement }[] = [];
   const row = (list: 'masters' | 'layouts', id: string, name: string, width: number): HTMLElement => {
-    const picture = pictureOfSheet(ui, [list, id] satisfies Path, width), tile = h('div', { class: 'to-thumb', role: 'option', 'aria-label': name, title: name }, h('i', {}), picture);
+    const picture = pictureOfSheet(ui, [list, id] satisfies Path, width), tile = h('div', { class: 'to-thumb', role: 'option', 'aria-label': name, title: name }, picture);
     onPress(tile, () => { choose(ui, list, id); }, 'touch');
     rows.push({ id: `${list} ${id}`, element: tile });
     return tile;

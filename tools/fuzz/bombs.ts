@@ -6,6 +6,7 @@ import {
 } from './files.ts';
 import { paragraph } from '../../src/core/text/text.ts';
 import { recordsOf, type Fill } from '../../src/sheets/lotus/testing.ts';
+import { cells, fileOf, holder, list, part, record, stream, type Node, type TestRecord } from '../../src/visio/vsd/testing.ts';
 import { createWorkbook, write as writeSheets } from '../../src/sheets/index.ts';
 import { createDocument, write as writeWord } from '../../src/word/index.ts';
 
@@ -23,6 +24,22 @@ const sized = bytes(`<!DOCTYPE html>${LENGTHS.map((name) => `<div style="border:
 
 const overlapped = (type: string): Uint8Array => overlapping(docx(times(3000, (i) => picture(`m${i}`)), ...Array.from({ length: 3000 }, (_, i): Part =>
   ({ name: `word/media/${1000 + i}.${type}`, id: `m${i}`, data: i === 2999 ? joined(png(9, 9, 8), new Uint8Array(3e7)) : new Uint8Array(1) }))));
+
+// A drawing of Excalidraw.
+const sketch = (type: string, id: number, more = '"angle":0'): string => `{"type":"${type}","id":"e${id}","x":${id % 100},"y":${id % 77},"width":9,"height":9,${more}}`;
+const board = (elements: string): Uint8Array => bytes(`{"type":"excalidraw","elements":[${elements.slice(1)}]}`);
+
+// Drawings of Visio before 2013, as XML and as binary files.
+const vdx = (content: string): Uint8Array => bytes(`<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core">${content}</VisioDocument>`);
+const vdxPage = (shapes: string): string => `<Pages><Page ID="0"><PageSheet/><Shapes>${shapes}</Shapes></Page></Pages>`;
+const vdxBox = '<XForm><PinX>2</PinX><PinY>2</PinY><Width>1</Width><Height>1</Height></XForm>';
+const vsd = (...parts: readonly Node[]): Uint8Array => fileOf(11, list(0x14, parts));
+const vsdPage = (shapes: readonly TestRecord[]): Node => list(0x27, [stream(0x15, holder(0x15, 0, [holder(0x46, 0, []), ...shapes], new Uint8Array(20)))], { order: [0] });
+const vsdHead = (master: number, shape: number): Uint8Array => { const head = new Uint8Array(60).fill(255), view = new DataView(head.buffer); view.setInt32(10, master, true); view.setInt32(18, shape, true); return head; };
+const vsdPlace = holder(0x68, 0, [record(0x9b, 0, cells(11, 0x9b, { PinX: 2, PinY: 2, Width: 1, Height: 1 }))]);
+const vsdMaster = (...shapes: readonly TestRecord[]): Node => list(0x1d, [list(0x1e, [stream(0x46, holder(0x46, 0, [])), ...shapes.map((shape) => stream(0x48, shape))])]);
+const vsdNumbers = (points: number): TestRecord => record(0xd1, 1, (out) => { out.zeros(16).f64(points).u16(3).u8(0).u8(0).u32(points); for (let i = 0; i < points; i++) out.f64(i % 97 / 97).f64(i % 89 / 89).f64(i).f64(1); });
+const vsdSpline = (id: number): TestRecord => { const data = cells(11, 0xc3, { X: 1, Y: 1, A: 1, B: 1, C: 0, D: 1 }); new DataView(data.buffer).setInt32(55, 1, true); return holder(0x6c, id, [record(0xc3, 1, data)]); };
 
 export const BOMBS: Readonly<Record<string, readonly [format: string, make: () => Uint8Array]>> = {
   // Archives and XML
@@ -162,4 +179,25 @@ export const BOMBS: Readonly<Record<string, readonly [format: string, make: () =
     return joined(start, ...Array.from({ length: 100 }, () => recordsOf(...Array.from({ length: 5000 }, (_, i): readonly [number, Fill] => [0x18, (out) => out.u16(i & 1).u8(i % 256).u8(255).u16(2)]))), recordsOf([0x01]));
   }],
   'csv-quotes': ['csv', () => bytes('"'.repeat(3e6 + 1))],
+  'excalidraw-brackets': ['excalidraw', () => bytes(`{"type":"excalidraw","elements":${'['.repeat(3e6)}`)],
+  'excalidraw-boxes': ['excalidraw', () => board(times(1e5, (i) => `,${sketch('rectangle', i)}`))],
+  'excalidraw-points': ['excalidraw', () => board(`,${sketch('line', 1, `"points":[[0,0]${times(1e6, (i) => `,[${i % 999},${(i * 7) % 991}]`)}],"roundness":{"type":2},"backgroundColor":"red","fillStyle":"cross-hatch"`)}`)],
+  'excalidraw-pens': ['excalidraw', () => board(times(30, (i) => `,${sketch('freedraw', i, `"points":[[0,0]${times(LONG, (k) => `,[${k % 97},${(k * 7) % 89}]`)}]`)}`))],
+  'excalidraw-groups': ['excalidraw', () => { const groups = times(DEEP, (i) => `,"g${i}"`).slice(1); return board(times(3000, (i) => `,${sketch('ellipse', i, `"groupIds":[${groups}]`)}`)); }],
+  'excalidraw-arrows': ['excalidraw', () => board(`,${sketch('rectangle', 0)}${times(5000, (i) => `,${sketch('arrow', i + 1, '"points":[[0,0],[9,9]],"startBinding":{"elementId":"e0","fixedPoint":[0.3,0.3],"mode":"inside"},"endBinding":{"elementId":"e0","focus":0,"gap":1}')}`)}`)],
+  'excalidraw-hatching': ['excalidraw', () => board(times(100, (i) => `,${sketch('ellipse', i, '"width":1e6,"height":1e6,"strokeWidth":0.0001,"backgroundColor":"red","fillStyle":"cross-hatch"')}`))],
+  'excalidraw-text': ['excalidraw', () => board(`,${sketch('rectangle', 1)},${sketch('text', 2, `"containerId":"e1","text":"${'word '.repeat(1e4)}${'x'.repeat(5e4)}"`)}`)],
+  'excalidraw-frames': ['excalidraw', () => board(times(LONG, (i) => `,${sketch(i % 2 ? 'frame' : 'rectangle', i, `"frameId":"e${i + 1}"`)}`))],
+  'vdx-rows': ['vdx', () => vdx(vdxPage(`<Shape ID="1">${'<Char/><User/><Geom/>'.repeat(3e4)}</Shape>`))],
+  'vdx-styles': ['vdx', () => vdx(`<StyleSheets>${times(LONG, (i) => `<StyleSheet ID="${i}" LineStyle="${i + 1}"><Line><LinePattern F="Inh">1</LinePattern></Line></StyleSheet>`)}</StyleSheets>${vdxPage('<Shape ID="1" LineStyle="0"/>')}`)],
+  'vdx-groups': ['vdx', () => vdx(vdxPage(nested(50_000, `<Shape Type="Group">${vdxBox}<Shapes>`, '', '</Shapes></Shape>')))],
+  'vdx-copies': ['vdx', () => vdx(`<Masters><Master ID="1"><PageSheet/><Shapes><Shape ID="1" Type="Group">${vdxBox}<Shapes>${times(3000, (i) => `<Shape ID="${i + 2}">${vdxBox}</Shape>`)}</Shapes></Shape></Shapes></Master></Masters>${vdxPage(times(3000, (i) => `<Shape ID="${i}" Type="Group" Master="1"/>`))}`)],
+  'vdx-comments': ['vdx', () => vdx(`<DocumentSheet>${times(LONG * 3, (i) => `<Reviewer IX="${i}"><ReviewerID>${i}</ReviewerID></Reviewer>`)}</DocumentSheet><Pages><Page ID="0"><PageSheet>${times(LONG * 3, (i) => `<Annotation IX="${i}"><ReviewerID>${i}</ReviewerID></Annotation>`)}</PageSheet></Page></Pages>`)],
+  'vsd-unpacked': ['vsd', () => vsd(vsdPage([]), { ...part(0x31, new Uint8Array(17 * 2e6).map((_, i) => (i % 17 && i % 17 % 2 === 0 ? 0xff : 0))), format: 0x92 })],
+  'vsd-same-part': ['vsd', () => vsd(list(0x27, Array.from({ length: LONG }, (_, i): Node => (i ? { ...part(0x15), pointer: [64, 1e6] } : part(0x15, new Uint8Array(1e6))))))],
+  'vsd-shapes': ['vsd', () => vsd(vsdPage(Array.from({ length: LONG * 5 }, (_, i) => holder(0x48, i + 1, [vsdPlace], vsdHead(-1, -1)))))],
+  'vsd-groups': ['vsd', () => vsd(vsdPage(Array.from({ length: LONG }, (_, i) => holder(0x47, i + 1, [vsdPlace, holder(0x65, 0, [record(0x83, 1, (out) => { out.u32(i + 2).zeros(6); })], undefined, [1])], vsdHead(-1, -1)))))],
+  'vsd-copies': ['vsd', () => vsd(vsdMaster(holder(0x47, 1, [vsdPlace, holder(0x65, 0, Array.from({ length: 3000 }, (_, i) => record(0x83, i + 1, (out) => { out.u32(i + 2).zeros(6); })))], vsdHead(-1, -1)), ...Array.from({ length: 3000 }, (_, i) => holder(0x48, i + 2, [vsdPlace], vsdHead(-1, -1)))),
+    vsdPage(Array.from({ length: LONG }, (_, i) => holder(0x47, i + 1, [], vsdHead(0, 1)))))],
+  'vsd-splines': ['vsd', () => vsd(vsdPage([holder(0x48, 1, [vsdPlace, holder(0x2c, 0, [vsdNumbers(LONG)]), ...Array.from({ length: 3000 }, (_, i) => vsdSpline(i))], vsdHead(-1, -1))]))],
 };

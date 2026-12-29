@@ -7,7 +7,7 @@ import type { Rect } from '../../../paint/scene.ts';
 import { adjust } from '../adjust.ts';
 import { HANDLES, around, pinch, resize, resizeFrames, rotate, type Handle, type ResizeOptions } from '../arrange.ts';
 import { endsOf, isConnector, nearestSite, sitesOf } from '../connect.ts';
-import type { Drawing } from '../../model.ts';
+import type { Drawing, Frame } from '../../model.ts';
 import { remove } from '../lists.ts';
 import { insert, insertConnector, line, setConnectorEnd, type EndPlace, type NewDrawing } from '../insert.ts';
 import { everyPlaced, isLocked, listAround, placedIn, type DrawingSelection, type Placed } from '../places.ts';
@@ -63,7 +63,7 @@ export interface Dragged {
 }
 
 const ANGLE = 15, INCH = 72;
-const toStep = (degrees: number): number => Math.round(degrees / ANGLE) * ANGLE;
+export const toStep = (degrees: number): number => Math.round(degrees / ANGLE) * ANGLE;
 const spanned = ([ax, ay]: Point, [bx, by]: Point): Rect => ({ x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(ax - bx), height: Math.abs(ay - by) });
 
 export function drag<D>(document: D, selection: DrawingSelection, taken: Taken, from: Point, to: Point, held: Held, options: DragOptions<D>): Dragged {
@@ -95,22 +95,34 @@ function sizing<D>(document: D, selection: DrawingSelection, handle: Handle, by:
   const isTurned = frames.length === 1 && (frames[0]!.rotation ?? 0) % 360 !== 0;
   if (!options.snap || held.free || !frames.length || isTurned) return { edit: result(by) };
 
-  const { path } = placed[0]!, { proportional = handle.length === 2 && placed.some(({ drawing }) => isLocked(drawing, 'aspect')), centered } = how, [x, y] = HANDLES[handle];
-  const old = around(frames), next = around(resizeFrames(frames, handle, by, { ...how, proportional }));
+  const { path } = placed[0]!, inside = into(options, path), isProportional = how.proportional ?? (handle.length === 2 && placed.some(({ drawing }) => isLocked(drawing, 'aspect')));
+  const { by: next, lines, gaps } = snappedSize(frames, handle, by, { ...how, proportional: isProportional }, others(document, selection, options), {
+    tolerance: options.tolerance, ...options.snap, boxOf: (frame) => boxOf({ path, frame }, options), back: (to) => minus(inside(to), inside([0, 0])),
+  });
+  return { edit: result(next), ...(lines && { lines, gaps }) };
+}
+
+export interface Sized { readonly by: Point; readonly lines?: readonly SnapLine[]; readonly gaps?: readonly SnapGap[] }
+
+// How far a handle goes if it is dragged by so much and the side that it moves snaps to what is there. `boxOf` and `back` lead to where
+// the others are and from there again, if that is another space than the one of the frames.
+export function snappedSize(frames: readonly Frame[], handle: Handle, by: Point, how: ResizeOptions, beside: readonly Rect[], { boxOf: seen = boundsOf, back = (to) => to, ...options }: SnapOptions & {
+  readonly boxOf?: (frame: Frame) => Rect;
+  readonly back?: (by: Point) => Point;
+}): Sized {
+  const { proportional = false, centered } = how, [x, y] = HANDLES[handle], old = around(frames), next = around(resizeFrames(frames, handle, by, how));
   // The side that moves is the one at the pointer, on whichever side of the other that is by now.
   const share = (sign: number, wide: number, size: number): number[] => (sign && size ? [sign > 0 === wide >= 0 ? 1 : 0] : []);
   const times = centered ? 2 : 1, wide = old.width + x * by[0] * times, high = old.height + y * by[1] * times;
-  const near = snap(boxOf({ path, frame: next }, options), others(document, selection, options), {
-    tolerance: options.tolerance, ...options.snap, edges: { x: share(x, wide, next.width), y: share(y, high, next.height) }, ...(!centered && { sizes: true }),
-  });
-  const inside = into(options, path), [dx, dy] = minus(inside([near.dx, near.dy]), inside([0, 0]));
-  if (!proportional || !old.width || !old.height) return { edit: result([by[0] + dx, by[1] + dy]), lines: near.lines, gaps: near.gaps };
+  const near = snap(seen(next), beside, { ...options, edges: { x: share(x, wide, next.width), y: share(y, high, next.height) }, ...(!centered && { sizes: true }) });
+  const [dx, dy] = back([near.dx, near.dy]);
+  if (!proportional || !old.width || !old.height) return { by: [by[0] + dx, by[1] + dy], lines: near.lines, gaps: near.gaps };
   // In proportion only one of the sides can be where it snaps to: the one that is nearer.
   const across = dx !== 0 && (dy === 0 || Math.abs(dx) <= Math.abs(dy));
   const scale = across ? (next.width + x * dx * times) / old.width : (next.height + y * dy * times) / old.height;
-  if (wide < 0 || high < 0) return { edit: result(by) };
+  if (wide < 0 || high < 0) return { by };
   const isOf = ({ axis }: { readonly axis: Axis }): boolean => (axis === 'x') === across;
-  return { edit: result([(x * old.width * (scale - 1)) / times, (y * old.height * (scale - 1)) / times]), lines: near.lines.filter(isOf), gaps: near.gaps.filter(isOf) };
+  return { by: [(x * old.width * (scale - 1)) / times, (y * old.height * (scale - 1)) / times], lines: near.lines.filter(isOf), gaps: near.gaps.filter(isOf) };
 }
 
 // ---- two fingers ----

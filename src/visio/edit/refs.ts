@@ -4,12 +4,18 @@ import { setEntry } from '../../core/entries.ts';
 import type { Path } from '../../core/document/op.ts';
 import type { Draft } from '../../core/drawing/edit/draft.ts';
 import { placeOf } from '../formula/parse.ts';
-import type { Cell, Cells, Connect, Section, Sheet, VisioDocument, VisioShape } from '../model.ts';
+import type { Cell, Cells, Connect, DrawingComment, Section, Sheet, VisioDocument, VisioShape } from '../model.ts';
+import { relationsFormula, relationsIn, type Relations } from '../resolve/relations.ts';
 import { contentsAt, placeIn, putCell } from './context.ts';
 
-const SHEET = /\bSheet\.(\d+)!/gi;
+export const SHEET = /\bSheet\.(\d+)!/gi;
 
 export const mentions = (formula: string): string[] => [...formula.matchAll(SHEET)].map(([, id]) => id!);
+
+// Who is in a container is a formula as well, but not one that is worth nothing when one of them is gone: the others stay in it.
+const RELATES = /^\s*SUM\s*\(\s*DEPENDSON\s*\(/i;
+export const related = (relations: Relations): Cell => { const formula = relationsFormula(relations); return { value: 0, ...(formula !== undefined && { formula }) }; };
+const among = (cell: Cell, idOf: (id: string) => string | undefined): Cell => related(new Map([...relationsIn(cell)].map(([kind, ids]) => [kind, ids.flatMap((id) => idOf(id) ?? [])])));
 
 function mapCells(cells: Cells, change: (cell: Cell) => Cell): Cells {
   let changed: Record<string, Cell> | undefined;
@@ -30,6 +36,7 @@ export function renumbered(shape: VisioShape, ids: ReadonlyMap<string, string>, 
   const next = mapSheetCells(shape, (cell) => {
     const { formula, ...rest } = cell, asked = formula === undefined ? [] : mentions(formula);
     if (!asked.length) return cell;
+    if (RELATES.test(formula!)) return among(cell, (id) => ids.get(id) ?? (keep ? id : undefined));
     if (!keep && asked.some((id) => !ids.has(id))) return rest;
     return { ...cell, formula: formula!.replace(SHEET, (all, id: string) => (ids.has(id) ? `Sheet.${ids.get(id)}!` : all)) };
   });
@@ -39,17 +46,24 @@ export function renumbered(shape: VisioShape, ids: ReadonlyMap<string, string>, 
 export function* everyShape(shapes: readonly VisioShape[]): Generator<VisioShape> { for (const shape of shapes) { yield shape; if (shape.shapes) yield* everyShape(shape.shapes); } }
 export const idsOf = (shapes: readonly VisioShape[]): string[] => Array.from(everyShape(shapes), ({ id }) => id);
 
-// Frees all shapes of a page from some that are gone: lines let go of them, and cells keep the values they had.
+export function dropComments(draft: Draft<VisioDocument>, isGone: (comment: DrawingComment) => boolean): void {
+  const { comments = [] } = draft.document;
+  for (let i = comments.length - 1; i >= 0; i--) if (isGone(comments[i]!)) draft.remove(['comments'], i);
+}
+
+// Frees all shapes of a page from some that are gone: lines let go of them, and cells keep the values they had. What was said
+// about them is gone as well.
 export function letGo(draft: Draft<VisioDocument>, page: Path, gone: ReadonlySet<string>): void {
   const contents = contentsAt(draft.document, page);
   if (!contents) return;
+  if (page[0] === 'pages') dropComments(draft, (one) => one.page === contents.id && one.shape !== undefined && gone.has(one.shape));
   const { connects = [] } = contents, isGone = ({ from, to }: Connect): boolean => gone.has(from) || gone.has(to);
   for (let i = connects.length - 1; i >= 0; i--) if (isGone(connects[i]!)) draft.remove([...page, 'connects'], i);
   const free = (path: Path, sheet: Sheet): void => {
     const look = (cells: Cells, section?: string, row?: string): void => {
       for (const [name, { formula, ...rest }] of Object.entries(cells)) {
         if (formula === undefined || !mentions(formula).some((id) => gone.has(id))) continue;
-        putCell(draft, path, placeOf(name, section, row), /^(?:Beg|End)Trigger$/.test(name) ? undefined : rest);
+        putCell(draft, path, placeOf(name, section, row), RELATES.test(formula) ? among({ formula }, (id) => (gone.has(id) ? undefined : id)) : /^(?:Beg|End)Trigger$/.test(name) ? undefined : rest);
       }
     };
     look(sheet.cells);

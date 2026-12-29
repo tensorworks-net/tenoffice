@@ -1,6 +1,7 @@
 // Files of the formats that the corpus has none of, made from documents that it has: they are damaged like the others.
 import { DocumentError } from '../../src/core/error.ts';
 import * as sheets from '../../src/sheets/index.ts';
+import * as visio from '../../src/visio/index.ts';
 import * as word from '../../src/word/index.ts';
 import { recordsOf, type Fill } from '../../src/sheets/lotus/testing.ts';
 import { cellName } from '../../src/sheets/refs.ts';
@@ -84,6 +85,8 @@ async function prn(data: Uint8Array): Promise<Uint8Array> {
 }
 
 export const MADE: Readonly<Record<string, Made>> = {
+  excalidraw: { from: 'vsdx', app: 'visio', format: 'excalidraw', make: async (data) => visio.write(await visio.read(data), 'excalidraw') },
+  vdx: { from: 'vsdx', app: 'visio', format: 'vdx', make: async (data) => visio.write(await visio.read(data), 'vdx') },
   html: { from: 'docx', app: 'word', format: 'html', make: async (data) => word.write(await word.read(data), 'html') },
   mht: { from: 'docx', app: 'word', format: 'mht', make: archive },
   md: { from: 'docx', app: 'word', format: 'md', make: async (data) => word.write(await word.read(data), 'md') },

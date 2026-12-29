@@ -1,0 +1,149 @@
+import { describe, expect, test } from 'vitest';
+import { toBase64 } from '../../core/base64.ts';
+import type { Warning } from '../../core/document/document.ts';
+import { DocumentError } from '../../core/error.ts';
+import { encodePng } from '../../core/image/png.ts';
+import { bytesOf } from '../../core/ole/biff/bytes.ts';
+import { writeCfb } from '../../core/package/cfb.ts';
+import { paragraph, plainText, richText, run } from '../../core/text/text.ts';
+import { read, write as writeAny } from '../files.ts';
+import { THEMED, type VisioDocument, type VisioField, type VisioShape } from '../model.ts';
+import { cellsOf, drawingOf, PLACED, rowsOf, shapeOf, viewIn } from '../testing.ts';
+import { asFile } from './pictures.ts';
+
+const CORE = 'xmlns="http://schemas.microsoft.com/visio/2003/core"';
+const file = (content: string, attributes = CORE): Uint8Array => new TextEncoder().encode(`<?xml version='1.0' encoding='utf-8' ?><VisioDocument ${attributes}>${content}</VisioDocument>`);
+const page = (shapes: string, more = ''): string => `<Pages><Page ID='4' NameU='Page-1' Name='Seite-1'><PageSheet><PageProps><PageWidth Unit='MM'>8</PageWidth></PageProps>${more}</PageSheet><Shapes>${shapes}</Shapes></Page></Pages>`;
+const shapesOf = async (data: Uint8Array): Promise<readonly VisioShape[]> => (await read(data)).pages[0]!.shapes;
+const text = (data: Uint8Array): string => new TextDecoder().decode(data);
+const write = async (drawing: VisioDocument, warnings: string[] = []): Promise<Uint8Array> => writeAny(drawing, 'vdx', { onWarning: ({ message }: Warning) => { warnings.push(message); } });
+const again = async (drawing: VisioDocument): Promise<VisioDocument> => read(await write(drawing));
+
+describe('reading', () => {
+  test('cells in their groups, rows in their sections, and text with its marks', async () => {
+    const [shape] = await shapesOf(file(`<FaceNames><FaceName ID='3' Name='Arial'/></FaceNames>${page(`<Shape ID='7' NameU='Pump' Name='Pumpe' Type='Shape' LineStyle='3'>
+      <XForm><PinX Unit='MM' F='Width*1'>2</PinX></XForm><Line><LinePattern Err='#REF!'>1</LinePattern></Line>
+      <Char IX='0'><Font>3</Font><Size>0.1666</Size></Char><Char IX='1'><Style>1</Style><LangID>1031</LangID></Char>
+      <User NameU='Margin' ID='1'><Value Unit='STR'>a</Value><Prompt F='No Formula'/></User><Tabs IX='0'><Tab IX='0'><Position>1</Position><Alignment>2</Alignment></Tab></Tabs>
+      <Geom IX='0'><NoFill>1</NoFill><MoveTo IX='1'><X>0</X><Y>0</Y></MoveTo><LineTo IX='2' Del='1'/></Geom>
+      <Text><cp IX='0'/>one <cp IX='1'/>two<fld IX='0'>3</fld>
+</Text></Shape>`)}`));
+    expect(shape).toMatchObject({
+      id: '7', type: 'shape', name: 'Pumpe', universalName: 'Pump', lineStyle: '3', cells: { PinX: { value: 2, unit: 'MM', formula: 'Width*1' }, LinePattern: { value: 1, error: '#REF!' } },
+      sections: {
+        Character: { rows: { 0: { cells: { Font: { value: 'Arial' } } }, 1: { cells: { Style: { value: 1 }, LangID: { value: 'de-DE' } } } } }, User: { rows: { Margin: { cells: { Value: { value: 'a', unit: 'STR' } } } } },
+        Tabs: { rows: { 0: { cells: { Position0: { value: 1 }, Alignment0: { value: 2 } } } } }, Geometry1: { cells: { NoFill: { value: 1 } }, rows: { 1: { type: 'MoveTo' }, 2: { type: 'LineTo', deleted: true } } },
+      },
+    });
+    expect(plainText(shape!.text!, (embed) => (embed as VisioField).text)).toBe('one two3');
+  });
+
+  test('the root says what it is, whatever its prefix, and also without a namespace', async () => {
+    const plain = file(page('<Shape ID="1"/>')), prefixed = new TextEncoder().encode(text(plain).replaceAll('</', '</v:').replace(/<(?=\w)/g, '<v:').replace('xmlns=', 'xmlns:v='));
+    for (const data of [plain, prefixed, file(page('<Shape ID="1"/>'), '')]) expect((await read(data, { name: 'x.vdx' })).pages[0]).toMatchObject({ name: 'Seite-1', universalName: 'Page-1', shapes: [{ id: '1' }] });
+    await expect(read(new TextEncoder().encode(`<Drawing ${CORE}/>`), { name: 'x.vdx' })).rejects.toThrow(DocumentError);
+  });
+
+  test('what is only said again is left out, and what is not the same is kept', async () => {
+    const styles = "<StyleSheets><StyleSheet ID='3' NameU='Normal'><Line><LineWeight>0.01</LineWeight><LinePattern>1</LinePattern></Line></StyleSheet></StyleSheets>";
+    const [shape] = await shapesOf(file(styles + page("<Shape ID='1' LineStyle='3'><Line><LineWeight F='Inh'>0.01</LineWeight><LinePattern F='Inh'>2</LinePattern><LineColor>0</LineColor></Line></Shape>")));
+    expect(shape!.cells).toEqual({ LinePattern: { value: 2, formula: 'Inh' }, LineColor: { value: 0 } });
+  });
+
+  test('comments are of the page, by people of the document', async () => {
+    const people = "<DocumentSheet><Reviewer IX='0'><Name>Ada Lovelace</Name><Initials>AL</Initials><ReviewerID>5</ReviewerID></Reviewer></DocumentSheet>";
+    const { comments, pages } = await read(file(people + page('', "<Annotation IX='0'><X>1</X><Y>2</Y><ReviewerID>5</ReviewerID><Date>2009-07-06T12:00:00</Date><Comment>Too large</Comment></Annotation>")));
+    expect(comments).toMatchObject([{ page: '4', author: 'Ada Lovelace', initials: 'AL', text: 'Too large', date: '2009-07-06T12:00:00' }]);
+    expect(pages[0]!.sheet.sections).toEqual({});
+  });
+
+  test('copies of large masters, as many as are mentioned, and not a million that are not', async () => {
+    const master = `<Masters><Master ID='1'><PageSheet/><Shapes><Shape ID='1' Type='Group'><Shapes>${Array.from({ length: 300 }, (_, i) => `<Shape ID='${i + 2}'/>`).join('')}</Shapes></Shape></Shapes></Master></Masters>`;
+    const copies = (inner: string): Uint8Array => file(master + page(`<Shape Type='Group' Master='1'>${inner}</Shape>`.repeat(300)));
+    await expect(read(copies(''))).rejects.toThrow('too many copies');
+    expect(await shapesOf(copies(`<Shapes>${Array.from({ length: 300 }, (_, i) => `<Shape MasterShape='${i + 2}'/>`).join('')}</Shapes>`))).toHaveLength(300);
+  });
+
+  test('a drawing that breaks off, or whose parts are missing', async () => {
+    await expect(read(file('<Pages>').slice(0, -20), { name: 'x.vdx' })).rejects.toThrow(DocumentError);
+    expect((await read(file(''))).pages).toEqual([]);
+    expect(await shapesOf(file(page("<Shape/><Shape ID='1'/><Shape ID='1'/><Shape ID='__proto__' Master='9' LineStyle='x'><XForm><__proto__>1</__proto__></XForm></Shape>")))).toHaveLength(4);
+  });
+});
+
+describe('pictures', () => {
+  const PNG = encodePng({ width: 1, height: 1, data: Uint8Array.of(255, 0, 0, 255) });
+  const dib = bytesOf((out) => out.u32(40).u32(1).u32(1).u16(1).u16(24).zeros(24).bytes([0, 0, 255, 0]));
+  const metafile = bytesOf((out) => out.u16(1).u16(9).u16(0x300).u32(12).u16(0).u32(3).u16(0).u32(3).u16(0));
+  const foreign = (data: Uint8Array, attributes = "ForeignType='Bitmap'"): string => `<Shape ID='1' Type='Foreign'><ForeignData ${attributes}>${toBase64(data)}</ForeignData></Shape>`;
+
+  test('bitmaps get the header that files have, and lose it again', async () => {
+    const drawing = await read(file(page(foreign(dib) + foreign(PNG) + foreign(dib)))), [first, second, third] = drawing.pages[0]!.shapes, { media } = drawing;
+    expect([media[first!.image!.media!]!.type, media[second!.image!.media!]!.type, third!.image!.media]).toEqual(['image/bmp', 'image/png', first!.image!.media]);
+    expect(media[first!.image!.media!]!.data).toEqual(asFile(dib));
+    const written = text(await write(drawing));
+    expect(written).toContain(`CompressionType="DIB">${toBase64(dib)}<`);
+    expect(written).toContain(`CompressionType="PNG">${toBase64(PNG)}<`);
+  });
+
+  test('an embedded file is shown as the picture in it', async () => {
+    const shown = bytesOf((out) => out.u32(0xffffffff).u32(3).u32(4).zeros(16).u32(2540).u32(1270).u32(metafile.length).bytes(metafile)), object = writeCfb({ entries: [['\x02OlePres000', shown], ['Data', PNG]] });
+    const drawing = await read(file(page(foreign(object, "ForeignType='Object' ObjectType='1'")))), { image } = drawing.pages[0]!.shapes[0]!;
+    expect(image).toMatchObject({ attributes: { ObjectType: '1' } });
+    expect([drawing.media[image!.media!]!.type, drawing.media[image!.object!]!.data]).toEqual(['image/x-wmf', object]);
+    expect((await again(drawing)).pages).toEqual(drawing.pages);
+  });
+
+  test('what is none is said', async () => {
+    const warnings: string[] = [];
+    await read(file(page(foreign(new Uint8Array(50)))), { onWarning: ({ message }: Warning) => { warnings.push(message); } });
+    expect(warnings).toEqual(['A picture could not be read']);
+  });
+});
+
+describe('writing', () => {
+  test('everything in a sheet comes back as it was', async () => {
+    const shape = shapeOf('7', { ...PLACED, Height: [1, 'Width*0.5'], Comment: 'a "b" <c>', LineWeight: 0.01, LockAspect: 1 }, {
+      name: 'Pumpe', universalName: 'Pump', sections: {
+        Geometry1: { ...rowsOf(['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: [2, 'Width*1'], Y: 0 }], ['NURBSTo', { X: 2, Y: 1, A: 1, B: 1, C: 0, D: 1, E: ['NURBS(1,3,0,0,1,1,0,1)', 'NURBS(1,3,0,0,1,1,0,1)'] }]), cells: cellsOf({ NoFill: 0 }) },
+        User: { rows: { visVersion: { cells: { Value: { value: '15', unit: 'STR' } } } } }, Connection: { rows: { 0: { cells: cellsOf({ X: 1 }), name: 'Top' } } }, Character: { rows: { 0: { cells: cellsOf({ Font: 'Arial', LangID: 'de-DE' }) } } },
+        Property: { rows: { Cost: { cells: { Value: { value: 7 }, Label: { value: 'Kosten', unit: 'STR' } }, localName: 'Kosten' } } },
+      },
+      text: richText([paragraph([run('Pump '), run('1', { style: '1' })]), paragraph([run('two')], { style: '1' })]),
+    }), before = drawingOf([shape, shapeOf('8', { PinX: 3 }, { type: 'group', shapes: [shapeOf('9')] })]), after = await again(before), [first, second] = after.pages[0]!.shapes;
+    expect(first).toMatchObject({ ...shape, text: expect.anything(), sections: { ...shape.sections, Geometry1: expect.anything() } });
+    expect(plainText(first!.text!)).toBe('Pump 1\ntwo');
+    expect(first!.sections['Geometry1']!.rows).toMatchObject({ 2: { cells: { X: { value: 2, formula: 'Width*1' } } }, 3: { type: 'NURBSTo', cells: { E: { formula: 'NURBS(1,3,0,0,1,1,0,1)' } } } });
+    expect(second!.shapes![0]).toMatchObject(shapeOf('9'));
+    expect(await again(after)).toEqual(after);
+  });
+
+  test('what only one of the formats knows stays with it, and what both know goes along', async () => {
+    const drawing = await read(file(`<DocumentSettings TopPage='0'><GlueSettings>9</GlueSettings></DocumentSettings>${page("<Shape ID='1'><Data1>kept</Data1></Shape>")}<SolutionXML Name='Mine'><mine xmlns='urn:mine'/></SolutionXML>`));
+    const old = text(await write(drawing)), later = await read(await writeAny(drawing, 'vsdx'));
+    const master = await read(file(`<Masters><Master ID='1' Name='Valve'><PageSheet/><Icon>AAABAA==</Icon></Master></Masters>`));
+    for (const format of ['vdx', 'vsdx'] as const) expect((await read(await writeAny(master, format))).masters[0]!.extra).toBe('<vis:Icon>AAABAA==</vis:Icon>');
+    for (const part of ['<GlueSettings>9</GlueSettings>', '<Data1>kept</Data1>', '<SolutionXML Name="Mine">']) expect(old).toContain(part);
+    expect(later.pages[0]!.shapes[0]!.extra).toBe('<vis:Data1>kept</vis:Data1>');
+    expect(later.settings!.extra).toContain('GlueSettings');
+    expect(later.extra ?? '').not.toContain('SolutionXML');
+  });
+
+  test('themes and gradients become what they look like, and what cannot is said', async () => {
+    const stops = { FillGradient: { rows: { 0: { cells: cellsOf({ GradientStopPosition: 0, GradientStopColor: '#ff0000', GradientStopColorTrans: 0 }) }, 1: { cells: cellsOf({ GradientStopPosition: 1, GradientStopColor: '#0000ff', GradientStopColorTrans: 0 }) } } } };
+    const drawing = drawingOf([shapeOf('1', { ...PLACED, FillPattern: 1, FillGradientEnabled: 1, FillGradientDir: 0, FillGradientAngle: 0, GlowSize: 0.1 }, { sections: stops }), shapeOf('2', { ...PLACED, LineColor: [THEMED, 'THEMEVAL()'] })]), warnings: string[] = [];
+    const { pages: [first] } = await read(await write(drawing, warnings)), [shaded, themed] = first!.shapes;
+    expect(shaded!.cells).toMatchObject({ FillPattern: { value: 25 } });
+    expect(String(themed!.cells['LineColor']!.value)).not.toBe(THEMED);
+    expect(warnings).toEqual(['Visio had no glows before 2013: they are left out']);
+  });
+
+  test('comments, glue and pages behind others', async () => {
+    const blank = drawingOf([shapeOf('1'), shapeOf('2')]), [first] = blank.pages, connects = [{ from: '2', fromCell: 'BeginX', fromPart: 9, to: '1', toCell: 'PinX', toPart: 3 }];
+    const drawing: VisioDocument = { ...blank, pages: [{ ...first!, id: '0', behind: '5', connects }, { ...first!, id: '5', name: 'Behind', background: true, shapes: [] }], comments: [{ id: '1', page: '0', shape: '1', author: 'Ada Lovelace', text: 'Yes' }] };
+    const after = await again(drawing);
+    expect(after.pages).toMatchObject([{ id: '0', behind: '5', connects }, { id: '5', name: 'Behind', background: true }]);
+    expect(after.comments).toMatchObject([{ page: '0', author: 'Ada Lovelace', initials: 'AL', text: 'Yes' }]);
+    expect(viewIn(after, '1').number('Width')).toBe(2);
+  });
+});

@@ -14,9 +14,10 @@ import { standalone } from './detach.ts';
 import { frameOf } from './frames.ts';
 import { everyShape, idsOf, renumbered } from './refs.ts';
 import { putBack, whereabouts, type Made } from './shapes.ts';
+import { withContents } from './structure.ts';
 
 export function copyShapes(drawing: VisioDocument, selection: ShapeSelection): VisioDocument | undefined {
-  const all = pickedIn(drawing, selection), page = all[0]?.path.slice(0, 2), picked = all.filter(({ path }) => path[1] === page?.[1] && path[0] === page?.[0]), contents = page && contentsAt(drawing, page);
+  const all = pickedIn(drawing, selection), page = all[0]?.path.slice(0, 2), picked = withContents(drawing, all.filter(({ path }) => path[1] === page?.[1] && path[0] === page?.[0])), contents = page && contentsAt(drawing, page);
   if (!contents) return undefined;
   const places = picked.map(({ view }) => whereabouts(drawing, view));
   let last = Number(newId(contents));

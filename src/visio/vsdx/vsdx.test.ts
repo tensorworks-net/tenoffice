@@ -20,6 +20,13 @@ async function patched(drawing: VisioDocument, change: Readonly<Record<string, (
 }
 
 describe('files', () => {
+  test('hundreds of copies of a group of hundreds are refused', async () => {
+    const drawing = drawingOf(Array.from({ length: 300 }, (_, i) => shapeOf(String(i + 1), {}, { type: 'group', master: '2' }))), many = Array.from({ length: 300 }, (_, i) => shapeOf(String(i + 2)));
+    const masterOf = (shapes: typeof many) => [{ id: '2', name: 'Large', sheet: { cells: {}, sections: {} }, shapes: [shapeOf('1', {}, { type: 'group', shapes })] }];
+    await expect(again({ ...drawing, masters: masterOf(many) })).rejects.toThrow('too many copies');
+    expect((await again({ ...drawing, masters: masterOf(many.slice(0, 20)) })).pages[0]!.shapes).toHaveLength(300);
+  });
+
   test('everything in a sheet comes back as it was', async () => {
     const shape = shapeOf('7', { ...PLACED, Height: [1, 'Width*0.5'], Comment: 'a "b" <c>', LineWeight: 0.01 }, {
       name: 'Pumpe', universalName: 'Pump', sections: {
@@ -50,7 +57,7 @@ describe('files', () => {
   });
 
   test('every kind of file is what it says', async () => {
-    for (const format of VISIO_FORMATS) {
+    for (const format of VISIO_FORMATS.filter((one) => /^vs[dst][xm]$/.test(one))) { // the packages
       const data = await write(createDrawing(), format), types = text(readZip(data).get('[Content_Types].xml')?.read());
       expect(types, format).toMatch(new RegExp(`ms-visio\\.${{ d: 'drawing', t: 'template', s: 'stencil' }[format[2]!]}\\.${format.endsWith('m') ? 'macroEnabled\\.' : ''}main\\+xml`));
       expect((await read(data)).pages, format).toHaveLength(1);

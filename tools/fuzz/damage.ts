@@ -3,6 +3,7 @@
 import { readCfb, writeCfb, isCfb, type CfbStorage, type CfbStream } from '../../src/core/package/cfb.ts';
 import { isZip, readZip, writeZip } from '../../src/core/package/zip.ts';
 import { dice, pick, type Dice } from '../../test/dice.ts';
+import { damageDrawing } from './drawings.ts';
 import { damageRecords, RECORDS } from './records.ts';
 
 export { dice, type Dice };
@@ -208,7 +209,7 @@ const streamsOf = (storage: CfbStorage, path = ''): { name: string; stream: CfbS
 function damageCompound(data: Uint8Array, work: Work): Uint8Array | undefined {
   const root = readCfb(data), streams = streamsOf(root);
   // Most of what there is to be wrong is in the main streams.
-  const main = streams.filter(({ name }) => /^(?:WordDocument|[01]Table|Data|Workbook|Book|PowerPoint Document|Pictures|Current User|Equation Native)$/.test(name));
+  const main = streams.filter(({ name }) => /^(?:WordDocument|[01]Table|Data|Workbook|Book|PowerPoint Document|Pictures|Current User|Equation Native|VisioDocument)$/.test(name));
   const part = work.parts || !main.length || !work.roll(5) ? anyPart(streams, work) : pick(work.roll, main);
   if (!part) return undefined;
   const changed = damagePart(part.stream.read(), part.name, { ...work, parts: undefined, say: (what) => work.say(`${part.name}: ${what}`) });
@@ -220,6 +221,7 @@ function damageCompound(data: Uint8Array, work: Work): Uint8Array | undefined {
 
 function damagePart(data: Uint8Array, name: string, work: Work): Uint8Array {
   if (isZip(data) || isCfb(data)) try { return (isZip(data) ? damageZip(data, work) : damageCompound(data, work)) ?? data; } catch { return damageBytes(data, work); }
+  if (name === 'VisioDocument' && work.roll(12)) return damageDrawing(data, work, damageBytes);
   const records = RECORDS.find(({ of }) => of.test(name));
   if (records && work.roll(8)) return damageRecords(data, records, work);
   if (isMarkup(data) && work.roll(12)) return bytesOf(pick(work.roll, MARKUP)(latin(data), work));

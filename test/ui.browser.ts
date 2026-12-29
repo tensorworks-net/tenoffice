@@ -1,7 +1,7 @@
 // The interfaces of `ui` in a real browser: opened, worked with by the pointer and the keys as somebody would, and looked at by what
 // the document is then.
 //
-//   ./dev light node test/ui.browser.ts [word sheets slides office] [--browser firefox (or webkit)] [--log] [--pictures directory]
+//   ./dev light node test/ui.browser.ts [word sheets slides visio office] [--browser firefox (or webkit)] [--log] [--pictures directory]
 import { mkdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -12,7 +12,7 @@ import type { Page } from 'playwright';
 import { equal } from '../src/core/equal.ts';
 import { isBrowser, openBrowser } from '../tools/browser.ts';
 
-const KINDS = ['word', 'sheets', 'slides', 'office'] as const; // the last is `examples/office`, which has all three
+const KINDS = ['word', 'sheets', 'slides', 'visio', 'office'] as const; // the last is `examples/office`, which has all of them
 const EXAMPLE = join(import.meta.dirname, '../examples/office');
 export interface Trying {
   readonly page: Page;

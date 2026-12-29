@@ -54,36 +54,11 @@ export const indentParagraphs: Command<[direction: 1 | -1]> = (document, selecti
   }),
 });
 
-const DOT: Bullet = { type: 'character', text: '•', font: 'Arial' };
-const HANG = 22.5;
-
-// Gives the paragraphs bullets or numbers, or takes them away if all have such already. What they would have without
-// saying so is not said.
-export const toggleBullets: Command<[bullet?: Bullet]> = (document, selection, bullet = DOT, context = TEXT) => {
-  const ranges = context.ranges(document, selection), kind = (props: ParagraphProps): string => `${props.bullet?.type ?? 'none'} ${props.bullet?.type === 'number' ? props.bullet.scheme : props.bullet?.type === 'character' ? props.bullet.text : ''}`;
-  let all = true;
-  common.formatParagraphRanges(document, ranges, ({ paragraph }, { path }) => { all &&= kind(context.paragraph(document, path, paragraph)) === kind({ bullet }); return {}; });
-  const ops = common.formatParagraphRanges(document, ranges, ({ paragraph }, { path }) => {
-    const { bullet: _, indentStart: __, indentFirst: ___, ...rest } = paragraph.props, plain = context.paragraph(document, path, { ...paragraph, props: rest });
-    if (all) return (plain.bullet?.type ?? 'none') === 'none' ? { bullet: null, indentStart: null, indentFirst: null } : { bullet: { type: 'none' }, indentStart: (plain.indentStart ?? 0) + (plain.indentFirst ?? 0), indentFirst: 0 };
-    if (kind(plain) === kind({ bullet })) return { bullet: null, indentStart: null, indentFirst: null };
-    return { bullet, ...((plain.indentFirst ?? 0) < 0 ? { indentStart: null, indentFirst: null } : { indentStart: (plain.indentStart ?? 0) + HANG, indentFirst: -HANG }) };
-  });
-  return { ops, selection };
-};
+export const toggleBullets: Command<[bullet?: Bullet]> = (document, selection, bullet, context = TEXT) => common.toggleBullets(document, selection, context, bullet);
 
 // ---- larger and smaller ----
 
-const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
-
-// Each letter to the next size there is in the menu; beyond its ends by ones and tens.
-export const resizeText: Command<[direction: 1 | -1]> = (document, selection, direction, context = TEXT) => ({
-  selection, ops: common.formatRanges(document, context.ranges(document, selection), ({ props, paragraph }, { path }) => {
-    const size = context.character(document, path, paragraph!, props).size ?? 18;
-    const next = direction > 0 ? SIZES.find((step) => step > size + 0.01) ?? size + 10 : SIZES.findLast((step) => step < size - 0.01) ?? size - 1;
-    return { size: Math.max(1, Math.min(4000, size > 96 && direction < 0 ? Math.max(96, size - 10) : size < 8 && direction > 0 ? Math.min(8, size + 1) : next)) };
-  }),
-});
+export const resizeText: Command<[direction: 1 | -1]> = (document, selection, direction, context = TEXT) => common.resizeText(document, selection, context, direction);
 
 // ---- finding ----
 

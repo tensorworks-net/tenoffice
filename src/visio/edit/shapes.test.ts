@@ -186,4 +186,16 @@ describe('elsewhere', () => {
     expect([made.masters.length, frame(made, 0), frame(made, 1), frame(made, 1, 0)]).toEqual([1, [125, 200, 350, 200], [212.5, 250, 175, 100], [212.5, 250, 50, 25]]);
     expect(() => edit.dropMasters(blank, P, [{ master: '1', at: [0, 0] }])).toThrow(RangeError);
   });
+
+  test('masters with a scale are as large as they really are, or a picture of that where the scale is a very different one', () => {
+    const plan = done(createDrawing(), edit.setPageLook(createDrawing(), undefined, 0, { scale: 48 })), shape = { ...two.pages[0]!.shapes[0]!, cells: { ...two.pages[0]!.shapes[0]!.cells, Width: { value: 36 }, Height: { value: 48 } } };
+    const stencil: VisioDocument = { ...two, masters: [{ id: '7', name: 'Door', sheet: plan.pages[0]!.sheet, shapes: [shape] }] }, on = (scale: number): number[] => { const page = done(createDrawing(), edit.setPageLook(createDrawing(), undefined, 0, { scale })); return frame(done(page, edit.dropMasters(page, P, [{ master: '7', in: stencil, at: [300, 300] }])), 0).slice(2); };
+    expect([on(48), on(24), on(1)]).toEqual([[54, 72], [108, 144], [54, 72]]);
+  });
+
+  test('a wall comes as long and as thick as it is to be, and a line as long', async () => {
+    const stencil = (await import('../stencils/floor-plan.ts')).default, wall = stencil.masters.find(({ name }) => name === 'Outer wall')!.id, start = createDrawing();
+    const drop = (size: object): number[] => { const made = done(start, edit.dropMasters(start, P, [{ master: wall, in: stencil, at: [300, 300], ...size }])); return frame(made, 0); };
+    expect([drop({}), drop({ width: 90, height: 6 })]).toEqual([[210, 294, 180, 12], [255, 297, 90, 6]]);
+  });
 });

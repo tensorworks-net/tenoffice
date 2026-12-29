@@ -15,12 +15,14 @@ import type { Contents, VisioDocument, VisioField, VisioPage, VisioShape } from 
 import { findCell } from '../resolve/cascade.ts';
 import { colorAt, drawingColor } from '../resolve/colors.ts';
 import { outlinesOf, type Outline } from '../resolve/geometry.ts';
-import { fieldText, heightOf, hiddenLayers, INCH, isHidden, matrixFrom, matrixOf, matrixOnPage, pagesBehind, sizeOf, type PageSize } from '../resolve/pages.ts';
+import { boardOf, fieldText, heightOf, hiddenLayers, INCH, isHidden, matrixFrom, matrixOf, matrixOnPage, pagesBehind, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { resolvedText, textBody } from '../resolve/text.ts';
 import { placement, type Placement } from '../resolve/transform.ts';
+import { cutToFrame, handOf, hasFrames, hatchingOf, insideOf, isOnBoard, linesOnBoard, sketched, withGap } from './board.ts';
 import { environmentFor, type VisioEnvironment } from './environment.ts';
 import { fillOf, gradientOf, lineColorOf } from './fills.ts';
+import { jumpsOn, withJumps, type Jumps } from './jumps.ts';
 import { dashOf, lineWithEnds } from './lines.ts';
 
 // What a painted shape is, as the `source` of its item in the scene.
@@ -42,6 +44,7 @@ interface Around {
   readonly turned: Matrix;                 // of all groups around it, without where they are
   readonly mirrored: readonly [across: boolean, down: boolean];
   readonly deep: number;
+  readonly jumps: ReadonlyMap<string, Jumps>; // of lines over others, by their ids
 }
 
 interface Painted { readonly key: readonly unknown[]; readonly item: GroupItem | undefined }
@@ -50,11 +53,13 @@ const isSame = (a: readonly unknown[], b: readonly unknown[]): boolean => a.leng
 
 function* identities(views: readonly SheetView[]): Generator<object> { for (const view of views) { yield view.identity; yield* identities(view.shapes); } }
 
+function* jumpKeys(view: SheetView, jumps: Around['jumps']): Generator<string> { const own = jumps.get(view.id); if (own) yield `${view.id} ${own.key}`; for (const one of view.shapes) yield* jumpKeys(one, jumps); }
+
 const DEEPEST = 50;                        // groups in groups
 
 function paintShape(view: SheetView, around: Around): GroupItem | undefined {
   const { page, environment, hidden, printing, front, turned, mirrored: [across, down], deep } = around;
-  const key = [environment, page.scale, heightOf(view.parent, page), hidden.size ? hidden : undefined, printing, front, ...turned.slice(0, 4), across, down, view.shape, ...identities(view.shapes)], known = paintings.get(view.identity);
+  const key = [environment, page.scale, heightOf(view.parent, page), hidden.size ? hidden : undefined, printing, front, boardOf(view)?.color, ...turned.slice(0, 4), across, down, view.shape, ...identities(view.shapes), ...(around.jumps.size ? jumpKeys(view, around.jumps) : [])], known = paintings.get(view.identity);
   if (known && isSame(known.key, key)) return known.item;
   const item = isHidden(view, hidden) || view.type === 'guide' || (printing && view.is('NonPrinting')) || deep > DEEPEST ? undefined : freshShape(view, around);
   paintings.set(view.identity, { key, item });
@@ -64,7 +69,7 @@ function paintShape(view: SheetView, around: Around): GroupItem | undefined {
 function freshShape(view: SheetView, around: Around): GroupItem | undefined {
   const { page, turned, mirrored: [across, down] } = around, matrix = matrixOf(view, page), linear: Matrix = multiply(turned, [matrix[0], matrix[1], matrix[2], matrix[3], 0, 0]);
   const flips: Around['mirrored'] = [across !== view.is('FlipX'), down !== view.is('FlipY')], mode = view.type === 'group' ? view.number('DisplayMode', 2) : 1;
-  const own = mode ? [...body(view, around, linear), ...text(view, around, flips)] : [];
+  const own = mode ? [...lineAround(view, around, flips, body(view, around, linear)), ...text(view, around, flips)] : [];
   const inner = view.shapes.flatMap((shape) => paintShape(shape, { ...around, turned: linear, mirrored: flips, deep: around.deep + 1 }) ?? []);
   const items = mode === 1 ? [...own, ...inner] : [...inner, ...own], source: ShapeSource = { page: view.page.contents.id, shape: view.id };
   if (!items.length) return undefined;
@@ -93,23 +98,26 @@ const COMPOUNDS = [undefined, 'double', 'thickThin', 'thinThick', 'triple'] as c
 // Only what is closed is filled. Outlines that lie in one another make holes.
 const closedParts = (path: PathData): PathData => { const parts: PathData[number][] = []; let from = 0; for (const [i, command] of path.entries()) { if (command[0] === 'M') from = i; if (command[0] === 'Z') parts.push(...path.slice(from, i + 1)); } return parts; };
 
-function body(view: SheetView, { page, environment }: Around, linear: Matrix): Item[] {
+function body(view: SheetView, { page, environment, jumps }: Around, linear: Matrix): Item[] {
   const outlines = outlinesOf(view, page.scale), width = view.number('Width') * page.scale, height = view.number('Height') * page.scale, items: Item[] = [];
   const all = outlines.flatMap(({ path }) => path), box: Rect = width > 0 && height > 0 ? { x: 0, y: 0, width, height } : all.length ? outlineBounds(all) : { x: 0, y: 0, width: 0, height: 0 };
-  const inside = outlines.filter(({ filled }) => filled).flatMap(({ path }) => closedParts(path));
-  if (inside.length) {
+  const hand = handOf(view, box, page.scale, outlines.some(({ path }) => path.some(([kind]) => kind === 'C'))), onBoard = hand && isOnBoard(view);
+  const inside = onBoard ? insideOf(outlines, hand) : outlines.filter(({ filled }) => filled).flatMap(({ path }) => closedParts(path)), hatching = onBoard && inside.length ? hatchingOf(view, inside, hand) : undefined;
+  if (hatching) items.push(...hatching);
+  else if (inside.length) {
     const fill = fillItem(inside, fillOf(view), box, environment, Math.atan2(linear[1], linear[0]) * 180 / Math.PI);
     if (fill?.type === 'path') items.push({ ...fill, rule: 'evenodd' });
     else if (fill) items.push(fill.type === 'group' ? { ...fill, clipRule: 'evenodd' } : fill);
   }
   items.push(...picture(view, page, outlines, environment));
   const stroke = strokeOf(view, environment, box);
-  if (stroke) {
-    const ends = { begin: view.number('BeginArrow'), beginSize: view.number('BeginArrowSize', 2), end: view.number('EndArrow'), endSize: view.number('EndArrowSize', 2) }, compound = COMPOUNDS[view.number('CompoundType')];
+  if (stroke && onBoard) items.push(...linesOnBoard(view, outlines, stroke, hand));
+  else if (stroke) {
+    const ends = { begin: view.number('BeginArrow'), beginSize: view.number('BeginArrowSize', 2), end: view.number('EndArrow'), endSize: view.number('EndArrowSize', 2) }, compound = COMPOUNDS[view.number('CompoundType')], over = jumps.get(view.id);
     for (const { path, lined } of outlines) {
       if (!lined) continue;
       if (compound && !ends.begin && !ends.end) items.push(...lineItems([path], { fill: { type: 'solid', color: colorAt(view, 'LineColor', 'LineColorTrans') ?? { rgb: '000000' } }, width: stroke.width, compound }, environment, box));
-      else items.push(...lineWithEnds(path, stroke, ends));
+      else { const drawn = lineWithEnds(path, stroke, ends), jumped = over ? withJumps(drawn, stroke, over) : drawn; items.push(...(hand ? sketched(jumped, hand) : jumped)); }
     }
   }
   const effects = items.length ? effectsOf(view, page, linear, box) : [];
@@ -160,9 +168,14 @@ function effectsOf(view: SheetView, { scale }: PageSize, linear: Matrix, box: Re
 export interface TextPlace { readonly width: number; readonly height: number; readonly matrix: Matrix } // in points; the matrix leads into the shape
 
 // The block for the text: the shape's own box unless it says something else. In a mirrored shape letters are not mirrored.
+// Files of Lucidchart say how wide a label is by a formula alone, for which it takes fonts. What half of it is they do say. The
+// font here may be a wider one, so there is some room more, on both sides.
+const OTHER_FONTS = 1.4;
+const labelWidth = (view: SheetView): number | undefined => (view.value('TxtWidth') === undefined && /^\s*TxtWidth\s*\*\s*0?\.5\s*$/i.test(view.find(placeOf('TxtLocPinX'))?.formula ?? '') ? 2 * Math.abs(view.number('TxtLocPinX')) * OTHER_FONTS || undefined : undefined);
+
 export function textPlace(view: SheetView, { scale }: PageSize, [across, down]: readonly [boolean, boolean]): TextPlace {
-  const width = view.number('Width'), height = view.number('Height'), wide = Math.abs(view.number('TxtWidth', width)), high = Math.abs(view.number('TxtHeight', height)), angle = view.number('TxtAngle'), cos = Math.cos(angle), sin = Math.sin(angle);
-  const x = view.number('TxtLocPinX', wide / 2), y = view.number('TxtLocPinY', high / 2), pinX = view.number('TxtPinX', width / 2), pinY = view.number('TxtPinY', height / 2);
+  const width = view.number('Width'), height = view.number('Height'), label = labelWidth(view), wide = label ?? Math.abs(view.number('TxtWidth', width)), high = Math.abs(view.number('TxtHeight', height)), angle = view.number('TxtAngle'), cos = Math.cos(angle), sin = Math.sin(angle);
+  const x = label === undefined ? view.number('TxtLocPinX', wide / 2) : wide / 2, y = view.number('TxtLocPinY', high / 2), pinX = view.number('TxtPinX', width / 2), pinY = view.number('TxtPinY', height / 2);
   const matrix = matrixFrom([cos, sin, -sin, cos, pinX - cos * x + sin * y, pinY - sin * x - cos * y], high, height, scale);
   return { width: wide * scale, height: high * scale, matrix: across || down ? multiply(matrix, [across ? -1 : 1, 0, 0, down ? -1 : 1, across ? wide * scale : 0, down ? high * scale : 0]) : matrix };
 }
@@ -190,6 +203,12 @@ export function shapeText(view: SheetView, page: PageSize, environment: DrawingE
 
 const hasLetters = ({ blocks }: RichText): boolean => blocks.some((block) => 'content' in block && (block.content as readonly unknown[]).length > 0);
 
+// On a board a line leaves room for its text.
+function lineAround(view: SheetView, { page, environment, front }: Around, flips: Around['mirrored'], items: Item[]): Item[] {
+  const layout = items.length && isOnBoard(view) && view.value('BeginX') !== undefined ? shapeText(view, page, environment, front, flips) : undefined;
+  return layout ? withGap(items, layout, (0.75 * page.scale) / INCH) : items;
+}
+
 function text(view: SheetView, { page, environment, front }: Around, flips: Around['mirrored']): Item[] {
   const layout = shapeText(view, page, environment, front, flips);
   if (!layout) return [];
@@ -200,6 +219,7 @@ function text(view: SheetView, { page, environment, front }: Around, flips: Arou
 // The color behind letters goes as far as their lines do.
 function behindText(view: SheetView, { block, matrix }: TextLayout): Item | undefined {
   const value = view.value('TextBkgnd');
+  if (isOnBoard(view) && view.value('BeginX') !== undefined) return undefined; // there is a gap in the line
   if (value === undefined || value === 0 || value === '' || value === 255) return undefined;
   const color = typeof value === 'number' ? resolveColor({ rgb: drawingColor(view.page.common.drawing, value - 1).slice(1) }) : see(view, 'TextBkgnd', 'TextBkgndTrans'), lines = block.parts.flatMap(({ x, y, lines: own }) => own.map((line) => ({ left: x + line.x, right: x + line.x + line.width, top: y + line.top, bottom: y + line.top + line.height })));
   if (!color || !lines.length || block.transform) return undefined;
@@ -220,9 +240,10 @@ function hiddenOn(sheets: PageSheets, printing: boolean): ReadonlySet<string> {
 
 // The shapes of one page, without what lies behind it.
 export function paintContents(drawing: VisioDocument, contents: Contents, environment: VisioEnvironment, front?: VisioPage): Scene {
-  const sheets = pageSheets(drawing, contents), { printing = false } = environment;
-  const around: Around = { drawing, page: sizeOf(drawing, contents), environment: environmentFor(drawing, environment), hidden: hiddenOn(sheets, printing), printing, front, turned: IDENTITY, mirrored: [false, false], deep: 0 };
-  return sheets.shapes.flatMap((view) => paintShape(view, around) ?? []);
+  const sheets = pageSheets(drawing, contents), { printing = false } = environment, page = sizeOf(drawing, contents), hidden = hiddenOn(sheets, printing);
+  const around: Around = { drawing, page, environment: environmentFor(drawing, environment), hidden, printing, front, turned: IDENTITY, mirrored: [false, false], deep: 0, jumps: jumpsOn(sheets, page, hidden) };
+  const isCut = hasFrames(sheets);
+  return sheets.shapes.flatMap((view) => { const item = paintShape(view, around); return item ? [isCut ? cutToFrame(item, view, around.page) : item] : []; });
 }
 
 export function paintPage(drawing: VisioDocument, page: Contents, environment: VisioEnvironment): Scene {

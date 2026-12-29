@@ -20,14 +20,14 @@ export interface RouteOptions {
 const STEPS: Readonly<Record<Side, Point>> = { left: [-1, 0], top: [0, -1], right: [1, 0], bottom: [0, 1] };
 const SIDES = ['left', 'top', 'right', 'bottom'] as const;
 const CORNER = 60, CROSSING = 4000;        // points of way that a corner, or going through a shape, is as bad as
-const BESIDE = 0.1, OFF_MIDDLE = 0.02;     // what a way costs more where it runs close by a shape instead of between two
-const MOST_AROUND = 24;                    // shapes that are gone around: those nearest to the way
+const BESIDE = 0.1, OFF_MIDDLE = 0.02;     // what a way costs more where it runs along a shape instead of between two
+const CLOSE = 0.5;                         // and where it is closer to one than it should be
+const MOST_AROUND = 40;                    // shapes that are gone around
 
 const grown = ({ x, y, width, height }: Rect, by: number): Rect => ({ x: x - by, y: y - by, width: width + 2 * by, height: height + 2 * by });
 const isIn = ({ x, y, width, height }: Rect, [px, py]: Point): boolean => px > x + 0.01 && px < x + width - 0.01 && py > y + 0.01 && py < y + height - 0.01;
 const goesThrough = (box: Rect, [ax, ay]: Point, [bx, by]: Point): boolean =>
   Math.max(ax, bx) > box.x + 0.01 && Math.min(ax, bx) < box.x + box.width - 0.01 && Math.max(ay, by) > box.y + 0.01 && Math.min(ay, by) < box.y + box.height - 0.01;
-const distanceTo = ({ x, y, width, height }: Rect, [px, py]: Point): number => Math.hypot(Math.max(x - px, 0, px - x - width), Math.max(y - py, 0, py - y - height));
 
 const lines = (values: readonly number[]): number[] => [...values].sort((a, b) => a - b).filter((value, i, all) => !i || value - all[i - 1]! > 0.01);
 function indexOf(all: readonly number[], value: number): number { let best = 0; for (const [i, one] of all.entries()) if (Math.abs(one - value) < Math.abs(all[best]! - value)) best = i; return best; }
@@ -44,11 +44,30 @@ export function routeBetween(start: RouteEnd, end: RouteEnd, options: RouteOptio
   return way.filter((point, i) => i === 0 || i === way.length - 1 || !isBetween(way[i - 1]!, point, way[i + 1]!));
 }
 
+// First it is looked for as if nothing were in the way, and then again around what it would go through. What a line goes nowhere near
+// is not looked at, so this is quick on large pages.
 function wayBetween(start: RouteEnd, end: RouteEnd, { around = [], apart = 9 }: RouteOptions): Point[] {
-  const [ax, ay] = start.at, [bx, by] = end.at, middle: Point = [(ax + bx) / 2, (ay + by) / 2], reach = Math.hypot(ax - bx, ay - by) / 2 + 100;
   // What an end stands in or at, a container, say, is not in the way
-  const others = around.filter((box) => !isIn(box, start.at) && !isIn(box, end.at) && distanceTo(box, middle) < reach).sort((a, b) => distanceTo(a, middle) - distanceTo(b, middle)).slice(0, MOST_AROUND);
-  const own = [start.box, end.box].filter((box) => box !== undefined), isOnOther = own.length === 2 && (isIn(own[0]!, end.at) || isIn(own[1]!, start.at)), solid = [...(isOnOther ? [] : own), ...others], wide = [...own, ...others].map((box) => grown(box, apart));
+  const zoneOf = (box: Rect): Zone => ({ box, zone: grown(box, apart - 0.5) });
+  let left = around.flatMap((box) => (isIn(box, start.at) || isIn(box, end.at) ? [] : [zoneOf(box)])), others: readonly Zone[] = [];
+  for (;;) {
+    const way = wayAmong(start, end, others, apart), hit = hitBy(way, left);
+    if (!hit.length || others.length >= MOST_AROUND) return way;
+    others = [...others, ...hit].slice(0, MOST_AROUND);
+    left = left.filter((one) => !hit.includes(one));
+  }
+}
+function hitBy(way: readonly Point[], zones: readonly Zone[]): readonly Zone[] {
+  const xs = way.map(([x]) => x), ys = way.map(([, y]) => y), left = Math.min(...xs), top = Math.min(...ys), right = Math.max(...xs), bottom = Math.max(...ys), near = zones.filter(({ zone }) => covers(zone, left, top, right, bottom));
+  return near.filter(({ zone }) => way.some((point, i) => i > 0 && goesThrough(zone, way[i - 1]!, point)));
+}
+interface Zone { readonly box: Rect; readonly zone: Rect } // a shape, and all that is too close to it
+// The same as `goesThrough` for two points that stand in order.
+const covers = ({ x, y, width, height }: Rect, ax: number, ay: number, bx: number, by: number): boolean => bx > x + 0.01 && ax < x + width - 0.01 && by > y + 0.01 && ay < y + height - 0.01;
+
+function wayAmong(start: RouteEnd, end: RouteEnd, others: readonly Zone[], apart: number): Point[] {
+  const [ax, ay] = start.at, [bx, by] = end.at, middle: Point = [(ax + bx) / 2, (ay + by) / 2];
+  const own = [start.box, end.box].filter((box) => box !== undefined), isOnOther = own.length === 2 && (isIn(own[0]!, end.at) || isIn(own[1]!, start.at)), zones = [...(isOnOther ? [] : own.map((box): Zone => ({ box, zone: grown(box, apart - 0.5) }))), ...others], wide = [...own, ...others.map(({ box }) => box)].map((box) => grown(box, apart));
   const betweens = (from: 'x' | 'y', size: 'width' | 'height'): number[] => { // half way between the two shapes
     if (own.length < 2) return [];
     const [first, second] = [...own].sort((a, b) => a[from] - b[from]) as [Rect, Rect], gap = second[from] - first[from] - first[size];
@@ -59,26 +78,34 @@ function wayBetween(start: RouteEnd, end: RouteEnd, { around = [], apart = 9 }: 
   const across = xs.length, count = across * ys.length, from = indexOf(ys, ay) * across + indexOf(xs, ax), to = indexOf(ys, by) * across + indexOf(xs, bx), pointAt = (node: number): Point => [xs[node % across]!, ys[Math.floor(node / across)]!];
   if (from === to) return [start.at, end.at];
   const extraAt = (all: readonly number[], free: readonly number[], between: number): number[] => all.map((value) => (free.some((one) => Math.abs(one - value) < 0.02) ? 0 : Math.abs(value - between) < 0.02 ? OFF_MIDDLE : BESIDE)), extraX = extraAt(xs, freeX, middle[0]), extraY = extraAt(ys, freeY, middle[1]);
-  // Dijkstra. Where one is and which way one came go together, for only then can corners be counted
+  // What it costs to go from one place to the next, to the right (0) or down (1), is asked for more than once
+  const costs = new Float64Array(count * 2).fill(-1), [endX, endY] = pointAt(to), left = (node: number): number => Math.abs(xs[node % across]! - endX) + Math.abs(ys[Math.floor(node / across)]! - endY);
+  const step = (first: number, second: number, isAcross: boolean): number => {
+    const at = first * 2 + (isAcross ? 0 : 1);
+    if (costs[at]! >= 0) return costs[at]!;
+    const [ax, ay] = pointAt(first), [bx, by] = pointAt(second), length = bx - ax + by - ay;
+    let cost = length * (1 + (isAcross ? extraY[Math.floor(first / across)]! : extraX[first % across]!));
+    for (const { box, zone } of zones) if (covers(zone, ax, ay, bx, by)) cost += covers(box, ax, ay, bx, by) ? CROSSING : length * CLOSE;
+    return costs[at] = cost;
+  };
+  // A*: Dijkstra, but first where it is nearer to the end. Where one is and which way one came go together, for only then can
+  // corners be counted
   const best = new Float64Array(count * 4).fill(Infinity), came = new Int32Array(count * 4).fill(-1), heap = new Heap();
-  for (const [way, side] of SIDES.entries()) if (!start.side || start.side === side) { best[from * 4 + way] = 0; heap.push(from * 4 + way, 0); }
+  for (const [way, side] of SIDES.entries()) if (!start.side || start.side === side) { best[from * 4 + way] = 0; heap.push(from * 4 + way, left(from)); }
   let last = -1;
   for (let state = heap.pop(); state !== undefined; state = heap.pop()) {
-    const { key, cost } = state, node = Math.floor(key / 4), way = key % 4;
-    if (cost > best[key]!) continue;
-    if (node === to && (last < 0 || cost < best[last]!)) { last = key; break; }
-    const here = pointAt(node);
+    const { key } = state, node = Math.floor(key / 4), way = key % 4, cost = best[key]!;
+    if (state.cost > cost + left(node) + 1e-6) continue;
+    if (node === to) { last = key; break; }
     for (const [next, side] of SIDES.entries()) {
       if ((next + 2) % 4 === way || (node === from && next !== way)) continue; // not back
       const [dx, dy] = STEPS[side], column = node % across + dx, row = Math.floor(node / across) + dy;
       if (column < 0 || column >= across || row < 0 || row >= ys.length) continue;
-      const other = row * across + column, there = pointAt(other);
-      const length = Math.abs(there[0] - here[0]) + Math.abs(there[1] - here[1]);
-      let added = length * (1 + (dx ? extraY[row]! : extraX[column]!)) + (next === way ? 0 : CORNER);
-      for (const box of solid) if (goesThrough(box, here, there)) added += CROSSING;
+      const other = row * across + column;
+      let added = step(Math.min(node, other), Math.max(node, other), dx !== 0) + (next === way ? 0 : CORNER);
       if (other === to && end.side && (SIDES.indexOf(end.side) + 2) % 4 !== next) added += CORNER * 3; // it comes in from outside
       const at = other * 4 + next;
-      if (cost + added < best[at]! - 1e-9) { best[at] = cost + added; came[at] = key; heap.push(at, cost + added); }
+      if (cost + added < best[at]! - 1e-9) { best[at] = cost + added; came[at] = key; heap.push(at, cost + added + left(other)); }
     }
   }
   if (last < 0) return [start.at, end.at];

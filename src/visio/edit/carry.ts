@@ -13,6 +13,13 @@ import { everyShape } from './refs.ts';
 const APART = 4096;
 export const freshId = (taken: readonly { readonly id: string }[]): string => String(taken.reduce((most, { id }) => Math.max(most, Number(id) || 0), 0) + 1 + crypto.getRandomValues(new Uint32Array(1))[0]! % APART);
 
+// A name that none of them has: the number at its end is counted on.
+export function freeName(taken: readonly { readonly name: string; readonly universalName?: string }[], wanted: string): string {
+  const names = new Set(taken.flatMap(({ name, universalName }) => [name, universalName ?? name])), stem = wanted.replace(/-\d+$/, '');
+  if (!names.has(wanted)) return wanted;
+  for (let number = 2; ; number++) if (!names.has(`${stem}-${number}`)) return `${stem}-${number}`;
+}
+
 export class Carrier {
   readonly #draft: Draft<VisioDocument>;
   readonly #from: VisioDocument;

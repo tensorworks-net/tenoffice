@@ -59,3 +59,16 @@ test('its menu offers what would change something', () => {
   const home = (...as: Parameters<typeof zoomControls>): string[] => zoomControls(...as).filter(({ keys }) => keys === 'Mod+0').map(({ id }) => id);
   expect([home('zoom-page'), home('zoom-actual'), home()]).toEqual([['zoom-page'], ['zoom-actual'], []]);
 });
+
+test('what was moved away from where it fitted can be fitted again, though it gets no larger', () => {
+  const { zoom, sizes, told } = begun(1);
+  zoom.fits = { page: 0.7, width: 1.4 };
+  zoom.set('page');
+  zoom.stray();
+  zoom.stray();
+  expect([zoom.state.fits.page, told.length, sizes]).toEqual([false, 3, [0.7]]);
+  zoom.set('page');
+  expect([zoom.state.fits.page, told.length, sizes]).toEqual([true, 4, [0.7, 0.7]]);
+  zoom.set('page');
+  expect(sizes).toEqual([0.7, 0.7]);
+});

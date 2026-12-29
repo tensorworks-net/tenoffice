@@ -2,7 +2,7 @@
 
 tenoffice reads, shows, edits and writes Word documents, workbooks, presentations and Visio's drawings, in the browser and in
 Node. It is one package with a module for each application (`tenoffice/word`, `tenoffice/sheets`, `tenoffice/slides`,
-`tenoffice/visio`) over a shared `core`. `ui` has an interface for the first three, which nothing else needs or knows of.
+`tenoffice/visio`) over a shared `core`. `ui` has an interface for each, which nothing else needs or knows of.
 
 ```
 file ──read──▶ document ──layout──▶ scene ──paint──▶ canvas · SVG · PDF
@@ -270,6 +270,8 @@ to show one, apply it to a sample and paint that, as `tools/drawing/galleries.ts
 **Visio's drawings** are sheets of cells, and `visio/model.ts` keeps them so: inches, radians, y going up, and a formula beside most
 values. Everything that comes out of `visio/layout` and goes into a command of `visio/edit` is in points from the top left all the same.
 
+- A page with `board` has no edges and is measured from a point somewhere in it. Such are the drawings of Excalidraw, which `visio/excalidraw` reads and
+  writes. What a file said is kept in `own` of the shapes and the document, as text that only the format reads: it writes what a shape says now, and the rest as it was.
 - A value that stands in a file counts, as it does for Visio, for not all programs write the formulas right. Only what a change
   touches is worked out again, by `settled(drawing, edit, measuring(environment))`, which every edit has to go through: it says the new
   values of all cells that go by what has changed, in other shapes too, and leads lines to where their shapes are now.
@@ -278,6 +280,10 @@ values. Everything that comes out of `visio/layout` and goes into a command of `
   only those that read something else are new, so that dragging one shape among a thousand takes milliseconds.
 - Text is that of `core/text`, and its commands work with `TEXT` of `visio/edit`. `openText` begins it, also where a shape has only its master's.
 - Lines are glued by formulas and by a list beside the shapes (`Connect`), for there are programs that read only one of them. Commands keep both.
+- Files before 2013 become the same model: `visio/vdx` reads and writes the XML of 2003 to 2010, `visio/vsd` reads the binary files of versions 5 to 11. A shape in them
+  says again what it has from its master, and `withoutInherited` takes that out, so that it follows its master as one of today does.
+- `visio/stencils` are libraries of our own, each a small table of outlines and words that is made into masters when it is opened. `visio/mermaid` makes shapes of a flowchart
+  that is written as text, and lays them out with `tidyShapes`.
 
 **Animations** are a list to whoever edits them (`animationsOf`), though files have a tree. What there is to choose from is data in an
 entry point of its own, `slides/edit/effects`: `EFFECTS.entrance.fly` goes into `addAnimation(…, { effect, direction, pieces, letters })`,
@@ -349,7 +355,7 @@ Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store c
   scrolls, and shows the end of a long document at once: with pages of its own until those before it are laid out. A sheet has no pages: `paintWindow` of `sheets/layout` draws what a window shows of it, and
   `extentOf` and `scrollAt` let the browser scroll it. There is room for at least 1,000 rows, and more of it comes by the thousand, never while the scroll bar is held: it would run away from the hand.
 - **Working in it.** `EditorInput` of `core/text/edit/input` has the browser in it, and the `Commands` it is given have none.
-  `word/input`, `sheets/input` and `slides/input` are such commands, and `slides/input/overview` those for the list of the slides beside one,
+  `word/input`, `sheets/input`, `slides/input` and `visio/input` are such commands, and `slides/input/overview` those for the list of the slides beside one,
   with the same editor. In a presentation text, drawings or slides are selected, and the wrappers `onText`, `onDrawn` and `onCells` make
   a button work on whichever it is, `input.onChart` on the part of a chart that was clicked (`input.chart`).
 - **Drawings** are selected instead of text or cells, never beside them: a selection has `drawings` or it has not (`isDrawn`). `core/drawing/edit/pointer`
@@ -379,8 +385,8 @@ What a component would need more lines for is missing here.
 
 ## The interface
 
-`ui/word`, `ui/sheets` and `ui/slides`, and what they share: `ui/kit` (elements, toolbars, menus, dialogs, zoom), `ui/text` and `ui/drawing` (what letters and
-drawings have in all three). It uses only what the entry points give to everybody, so whoever wants another interface loses nothing.
+`ui/word`, `ui/sheets`, `ui/slides` and `ui/visio`, and what they share: `ui/kit` (elements, toolbars, menus, dialogs, zoom), `ui/text` and `ui/drawing` (what letters and
+drawings have in the first three). It uses only what the entry points give to everybody, so whoever wants another interface loses nothing.
 
 - **Plain elements.** `h` makes them; there is no framework and nothing that compares trees. The toolbars ask every control how it looks
   once after a change, two frames later, so no letter waits for them. Styles go into the page as one sheet (`adoptedStyleSheets`), with names that begin
@@ -395,10 +401,14 @@ drawings have in all three). It uses only what the entry points give to everybod
 - **How large it is seen** (`kit/zoom.ts`) is one button that says it, with a menu under it: actual size, fit width, fit page, a step larger or smaller. It is above the document, and in the corner at the bottom
   when one only reads (`when: 'reading'`), for then there are no toolbars. What is fitted stays so as the window changes. A view says what would fit (`fits`), always with room for a bar to scroll with where one could be needed, or else it would come and go without end.
   A sheet has no pages: what fits there is all that is on it, never larger than on paper, and only until somebody edits. An application with a button of its own says `hasZoom: false`, is told by `onZoom` and calls `ui.zoom.set` and `ui.zoom.step`.
-- **Seen once, and complete.** `openWord`, `openSheets` and `openSlides` fetch the document's painters, the commands with their toolbars and the fonts at the same time, and `Shell.appear` shows it all when it is there,
+- **Seen once, and complete.** `openWord`, `openSheets`, `openSlides` and `openVisio` fetch the document's painters, the commands with their toolbars and the fonts at the same time, and `Shell.appear` shows it all when it is there,
   after half a second at most. Nothing that is seen moves for what comes later: the toolbars have their place kept (`test/ui/opening.ts` watches that). Dialogs, panels and galleries come by `import()` when somebody opens them.
 - **Reading and writing are one view.** `ui.isReadOnly` can be set at any time (`readOnly` says how it begins): the toolbars and whatever else is `to-writes` go or come by one attribute, `through` lets no change pass, nothing is undone, and no
   keyboard comes up on a phone. Nothing is opened, laid out or loaded again, so it takes no longer than a frame (`test/ui/turning.ts` says how long).
-- **What somebody is at** is an object (`WordUi`, `SheetsUi`, `SlidesUi`) with the document, the selection, what is formatted how, and few functions: `text(command)`, `draw(command)`,
+- **What somebody is at** is an object (`WordUi`, `SheetsUi`, `SlidesUi`, `ChartUi`) with the document, the selection, what is formatted how, and few functions: `text(command)`, `draw(command)`,
   `select`. `TextUi` and `DrawingUi` are the parts of it that the shared controls need.
+- **Drawings and sketches are one interface.** `openVisio` shows a drawing on pages, with libraries of shapes, themes and panels, or a board without edges (`isBoard`) as Excalidraw has
+  them, and there most of that is `gone`: letters choose a tool, a hollow shape is taken by its inside, and lines are drawn as if by hand. What is new on a page goes to it by
+  `ui.using`, a tool until it is put down. Pages grow when something is put beside them (`withRoom`), and what is seen of them stays where it was.
+- **Several people** see where the others are with `ui.seeOthers(who, send)`: what they have selected, what they drag before it is let go of, and where they point.
 - `./dev light node test/ui.browser.ts` works with them in a browser; `tools/ui/look.ts` takes pictures of what a script does there; `tools/ui/icons.ts` makes the icons.

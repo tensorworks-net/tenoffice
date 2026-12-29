@@ -162,7 +162,8 @@ export class SlideList {
   }
 
   #made(slide: Slide): Row {
-    const canvas = h('canvas', { 'aria-hidden': 'true' }), number = h('i', {}), room = h('div', {}, canvas), element = h('div', { class: 'to-thumb', role: 'option' }, number, room);
+    const canvas = h('canvas', { 'aria-hidden': 'true' }), number = h('span', { class: 'to-slide-number' });
+    const room = h('div', {}, canvas, number), element = h('div', { class: 'to-thumb', role: 'option' }, room);
     const row: Row = { element, number, room, canvas, slide, isSeen: false };
     this.#rows.set(slide.id, row);
     this.#of.set(element, row);

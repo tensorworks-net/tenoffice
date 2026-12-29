@@ -7,13 +7,14 @@ import { read, write, type AnyDocument } from '@tensorworks-net/tenoffice';
 import { openOffice, type OfficeUi, type Toolbars } from '@tensorworks-net/tenoffice/ui';
 
 const host = document.querySelector('main')!, title = document.querySelector('#name')!;
-type Kind = Exclude<AnyDocument['kind'], 'visio'>;
+type Kind = AnyDocument['kind'];
 const NEW = {
   word: async () => ['Document.docx', (await import('@tensorworks-net/tenoffice/word')).createDocument([])],
   sheets: async () => ['Spreadsheet.xlsx', (await import('@tensorworks-net/tenoffice/sheets')).createWorkbook({ sheets: [{ name: 'Sheet1' }] })],
   slides: async () => ['Slideshow.pptx', (await import('@tensorworks-net/tenoffice/slides')).createPresentation({ slides: [{ layout: 'Title Slide', title: '', content: '' }] })],
+  visio: async () => ['Drawing.vsdx', (await import('@tensorworks-net/tenoffice/visio')).createDrawing()],
 } as const satisfies Record<Kind, () => Promise<readonly [string, AnyDocument]>>;
-const SAVED: Record<Kind, string> = { word: 'docx', sheets: 'xlsx', slides: 'pptx' };
+const SAVED: Record<Kind, string> = { word: 'docx', sheets: 'xlsx', slides: 'pptx', visio: 'vsdx' };
 
 let ui: OfficeUi | undefined, name = '', isSaved = true;
 
@@ -33,7 +34,7 @@ async function save(): Promise<void> {
   if (!ui) return;
   const file: AnyDocument = await ui.toSave(), link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([await write(file)]));
-  link.download = `${name.replace(/\.[^.]*$/, '')}.${SAVED[file.kind as Kind]}`;
+  link.download = `${name.replace(/\.[^.]*$/, '')}.${SAVED[file.kind]}`;
   link.click();
   setTimeout(() => { URL.revokeObjectURL(link.href); }, 10_000);
   isSaved = true;

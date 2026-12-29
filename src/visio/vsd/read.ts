@@ -1,0 +1,164 @@
+// Reads Visio's binary drawings, stencils and templates of Visio 5 to 2010. container.ts finds the parts of a file, chunks.ts the
+// records in them, records.ts the cells in those. What is here is what the parts are: the pages, the masters, the styles, and what all of
+// them refer to by number.
+import type { ReadOptions } from '../../core/document/document.ts';
+import { DOCUMENT_SUMMARY, readOleProperties, SUMMARY } from '../../core/document/ole-properties.ts';
+import { setEntry } from '../../core/entries.ts';
+import { DamagedError, DocumentError } from '../../core/error.ts';
+import { readCfb, readStream } from '../../core/package/cfb.ts';
+import type { DrawingSettings, Master, Sheet, StyleSheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
+import { commentsIn } from '../vdx/comments.ts';
+import { withoutInherited } from '../vdx/inherited.ts';
+import { Pictures } from '../vdx/pictures.ts';
+import { checkCopies } from '../vsdx/copies.ts';
+import { isOld, treeAt, type Chunk } from './chunks.ts';
+import { readContainer, viewOf, type Container, type Part, type Pointer } from './container.ts';
+import type { Names } from './formulas.ts';
+import { layoutsFor } from './layouts.ts';
+import { guidOf, namesIn, readSheet, wordsIn, type NamedRow, type SheetReader } from './records.ts';
+import { readContents, stylesOf, type ShapeReader } from './shapes.ts';
+
+export const STREAM = 'VisioDocument';
+const COLORS = 0x16, OLD_FONTS = 0x18, OLD_FONT = 0x19, STYLES = 0x1a, MASTERS = 0x1d, MASTER = 0x1e, PAGES = 0x27, PAGE = 0x15, DOCUMENT = 0x31, NAMES = 0x32, NAME = 0x33, FONTS = 0xd8, FONT = 0xd7;
+const STYLE = 0x4a, DOCUMENT_SHEET = 0x4f, NAME_LIST = 0xc9, PROMPT = 0x0a;
+const OLDEST = 5, NEWEST = 11, LONGEST_NAME = 255;
+
+export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptions = {}): VisioDocument {
+  const file = readCfb(data), stream = readStream(file, STREAM);
+  if (!stream) throw new DamagedError('There is no drawing in the file');
+  let lost = 0, told = 0;
+  const container = readContainer(stream, () => { lost++; }), { version, root, open } = container;
+  if (version < OLDEST || version > NEWEST) throw new DocumentError('unsupported', `Drawings of Visio ${version < OLDEST ? 'before version 5' : `version ${version}`} cannot be read`);
+  const list = (type: number, from: Part | undefined = root): Part | undefined => open(from?.parts.find((one) => one.type === type));
+  // One part that is damaged takes nothing else with it. What is said of it is said once.
+  const each = <T, Of>(what: string, all: readonly Of[], make: (one: Of) => T | undefined): T[] => all.flatMap((one) => {
+    const before = lost;
+    try {
+      const made = make(one);
+      if (made !== undefined && lost > before) { told += lost - before; warn({ message: `${what} could not be read completely` }); }
+      if (made !== undefined) return [made];
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
+    told += lost - before;
+    warn({ message: `${what} could not be read` });
+    return [];
+  });
+  const those = (part: Part | undefined, type: number): (readonly [number, Pointer])[] => (part?.parts ?? []).flatMap((one, i) => (one.type === type && one.length ? [[i, one] as const] : [])); // what was deleted has no length
+
+  const names = namesOf(container, list(NAMES)), fonts = fontsOf(container, list(FONTS), treeAt(container, root.parts.find(({ type }) => type === OLD_FONTS)));
+  const namesOfList = (part: Part | undefined): ReadonlyMap<number, NamedRow> => namesIn((part?.parts ?? []).flatMap((one) => (one.type === NAME_LIST ? treeAt(container, one) ?? [] : [])), names);
+  const sheets: SheetReader = { names, layouts: layoutsFor(version), inherits: true, fontOf: (number) => fonts.get(number)?.name, spend: container.spend }, known = new Map<string, ReadonlyMap<string, VisioShape>>();
+  const reader: ShapeReader = { sheets, pictures: new Pictures(), masters: known, warn, charsetOf: (font) => fonts.get(font)?.charset ?? 0 };
+
+  const styleTree = treeAt(container, root.parts.find(({ type }) => type === STYLES)), styleNames = namesIn(styleTree?.children ?? [], names);
+  const styles = each('A style', (styleTree?.children ?? []).flatMap((chunk) => (chunk.type === STYLE && chunk.id !== undefined ? [[chunk.id, chunk] as const] : [])), ([id, chunk]): StyleSheet =>
+    ({ id: String(id), ...titled(styleNames.get(id), BUILT_IN[id] ?? `Style-${id}`), ...stylesOf(chunk, names.isOld), ...readSheet(chunk, sheets) }));
+
+  const masterList = list(MASTERS), masterNames = namesOfList(masterList);
+  const masters = each('A master', those(masterList, MASTER), ([id, pointer]): Master | undefined => {
+    const part = open(pointer);
+    if (!part) return undefined;
+    const contents = readContents(part.parts.flatMap((one, i) => treeAt(container, one, i) ?? []), reader), prompt = open(part.parts.find(({ type }, i) => type === PROMPT && i === 2))?.data;
+    known.set(String(id), byId(contents.shapes));
+    return { id: String(id), ...titled(masterNames.get(id), `Master-${id}`), ...contents, ...(!names.isOld && idsOf(part.data)), ...(prompt && { attributes: { Prompt: wordsIn(prompt, container.isWide) } }) };
+  });
+
+  // Those that only lie behind others are not in the order.
+  const pageList = list(PAGES), pageNames = namesOfList(pageList), pagesInFile = new Map(those(pageList, PAGE)), front = new Set(pageList?.order.filter((id) => pagesInFile.has(id)));
+  const pages = each('A page', [...front, ...[...pagesInFile.keys()].filter((id) => !front.has(id))], (id): VisioPage | undefined => {
+    const page = treeAt(container, pagesInFile.get(id));
+    if (!page) return undefined;
+    const at = names.isOld ? 0 : BEHIND_AT, behind = page.data.length < at + 4 ? -1 : names.isOld ? viewOf(page.data).getInt16(at, true) : viewOf(page.data).getInt32(at, true);
+    return { id: String(id), ...titled(pageNames.get(id), `Page-${id + 1}`), ...readContents(page.children, reader), ...(!front.has(id) && { background: true }), ...(behind >= 0 && { behind: String(behind) }) };
+  });
+
+  const [sheet] = each('What is said about the document', root.parts.filter(({ type }) => type === DOCUMENT).slice(0, 1), (pointer): Sheet => {
+    const chunk = treeAt(container, pointer)?.children.find(({ type }) => type === DOCUMENT_SHEET);
+    return chunk ? readSheet(chunk, { ...sheets, inherits: false }) : { cells: {}, sections: {} };
+  }), colors = colorsOf(list(COLORS)), settings = settingsOf(root.data, names.isOld);
+  if (lost > told) warn({ message: 'Some of what the drawing refers to could not be found' });
+  const { drawing, comments } = commentsIn({
+    kind: 'visio', pages, masters, styles, media: reader.pictures.media, properties: readOleProperties(readStream(file, SUMMARY), readStream(file, DOCUMENT_SUMMARY)),
+    ...(sheet && { sheet }), ...(Object.keys(colors).length > 0 && { colors }), ...(settings && { settings }),
+  });
+  checkCopies(drawing);
+  return withoutInherited({ ...drawing, ...(comments.length > 0 && { comments }) });
+}
+
+const BEHIND_AT = 8, BUILT_IN = ['No Style', 'Text Only', 'None', 'Normal']; // the first styles of every drawing, which have no names in the file
+
+const titled = (named: NamedRow | undefined, fallback: string): { readonly name: string; readonly universalName?: string } =>
+  (named ? { name: named.local, ...(named.name !== named.local && { universalName: named.name }) } : { name: fallback });
+
+function byId(shapes: readonly VisioShape[]): ReadonlyMap<string, VisioShape> {
+  const all = new Map<string, VisioShape>(), add = (list: readonly VisioShape[]): void => { for (const one of list) { all.set(one.id, one); if (one.shapes) add(one.shapes); } };
+  add(shapes);
+  return all;
+}
+
+// ---- what all refer to by number ----
+
+const LIST_AT = 4;
+
+// Names of rows, shapes, pages and masters. A drawing has thousands of them, many of which nothing refers to.
+function namesOf({ open, isWide, version }: Container, part: Part | undefined): Names {
+  const known = new Map<number, string | undefined>();
+  if (isOld(version)) return { isWide, isOld: true, nameOf: oldNamesOf(part?.data ?? new Uint8Array()) };
+  return {
+    isWide, isOld: false,
+    nameOf: (number) => {
+      if (known.has(number)) return known.get(number);
+      const pointer = part?.parts[number], name = pointer?.type === NAME ? wordsIn(open(pointer)?.data.subarray(LIST_AT, LIST_AT + (LONGEST_NAME + 1) * 2) ?? new Uint8Array(), isWide).slice(0, LONGEST_NAME) : '';
+      known.set(number, name || undefined);
+      return name || undefined;
+    },
+  };
+}
+
+// In version 5 all in one part, each at a multiple of four after how often it is used. Four bytes are left of one that nothing uses any
+// more, which keeps its number; the first of these is what the part begins with. Before that one such bytes are none, and do not count.
+function oldNamesOf(data: Uint8Array): Names['nameOf'] {
+  const starts: (number | undefined)[] = [], view = viewOf(data), firstFree = data.length < LIST_AT ? -1 : view.getInt32(0, true), SPACE = 32;
+  for (let at = LIST_AT; at + 4 < data.length;) {
+    const next = data[at + 4]!, isFree = view.getUint16(at, true) === 0 && (!data[at + 2] || !data[at + 3] || next < SPACE);
+    if (isFree) {
+      if (firstFree >= 0 && starts.length >= firstFree) starts.push(undefined);
+      at += 4;
+      continue;
+    }
+    starts.push(at + 2);
+    const end = data.indexOf(0, at + 2);
+    if (end < 0) break;
+    at = end + 4 & ~3;
+  }
+  return (number) => { const start = starts[number]; return start === undefined ? undefined : wordsIn(data.subarray(start, start + LONGEST_NAME), false) || undefined; };
+}
+
+interface Font { readonly name: string; readonly charset: number }
+
+function fontsOf({ open, isWide, version }: Container, part: Part | undefined, old: Chunk | undefined): ReadonlyMap<number, Font> {
+  const fonts = new Map<number, Font>(), put = (number: number, name: string, charset = 0): void => { if (name) fonts.set(number, { name: name.slice(0, LONGEST_NAME), charset }); };
+  for (const [i, pointer] of (part?.parts ?? []).entries()) if (pointer.type === FONT) put(i, wordsIn(open(pointer)?.data.subarray(LIST_AT) ?? new Uint8Array(), isWide));
+  for (const { type, id, data } of old?.children ?? []) if (type === OLD_FONT && id !== undefined) put(id, wordsIn(data.subarray(isOld(version) ? 4 : 6), false), data[2]);
+  return fonts;
+}
+
+function colorsOf(part: Part | undefined): Record<string, string> {
+  const colors: Record<string, string> = {}, data = part?.data ?? new Uint8Array(), hex = (byte: number): string => byte.toString(16).toUpperCase().padStart(2, '0');
+  for (let i = 0; i < (data[2] ?? 0) && 8 + i * 4 <= data.length; i++) setEntry(colors, String(i), Array.from(data.subarray(4 + i * 4, 7 + i * 4), hex).join(''));
+  return colors;
+}
+
+// What new shapes get.
+const SETTINGS = ['lineStyle', 'fillStyle', 'textStyle', 'guideStyle'], SETTINGS_AT = 24, OLD_SETTINGS = ['fillStyle', 'lineStyle', 'textStyle'], OLD_SETTINGS_AT = 14;
+const settingsOf = (data: Uint8Array, isOld: boolean): DrawingSettings | undefined =>
+  (data.length < SETTINGS_AT + 16 ? undefined : Object.fromEntries((isOld ? OLD_SETTINGS : SETTINGS).map((name, i) => [name, String(isOld ? viewOf(data).getUint16(OLD_SETTINGS_AT + i * 2, true) : viewOf(data).getUint32(SETTINGS_AT + i * 4, true))])));
+
+// By which one knows a master in other files. Only a part of each is in the file at one place.
+const UNIQUE_AT = 18, BASE_END_AT = 32, BASE_AT = 52, UNIQUE_END = [0x8e, 0x40, 0x00, 0x60, 0x8c, 0xf3, 0x05, 0xb2];
+function idsOf(data: Uint8Array): Pick<Master, 'uniqueId' | 'baseId'> {
+  if (data.length < BASE_AT + 8) return {};
+  const unique = Uint8Array.from([...data.subarray(UNIQUE_AT, UNIQUE_AT + 8), ...UNIQUE_END]), base = Uint8Array.from([...data.subarray(BASE_AT + 4, BASE_AT + 8), ...data.subarray(BASE_AT, BASE_AT + 4), ...data.subarray(BASE_END_AT, BASE_END_AT + 8)]);
+  return { uniqueId: guidOf(unique), ...(base.some((byte) => byte) && { baseId: guidOf(base) }) };
+}

@@ -51,7 +51,7 @@ export interface OfficeOptions<A> extends ShellOptions<A>, FileOptions {
 export interface ShellParts<A> {
   readonly standard: Toolbars;
   readonly controls: readonly Control<A>[];
-  readonly menu: Entries<A>;
+  readonly menu: Entries<A> | (() => Entries<A>);
   readonly isThere: (when: string) => boolean;
   readonly focus: () => void;
   readonly label: string;
@@ -138,7 +138,7 @@ export class Shell<A> implements Desk<A> {
     const { toolbars, controls = [], menu = [], customizable = true, hasZoom = true } = this.#options;
     this.#parts = parts;
     const own: Control<A>[] = [
-      { id: 'more', label: 'More', icon: dots, kind: 'menu', entries: () => ['search-commands', '-', ...menu, ...(menu.length ? ['-'] : []), ...parts.menu, ...(customizable ? ['-', 'customize'] : [])] },
+      { id: 'more', label: 'More', icon: dots, kind: 'menu', entries: () => ['search-commands', '-', ...menu, ...(menu.length ? ['-'] : []), ...(typeof parts.menu === 'function' ? parts.menu() : parts.menu), ...(customizable ? ['-', 'customize'] : [])] },
       { id: 'search-commands', label: 'Search commands', icon: searchIcon, group: 'View', kind: 'panel', width: 320, keys: 'Mod+/', panel: async () => (await import('./search.ts')).searchPanel(this, ({ id }) => id === 'more' || id === 'search-commands') },
       { id: 'customize', label: 'Customize toolbars', icon: customizeIcon, group: 'View', words: 'buttons edit', run: () => this.customize() },
     ];

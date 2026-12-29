@@ -1,0 +1,62 @@
+import { expect, test } from 'vitest';
+import { bytesOf, type Writer } from '../../core/ole/biff/bytes.ts';
+import { constantIn, curveAt, readFormula, type Names } from './formulas.ts';
+
+const NAMES: Names = { isWide: true, isOld: false, sheet: 7, nameOf: (number) => ['Margin', 'Weight'][number] };
+const said = (write: (out: Writer) => Writer, names = NAMES): string | undefined => readFormula(bytesOf((out) => { write(out).u8(0xfe); }), names);
+const width = (out: Writer): Writer => out.u8(0x75).u32(0x60000002), number = (out: Writer, value: number, unit = 0x20): Writer => out.u8(unit).f64(value), text = (out: Writer, letters: string): Writer => out.u8(0x60).u8(letters.length).utf16(`${letters}\0`);
+
+test('what is worked out stands before what is done with it', () => {
+  expect(said((out) => number(width(out), 0.5).u8(0x05))).toBe('Width*0.5');
+  expect(said((out) => number(number(width(out), 5, 0x46).u8(0x04).u8(0xe4), 2).u8(0x06).u8(0x7a).u32(0x40000041))).toBe('GUARD((Width-127MM)/2)');
+  expect(said((out) => number(out, 0.25, 0x21).u8(0x13))).toBe('-25%');
+  expect(said((out) => text(out, 'say "x"'))).toBe('"say ""x"""');
+});
+
+test('functions with a fixed number of arguments, and those that say how many they have', () => {
+  expect(said((out) => number(width(out), 1).u8(0x7b).u32(2).u32(0x40000009))).toBe('MAX(Width,1)');
+  expect(said((out) => number(number(width(out).u8(0xa0).u32(9), 1).u8(0xa1).u32(9), 2).u8(0x90))).toBe('IF(Width,1,2)');
+  expect(said((out) => width(out).u8(0x7b).u32(2).u32(0x40000009))).toBeUndefined(); // there is only one
+  expect(said((out) => out.u8(0x7a).u32(0x40ffffff))).toBeUndefined();               // which nobody knows
+});
+
+test('cells of rows and of other shapes', () => {
+  expect(said((out) => out.u8(0x74).u32(0x60000003).u32(12))).toBe('Sheet.12!Height');
+  expect(said((out) => out.u8(0x74).u32(0x60000053).u32(0))).toBe('ThePage!PageWidth');
+  expect(said((out) => out.u8(0x72).u32(1).u8(0xf2).u8(0).u8(0))).toBe('User.Weight.Value');
+  expect(said((out) => out.u8(0x72).u32(3).u8(0x0b).u8(1).u8(0))).toBe('Geometry2.Y3');
+  expect(said((out) => out.u8(0x70).u32(5).u32(0).u8(0x07).u8(0).u8(0))).toBe('Sheet.5!Connections.X1');
+  expect(said((out) => out.u8(0x72).u32(9).u8(0xf2).u8(0).u8(0))).toBeUndefined();   // a name that is not in the list
+});
+
+test('version 5 has shorter numbers', () => {
+  const old: Names = { ...NAMES, isWide: false, isOld: true };
+  expect(said((out) => number(out.u8(0x75).u16(0x6002), 2).u8(0x05), old)).toBe('Width*2');
+  expect(said((out) => number(out.u8(0x75).u16(0x6002), 2).u8(0x7b).u8(2).u16(0x4009), old)).toBe('MAX(Width,2)');
+  expect(said((out) => out.u8(0x60).u8(2).latin('ab\0'), old)).toBe('"ab"');
+  expect(said((out) => out.u8(0x72).u16(1).u8(0x09).u8(0).u8(0), old)).toBe('Controls.Row_2.X');
+});
+
+test('a number or a text alone is a value', () => {
+  const constant = (write: (out: Writer) => Writer): unknown => constantIn(bytesOf((out) => { write(out).u8(0xfe); }), NAMES);
+  expect(constant((out) => number(out, 3))).toEqual({ value: 3 });
+  expect(constant((out) => number(out, 3, 0x41))).toEqual({ value: 3, unit: 'IN' });
+  expect(constant((out) => text(out, 'pump'))).toEqual({ value: 'pump' });
+  expect(constant((out) => number(width(out), 1).u8(0x03))).toBeUndefined();
+  expect(constantIn(Uint8Array.of(), NAMES)).toBeUndefined();
+});
+
+test('the points of a curve, and no more than there are', () => {
+  const line = bytesOf((out) => out.zeros(10).u8(0).u8(1).u32(2).f64(0.5).f64(1).f64(0.25).f64(2));
+  expect(curveAt(line, 0, false)?.text).toBe('POLYLINE(0,1,0.5,1,0.25,2)');
+  expect(curveAt(line.subarray(0, 40), 0, false)).toBeUndefined();
+  new DataView(line.buffer).setUint32(12, 0xffffffff, true);
+  expect(curveAt(line, 0, false)).toBeUndefined();
+});
+
+test('damaged formulas are none', () => {
+  const whole = bytesOf((out) => number(width(out), 0.5).u8(0x05).u8(0xfe));
+  for (let end = 0; end < whole.length; end++) expect(readFormula(whole.subarray(0, end), NAMES)).toBeUndefined();
+  expect(readFormula(Uint8Array.of(0x05, 0xfe), NAMES)).toBeUndefined();
+  expect(readFormula(new Uint8Array(70_000).fill(0x93), NAMES)).toBeUndefined();
+});

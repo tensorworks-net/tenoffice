@@ -1,5 +1,5 @@
 // The pages of a drawing: new ones, their order, their size and scale, and which one lies behind another.
-import type { Edit, Path } from '../../core/document/op.ts';
+import type { Edit } from '../../core/document/op.ts';
 import { around } from '../../core/drawing/edit/arrange.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
 import { newPage } from '../blank.ts';
@@ -7,18 +7,15 @@ import { placeOf } from '../formula/parse.ts';
 import { pagesBehind, sizeOf } from '../resolve/pages.ts';
 import type { VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { pageSheets } from '../resolve/sheets.ts';
-import { moveShapes } from './arrange.ts';
-import { freshId } from './carry.ts';
-import { nothing, plain, putCell, selectShapes } from './context.ts';
+import { moveAll } from './arrange.ts';
+import { fitBackdrop } from './backdrop.ts';
+import { freeName, freshId } from './carry.ts';
+import { nothing, plain, putCell } from './context.ts';
 import { frameOf } from './frames.ts';
+import { dropComments } from './refs.ts';
 
+const MOST = 72 * 1000;                    // points: larger than any paper, and something is wrong with where a shape is
 const need = (drawing: VisioDocument, index: number): VisioPage => { const page = drawing.pages[index]; if (!page) throw new RangeError(`There is no page ${index}`); return page; };
-
-function freeName(pages: readonly VisioPage[], wanted: string): string {
-  const taken = new Set(pages.flatMap(({ name, universalName }) => [name, universalName ?? name])), stem = wanted.replace(/-\d+$/, '');
-  if (!taken.has(wanted)) return wanted;
-  for (let number = 2; ; number++) if (!taken.has(`${stem}-${number}`)) return `${stem}-${number}`;
-}
 
 export interface NewPage { readonly at?: number; readonly name?: string; readonly background?: boolean; readonly width?: number; readonly height?: number } // without a size: that of the page before
 
@@ -36,6 +33,7 @@ export function deletePages<S>(drawing: VisioDocument, selection: S, indexes: re
   if (!drawing.pages.some((page, i) => !page.background && !gone.has(i))) return nothing(selection);
   for (const index of [...gone].sort((a, b) => b - a)) draft.remove(['pages'], index);
   for (const [i, { behind }] of draft.document.pages.entries()) if (behind !== undefined && ids.has(behind)) draft.set(['pages', i, 'behind'], undefined);
+  dropComments(draft, ({ page }) => ids.has(page));
   return { ops: draft.ops, selection };
 }
 
@@ -69,20 +67,22 @@ export interface PageLook {
   readonly width?: number;                 // points on paper
   readonly height?: number;
   readonly scale?: number;                 // how many times larger things are than they are drawn: 100 where a centimeter is a meter
+  readonly grows?: boolean;                // by itself, where shapes are put beside it: `growPage` does that
   readonly keep?: 'top' | 'bottom';        // which edge shapes keep their distance from. Default 'top', for that is where people count from
 }
 
-export function setPageLook<S>(drawing: VisioDocument, selection: S, index: number, { width, height, scale, keep = 'top' }: PageLook): Edit<S> {
+export function setPageLook<S>(drawing: VisioDocument, selection: S, index: number, { width, height, scale, grows, keep = 'top' }: PageLook): Edit<S> {
   const page = need(drawing, index), draft = new Draft(drawing), at = ['pages', index], now = sizeOf(drawing, page), next = scale === undefined ? now.scale : 72 / Math.max(1e-6, scale), put = (name: string, value: number, unit?: string): void => putCell(draft, [...at, 'sheet'], placeOf(name), plain(value, unit));
   if (scale !== undefined && Math.abs(next - now.scale) > 1e-9) { put('PageScale', 1, 'IN'); put('DrawingScale', scale, 'IN'); put('DrawingScaleType', scale === 1 ? 0 : 3); }
   if (width !== undefined || next !== now.scale) put('PageWidth', Math.max(1, width ?? now.width) / next);
   if (height !== undefined || next !== now.scale) put('PageHeight', Math.max(1, height ?? now.height) / next);
   if (width !== undefined || height !== undefined) put('DrawingSizeType', 3);
+  if (grows !== undefined && grows !== growsByItself(drawing, index)) put('DrawingResizeType', grows ? 1 : 2);
   const by = keep === 'top' && next === now.scale ? (height ?? now.height) - now.height : 0;
-  if (by) draft.add(moveShapes(draft.document, everything(page, at), [0, -by]).ops);
+  if (by) draft.add(moveAll(draft.document, at, [0, -by]).ops);
+  fitBackdrop(draft, index);
   return { ops: draft.ops, selection };
 }
-const everything = (page: VisioPage, at: Path) => selectShapes(...page.shapes.map((_, i) => [...at, 'shapes', i]));
 
 // As large as what is on it, and some room around.
 export function fitPage<S>(drawing: VisioDocument, selection: S, index: number, room = 18): Edit<S> {
@@ -90,8 +90,39 @@ export function fitPage<S>(drawing: VisioDocument, selection: S, index: number, 
   if (!shapes.length) return nothing(selection);
   const box = around(shapes.map((view) => frameOf(view, size))), draft = new Draft(drawing), down = box.height + 2 * room - size.height;
   draft.add(setPageLook(drawing, selection, index, { width: box.width + 2 * room, height: box.height + 2 * room, keep: 'bottom' }).ops);
-  draft.add(moveShapes(draft.document, everything(page, at), [room - box.x, room - box.y - down]).ops);
+  draft.add(moveAll(draft.document, at, [room - box.x, room - box.y - down]).ops);
   return { ops: draft.ops, selection };
+}
+
+// Papers that people print on, in points, for a page that is made of several.
+const PAPERS = [[612, 792], [595.3, 841.9], [612, 1008], [792, 1224], [841.9, 1190.6]] as const, ALMOST = 2;
+const timesIn = (whole: number, part: number): boolean => Math.abs(whole - Math.max(1, Math.round(whole / part)) * part) < ALMOST;
+
+// By how much a page grows: by sheets of the paper that it is made of. One of another size grows by that.
+function sheetOf(width: number, height: number): readonly [number, number] {
+  const all = PAPERS.flatMap(([short, long]): (readonly [number, number])[] => (height >= width ? [[short, long], [long, short]] : [[long, short], [short, long]]));
+  return all.find(([wide, high]) => timesIn(width, wide) && timesIn(height, high)) ?? [width, height];
+}
+
+// Whether a page is to get larger by itself when something is put beside it.
+export const growsByItself = (drawing: VisioDocument, index: number): boolean => {
+  const page = need(drawing, index), { sheet } = pageSheets(drawing, page), how = sheet.number('DrawingResizeType', 0);
+  return !page.board && !page.background && (how === 1 || (how === 0 && sheet.number('DrawingSizeType', 0) === 0));
+};
+
+// Makes a page larger where shapes stand beside it, by as many sheets as it takes, or by `tile`. `by` is how far everything went
+// to the right and down on it, for whoever looks at the page and wants to go on seeing the same.
+export function growPage<S>(drawing: VisioDocument, selection: S, index: number, tile?: readonly [width: number, height: number]): Edit<S> & { readonly by: readonly [dx: number, dy: number] } {
+  const page = need(drawing, index), size = sizeOf(drawing, page), { shapes } = pageSheets(drawing, page), none = { ...nothing(selection), by: [0, 0] } as const;
+  if (!shapes.length || page.board) return none;
+  const { x, y, width, height } = around(shapes.map((view) => frameOf(view, size))), [wide, high] = tile ?? sheetOf(size.width, size.height), sheets = (beyond: number, one: number): number => Math.max(0, Math.ceil((beyond - ALMOST / 4) / one));
+  const left = sheets(-x, wide), right = sheets(x + width - size.width, wide), above = sheets(-y, high), below = sheets(y + height - size.height, high);
+  if (!left && !right && !above && !below) return none;
+  const draft = new Draft(drawing), next = { width: size.width + (left + right) * wide, height: size.height + (above + below) * high };
+  if (Math.max(next.width, next.height) > MOST) return none;
+  draft.add(setPageLook(drawing, selection, index, { ...next, keep: 'bottom' }).ops);
+  draft.add(moveAll(draft.document, ['pages', index], [left * wide, -below * high]).ops);
+  return { ops: draft.ops, selection, by: [left * wide, above * high] };
 }
 
 // The page that lies behind one, or none.

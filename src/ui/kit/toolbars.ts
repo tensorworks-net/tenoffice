@@ -7,6 +7,7 @@ export interface Bar {
   readonly items: readonly string[];       // names of controls
   readonly row?: number;                   // 1 for a second row, and so on; -1 for the corner at the bottom
   readonly when?: string;                  // it is there only then: in a `table`, with a `drawing` selected, while one is only `reading`
+  readonly folds?: true;                   // it is a button that opens it, also where there would be room
   readonly hidden?: boolean;
   readonly own?: true;                     // somebody added it, so it can be thrown away
 }
@@ -16,8 +17,8 @@ export type Toolbars = readonly Bar[];
 export function mended(kept: unknown, standard: Toolbars, has: (id: string) => boolean): Toolbars {
   if (!Array.isArray(kept)) return standard;
   const bars = kept.filter((bar): bar is Bar => typeof bar === 'object' && bar !== null && typeof (bar as Bar).id === 'string' && Array.isArray((bar as Bar).items)).map((bar) => {
-    const { when, icon } = standard.find(({ id }) => id === bar.id) ?? bar;
-    return { ...bar, label: String(bar.label ?? ''), items: bar.items.filter((item) => typeof item === 'string' && has(item)), ...(when !== undefined && { when }), ...(icon !== undefined && { icon }) };
+    const { when, icon, folds } = standard.find(({ id }) => id === bar.id) ?? bar;
+    return { ...bar, label: String(bar.label ?? ''), items: bar.items.filter((item) => typeof item === 'string' && has(item)), ...(when !== undefined && { when }), ...(icon !== undefined && { icon }), ...(folds && { folds }) };
   });
   const known = new Set(bars.map(({ id }) => id));
   return [...bars, ...standard.filter(({ id }) => !known.has(id))];

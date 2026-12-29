@@ -20,6 +20,10 @@ test('OOXML packages, by the type of their main part', () => {
     + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>' }))).toBe('xlsx');
   expect(sniff(types('ms-visio.stencil.macroEnabled.main'))).toEqual({ format: 'vssm', app: 'visio' });
   expect(kind(zip({ 'visio/document.xml': '<x/>' }))).toBe('vsdx');
+  expect(kind('{\n  "type": "excalidraw",\n  "version": 2 }')).toBe('excalidraw');
+  expect(kind('{"elements":[],"type":"excalidraw/clipboard"}')).toBe('excalidraw');
+  expect(kind('{"elements":[]}', 'a.excalidraw')).toBe('excalidraw');
+  expect(kind('{"type":"excalidrawlib"}')).toBe('txt');
   expect(kind(zip({ 'xl/workbook.xml': '<x/>' }))).toBe('xlsx');
   expect(kind(zip({ 'readme.txt': 'x' }))).toBe('archive');
   const damaged = zip({ '[Content_Types].xml': '<Types>'.repeat(20), 'ppt/presentation.xml': '<x/>' });
@@ -118,12 +122,17 @@ test('without loading what tells the others apart, if it is a package', async ()
   }
 });
 
+test('Visio before 2013: which kind it is only the name says', () => {
+  const binary = cfb({ VisioDocument: bytes('x') }), xml = '<?xml version="1.0"?>\n<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core">';
+  expect([kind(binary, 'plan.doc'), kind(binary, 'a.vss'), kind(binary, 'a.vst')]).toEqual(['vsd', 'vss', 'vst']);
+  expect([kind(xml), kind(xml, 'a.vsx'), kind(xml, 'a.vtx')]).toEqual(['vdx', 'vsx', 'vtx']);
+});
+
 test('what is known and cannot be opened is called by its name', () => {
   const noun = (data: Uint8Array | string, name?: string) => { const found = sniff(typeof data === 'string' ? bytes(data) : data, name); return found?.app ? undefined : found?.noun; };
   const binary = (start: string) => Uint8Array.from({ length: 300 }, (_, i) => (i < start.length ? start.charCodeAt(i) : 0));
   expect(noun('%PDF-1.7\n')).toBe('a PDF');
   expect(noun('%!PS-Adobe-3.0\n%%Title: x\n')).toBe('a PostScript document');
-  expect(noun(cfb({ VisioDocument: bytes('x') }), 'plan.doc')).toBe('a Visio drawing from before 2013');
   expect(noun(cfb({ CONTENTS: bytes('CHNKWKS and more') }))).toBe('a Microsoft Works document');
   expect(noun(zip({ mimetype: 'application/vnd.oasis.opendocument.graphics' }))).toBe('an OpenDocument drawing');
   expect(noun(zip({ 'Index/Document.iwa': '', 'Index/Slide.iwa': '' }))).toBe('a Keynote presentation');

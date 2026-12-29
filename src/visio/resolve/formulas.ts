@@ -31,7 +31,7 @@ export function formulasOf({ levels }: SheetView): CellPlace[] {
 }
 
 // Which sheets a sheet reads from is known once its formulas have been worked out, at least those that lead elsewhere.
-const ELSEWHERE = /!|\b(?:PAR|LOC\w*|ANGLETO\w+|PAGE\w*)\s*\(/i;
+const ELSEWHERE = /!|\b(?:PAR|LOC\w*|ANGLETO\w+|PAGE\w*|LISTORDER|\w+COUNT)\s*\(/i;
 const looked = new WeakSet<object>();
 export function lookAround(sheets: PageSheets): void {
   for (const view of [sheets.sheet, ...sheets.all()]) {

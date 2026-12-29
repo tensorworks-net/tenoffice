@@ -24,7 +24,7 @@ for (const page of await pagesOf(report, { fonts })) {
 }
 ```
 
-`read` opens docx, xlsx, pptx, vsdx, doc, xls, ppt, xlsb, odt, ods, odp, rtf, html, csv, epub, Pages, Numbers, Lotus 1-2-3, Quattro Pro and more, and says in `kind` what it was.
+`read` opens docx, xlsx, pptx, vsdx, excalidraw, doc, xls, ppt, xlsb, odt, ods, odp, rtf, html, csv, epub, Pages, Numbers, Lotus 1-2-3, Quattro Pro and more, and says in `kind` what it was.
 Only the code for that is loaded. With `canvasFonts` a document has the fonts that a computer has. For it to look the same
 everywhere, put fonts on your server and use `webFonts` of `core/fonts/web`.
 
@@ -134,9 +134,11 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/slides/edit` | 122 | commands on slides, designs and animations. Those on shapes are in `/core/drawing/edit` |
 | `/slides/input` | 188 | keys, pointer and clipboard on a slide. `/slides/input/overview` lists the slides |
 | `/slides/show` | 130 | plays a presentation, with transitions and animations |
-| `/visio`, `/visio/layout`, `/visio/edit` | 79, 133, 120 | Visio's drawings: files, pages as pictures, and commands on shapes, their cells and the lines between them. No interface yet |
+| `/visio`, `/visio/layout`, `/visio/edit` | 105, 148, 172 | drawings of Visio and Excalidraw: files, pages as pictures, and commands on shapes, their cells and the lines between them |
+| `/visio/input` | 231 | keys, pointer and clipboard on a drawing |
+| `/visio/stencils` | 1 | libraries of ready shapes: flowcharts, networks, floor plans, UML and more. Each is loaded as it is opened |
 | `/ui` | 1 | opens a document of any kind to work in, with the one of these that it takes |
-| `/ui/word`, `/ui/sheets`, `/ui/slides` | 201, 237, 156 | each kind of document with toolbars around it, to work in. It is seen with that, and what edits it comes after |
+| `/ui/word`, `/ui/sheets`, `/ui/slides`, `/ui/visio` | 206, 243, 160, 205 | each kind of document with toolbars around it, to work in. It is seen with that, and what edits it comes after |
 | `/worker` | 7 | opens and saves in a worker, or keeps there what is edited on the page |
 | `/collab` | 43 | a room for a document on your server, and the link to it in every page |
 | `/core/paint` | 21 | draws pages on a canvas or as SVG |
@@ -176,12 +178,12 @@ give `onFile` and `onPrint`: they get the bytes, for the printer as a PDF. `onLi
 fetches ahead what an open document needs, as when the pointer is over the button that opens one. Given an element out of sight, it also opens
 and closes an empty document there, after which the first real one comes at once.
 
-`openSheets` and `openSlides` are the same for the other two, and `openOffice` of `ui` opens whatever it is given. The element needs a height.
+`openSheets`, `openSlides` and `openVisio` are the same for the others, and `openOffice` of `ui` opens whatever it is given. The element needs a height.
 `examples/office` is an office program in one page, with new files, files of the computer, and saving.
 
 ## What it cannot do
 
-- The user interface (`ui`) is new. It cannot select several sheets at once yet, or show what others have selected.
+- The user interface (`ui`) is new. It cannot select several sheets at once yet, or show what others have selected, but in drawings.
 - It has no fonts with it, and none of Microsoft's are free. Without them a document has others of the same widths, if there are any.
 - Macros are kept in a file and never run. Data from elsewhere, queries and links between workbooks, stay as they were saved.
 - docx, xlsx and pptx keep what we do not know. In the older formats and in OpenDocument it is lost, and `onWarning` says what.

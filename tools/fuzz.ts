@@ -3,7 +3,7 @@
 // what was read all the rest works.
 //
 //   ./dev small node tools/fuzz.ts docx [--seed 1] [--number 200]      any format of the corpus, several, or `strict`. Also
-//                                      html, mht, md, html-of-sheets, dbf, wk1, wk4, wb1, qpw, eth and prn, which are written from documents of the corpus first
+//                                      html, mht, md, html-of-sheets, dbf, wk1, wk4, wb1, qpw, eth, prn, excalidraw and vdx, which are written from documents of the corpus first
 //
 //   --parts 'media/.*\.emf$'   damages only such parts, or streams, of the documents: pictures, fonts/, embeddings/
 //   --files <part of a path>   takes only such documents
@@ -110,7 +110,7 @@ async function send(one: Try): Promise<Outcome> {
 
 // ---- what is tried ----
 
-const appOf = (format: string): App => (/^(?:x|ods|ots|fods|csv|tsv|slk|dif|dbf|lotus|quattro|eth|prn|flat-xlsx)/.test(format) && format !== 'xml-word2003' ? 'sheets' : /^(?:p|odp|otp|fodp|flat-pptx)/.test(format) ? 'slides' : 'word');
+const appOf = (format: string): App => (/^(?:x|ods|ots|fods|csv|tsv|slk|dif|dbf|lotus|quattro|eth|prn|flat-xlsx)/.test(format) && format !== 'xml-word2003' ? 'sheets' : /^(?:p|odp|otp|fodp|flat-pptx)/.test(format) ? 'slides' : /^(?:vs|vd|vt|excalidraw)/.test(format) ? 'visio' : 'word');
 const isEachTold = positionals[0] === 'bombs', failures = new Map<string, { count: number; first: string }>(), counts = { tried: 0, read: 0, warned: 0, refused: 0 };
 
 async function attempt(one: Try, what: string, id: string): Promise<void> {

@@ -20,7 +20,24 @@ export interface VisioDocument extends OfficeDocument {
   readonly themeParts?: readonly ThemePart[];
   readonly colors?: Readonly<Record<string, string>>; // 'RRGGBB' by number, beside the 24 that every drawing has
   readonly settings?: DrawingSettings;
+  readonly comments?: readonly DrawingComment[]; // in the order in which they were made
   readonly extra?: string;                 // XML: what document.xml says beyond these
+  readonly own?: string;                   // JSON: what a format that is not Visio's says beyond all of this (Excalidraw), for that format alone
+}
+
+// What somebody has said about a page, or about a shape on it.
+export interface DrawingComment {
+  readonly id: string;
+  readonly page: string;                   // id
+  readonly shape?: string;                 // id on that page. Absent: it is about the page
+  readonly author: string;
+  readonly initials?: string;
+  readonly date?: string;                  // ISO 8601
+  readonly edited?: string;                // when it was changed last
+  readonly text: string;
+  readonly parent?: string;                // id of the comment that this one answers
+  readonly done?: true;
+  readonly extra?: string;                 // XML
 }
 
 // ---- sheets ----
@@ -78,6 +95,7 @@ export interface VisioShape extends Sheet {
   readonly text?: RichText;
   readonly image?: ShapeImage;
   readonly shapes?: readonly VisioShape[]; // of a group, from the back to the front
+  readonly own?: string;                   // JSON: what a format that is not Visio's says of it beyond all of this, as for the document
 }
 
 export interface ShapeImage {
@@ -118,6 +136,9 @@ export interface Contents {
 export interface VisioPage extends Contents {
   readonly background?: true;              // it is only there to lie behind others
   readonly behind?: string;                // id of the page that lies behind this one
+  // It has no edges, as the boards of Excalidraw have none: shapes stand anywhere, also left of nothing and above it, and what is
+  // printed is as large as they are. Its size in the sheet only says where the inches of the cells are counted from.
+  readonly board?: { readonly color: string }; // 'RRGGBB', of all that is behind the shapes
 }
 
 export interface Master extends Contents {

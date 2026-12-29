@@ -15,7 +15,7 @@ import { bodyCells, characterCells, characterProps, paragraphCells, paragraphPro
 import type { SheetView } from '../resolve/sheets.ts';
 import { tabsRow } from '../vsdx/text.ts';
 import { isLocked, nothing, pickedIn, putCell, viewAt, type Command } from './context.ts';
-import { leavesOf } from './look.ts';
+import { keepsLook, leavesOf } from './look.ts';
 
 const viewOf = (drawing: VisioDocument, path: Path): SheetView | undefined => (path.at(-1) === 'text' ? viewAt(drawing, path.slice(0, -1)) : undefined);
 
@@ -45,9 +45,10 @@ export function openText(drawing: VisioDocument, path: Path): TextEdit | undefin
 export interface TextLook { readonly character?: Patch<CharacterProps>; readonly paragraph?: Patch<ParagraphProps>; readonly body?: Pick<TextBody, 'anchor' | 'insetLeft' | 'insetRight' | 'insetTop' | 'insetBottom' | 'direction'> }
 
 // All text of the shapes, with what is in groups, also in shapes that have none yet.
-export const setTextLook: Command<[look: TextLook]> = (drawing, selection, { character, paragraph, body }) => {
-  const draft = new Draft(drawing);
-  for (const { path, shape, view } of leavesOf(drawing, pickedIn(drawing, selection))) {
+export const setTextLook: Command<[look: TextLook]> = (drawing, selection, { character: wanted, paragraph, body }) => {
+  const draft = new Draft(drawing), picked = pickedIn(drawing, selection);
+  for (const one of leavesOf(drawing, picked)) {
+    const { path, shape, view } = one, { color: _, ...colorless } = wanted ?? {}, character = wanted && keepsLook(one, picked) ? colorless : wanted; // a part that keeps its fill needs its color to be read on it
     if (isLocked(view, 'Format')) continue;
     const put = (section: string, row: string, cells: Readonly<Record<string, Cell>>): void => { for (const [name, cell] of Object.entries(cells)) putCell(draft, path, placeOf(name, section, row), cell); };
     const rows = (section: string): readonly string[] => { const all = view.rows(section); return all.includes('0') ? all : ['0', ...all]; };

@@ -135,6 +135,9 @@ export const namespaces: Readonly<Record<string, string>> = {
   pc: MS + 'powerpoint/2013/main/command',
   vis: MS + 'visio/2012/main',
   vist: MS + 'visio/2012/theme',
+  vdx: 'http://schemas.microsoft.com/visio/2003/core',
+  vx: 'http://schemas.microsoft.com/visio/2006/extension',
+  v14: MS + 'visio/2010/extension',
 
   // OpenDocument
   office: ODF + 'office:1.0',

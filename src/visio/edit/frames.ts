@@ -55,22 +55,24 @@ export function setEnd(draft: Draft<VisioDocument>, path: Path, end: 'Begin' | '
   put(draft, path, view, `${end}Y`, y, 'Height');
 }
 
-export interface Framed { readonly path: Path; readonly frame: Frame }
+// `ends`: of a line only these go along, for the others hold on to something.
+export interface Framed { readonly path: Path; readonly frame: Frame; readonly ends?: readonly ('Begin' | 'End')[] }
 export const setFrame = (draft: Draft<VisioDocument>, path: Path, frame: Frame): void => setFrames(draft, [{ path, frame }]);
 
 // Puts shapes where the frames say, as far as they let themselves be moved, made larger and turned. None of them is in
-// another. First all get their sizes and angles and then their places, so that the page is looked at only twice.
-export function setFrames(draft: Draft<VisioDocument>, all: readonly Framed[]): void {
+// another. First all get their sizes and angles and then their places, so that the page is looked at only twice. `anyway`: also
+// those that are locked in their place, for it is the page that moves under them.
+export function setFrames(draft: Draft<VisioDocument>, all: readonly Framed[], anyway = false): void {
   const { document } = draft, near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6, placed: (Framed & { readonly view: SheetView; readonly isSame: boolean })[] = [];
-  for (const { path, frame } of all) {
+  for (const { path, frame, ends = ['Begin', 'End'] } of all) {
     const view = viewAt(document, path);
     if (!view?.shape) continue;
     const page = sizeOf(document, view.page.contents), old = frameOf(view, page);
     if (isLine(view)) {
       const sized = (now: number, was: number): number => (was > 1e-6 ? now / was : 1), scaled: Matrix = [sized(frame.width, old.width), 0, 0, sized(frame.height, old.height), 0, 0];
       const change = multiply(multiply(frameMatrix(frame), scaled), invertMatrix(frameMatrix(old))), [begin, end] = endsOf(view, page);
-      setEnd(draft, path, 'Begin', transformPoint(change, ...begin), view);
-      setEnd(draft, path, 'End', transformPoint(change, ...end), view);
+      if (ends.includes('Begin')) setEnd(draft, path, 'Begin', transformPoint(change, ...begin), view);
+      if (ends.includes('End')) setEnd(draft, path, 'End', transformPoint(change, ...end), view);
       continue;
     }
     const { rotation = 0, flipH = false, flipV = false } = frame, angle = -rotation * Math.PI / 180, across = flipH ? -1 : 1, up = flipV ? -1 : 1, cos = Math.cos(angle), sin = Math.sin(angle);
@@ -91,7 +93,7 @@ export function setFrames(draft: Draft<VisioDocument>, all: readonly Framed[]): 
     const now = isSame ? view : viewAt(sized, path, true)!, page = sizeOf(document, view.page.contents), { parent } = view;
     const [a, b, c, d] = placement(now), middle = pointInDrawing([frame.x + frame.width / 2, frame.y + frame.height / 2], page), { x, y } = parent ? fromPage(parent, middle) : middle;
     const right = now.number('LocPinX') - now.number('Width') / 2, above = now.number('LocPinY') - now.number('Height') / 2;
-    if (!isLocked(view, 'MoveX')) put(draft, path, view, 'PinX', x + a * right + c * above, 'Width');
-    if (!isLocked(view, 'MoveY')) put(draft, path, view, 'PinY', y + b * right + d * above, 'Height');
+    if (anyway || !isLocked(view, 'MoveX')) put(draft, path, view, 'PinX', x + a * right + c * above, 'Width');
+    if (anyway || !isLocked(view, 'MoveY')) put(draft, path, view, 'PinY', y + b * right + d * above, 'Height');
   }
 }

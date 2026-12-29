@@ -36,6 +36,9 @@ const EVERYTHING: Sheet = {
 };
 
 const based = (id: string, name: string, on: string, values: Values, sections: Sheet['sections'] = {}): StyleSheet => ({ id, name, lineStyle: on, fillStyle: on, textStyle: on, cells: cells(values), sections });
+// What is said beside a line covers it, with the color that a page has in the theme. The cell has one more than the number of a color
+export const ON_PAGE: Cell = { value: '#ffffff', formula: 'THEMEGUARD(THEMEVAL("BackgroundColor")+1)' };
+const connector = (style: StyleSheet): StyleSheet => ({ ...style, cells: { ...style.cells, TextBkgnd: ON_PAGE } });
 const NONE = { LinePattern: 0, FillPattern: 0 }, POINTS = (points: number): readonly [number, string] => [points / 72, 'PT'];
 
 export const STYLES: readonly StyleSheet[] = [
@@ -44,7 +47,7 @@ export const STYLES: readonly StyleSheet[] = [
   based('2', 'None', NORMAL_STYLE, NONE),
   based(NORMAL_STYLE, 'Normal', NO_STYLE, { LeftMargin: POINTS(4), RightMargin: POINTS(4), TopMargin: POINTS(4), BottomMargin: POINTS(4) }),
   based('4', 'Guide', NORMAL_STYLE, { LineColor: 4, LinePattern: 23, LineWeight: 0, FillPattern: 0 }),
-  based(CONNECTOR_STYLE, 'Connector', NORMAL_STYLE, { FillPattern: 0, TextBkgnd: 2, LineCap: 0 }, { Character: section({ Size: POINTS(10) }) }),
+  connector(based(CONNECTOR_STYLE, 'Connector', NORMAL_STYLE, { FillPattern: 0, LineCap: 0 }, { Character: section({ Size: POINTS(10) }) })),
 ];
 
 export const pageSheet = (width: number = LETTER.width, height: number = LETTER.height): Sheet => ({

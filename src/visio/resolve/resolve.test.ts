@@ -5,6 +5,7 @@ import type { Master, StyleSheet } from '../model.ts';
 import { STYLES } from '../blank.ts';
 import { cellsOf, drawingOf, PLACED, rowsOf, shapeOf, viewIn } from '../testing.ts';
 import { outlinesOf } from './geometry.ts';
+import { fieldText } from './pages.ts';
 import { pageSheets } from './sheets.ts';
 import { characterProps, paragraphProps, textBody } from './text.ts';
 import { fromPage, toPage } from './transform.ts';
@@ -44,6 +45,15 @@ describe('what a shape has from others', () => {
     const ring = drawingOf([{ ...bare, master: '4' }], { styles: [{ ...red, id: '20', fillStyle: '20', lineStyle: '21' }, { ...red, id: '21', lineStyle: '20' }], masters: [{ ...master, shapes: [{ ...bare, id: '5' }] }] });
     expect(viewIn(ring, '1').number('EndArrowSize')).toBe(0);
   });
+});
+
+test('fields show values in the unit that the cell has, areas as well, and count pages as their format says', () => {
+  const field = (value: number, unit: string | undefined, format: string, formula?: string): string => {
+    const cells = { Value: { value, ...(unit && { unit }), ...(formula && { formula }) }, Format: { value: format, unit: 'STR' } }, drawing = drawingOf([shapeOf('1', {}, { sections: { Field: { rows: { 0: { cells } } } } })]);
+    return fieldText(viewIn(drawing, '1'), { type: 'field', field: '0', text: 'old' });
+  };
+  expect(field(6_272_640, 'AC', '0 u', 'Width*Height')).toBe('old');          // it is still what it was
+  expect(field(9, undefined, '000', 'PAGECOUNT()')).toBe('001');
 });
 
 test('stored values count, and formulas where they are asked for anew', () => {

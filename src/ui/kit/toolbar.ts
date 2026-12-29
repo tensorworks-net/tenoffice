@@ -2,7 +2,7 @@
 // controls are on, what they say. Where there is no room for all of them, some become a button each that the toolbar opens from.
 import { type Content, contentOf, type Desk, lastColor, optionList, type OptionList, pickColor, run } from './content.ts';
 import { type ColorControl, type Control, type Look, lookOf, type SelectControl } from './control.ts';
-import { h, icon, newId, onPress, setAttribute, setStyle } from './dom.ts';
+import { clamp, h, icon, newId, onPress, setAttribute, setStyle } from './dom.ts';
 import { type Flyout, nextOf, opens } from './flyout.ts';
 import { dots, down } from './icons/base.ts';
 import { keysText } from './keys.ts';
@@ -102,12 +102,16 @@ export class Toolbar<A> {
     for (const shown of all) if (!shown.width) shown.width = shown.element.isConnected ? shown.element.offsetWidth : 0;
     const order = [...this.#bars.filter(({ when }) => when !== undefined), ...this.#bars.filter(({ when }) => when === undefined)].map(({ id }) => this.#shown.get(id)!).filter((shown) => all.includes(shown) && shown.bar.id !== '' && shown.views.length > 1);
     let width = all.reduce((sum, shown) => sum + shown.width + GAP, -GAP);
-    const folded = new Set<Shown>();
+    const folded = new Set<Shown>(order.filter(({ bar }) => bar.folds));
+    for (const { width: wide } of folded) width += FOLDED - wide;
     while (width > room && order.length) {
       const shown = order.pop()!;          // from the end, those that have just come last
+      if (folded.has(shown)) continue;
       folded.add(shown);
       width += FOLDED - shown.width;
     }
+    const between = all.length - 1;        // where even that is too wide they are closer to each other
+    setStyle(this.element, { gap: width > room && between ? `${clamp(GAP - Math.ceil((width - room) / between), 2, GAP)}px` : undefined });
     for (const shown of this.#shown.values()) this.#fold(shown, folded.has(shown));
   }
 
@@ -184,8 +188,11 @@ function buttonView<A>(desk: Desk<A>, control: Exclude<Control<A>, SelectControl
   const more = isPlain && control.more !== undefined ? desk.controls.get(control.more) : undefined;
   return {
     element: more ? h('div', { class: 'to-pair' }, button, chevron(desk, more)) : button,
-    show({ off = false, on, value, icon: other = control.icon }) {
+    show({ off = false, on, value, icon: other = control.icon, tint, gone = false }) {
+      button.hidden = gone;
       setAttribute(button, 'disabled', off);
+      button.classList.toggle('to-color', tint !== undefined);
+      setStyle(button, { '--color': tint });
       if (on !== undefined) setAttribute(button, 'aria-pressed', String(on));
       if (words && value !== undefined && words.textContent !== value) {
         words.textContent = value;

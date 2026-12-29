@@ -1,0 +1,105 @@
+// A drawing as versions before 2013 know it: with the colors, lines and fonts that a theme gives said in every shape, with outlines
+// whose places are lengths and not parts of the shape, and with shadings of two colors for gradients.
+import { entryOf, setEntries, setEntry } from '../../core/entries.ts';
+import { placeOf } from '../formula/parse.ts';
+import { cellValue } from '../formula/value.ts';
+import { INHERITED, NO_FORMULA, THEMED, type Cell, type Cells, type Contents, type Row, type Section, type Sheet, type VisioDocument, type VisioShape } from '../model.ts';
+import { pageSheets, SheetView } from '../resolve/sheets.ts';
+import { GROUPS, ROWS } from './names.ts';
+
+const CELLS = GROUPS.filter(({ name }) => ['Line', 'Fill', 'TextBlock'].includes(name)).flatMap(({ cells }) => cells), LETTERS = ROWS.filter(({ section }) => section === 'Character' || section === 'Paragraph');
+
+// What nothing before 2013 can show, by the cell that turns it on.
+const LATER: Readonly<Record<string, string>> = { GlowSize: 'glows', SoftEdgesSize: 'soft edges', ReflectionSize: 'reflections', BevelTopType: 'bevels', BevelBottomType: 'bevels', SketchEnabled: 'lines as if drawn by hand' };
+
+export function plainer(drawing: VisioDocument, warn: (message: string) => void): VisioDocument {
+  const lost = new Set<string>();
+  const contentsOf = <C extends Contents>(contents: C): C => {
+    const views = pageSheets(drawing, contents), shapeOf = (shape: VisioShape): VisioShape => {
+      const view = views.get(shape.id), said = view && explicit(shape, view), own = view && said ? { ...shape, cells: said.cells, sections: outlines(view, said.sections) } : shape;
+      for (const [cell, name] of Object.entries(LATER)) if (view && view.number(cell) > 0) lost.add(name);
+      return shape.shapes ? { ...own, shapes: shape.shapes.map(shapeOf) } : own;
+    };
+    return { ...contents, shapes: contents.shapes.map(shapeOf) };
+  };
+  const pages = drawing.pages.map(contentsOf), masters = drawing.masters.map(contentsOf), first = drawing.pages[0] && pageSheets(drawing, drawing.pages[0]);
+  if (lost.size) warn(`Visio had no ${[...lost].join(', ')} before 2013: they are left out`);
+  return { ...drawing, pages, masters, styles: first ? drawing.styles.map((style) => ({ ...style, ...explicit(style, new SheetView(first, style)) })) : drawing.styles };
+}
+
+// Every cell that goes by the theme, in the sheet itself or in what it comes from, with what that says.
+function explicit(sheet: Sheet, view: SheetView): Pick<Sheet, 'cells' | 'sections'> {
+  const said = (name: string, section?: string, row?: string): Cell | undefined => {
+    const place = placeOf(name, section, row), found = view.find(place)?.cell, value = found?.value === THEMED ? view.value(place) : undefined;
+    return value === undefined ? undefined : { value: value === THEMED ? 0 : cellValue(value, found?.unit), ...(found?.unit !== undefined && { unit: found.unit }) };
+  };
+  const cells: Record<string, Cell> = { ...sheet.cells }, sections: Record<string, Section> = { ...sheet.sections };
+  for (const name of CELLS) { const cell = said(name); if (cell) setEntry(cells, name, cell); }
+  setEntries(cells, shading(view));
+  for (const { section, cells: names } of LETTERS) {
+    for (const row of new Set(['0', ...view.rows(section)])) {
+      const own = names.flatMap((name) => { const cell = said(name, section, row); return cell ? [[name, cell] as const] : []; });
+      if (!own.length) continue;
+      const { rows = {}, ...rest } = entryOf(sections, section) ?? {}, before = entryOf(rows, row);
+      setEntry(sections, section, { ...rest, rows: { ...rows, [row]: { ...before, cells: { ...before?.cells, ...Object.fromEntries(own) } } } });
+    }
+  }
+  return { cells, sections };
+}
+
+// A gradient has any number of stops; these have the first and the last. The number says which way it goes, see layout/fills.ts.
+const RECTANGLE = 35, CIRCLE = 40, WAYS = [25, 30, 27, 28] as const; // to the right, up, to the left, down
+function shading(view: SheetView): Cells | undefined {
+  if (!view.is('FillGradientEnabled') || !view.number('FillPattern')) return undefined;
+  const stops = view.rows('FillGradient').map((row) => {
+    const at = (cell: string) => placeOf(cell, 'FillGradient', row);
+    return { at: view.number(at('GradientStopPosition')), color: view.string(at('GradientStopColor')), clear: view.number(at('GradientStopColorTrans')) };
+  }).sort((a, b) => a.at - b.at), first = stops[0], last = stops.at(-1), direction = view.number('FillGradientDir');
+  if (!first?.color || !last?.color || first === last) return undefined;
+  return {
+    FillPattern: { value: direction ? (direction > 7 ? RECTANGLE : CIRCLE) : WAYS[Math.round(view.number('FillGradientAngle') / (Math.PI / 2)) & 3]! },
+    FillForegnd: colorCell(first.color), FillBkgnd: colorCell(last.color), FillForegndTrans: { value: first.clear }, FillBkgndTrans: { value: last.clear },
+  };
+}
+const colorCell = (color: string): Cell => ({ value: /^\d+$/.test(color) ? Number(color) : color });
+
+// ---- outlines ----
+
+// The place of a point: so much of the width or the height.
+function part(cell: Cell | undefined, of: 'Width' | 'Height', view: SheetView, own: boolean): Cell {
+  const { value = 0, formula } = cell ?? {}, share = formula === undefined || formula === INHERITED || formula === NO_FORMULA ? String(value) : `(${formula})`;
+  return { value: Number((Number(value) * view.number(of)).toPrecision(15)), formula: own ? `${of}*${share}` : INHERITED };
+}
+
+const isOutline = (name: string): boolean => /^Geometry\d+$/.test(name);
+const sizeOf = (sheet: Sheet | undefined): string => ['Width', 'Height'].map((name) => entryOf(sheet?.cells, name)?.value).join(' ');
+
+function outlines(view: SheetView, sections: Sheet['sections']): Sheet['sections'] {
+  const result: Record<string, Section> = { ...sections }, resized = view.levels.length > 1 && [view.number('Width'), view.number('Height')].join(' ') !== sizeOf(view.levels[1]);
+  for (const name of view.sections().filter(isOutline)) {
+    const own = entryOf(sections, name), rows: Record<string, Row> = { ...own?.rows };
+    let changed = false;
+    for (const key of view.rows(name)) {
+      const type = view.rowType(name, key) ?? '', isOwn = entryOf(own?.rows, key) !== undefined;
+      if (!type.startsWith('Rel') || !(isOwn || resized)) continue; // what is as large as in the master is the same there
+      setEntry(rows, key, plainRow(type, (cell) => view.find(placeOf(cell, name, key))?.cell, view, isOwn));
+      changed = true;
+    }
+    if (changed) setEntry(result, name, { ...own, rows });
+  }
+  return result;
+}
+
+function plainRow(type: string, at: (cell: string) => Cell | undefined, view: SheetView, own: boolean): Row {
+  const across = (name: string): Cell => part(at(name), 'Width', view, own), up = (name: string): Cell => part(at(name), 'Height', view, own), spot = { X: across('X'), Y: up('Y') };
+  const spline = (degree: number, ...points: readonly (readonly [string, string])[]): Row => ({ type: 'NURBSTo', cells: {
+    ...spot, A: { value: 0 }, B: { value: 1 }, C: { value: 0 }, D: { value: 1 },
+    E: { value: `NURBS(1, ${degree}, 0, 0, ${points.map(([x, y]) => `${at(x)?.value ?? 0},${at(y)?.value ?? 0},0,1`).join(', ')})`, unit: 'NURBS' }, // parts of the shape here as well
+  } });
+  switch (type) {
+    case 'RelCubBezTo': return spline(3, ['A', 'B'], ['C', 'D']);
+    case 'RelQuadBezTo': return spline(2, ['A', 'B']);
+    case 'RelEllipticalArcTo': return { type: 'EllipticalArcTo', cells: { ...spot, A: across('A'), B: up('B'), C: at('C') ?? { value: 0 }, D: at('D') ?? { value: 1 } } };
+    default: return { type: type.slice(3), cells: spot };
+  }
+}
