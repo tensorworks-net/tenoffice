@@ -14,6 +14,8 @@ import { WORD_TOOLBARS } from './toolbars.ts';
 import type { WordOptions, WordUi } from './ui.ts';
 import { WordView } from './view.ts';
 
+export type { Others, SelectionSign } from '../kit/together.ts';
+export type { WordPlace } from './together.ts';
 export type { WordCommand, WordOptions, WordUi } from './ui.ts';
 export { WORD_TOOLBARS } from './toolbars.ts';
 export type { Control, Entries, Item, Look, Option } from '../kit/control.ts';

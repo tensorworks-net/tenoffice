@@ -12,7 +12,7 @@ import { pptx } from '../pptx/index.ts';
 import type { TimeNode } from '../model.ts';
 import { frameOf, sheetOf } from '../resolve/index.ts';
 import {
-  back, blank, click, currentSlide, follow, goTo, isSettled, next, paintNext, paintShow, pause, playing, playingBeside, point, pointAt, progressOf, rehearse, restsFor, resume, startShow, tick, withFilms, type ShowState,
+  back, blank, click, currentSlide, follow, goTo, isSettled, next, paintNext, paintShow, pause, playing, playingBeside, point, pointAt, progressOf, isToldShow, rehearse, restsFor, resume, shifted, startShow, tick, withFilms, type ShowState,
 } from './index.ts';
 import { momentOf } from './state.ts';
 
@@ -304,4 +304,16 @@ test('the state is all that another window needs to show the same', () => {
   const lights = (state: ShowState): number => thingsIn(paintShow(all, state, 104, environment)).filter((item) => item.type === 'path' && item.fill?.type === 'radial').length;
   expect([lights(told), lights(goTo(all, told, 'next', 104)), lights(blank(told, 'black', 104)), lights(point(told))]).toEqual([1, 1, 0, 0]);
   expect(progressOf(all, goTo(all, told, 'end', 104), 104)).toMatchObject({ slide: 0, step: 0, steps: 0 });
+});
+
+test('a show that is told to somebody whose clock is another is the same there', () => {
+  const all = deck([fading(['one', 'two']), { title: 'End' }]), here = next(all, next(all, startShow(all, 100), 101), 102), by = -4096; // numbers that add up to the last bit
+  const told: unknown = JSON.parse(JSON.stringify({ state: pause(here, 102.25), now: 103 }));
+  expect(isToldShow(told)).toBe(true);
+  for (const state of [here, pause(here, 102.25)]) expect(texts(all, shifted(state, by), 102.5 + by)).toBe(texts(all, state, 102.5));
+});
+
+test('what is no show is not taken for one', () => {
+  const all = deck([{ title: 'T' }]), state = startShow(all, 100);
+  for (const wrong of [undefined, 'show', { state }, { state, now: '1' }, { state: { ...state, clicks: 'x' }, now: 1 }, { state: { ...state, began: null }, now: 1 }, { state: { ...state, slide: 4 }, now: 1 }, { state: { ...state, sounds: [{}] }, now: 1 }, { state: { ...state, screen: 'red' }, now: 1 }]) expect(isToldShow(wrong)).toBe(false);
 });

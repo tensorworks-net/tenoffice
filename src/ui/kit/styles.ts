@@ -179,6 +179,17 @@ input[type=color].to-field { padding: 3px; cursor: pointer; }
 .to-caret-line line { stroke: #000; stroke-width: 1.5; }
 .to-office[data-idle] :is(.to-caret, .to-caret-line) { visibility: hidden; }
 @keyframes to-blink { 50% { opacity: 0; } }
+
+.to-others, .to-others > div { position: absolute; inset: 0; pointer-events: none; }
+.to-others { z-index: 1; }
+.to-others > div > * { position: absolute; }
+.to-others i { border: 2px dashed var(--of); border-radius: 4px; }
+.to-others b { background: var(--of); opacity: 0.25; }
+.to-others u { background: var(--of); }
+.to-others path { fill: var(--of); stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
+.to-others span { max-width: 11rem; padding: 2px 8px; border-radius: 4px; overflow: hidden; background: var(--of); color: #fff; font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.to-others span[data-brief] { animation: to-gone 3s step-end forwards; }
+@keyframes to-gone { to { visibility: hidden; } }
 @media (forced-colors: active) { .to-b, .to-bar, .to-flyout, .to-item { border: 1px solid; } .to-office :is([aria-pressed=true], [aria-expanded=true], [aria-checked=true]) { outline: 2px solid Highlight; } }
 @media print { .to-top, .to-foot, .to-side { display: none; } }
 `;

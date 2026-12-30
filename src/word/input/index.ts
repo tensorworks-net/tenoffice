@@ -36,8 +36,8 @@ import { chartAround, isDrawn, keepsPlace, textAt, type WordSelection } from './
 
 export type { ChartCommand } from '../../core/chart/edit/pointer/selected.ts';
 export type { WordInputOptions } from './commands.ts';
-export { moveTo, placeOf, pointTo, selectedRects, sideOf, type Moved } from './moving.ts';
-export { ScrolledPages, type ScrolledOptions, type ShownPages } from './scrolled.ts';
+export { areaOf, moveTo, placeOf, pointTo, selectedRects, sideOf, type Moved } from './moving.ts';
+export { ScrolledPages, type ScrolledOptions, type ScrolledPlace, type ShownPages } from './scrolled.ts';
 export { isDrawn, onText, textAt, type WordSelection } from './selection.ts';
 
 export class WordInput extends EditorInput<WordDocument, WordSelection> implements EquationCommands<WordDocument, WordSelection> {

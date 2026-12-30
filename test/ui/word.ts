@@ -4,6 +4,7 @@ import type { CharacterProps } from '../../src/core/text/properties.ts';
 import { plainText, type Paragraph, type RichText } from '../../src/core/text/text.ts';
 import type { Table, WordDocument } from '../../src/word/model.ts';
 import { openWord, type Toolbars, type WordOptions, type WordUi } from '../../src/ui/word/index.ts';
+import { sideBySide } from './together.ts';
 
 const long = 'Sales rose by nine percent and the workshop made more chairs than ever before. As the figures show, most of it came in the last quarter, when the new catalog had reached everybody who had asked for it.';
 export const SAMPLE = (): WordDocument => createDocument([
@@ -35,6 +36,13 @@ const app = {
     app.ui = await openWord(globalThis.document.body, document, { author: 'Ada', onToolbars: (toolbars) => { app.kept = toolbars; }, ...options });
   },
   blank: (options?: WordOptions) => app.open(createDocument(''), options),
+  both: [] as readonly WordUi[],
+  async together(columns?: string): Promise<void> {
+    app.ui?.stop();
+    const document = SAMPLE();
+    app.both = await sideBySide((host, author) => openWord(host, document, { author }), columns);
+    [app.ui] = app.both;
+  },
 };
 Object.assign(globalThis, { app });
 await app.open();

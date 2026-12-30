@@ -11,6 +11,8 @@ import type { Drawing } from '../../core/drawing/model.ts';
 import type { ChartKind } from '../../core/chart/create.ts';
 import type { ChartSelection } from '../../core/chart/edit/context.ts';
 import type { Editor } from '../../core/edit/editor.ts';
+import type { Person } from '../../core/edit/presence.ts';
+import { isDrawingSelection, isTextSelection } from '../../core/edit/shapes/selection.ts';
 import { isMac } from '../../core/text/edit/input/keys.ts';
 import type { Pinching } from '../../core/text/edit/input/editor-input.ts';
 import type { ChartCommand } from '../../core/chart/edit/pointer/selected.ts';
@@ -34,12 +36,15 @@ import { h, setAttribute, setStyle } from '../kit/dom.ts';
 import type { Asked } from '../kit/find-panel.ts';
 import type { Kit } from '../kit/flyout.ts';
 import { type OfficeOptions, Shell } from '../kit/shell.ts';
+import { PlaceTeller } from '../kit/place.ts';
+import { type Others, type SelectionSign, Together } from '../kit/together.ts';
 import { Zoom, type Zoomed } from '../kit/zoom.ts';
 import type { DrawingCommand, DrawingUi } from '../drawing/ui.ts';
 import type { TextUi, Toggled } from '../text/controls.ts';
 import { FONT_NAMES, fontOptions } from '../text/fonts.ts';
 import { follow } from './links.ts';
 import { menuAt } from './menu.ts';
+import { goToPlace, placeIn, seenIn, type WordPlace } from './together.ts';
 import type { Over, WordView } from './view.ts';
 
 const LINE = 48;                           // pixels that an arrow moves what is only read
@@ -107,6 +112,8 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
     view.scroller.addEventListener('keydown', (event) => { if (this.isReadOnly && this.#read(event)) { event.preventDefault(); event.stopPropagation(); } }, { capture: true, signal });
     this.zoom.listen(view.scroller, signal);
     view.all.append(this.#caret);
+    this.#others = new Together<WordSelection>(this.editor, { isSelection: (value) => isTextSelection(value) || isDrawingSelection(value), seen: (other) => seenIn(this, other), later: () => { view.later(); } });
+    view.all.append(this.#others.element);
     view.over = this;
     view.later();
   }
@@ -296,6 +303,8 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
 
   #said = '';
   painted(shown: ShownPages): void {
+    this.#others.painted();
+    this.#place.tell(this.#place.told && this.place);
     const said = `${this.page} ${shown.layout.count}`;
     if (said !== this.#said) {             // which page this is of how many, while the others are still laid out
       this.#said = said;
@@ -333,6 +342,17 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   openMenu(event: MouseEvent): void {
     this.shell.openMenu(event, menuAt(this));
   }
+
+  // ---- the others ----
+
+  // Who else has it open, and where they are (kit/together.ts).
+  readonly #others: Together<WordSelection>;
+  seeOthers(who: Person, send: (sign: SelectionSign) => void): Others { return this.#others.see(who, send); }
+  // What is seen, for others who are to see the same (kit/place.ts).
+  readonly #place = new PlaceTeller();
+  get place(): WordPlace | undefined { return placeIn(this); }
+  set onPlace(told: (() => void) | undefined) { this.#place.told = told; this.view.later(); }
+  goToPlace(place: unknown): void { goToPlace(this, place); }
 
   // As it is to be saved. Nothing has to be entered or worked out before that, as in a workbook.
   finish(): boolean { return true; }

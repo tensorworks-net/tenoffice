@@ -96,6 +96,7 @@ export class Over implements SheetOver {
     this.#assist();
     this.#help?.show(this.#ui.isInBar ? this.#bar.element : this.#cell);
     this.#ui.fit();
+    this.#ui.painted();
   }
 
   // A cell that is written in is not in the workbook yet, so it is over the sheet, in its own letters. It takes as much room as it needs.

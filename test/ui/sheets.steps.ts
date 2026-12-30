@@ -310,4 +310,24 @@ export default async (trying: Trying): Promise<void> => {
   await press('Escape', 'Control+z');
   await check('until it may be changed again', 4820, `app.value('B4')`);
   await zooms(trying, (options) => ask(`app.open(undefined, ${options})`), { hasPages: false });
+
+  // ---- two people ----
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await ask('app.together()');
+  await ask('ui.focus()');
+  await ask('ui.goTo(0, "B4:C5")');
+  await check('the cells that one has selected are framed for the other', ['Ada i span'], `[...document.querySelectorAll('#Bo .to-others [role=img]')].map((one) => [one.getAttribute('aria-label'), ...[...one.children].map(({ tagName }) => tagName.toLowerCase())].join(' '))`);
+  await ask('ui.goTo(0, "B4")');
+  await keyboard.type('41');
+  await press('Enter');
+  await check('what one enters is there for the other', 41, 'app.both[1].document.sheets[0].grid.cell(3, 1).value');
+  await ask('ui.show(1)');
+  await ask('ui.focus()');
+  await settle();
+  await ask('void (ui.view.scroll = { row: 21, column: 1 })');
+  await check('the other goes to the same sheet, and as far down', [1, 21, 1], '[app.both[1].index, app.both[1].view.scroll.row, app.both[1].view.scroll.column]');
+  await ask('app.together("1fr 420px")');
+  await ask('ui.zoom.set(1)');
+  await ask('void (ui.view.scroll = { row: 5, column: 0 })');
+  await check('and sees all that is seen, smaller if there is less room', [true, 5], '[app.both[1].zoom.now < 0.7, app.both[1].view.scroll.row]');
 };

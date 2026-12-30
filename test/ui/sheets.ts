@@ -4,6 +4,7 @@ import { formatAt } from '../../src/sheets/format.ts';
 import type { Cell, CellFormat, Workbook } from '../../src/sheets/model.ts';
 import { parseCell } from '../../src/sheets/refs.ts';
 import { openSheets, type SheetsOptions, type SheetsUi, type Toolbars } from '../../src/ui/sheets/index.ts';
+import { sideBySide } from './together.ts';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const PRODUCTS = ['Chair', 'Table', 'Stool', 'Bench'], SHOPS = ['Malmö', 'Lund', 'Oslo'];
@@ -45,6 +46,13 @@ const app = {
   blank: (options?: SheetsOptions) => app.open(createWorkbook(), options),
   // For timing: as many rows of ten columns, two of which are formulas.
   large: (rows: number) => app.open(createWorkbook({ sheets: [{ name: 'Large', view: { frozenRows: 1 }, rows: Array.from({ length: rows }, (_, i) => [`Item ${i}`, i, i % 7, 40 + (i * 37) % 160, SHOPS[i % 3]!, PRODUCTS[i % 4]!, (i * 31) % 1000, i / 7, { formula: `B${i + 1}*D${i + 1}` }, { formula: `SUM(B${i + 1}:D${i + 1})` }]) }] })),
+  both: [] as readonly SheetsUi[],
+  async together(columns?: string): Promise<void> {
+    app.ui?.stop();
+    const document = SAMPLE();
+    app.both = await sideBySide((host, author) => openSheets(host, document, { author }), columns);
+    [app.ui] = app.both;
+  },
 };
 Object.assign(globalThis, { app });
 await app.open();

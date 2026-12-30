@@ -18,12 +18,6 @@ export const STYLES = `
 .to-bench > .to-caret-line[data-turn] { animation-name: to-blink-again; }
 @keyframes to-blink-again { 50% { opacity: 0; } }
 
-.to-others, .to-others > div { position: absolute; inset: 0; pointer-events: none; }
-.to-others > div > * { position: absolute; }
-.to-others i { border: 2px dashed var(--of); border-radius: 4px; }
-.to-others path { fill: var(--of); stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
-.to-others span { max-width: 11rem; padding: 2px 8px; border-radius: 4px; overflow: hidden; background: var(--of); color: #fff; font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-
 .to-themes, .to-looks { padding: 6px; }
 .to-choices { display: grid; grid-template-columns: repeat(4, 58px); gap: 6px; }
 .to-choices + .to-choices { margin-top: 8px; padding-top: 8px; border-top: 1px solid #ffffff40; }

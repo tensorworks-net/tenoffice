@@ -18,6 +18,10 @@ import type { WordDocument } from '../model.ts';
 
 type Place = Parameters<WordLayout['pageOf']>[0];
 
+// What is seen, for somebody else who is to see the same: the first block that begins in sight, and how many points of the page it is
+// below the window's upper edge.
+export interface ScrolledPlace { readonly block: number; readonly row?: number; readonly y: number }
+
 export interface ScrolledOptions extends WordLayoutOptions, StackOptions {
   readonly changed?: () => void;           // `shown` is another
 }
@@ -132,6 +136,18 @@ export class ScrolledPages {
       this.#restack();
       this.#scrolled = this.#stack.places[index]!.y - this.#stack.places[0]!.y;
     } else this.#goTo(paper.placeOf(index), 0);
+    this.#makeSeen();
+    this.#work();
+    this.#tell();
+  }
+
+  get place(): ScrolledPlace | undefined {
+    const kept = this.#kept();
+    return kept && { block: kept.place.block, ...(kept.place.row && { row: kept.place.row }), y: kept.y / (this.#look.scale ?? 1) };
+  }
+  goTo({ block, row, y }: ScrolledPlace): void {
+    const last = this.#layout.document.body.blocks.length - 1;
+    this.#goTo({ block: Math.min(block, last), ...(row && block <= last && { row }) }, y * (this.#look.scale ?? 1));
     this.#makeSeen();
     this.#work();
     this.#tell();

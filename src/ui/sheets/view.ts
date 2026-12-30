@@ -203,6 +203,15 @@ export class SheetsView {
     return { x: cells.x * PIXELS_PER_POINT + at.x * k, y: cells.y * PIXELS_PER_POINT + at.y * k, height: at.height * k };
   }
 
+  // How far the sheet is scrolled, and to where somebody else has scrolled it.
+  get scroll(): Scroll { return this.#scrolled(); }
+  set scroll(scroll: Scroll) {
+    const { x, y } = scrolledTo(this.window.geometry, this.sheet, scroll, this.zoom);
+    this.#goTo(x, y);
+    this.#shown = undefined;
+    this.later();
+  }
+
   // Once for a frame, however much has happened.
   later(): void { this.#frame ||= requestAnimationFrame(() => { this.#show(); }); }
 

@@ -29,6 +29,9 @@ import { setStyle } from '../kit/dom.ts';
 import type { Asked } from '../kit/find-panel.ts';
 import type { Kit } from '../kit/flyout.ts';
 import { type OfficeOptions, Shell } from '../kit/shell.ts';
+import { OthersLayer } from '../kit/others.ts';
+import { PlaceTeller } from '../kit/place.ts';
+import type { Others } from '../kit/together.ts';
 import { Zoom, type Zoomed } from '../kit/zoom.ts';
 import type { TextUi, Toggled } from '../text/controls.ts';
 import { FONT_NAMES, fontOptions } from '../text/fonts.ts';
@@ -37,8 +40,9 @@ import { Around } from './around.ts';
 import { foundOn } from './found.ts';
 import { Hint } from './hint.ts';
 import { Laser } from './laser.ts';
-import { OthersLayer, type Someone } from './others.ts';
-import { seeOthers, type ChartSign, type Others } from './together.ts';
+import { seenIn, type Someone } from './others.ts';
+import { goToPlace, placeIn, type ChartPlace } from './place.ts';
+import { seeOthers, type ChartSign } from './together.ts';
 import { menuAt } from './menu.ts';
 import type { Painter } from './painter.ts';
 import type { PageTabs } from './tabs.ts';
@@ -397,7 +401,8 @@ export class ChartUi implements TextUi, Zoomed, Over {
   painted(): void {
     const { caret, view, input, picked: [first] } = this;
     for (const show of this.painting) show();
-    this.#others.show(this, this.#there);
+    this.#others.show(this.#there.map((one) => seenIn(this, one)));
+    this.#place.tell(this.#place.told && this.place);
     if (caret) {
       const [x, y] = view.placeOf(caret.from), [right, bottom] = view.placeOf(caret.to);
       if (input.isOwn) view.reveal({ x: Math.min(caret.from[0], caret.to[0]), y: Math.min(caret.from[1], caret.to[1]), width: Math.abs(caret.to[0] - caret.from[0]), height: Math.abs(caret.to[1] - caret.from[1]) });
@@ -470,6 +475,12 @@ export class ChartUi implements TextUi, Zoomed, Over {
   get others(): readonly Someone[] { return this.#there; }
   set others(others: readonly Someone[]) { this.#there = others; this.#hint.show(); this.view.later(); }
   onPoint: ((point: Point | undefined) => void) | undefined; // where the pointer is on the page, for them
+
+  // What is seen, for others who are to see the same (kit/place.ts).
+  readonly #place = new PlaceTeller();
+  get place(): ChartPlace { return placeIn(this); }
+  set onPlace(told: (() => void) | undefined) { this.#place.told = told; this.view.later(); }
+  goToPlace(place: unknown): void { goToPlace(this, place); }
 
   // ---- links and menus ----
 

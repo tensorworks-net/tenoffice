@@ -1,5 +1,8 @@
 // The show, over everything: what the engine says is seen at each moment, as large as the screen, with the keys, clicks and swipes that
 // people know from such programs. `Speaker` is a second window for whoever speaks, with what comes next, the notes and the time.
+//
+// With others who watch it on machines of their own (`told`), whoever speaks has all of that in the page, for the screen is theirs. An
+// `audience` has nothing but the slides, and goes along with what it is told.
 import { paintScene } from '../../core/paint/canvas.ts';
 import { imagesIn, loadImages, type Images } from '../../core/paint/images.ts';
 import type { Scene } from '../../core/paint/scene.ts';
@@ -11,83 +14,146 @@ import * as show from '../../slides/show/index.ts';
 import { h, icon, onPress, setStyle } from '../kit/dom.ts';
 import * as icons from '../kit/icons/slide.ts';
 import { openUrl } from '../text/links.ts';
-import { openSpeaker, type Speaker } from './speaker.ts';
+import { besideShow, openSpeaker, type Speaker } from './speaker.ts';
 import type { SlidesUi } from './ui.ts';
 
 export const now = (): number => (performance.timeOrigin + performance.now()) / 1000;
 const breath = (): Promise<void> => new Promise((done) => { setTimeout(done); }); // for keys and clicks to get through
 const AWAKE = 2500, SWIPE = 40;            // milliseconds that the buttons stay, and pixels
 
-export function present(ui: SlidesUi, screen: HTMLElement, from?: string): Show { return new Show(ui, screen, from); }
+export interface PresentOptions {
+  readonly from?: string | undefined;      // the slide to begin with
+  readonly told?: ((show: show.ToldShow | undefined) => void) | undefined; // others watch it: what they are to see, and at last that it is over
+  readonly audience?: show.ToldShow;       // it is somebody else's, who has told this
+  readonly ended?: () => void;
+}
+export function present(ui: SlidesUi, screen: HTMLElement, options: PresentOptions = {}): Show { return new Show(ui, screen, options); }
 
 export class Show {
-  readonly deck: Presentation;
-  readonly environment: SlideEnvironment;
+  deck: Presentation;                      // as it is now, for it may be changed while it is shown
+  environment: SlideEnvironment;
   state: show.ShowState;
   readonly #ui: SlidesUi;
+  readonly #options: PresentOptions;
   readonly #screen: HTMLElement;
+  readonly #stage: HTMLElement;            // the part of it that the slide has
   readonly #canvas = h('canvas', {});
   readonly #hidden = h('canvas', {});
   readonly #ending = new AbortController();
   readonly #players: show.Players;
-  readonly #full: HTMLElement;
   #speaker: Speaker | undefined;
   #images: Images = new Map();
   #frame = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #resting: ReturnType<typeof setTimeout> | undefined;
+  #isBegun = false;
   #isFresh = true;                         // the state, of which nothing has been painted yet
   #prepared: show.ShowState | undefined;   // for which what comes next is, or is about to be
   #typed = '';                             // a number and Enter lead to that slide
 
-  constructor(ui: SlidesUi, screen: HTMLElement, from?: string) {
+  constructor(ui: SlidesUi, screen: HTMLElement, options: PresentOptions) {
+    const { from, told, audience } = options, { signal } = this.#ending;
     this.#ui = ui;
+    this.#options = options;
     this.#screen = screen;
     this.deck = ui.document;
-    this.environment = { ...ui.view.environment, prompts: false };
+    this.#seenIn = ui.view.environment;
+    this.environment = { ...this.#seenIn, prompts: false };
     this.#players = new show.Players({ onPicture: () => { this.#later(); } });
-    this.state = show.startShow(this.deck, now(), from === undefined ? {} : { at: from });
+    this.state = audience ? { began: 0, clicks: [], started: 0, seed: 0, viewed: [] } : show.startShow(this.deck, now(), from === undefined ? {} : { at: from });
+    if (told) {
+      this.#speaker = besideShow(this, screen);
+      this.#stage = this.#speaker.stage!;
+    } else this.#stage = screen;
+    const stage = this.#stage, sizes = new ResizeObserver(() => { this.#fit(); }), look = (): void => { this.#look(); };
+    stage.prepend(this.#canvas);
+    sizes.observe(stage);
+    ui.painting.add(look);
+    signal.addEventListener('abort', () => { sizes.disconnect(); ui.painting.delete(look); });
+    this.#fit();
+    if (audience) {
+      if (ui.shell.root.contains(document.activeElement)) this.focus();
+      this.follow(audience);
+      return;
+    }
     const button = (label: string, path: string, act: () => void): HTMLElement => {
       const one = h('button', { class: 'to-b', type: 'button', 'aria-label': label, title: label }, icon(path));
       onPress(one, (event) => { event.stopPropagation(); act(); });
       return one;
     };
-    this.#full = button('Full screen', icons.full, () => { this.fill(); });
-    const buttons = h('div', { class: 'to-remote' }, button('Previous', icons.previous, () => { this.act(show.back(this.deck, this.state, now())); }), button('Next', icons.next, () => { this.act(show.next(this.deck, this.state, now())); }),
-      ...(ui.options.speaker === false ? [] : [button('Speaker view', icons.notes, () => { this.speak(); })]), this.#full, button('End the show', icons.exit, () => { this.stop(); }));
-    screen.append(this.#canvas, buttons);
-    const { signal } = this.#ending, sizes = new ResizeObserver(() => { this.#fit(); });
-    sizes.observe(screen);
-    signal.addEventListener('abort', () => { sizes.disconnect(); });
+    const full = button('Full screen', icons.full, () => { this.fill(); });
+    if (!told) screen.append(h('div', { class: 'to-remote' }, button('Previous', icons.previous, () => { this.act(show.back(this.deck, this.state, now())); }), button('Next', icons.next, () => { this.act(show.next(this.deck, this.state, now())); }),
+      ...(ui.options.speaker === false ? [] : [button('Speaker view', icons.notes, () => { this.speak(); })]), full, button('End the show', icons.exit, () => { this.stop(); })));
     screen.addEventListener('keydown', (event) => { if (this.press(event)) { event.preventDefault(); event.stopPropagation(); } }, { signal });
-    screen.addEventListener('contextmenu', (event) => { event.preventDefault(); this.act(show.back(this.deck, this.state, now())); }, { signal });
-    screen.addEventListener('wheel', (event) => { this.#wheel(event); }, { signal, passive: true });
+    stage.addEventListener('contextmenu', (event) => { event.preventDefault(); this.act(show.back(this.deck, this.state, now())); }, { signal });
+    stage.addEventListener('wheel', (event) => { this.#wheel(event); }, { signal, passive: true });
     this.#touches(signal);
     // Escape takes the screen back before we hear of it. So does the window for the speaker, but then the show goes on.
-    document.addEventListener('fullscreenchange', () => {
-      this.#full.hidden = document.fullscreenElement !== null || !screen.requestFullscreen;
+    const offer = (): void => { full.hidden = document.fullscreenElement !== null || !screen.requestFullscreen; };
+    if (!told) document.addEventListener('fullscreenchange', () => {
+      offer();
       if (!document.fullscreenElement && !this.#speaker) this.stop();
     }, { signal });
-    this.#full.hidden = document.fullscreenElement !== null || !screen.requestFullscreen;
-    this.#fit();
-    screen.focus();
+    offer();
+    this.focus();
     this.go(this.state);
   }
+
+  focus(): void { this.#screen.focus(); }
 
   // ---- the state ----
 
   act(state: show.ShowState): void { if (state !== this.state) this.go(state); }
 
   go(state: show.ShowState): void {
-    const { slide } = this.state, isFirst = this.#prepared === undefined && this.#isFresh;
-    if (state.slide === undefined && !isFirst) { this.stop(); return; }
+    const { slide } = this.state, isFirst = !this.#isBegun;
+    if (state.slide === undefined && !isFirst && !this.isAudience) { this.stop(); return; }
+    this.#isBegun = true;
     this.#isFresh = state.slide !== slide || state.clicks.length !== this.state.clicks.length || isFirst;
     this.state = state;
     if (state.slide !== slide || isFirst) void this.load(show.paintShow(this.deck, state, state.began + 1e6, this.environment)).then(() => { this.#later(); });
     this.#players.follow(this.deck, show.playing(this.deck, state, now()));
     this.#speaker?.changed();
+    this.#options.told?.(this.told);
     this.#later();
   }
+
+  // ---- others, on machines of their own ----
+
+  get isAudience(): boolean { return this.#options.audience !== undefined; }
+  get told(): show.ToldShow { return { state: this.state, now: now() }; } // for somebody who has just come it has to be told anew
+
+  // What somebody else does. It may be on a slide that is still on its way here.
+  follow(told: show.ToldShow): void {
+    const by = this.#ahead = Math.min(this.#ahead, now() - told.now), state = show.shifted(told.state, by); // the least is the nearest: it takes some time to come
+    this.#wanted = state.slide !== undefined && !this.deck.slides.some(({ id }) => id === state.slide) ? told : undefined;
+    if (!this.#wanted) this.go(state);
+  }
+  #ahead = Infinity;
+  #wanted: show.ToldShow | undefined;
+
+  // The slides as they are now: somebody may write on them while they are shown.
+  #look(): void {
+    const { deck: before, state: { slide } } = this, { document: deck, view: { environment } } = this.#ui, wanted = this.#wanted;
+    if (deck === before && environment === this.#seenIn) return;
+    const at = before.slides.findIndex(({ id }) => id === slide), isGone = at >= 0 && !deck.slides.some(({ id }) => id === slide);
+    this.deck = deck;
+    this.#seenIn = environment;
+    this.environment = { ...environment, prompts: false };
+    this.#prepared = undefined;
+    if (deck.width !== before.width || deck.height !== before.height) this.#fit();
+    if (isGone && !this.isAudience) {
+      const next = deck.slides[Math.min(at, deck.slides.length - 1)];
+      if (next) this.go(show.goTo(deck, this.state, { slide: next.id }, now()));
+      else this.stop();
+      return;
+    }
+    void this.load(show.paintShow(deck, this.state, this.state.began + 1e6, this.environment)).then(() => { this.#later(); });
+    this.#speaker?.changed();
+    this.#later();
+    if (wanted) this.follow(wanted);
+  }
+  #seenIn: SlideEnvironment;
 
   #later(): void {
     cancelAnimationFrame(this.#frame);
@@ -98,7 +164,7 @@ export class Show {
   // ---- painting ----
 
   #fit(): void {
-    const { clientWidth, clientHeight } = this.#screen, { width, height } = this.deck, scale = Math.min(clientWidth / width, clientHeight / height), ratio = Math.min(devicePixelRatio, 3);
+    const { clientWidth, clientHeight } = this.#stage, { width, height } = this.deck, scale = Math.min(clientWidth / width, clientHeight / height), ratio = Math.min(devicePixelRatio, 3);
     for (const canvas of [this.#canvas, this.#hidden]) {
       canvas.width = Math.max(1, Math.round(width * scale * ratio));
       canvas.height = Math.max(1, Math.round(height * scale * ratio));
@@ -112,7 +178,7 @@ export class Show {
   }
 
   #paint(): void {
-    const { deck } = this, at = now(), state = show.tick(deck, this.state, at);
+    const { deck } = this, at = now(), state = this.isAudience ? this.state : show.tick(deck, this.state, at); // what goes on by itself they are told
     if (this.#ending.signal.aborted) return;
     if (state !== this.state) { this.go(state); return; }
     const rest = this.#players.isMoving ? 0 : show.restsFor(deck, state, at);
@@ -181,17 +247,17 @@ export class Show {
   }
 
   #touches(signal: AbortSignal): void {
-    const screen = this.#screen;
+    const stage = this.#stage;
     let down: PointerEvent | undefined;
-    screen.addEventListener('pointerdown', (event) => { down = event.button ? undefined : event; }, { signal });
-    screen.addEventListener('pointerup', (event) => {
+    stage.addEventListener('pointerdown', (event) => { down = event.button ? undefined : event; }, { signal });
+    stage.addEventListener('pointerup', (event) => {
       const start = down, across = start ? event.clientX - start.clientX : 0;
       down = undefined;
       if (!start) return;
       if (start.pointerType === 'touch' && Math.abs(across) > SWIPE && Math.abs(across) > Math.abs(event.clientY - start.clientY)) this.act(across < 0 ? show.next(this.deck, this.state, now()) : show.back(this.deck, this.state, now()));
       else if (Math.hypot(across, event.clientY - start.clientY) < 12) this.click(event);
     }, { signal });
-    screen.addEventListener('pointermove', (event) => {
+    stage.addEventListener('pointermove', (event) => {
       this.#wake();
       if (event.pointerType === 'touch') return;
       const [x, y] = this.#place(event), spot = show.pointAt(this.deck, this.state, x, y, now(), this.environment);
@@ -232,8 +298,11 @@ export class Show {
     this.#players.stop();
     this.#speaker?.close();
     if (document.fullscreenElement === this.#screen) void document.exitFullscreen().catch(() => {});
+    const isTyped = this.#screen.contains(document.activeElement);
     this.#screen.remove();
+    this.#options.ended?.();
     if (index >= 0) this.#ui.go(index);
-    this.#ui.focus();
+    if (!this.isAudience || isTyped) this.#ui.focus();
+    this.#options.told?.(undefined);
   }
 }

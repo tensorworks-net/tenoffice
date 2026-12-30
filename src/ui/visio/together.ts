@@ -9,6 +9,7 @@ import { Presence, type Person } from '../../core/edit/presence.ts';
 import { Pulse } from '../../core/edit/pulse.ts';
 import type { ChartSelection } from '../../visio/input/index.ts';
 import { type Drawn, drawnOf, isDrawn, named } from '../../visio/input/drawn.ts';
+import type { Others } from '../kit/together.ts';
 import { Laser } from './laser.ts';
 import { isChartSelection } from './others.ts';
 import type { ChartUi } from './ui.ts';
@@ -20,13 +21,6 @@ export type ChartSign =
   | { readonly kind: 'point'; readonly client: number; readonly page?: string; readonly point?: Point }
   | { readonly kind: 'laser'; readonly client: number; readonly page: string; readonly point: Point; readonly isNew: boolean }
   | { readonly kind: 'drawn'; readonly client: number; readonly drawn?: Drawn };
-
-export interface Others {
-  receive(sign: unknown): void;            // takes anything, for it comes from others
-  repeat(): void;                          // says once more where one is, to somebody who has just come
-  forget(): void;                          // they have gone and could not say so
-  close(): void;
-}
 
 const EVERY = 50;                          // milliseconds between two places of the pointer
 

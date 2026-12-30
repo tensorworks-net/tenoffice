@@ -207,7 +207,7 @@ The release suite checks that result against generated Excel 2021 examples.
 3. Fonts: most of what keeps slides from PowerPoint's pictures is Calibri Light and others that nobody may ship; better stand-ins
    (`tools/fonts/stand-ins.ts`).
 4. The missing conversions, then pivot tables of OpenDocument, advanced filter, consolidation, scenarios, forecast sheet, solver.
-5. The interface (`ui`): several sheets selected at once, custom shows, a pane that lists what is on a slide, what others have selected.
+5. The interface (`ui`): several sheets selected at once, custom shows, a pane that lists what is on a slide.
 
 ## The servers
 

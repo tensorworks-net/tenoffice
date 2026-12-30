@@ -9,6 +9,7 @@ import type { Presentation, Slide } from '../../src/slides/model.ts';
 import { paintScene } from '../../src/core/paint/canvas.ts';
 import { solid, type PathData } from '../../src/core/paint/scene.ts';
 import { openSlides, type SlidesOptions, type SlidesUi, type Toolbars } from '../../src/ui/slides/index.ts';
+import { sideBySide, told } from './together.ts';
 
 export const SAMPLE = (): Presentation => createPresentation({
   slides: [
@@ -75,6 +76,18 @@ const app = {
   },
   hanging: () => createPresentation({ slides: [{ layout: 'Blank', content: shape('ellipse', { x: 330, y: 400, width: 300, height: 300 }) }] }),
   blank: (options?: SlidesOptions) => app.open(createPresentation({ slides: [{ layout: 'Title Slide', title: '', content: '' }] }), options),
+  both: [] as readonly SlidesUi[],
+  told: [] as unknown[],                   // of Ada's show
+  async together(columns?: string): Promise<void> {
+    app.ui?.stop();
+    const document = SAMPLE();
+    app.both = await sideBySide((host, author) => openSlides(host, document, { author }), columns);
+    [app.ui] = app.both;
+    app.told = [];
+    app.ui!.audience = (show) => { app.told.push(told(show)); app.both[1]!.watch(told(show)); };
+  },
+  // What is painted, in short.
+  look: (selector: string): string => { const canvas = globalThis.document.querySelector<HTMLCanvasElement>(selector)!, { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height); let sum = 7; for (let i = 0; i < data.length; i += 97) sum = (sum * 31 + data[i]!) | 0; return String(sum); },
 };
 Object.assign(globalThis, { app });
 await app.open();

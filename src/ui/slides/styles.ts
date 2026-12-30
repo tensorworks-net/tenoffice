@@ -58,5 +58,27 @@ export const STYLES = `
 .to-show[data-awake] > .to-remote { visibility: visible; }
 .to-remote .to-b { color: inherit; }
 .to-remote .to-b:hover { background: rgb(255 255 255 / 0.16); }
+/* For whoever speaks to people who have screens of their own. */
+.to-show.to-speaks { grid-template: auto minmax(0, 1fr) / minmax(0, 3fr) minmax(0, 2fr); gap: 16px; place-items: stretch; padding: 16px; overflow: hidden; background: #17191d; color: #e8eaee; font: 16px/1.5 var(--to-font); cursor: default; }
+.to-speaks > header { grid-area: 1 / 1 / auto / -1; display: flex; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+.to-speaks > header > b { min-width: 72px; font-size: 24px; font-weight: 600; }
+.to-speaks > header > span { flex: 1; min-width: 0; overflow: hidden; color: #a3a9b5; text-overflow: ellipsis; white-space: nowrap; }
+.to-speaks button { height: 40px; padding: 0 16px; border: 0; border-radius: 6px; background: #2b2f36; cursor: pointer; touch-action: manipulation; }
+@media (hover: hover) { .to-speaks button:hover { background: #3f4550; } }
+.to-speaks button:focus-visible { background: #3f4550; outline: none; }
+.to-speaks > .to-now { grid-area: 2 / 1; display: grid; place-items: start center; min-width: 0; min-height: 0; overflow: hidden; }
+.to-speaks > section { grid-area: 2 / 2; display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; }
+.to-speaks > section > canvas { flex: none; width: 100%; background: #000; }
+.to-speaks pre { flex: 1; min-width: 0; margin: 0; overflow: auto; font: inherit; font-size: 18px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+@media (max-width: 700px), (max-aspect-ratio: 1) {
+  .to-show.to-speaks { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); gap: 12px; padding: 12px; }
+  .to-speaks > .to-now { grid-area: 1 / 1; aspect-ratio: var(--shape); }
+  .to-speaks > header { grid-area: 2 / 1; }
+  .to-speaks > header > b { min-width: 52px; font-size: 18px; }
+  .to-speaks > header > button { padding: 0 12px; font-size: 14px; }
+  .to-speaks > section { grid-area: 3 / 1; flex-direction: row; align-items: flex-start; }
+  .to-speaks > section > canvas { width: 34%; }
+  .to-speaks pre { align-self: stretch; font-size: 16px; }
+}
 @media print { .to-slides, .to-below { display: none; } }
 `;

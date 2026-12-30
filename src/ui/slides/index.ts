@@ -17,6 +17,9 @@ import { SLIDES_TOOLBARS } from './toolbars.ts';
 import type { SlidesOptions, SlidesUi } from './ui.ts';
 import { SlidesView } from './view.ts';
 
+export type { ToldShow } from '../../slides/show/told.ts';
+export type { Others, SelectionSign } from '../kit/together.ts';
+export type { SlidePlace } from './together.ts';
 export type { SlideCommand, SlideDrawingCommand, SlidesOptions, SlidesUi, SlideTextCommand } from './ui.ts';
 export { SLIDES_TOOLBARS } from './toolbars.ts';
 export type { Control, Entries, Item, Look, Option } from '../kit/control.ts';

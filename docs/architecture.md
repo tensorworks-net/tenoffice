@@ -410,5 +410,9 @@ drawings have in the first three). It uses only what the entry points give to ev
 - **Drawings and sketches are one interface.** `openVisio` shows a drawing on pages, with libraries of shapes, themes and panels, or a board without edges (`isBoard`) as Excalidraw has
   them, and there most of that is `gone`: letters choose a tool, a hollow shape is taken by its inside, and lines are drawn as if by hand. What is new on a page goes to it by
   `ui.using`, a tool until it is put down. Pages grow when something is put beside them (`withRoom`), and what is seen of them stays where it was.
-- **Several people** see where the others are with `ui.seeOthers(who, send)`: what they have selected, what they drag before it is let go of, and where they point.
+- **Several people** see where the others are with `ui.seeOthers(who, send)`, in all four: what they have selected, where they write, what they drag before it is let go of, and where they
+  point (`kit/others.ts` draws it). `send` is given plain data for the others, whose `receive` takes it, and what makes no sense there shows nothing. `ui.place` is what somebody sees (a page and
+  how far down it, a sheet and its first cell, a slide, a part of a drawing), `ui.onPlace` hears that it changed, and `ui.goToPlace(place)` has somebody else see the same, whatever the size of their window.
+- **A show for others** on machines of their own: with `ui.audience` set, `ui.present()` has the slide, the next one, the notes and the time in the page, for whoever speaks, and says at each step what
+  there is to see (`slides/show/told.ts`), as plain data. `ui.watch(told)` shows exactly that and nothing else at the other end, on that machine's clock.
 - `./dev light node test/ui.browser.ts` works with them in a browser; `tools/ui/look.ts` takes pictures of what a script does there; `tools/ui/icons.ts` makes the icons.

@@ -19,7 +19,9 @@ import { ChartView } from './view.ts';
 export type { ChartTextCommand, ChartUi, ShapeCommand, VisioOptions } from './ui.ts';
 export { VISIO_TOOLBARS } from './toolbars.ts';
 export type { Someone } from './others.ts';
-export type { ChartSign, Others } from './together.ts';
+export type { Others } from '../kit/together.ts';
+export type { ChartPlace } from './place.ts';
+export type { ChartSign } from './together.ts';
 export type { Control, Entries, Item, Look, Option } from '../kit/control.ts';
 export type { Bar, Toolbars } from '../kit/toolbars.ts';
 

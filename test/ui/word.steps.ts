@@ -164,4 +164,21 @@ export default async (trying: Trying): Promise<void> => {
   await press('Control+z');
   await check('and stays as it is once it is only to be read again', 'Yes The Workshop in 2026', 'app.text(0)');
   await zooms(trying, (options) => ask(`app.open(undefined, ${options})`));
+
+  // ---- two people ----
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await ask('app.together()');
+  await ask('(ui.focus(), ui.select({ anchor: { path: ["body"], offset: 3 }, focus: { path: ["body"], offset: 3 } }))');
+  await keyboard.type('XY');
+  await check('what one writes is there for the other', 'TheXY Workshop in 2026', 'ui.constructor && app.both[1].document.body.blocks[0].content.map(({ text }) => text).join("")');
+  await check('with the caret of who wrote it, and the name', ['Ada u span'], `[...document.querySelectorAll('#Bo .to-others [role=img]')].map((one) => [one.getAttribute('aria-label'), ...[...one.children].map(({ tagName }) => tagName.toLowerCase())].join(' '))`);
+  await ask('ui.select({ anchor: { path: ["body"], offset: 0 }, focus: { path: ["body"], offset: 5 } })');
+  await check('or the letters that are selected', ['Ada b u span'], `[...document.querySelectorAll('#Bo .to-others [role=img]')].map((one) => [one.getAttribute('aria-label'), ...[...one.children].map(({ tagName }) => tagName.toLowerCase())].join(' '))`);
+  await ask('void (ui.page = 2)');
+  await check('the other goes to where the first has scrolled', [2, true], '[app.both[1].page, JSON.stringify(app.both[1].place.block) === JSON.stringify(ui.place.block) && Math.abs(app.both[1].place.y - ui.place.y) < 3]');
+  // (the page they are on may still be there by its last few pixels, and they with it, further up)
+  await check('and does not see who is out of sight', [], `[...document.querySelectorAll('#Bo .to-others [role=img] *')].filter((one) => one.getBoundingClientRect().bottom > app.both[1].view.scroller.getBoundingClientRect().top).map(({ tagName }) => tagName)`);
+  await ask('app.together("1fr 420px")');
+  await ask('void (ui.view.scroller.scrollTop = 500)');
+  await check('also on a phone', true, 'app.both[1].view.isNarrow && ui.place.block > 5 && app.both[1].place.block === ui.place.block');
 };

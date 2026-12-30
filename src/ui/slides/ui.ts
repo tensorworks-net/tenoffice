@@ -14,6 +14,8 @@ import { groupsAround } from '../../core/drawing/edit/transform.ts';
 import type { Drawing, DrawingTable } from '../../core/drawing/model.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
 import type { Editor } from '../../core/edit/editor.ts';
+import type { Person } from '../../core/edit/presence.ts';
+import { isDrawingSelection, isTextSelection } from '../../core/edit/shapes/selection.ts';
 import { rectPath, solid, type Scene } from '../../core/paint/scene.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import { type Formatting, isOn } from '../../core/text/edit/format.ts';
@@ -23,7 +25,7 @@ import type { TextContext } from '../../core/text/edit/context.ts';
 import { select, type TextEdit, type TextRange, type TextSelection } from '../../core/text/edit/selection.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, isRichText, textLength } from '../../core/text/text.ts';
-import { onSlides, selectSlides, TEXT, textOfAll, textsOf, textsOfDrawings, type SlideSelection } from '../../slides/edit/context.ts';
+import { isSlideSelection, onSlides, selectSlides, TEXT, textOfAll, textsOf, textsOfDrawings, type SlideSelection } from '../../slides/edit/context.ts';
 import { insertDrawing, insertPictureOn } from '../../slides/edit/drawings.ts';
 import { editPresentation } from '../../slides/edit/editor.ts';
 import { formatParagraphs, formatText, formattingOf, linkAt, resizeText, toggleText } from '../../slides/edit/text.ts';
@@ -33,12 +35,15 @@ import { hitTest, inCharts, type Hit } from '../../slides/layout/index.ts';
 import { selectionRects, type SlideCaret } from '../../slides/layout/positions.ts';
 import { sheetAt, type Sheet } from '../../slides/resolve/index.ts';
 import type { Presentation, Slide } from '../../slides/model.ts';
+import { isToldShow, type ToldShow } from '../../slides/show/told.ts';
 import { type Palette, paletteOf, SHADES } from '../kit/colors.ts';
 import type { Entries, Option } from '../kit/control.ts';
 import { h, setStyle } from '../kit/dom.ts';
 import type { Asked } from '../kit/find-panel.ts';
 import type { Kit } from '../kit/flyout.ts';
 import { type OfficeOptions, Shell } from '../kit/shell.ts';
+import { PlaceTeller } from '../kit/place.ts';
+import { type Others, type SelectionSign, Together } from '../kit/together.ts';
 import { Zoom, type Zoomed } from '../kit/zoom.ts';
 import type { DrawingCommand, DrawingUi } from '../drawing/ui.ts';
 import type { TextUi, Toggled } from '../text/controls.ts';
@@ -47,7 +52,9 @@ import { follow } from './links.ts';
 import { menuAt, sectionMenu } from './menu.ts';
 import type { Notes } from './notes.ts';
 import type { Painter } from './painter.ts';
+import type { PresentOptions, Show } from './present.ts';
 import { standingLooks } from './standing.ts';
+import { goToPlace, placeIn, seenIn, type SlidePlace } from './together.ts';
 import type { Over, SlidesView } from './view.ts';
 
 export type SlidesOptions = OfficeOptions<SlidesUi> & {
@@ -122,6 +129,8 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
     this.#start.addEventListener('click', () => { shell.act('new-slide'); });
     this.#turnPages(scroller, signal);
     this.zoom.listen(scroller, signal);
+    this.#others = new Together<PresentationSelection>(editor, { isSelection: (value) => isTextSelection(value) || isDrawingSelection(value) || isSlideSelection(value), seen: (other) => seenIn(this, other), later: () => { view.later(); } });
+    bench.append(this.#others.element);
     view.over = this;
     this.changed();
   }
@@ -284,7 +293,8 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
     return Promise.resolve();
   }
 
-  focus(): void { ('slides' in this.selection ? this.overview : this.input).focus(); }
+  // (a show has the keyboard as long as it lasts: what is typed is not for the slides behind it)
+  focus(): void { (this.#show ?? ('slides' in this.selection ? this.overview : this.input)).focus(); }
   // Opens the window in which one looks for something, with something to look for in it if that is known.
   async find(asked: Asked = {}): Promise<void> { (await import('./find.ts')).openFind(this, asked); }
 
@@ -327,6 +337,8 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
   painted(): void {
     const { caret, view } = this;
     for (const show of this.painting) show();
+    this.#others.painted();
+    this.#place.tell(this.#place.told && this.place);
     if (!caret) return;
     const [x, y] = view.placeOf(caret.from), [right, bottom] = view.placeOf(caret.to);
     this.input.place(Math.min(x, right), Math.min(y, bottom), Math.max(12, Math.abs(bottom - y)));
@@ -391,13 +403,54 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
 
   // The show, over everything. The screen is asked for at once, for browsers only give it to somebody who has just clicked.
   present(fromStart = false): Promise<void> {
-    const screen = h('div', { class: 'to-show', tabindex: '-1' });
-    this.shell.root.append(screen);
-    void screen.requestFullscreen?.().catch(() => {});
-    return import('./present.ts').then(({ present }) => { if (this.#ending.signal.aborted) screen.remove(); else this.#show = present(this, screen, fromStart ? undefined : this.document.slides[this.index]?.id); }, (error: unknown) => { screen.remove(); throw error; });
+    if (this.#show || this.#isComing) return Promise.resolve();
+    const { audience: told } = this;
+    return this.#open(!told, () => ({ told, from: fromStart ? undefined : this.document.slides[this.index]?.id }));
   }
 
-  #show: { stop(): void } | undefined;
+  // Whoever watches the show on a machine of their own, and is told what to show there with `watch`: undefined when it is over. As long as
+  // there is somebody, `present` leaves the screen to them, and has the notes, what comes next and the time around the slide.
+  audience: ((show: ToldShow | undefined) => void) | undefined;
+  get showing(): ToldShow | undefined { return this.#show?.isAudience === false ? this.#show.told : undefined; } // for somebody who has just come
+  endShow(): void { if (this.#show?.isAudience === false) this.#show.stop(); }
+
+  // The show of somebody else. Takes anything, for it comes from others.
+  watch(told: unknown): void {
+    this.#told = isToldShow(told) ? told : undefined;
+    if (this.#show?.isAudience === false || this.#isComing) return;
+    if (!this.#told) this.#show?.stop();
+    else if (this.#show) this.#show.follow(this.#told);
+    else void this.#open(false, () => (this.#told ? { audience: this.#told } : undefined));
+  }
+  #told: ToldShow | undefined;
+
+  async #open(isFull: boolean, options: () => PresentOptions | undefined): Promise<void> {
+    const screen = h('div', { class: 'to-show', tabindex: '-1' });
+    this.#isComing = true;
+    this.shell.root.append(screen);
+    if (isFull) void screen.requestFullscreen?.().catch(() => {});
+    try {
+      const { present } = await import('./present.ts'), how = this.#ending.signal.aborted ? undefined : options();
+      if (how) this.#show = present(this, screen, { ...how, ended: () => { this.#show = undefined; } });
+      else screen.remove();
+    } catch (error) {
+      screen.remove();
+      throw error;
+    } finally { this.#isComing = false; }
+  }
+  #isComing = false;
+  #show: Show | undefined;
+
+  // ---- the others ----
+
+  // Who else has it open, and where they are (kit/together.ts).
+  readonly #others: Together<PresentationSelection>;
+  seeOthers(who: Person, send: (sign: SelectionSign) => void): Others { return this.#others.see(who, send); }
+  // What is seen, for others who are to see the same (kit/place.ts).
+  readonly #place = new PlaceTeller();
+  get place(): SlidePlace | undefined { return placeIn(this); }
+  set onPlace(told: (() => void) | undefined) { this.#place.told = told; this.view.later(); }
+  goToPlace(place: unknown): void { goToPlace(this, place); }
 
   // As it is to be saved. Nothing has to be entered or worked out before that, as in a workbook.
   finish(): boolean { return true; }

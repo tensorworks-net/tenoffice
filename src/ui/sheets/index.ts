@@ -17,6 +17,8 @@ import { SHEETS_TOOLBARS } from './toolbars.ts';
 import type { SheetsOptions, SheetsUi } from './ui.ts';
 import { SheetsView } from './view.ts';
 
+export type { Others, SelectionSign } from '../kit/together.ts';
+export type { SheetPlace } from './together.ts';
 export type { CellsCommand, SheetsOptions, SheetsUi } from './ui.ts';
 export { SHEETS_TOOLBARS } from './toolbars.ts';
 export type { Control, Entries, Item, Look, Option } from '../kit/control.ts';

@@ -203,6 +203,10 @@ export default async (trying: Trying): Promise<void> => {
   await check('and what is dragged goes along before it is let go of', true, `Math.abs(${framed} - ${stood} - ${80 * 96 / 72}) < 3`);
   await mouse.up();
 
+  await ask('void (ui.onPlace = () => { app.both[1].goToPlace(JSON.parse(JSON.stringify(ui.place))); })');
+  await ask('(ui.zoom.set(2), ui.view.show({ x: 300, y: 200, width: 10, height: 10 }))');
+  await check('and the other sees the part that the first looks at', true, '((one, two) => two.x <= one.x + 2 && two.y <= one.y + 2 && two.x + two.width >= one.x + one.width - 2 && two.y + two.height >= one.y + one.height - 2 && two.width < one.width * 1.3)(ui.place, app.both[1].place)');
+
   // ---- fingers, which only one of the browsers can be told of ----
   if (browser === 'chromium') {
     const cdp = await page.context().newCDPSession(page);

@@ -307,4 +307,38 @@ export default async (trying: Trying): Promise<void> => {
   await press('Control+z');
   await check('but after that', 6, 'ui.document.slides.length');
   await zooms(trying, (options) => ask(`app.open(undefined, ${options})`));
+
+  // ---- two people ----
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await ask('app.together()');
+  await ask('ui.select({ drawings: [{ path: ["slides", 0, "shapes", 0] }] })');
+  await check('what one has selected is framed for the other', ['Ada i span'], `[...document.querySelectorAll('#Bo .to-others [role=img]')].map((one) => [one.getAttribute('aria-label'), ...[...one.children].map(({ tagName }) => tagName.toLowerCase())].join(' '))`);
+  await ask('ui.select({ anchor: { path: ["slides", 0, "shapes", 0, "text"], offset: 0 }, focus: { path: ["slides", 0, "shapes", 0, "text"], offset: 3 } })');
+  await check('and where they write', ['Ada b i u span'], `[...document.querySelectorAll('#Bo .to-others [role=img]')].map((one) => [one.getAttribute('aria-label'), ...[...one.children].map(({ tagName }) => tagName.toLowerCase())].join(' '))`);
+  await ask('ui.go(1)');
+  await check('the other goes along to the next slide', 1, 'app.both[1].index');
+
+  // ---- a show for somebody else ----
+  await ask('ui.present(true)');
+  await page.waitForSelector('#Bo .to-show canvas');
+  await check('whoever speaks has the notes, what comes next and the time', ['Welcome everybody, and wait for the last of them.', 'Slide 1 of 6', 2], `[document.querySelector('#Ada .to-speaks pre').textContent, document.querySelector('#Ada .to-speaks header span').textContent, document.querySelectorAll('#Ada .to-speaks canvas').length]`);
+  await check('and the others nothing but the slide', [1, ''], `[document.querySelector('#Bo .to-show').children.length, document.querySelector('#Bo .to-show').textContent]`);
+  await check('who gives the keyboard to the slides gives it to the show over them', ['Bo', 'Ada'], `[app.both[1], ui].map((one) => (one.focus(), document.activeElement.closest('.to-show')?.closest('[id]').id))`);
+  const first = await ask<string>(`app.look('#Bo .to-show canvas')`);
+  await press('ArrowRight');
+  await check('they go along', [true, true], `[app.both[1].showing === undefined, app.look('#Bo .to-show canvas') !== '${first}']`);
+  await check('to the same slide', 'Slide 2 of 6', `document.querySelector('#Ada .to-speaks header span').textContent`);
+  const second = await ask<string>(`(await new Promise((done) => setTimeout(done, 400)), app.look('#Bo .to-show canvas'))`);
+  await ask('app.both[1].change((document) => ({ ops: [{ path: ["slides", 1, "background"], set: { fill: { type: "solid", color: { rgb: "228833" } } } }] }))');
+  await check('what somebody changes meanwhile is seen in the show', true, `app.look('#Bo .to-show canvas') !== '${second}'`);
+  await press('b');
+  await check('a black screen is black for all', true, `(({ width, height }, context) => context.getImageData(width / 2, height / 2, 1, 1).data.slice(0, 3).every((value) => value === 0))(document.querySelector('#Bo .to-show canvas'), document.querySelector('#Bo .to-show canvas').getContext('2d'))`);
+  await press('b');
+  await ask('app.both[1].watch({ state: { slide: 5, clicks: "none" }, now: "soon" })');
+  await check('what is no show ends it, and nothing else', [false, true], `[document.querySelector('#Bo .to-show') !== null, document.querySelector('#Ada .to-show') !== null]`);
+  await press('ArrowRight');
+  await page.waitForSelector('#Bo .to-show canvas');
+  await press('Escape');
+  await check('it ends for all, where it was left', [0, 2, 2], `[document.querySelectorAll('.to-show').length, ui.index, app.both[1].index]`);
+  await check('and the slides have the keyboard again', true, `document.activeElement.closest('#Ada') !== null && document.activeElement !== document.body`);
 };

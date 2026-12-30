@@ -10,6 +10,8 @@ import type { Tool } from '../../core/drawing/edit/pointer/drag.ts';
 import type { Mode } from '../../core/drawing/edit/pointer/grips.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import type { Editor } from '../../core/edit/editor.ts';
+import type { Person } from '../../core/edit/presence.ts';
+import { isDrawingSelection, isTextSelection } from '../../core/edit/shapes/selection.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import { type Formatting, formatParagraphs, formattingOf, formatText, isOn, toggleText as toggleLetters, TOGGLES } from '../../core/text/edit/format.ts';
 import type { Pinching } from '../../core/text/edit/input/editor-input.ts';
@@ -21,7 +23,7 @@ import { editWorkbook } from '../../sheets/edit/editor.ts';
 import type { FoundCell } from '../../sheets/edit/find.ts';
 import { commonFormat, type FormatChange, formatCells, resizeText, toggleText } from '../../sheets/edit/formats.ts';
 import { isEditable } from '../../sheets/edit/page.ts';
-import { type EditContext, select, type Selected, selected, type SheetCommand, type SheetSelection } from '../../sheets/edit/selection.ts';
+import { type EditContext, isSheetSelection, select, type Selected, selected, type SheetCommand, type SheetSelection } from '../../sheets/edit/selection.ts';
 import { grown, SHAPE_TEXT } from '../../sheets/edit/shape-text.ts';
 import { Calculation } from '../../sheets/formula/calculation.ts';
 import { areCells, isDrawn, isText, pointTo, sheetInput, type SheetInput, sheetOf, type WorkbookSelection } from '../../sheets/input/index.ts';
@@ -35,6 +37,8 @@ import { setStyle } from '../kit/dom.ts';
 import type { Asked } from '../kit/find-panel.ts';
 import type { Kit } from '../kit/flyout.ts';
 import type { OfficeOptions, Shell } from '../kit/shell.ts';
+import { PlaceTeller } from '../kit/place.ts';
+import { type Others, type SelectionSign, Together } from '../kit/together.ts';
 import { Zoom, type Zoomed } from '../kit/zoom.ts';
 import type { DrawingCommand, DrawingUi } from '../drawing/ui.ts';
 import { SIZES, type TextUi, type Toggled } from '../text/controls.ts';
@@ -47,6 +51,7 @@ import { menuAt } from './menu.ts';
 import { type Allowed, isRefused } from './protection.ts';
 import { summaryOf, type Summary } from './summary.ts';
 import { SheetTabs } from './tabs.ts';
+import { goToPlace, placeIn, seenIn, type SheetPlace } from './together.ts';
 import type { SheetsView } from './view.ts';
 
 export interface SheetsOptions extends OfficeOptions<SheetsUi> {
@@ -139,6 +144,8 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
     for (const type of ['copy', 'cut'] as const) all.addEventListener(type, () => { this.copied = this.hasCells && !this.input.editing ? { document: this.document, selection: this.#cells } : undefined; }, { signal, capture: true });
     this.zoom.listen(view.scroller, signal);
     this.tabs = new SheetTabs(this, signal);
+    this.#others = new Together<WorkbookSelection>(this.editor, { isSelection: (value) => isSheetSelection(value) || isTextSelection(value) || isDrawingSelection(value), seen: (other) => seenIn(this, other), later: () => { view.later(); } });
+    view.seen.append(this.#others.element);
     view.over = new Over(this, new CellBar(this, signal), this.tabs, signal);
     view.calculates(calculation);
     this.calculate();
@@ -441,6 +448,21 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
 
   openMenu(event: MouseEvent): void {
     this.shell.openMenu(event, menuAt(this, this.hitAt(event)));
+  }
+
+  // ---- the others ----
+
+  // Who else has it open, and where they are (kit/together.ts).
+  readonly #others: Together<WorkbookSelection>;
+  seeOthers(who: Person, send: (sign: SelectionSign) => void): Others { return this.#others.see(who, send); }
+  // What is seen, for others who are to see the same (kit/place.ts).
+  readonly #place = new PlaceTeller();
+  get place(): SheetPlace { return placeIn(this); }
+  set onPlace(told: (() => void) | undefined) { this.#place.told = told; this.view.later(); }
+  goToPlace(place: unknown): void { goToPlace(this, place); }
+  painted(): void {
+    this.#others.painted();
+    this.#place.tell(this.#place.told && this.place);
   }
 
   // What is still being typed in a cell goes into it. False if it cannot be entered, which is said there.
