@@ -3,7 +3,7 @@
 //
 //   const others = ui.seeOthers({ name: 'Ann', color: '#c2185b' }, (sign) => …send it to the others…);
 //   others.receive(sign);                 // that somebody has sent
-//   others.forget();                      // the line to them is lost
+//   others.forget();                      // the line to them is lost. `forget(client)`: one of them has gone
 //   others.close();                       // tells them that one is gone
 import { Presence, type Person } from '../../core/edit/presence.ts';
 import { Pulse } from '../../core/edit/pulse.ts';
@@ -74,7 +74,7 @@ export function seeOthers(ui: ChartUi, who: Person, send: (sign: ChartSign) => v
       show();
     },
     repeat() { presence.repeat(); pointing.ask(); },
-    forget() { told.clear(); presence.forget(); },
+    forget(whose) { if (whose === undefined) told.clear(); else told.delete(whose); presence.forget(whose); },
     close() {
       pointing.stop();
       drawing.stop();

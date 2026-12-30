@@ -3,7 +3,7 @@
 //
 //   const others = ui.seeOthers({ name: 'Ann', color: '#c2185b' }, (sign) => …send it to the others…);
 //   others.receive(sign);                 // that somebody has sent
-//   others.forget();                      // the line to them is lost
+//   others.forget();                      // the line to them is lost. `forget(client)`: one of them has gone
 //   others.close();                       // tells them that one is gone
 //
 // `Together` is that for a document in which what they have selected is all there is to be seen of them. Drawings tell more (visio/together.ts).
@@ -14,7 +14,7 @@ import { OthersLayer, type Seen } from './others.ts';
 export interface Others {
   receive(sign: unknown): void;            // takes anything, for it comes from others
   repeat(): void;                          // says once more where one is, to somebody who has just come
-  forget(): void;                          // they have gone and could not say so
+  forget(client?: number): void;           // they have gone and could not say so, or only the one whose signs have this `client`
   close(): void;
 }
 export interface SelectionSign { readonly kind: 'at'; readonly sign: unknown } // plain data
@@ -50,7 +50,7 @@ export class Together<S> {
     return {
       receive(sign) { if (typeof sign === 'object' && sign !== null && 'kind' in sign && sign.kind === 'at' && 'sign' in sign) presence.receive(sign.sign); },
       repeat() { presence.repeat(); },
-      forget() { presence.forget(); },
+      forget(client) { presence.forget(client); },
       close: () => {
         if (this.#presence !== presence) return;
         off();

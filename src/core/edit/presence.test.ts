@@ -94,8 +94,25 @@ test('somebody who goes is gone, and somebody of whom nothing is heard after a w
   seen.receive({ ...last, time: last.time + 10 });
   expect(seen.others).toHaveLength(1);
   await vi.advanceTimersByTimeAsync(60_000);
+  expect(seen.others).toHaveLength(1); // a page that is out of sight may be let speak once a minute
+  await vi.advanceTimersByTimeAsync(60_000);
   expect(seen.others).toEqual([]);
   expect(told).toEqual([0, 1, 0, 1, 0]);
+});
+
+test('one of several can be forgotten, and is there again with the next that is heard of them', async () => {
+  const { seen, signs } = two(), CAT = { name: 'Cat', color: '#388e3c' };
+  await vi.advanceTimersByTimeAsync(0);
+  const cat: Sign = { client: 3, time: 1, who: CAT, at: undefined };
+  seen.receive(cat);
+  expect(seen.others.map(({ name }) => name)).toEqual(['Ann', 'Cat']);
+  seen.forget(1);
+  expect(seen.others.map(({ name }) => name)).toEqual(['Cat']);
+  seen.forget(7);                          // nobody
+  seen.receive({ ...signs.at(-1)!, time: 1 });
+  expect(seen.others.map(({ name }) => name)).toEqual(['Cat', 'Ann']);
+  seen.forget();
+  expect(seen.others).toEqual([]);
 });
 
 test('a sign that comes too late says nothing', async () => {

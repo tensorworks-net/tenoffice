@@ -35,7 +35,7 @@ export interface Other<S> extends Person {
 export interface PresenceOptions {
   readonly every?: number;                 // milliseconds between two signs, at least. Default 100
   readonly alive?: number;                 // how often one is sent if nothing happens. Default 15,000
-  readonly gone?: number;                  // after how long without a sign somebody is taken to be gone. Default 40,000
+  readonly gone?: number;                  // after how long without a sign somebody is taken to be gone. Default 100,000: a page that is out of sight may be let do something only once a minute
   // Whether something is a selection of this application, for a stranger may send anything: `isTextSelection`.
   readonly isSelection?: (value: unknown) => boolean;
 }
@@ -66,7 +66,7 @@ export class Presence<S> {
   #time = 0;
 
   constructor(editor: Selecting<S>, who: Person, send: (sign: Sign) => void, options: PresenceOptions = {}) {
-    const { every = 100, alive = 15_000, gone = 40_000, isSelection = () => true } = options;
+    const { every = 100, alive = 15_000, gone = 100_000, isSelection = () => true } = options;
     this.#editor = editor;
     this.#who = who;
     this.#send = send;
@@ -122,11 +122,12 @@ export class Presence<S> {
     if (!equal(known?.other, this.#known.get(client)?.other)) this.#tellHere();
   }
 
-  // Nobody is there anymore: whoever carries the signs has seen them go, or the line to them is lost.
-  forget(): void {
-    if (!this.#known.size) return;
-    this.#known.clear();
-    this.#tellHere();
+  // Somebody (their `client`, as their signs have it) or, without that, everybody is not there anymore: whoever carries the signs has seen
+  // them go, or the line to them is lost.
+  forget(client?: number): void {
+    const { size } = this.#known;
+    if (client === undefined) this.#known.clear(); else this.#known.delete(client);
+    if (this.#known.size < size) this.#tellHere();
   }
 
   subscribe(run: (others: readonly Other<S>[]) => void): () => void {
