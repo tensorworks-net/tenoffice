@@ -81,6 +81,7 @@ export function textStyle(props: CharacterProps, box: Rect | undefined, environm
   const eastAsian = environment.lineBreakRules?.byLanguage === 'powerPoint' && props.languageEastAsian && /^(?:ja|ko|zh)\b/i.test(props.languageEastAsian) ? props.languageEastAsian : undefined;
   return {
     font: themeFonts({ ...FONTS, ...props.font }, theme, props.language, eastAsian), size, fill, lines: 'drawing', ...look,
+    ...(environment.powerPointFit && { advanceStep: 1 / 8 }),
     ...(props.sizeComplex !== undefined && { sizeComplex: props.sizeComplex }),
     ...(props.bold && { bold: true }),
     ...(props.italic && { italic: true }),

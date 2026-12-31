@@ -1,11 +1,12 @@
 // How wide words are, once they have been measured: by the font, and by what they were measured with. All in parts of the
-// font's size, so that a word is measured once for all sizes.
+// font's size, so that a word is measured once for all sizes unless advances are rounded to a fixed grid.
 import type { Font } from '../paint/scene.ts';
 import type { TextOptions } from './fonts.ts';
 
 export type WordWidths = Map<string, Map<string, number>>; // of one face, by options and word
 
-const MOST = 50_000;                       // words of one face
+const MOST = 50_000;                       // words of one face and setting
+const MOST_SETTINGS = 256;                // different sizes of a face, languages and features
 const NO_OPTIONS: TextOptions = Object.freeze({});
 
 type Measure = (text: string, font: Font, options: TextOptions) => number;
@@ -38,9 +39,13 @@ export class KnownWidths {
   }
 
   private find(font: Font, options: TextOptions): Map<string, number> | undefined {
-    const { rtl, features, language } = options, all = this.widthsOf(font), key = `${rtl ? 1 : 0}${features?.join() ?? ''} ${language ?? ''}`;
+    const { rtl, features, language, advanceSteps } = options, all = this.widthsOf(font);
+    const key = `${rtl ? 1 : 0}${features?.join() ?? ''} ${advanceSteps ?? ''} ${language ?? ''}`;
     let words = all?.get(key);
-    if (all && !words) all.set(key, (words = new Map()));
+    if (all && !words) {
+      if (all.size >= MOST_SETTINGS) all.clear();
+      all.set(key, (words = new Map()));
+    }
     this.font = font;
     this.options = options;
     return words;

@@ -2,7 +2,9 @@ import { expect, test } from 'vitest';
 import type { Drawing, Shape, TableFrame, TextField } from '../../core/drawing/model.ts';
 import { loadPresets } from '../../core/drawing/geometry/presets.ts';
 import { painters } from '../../core/drawing/paint/testing.ts';
+import { provideAll } from '../../core/fonts/all-extras.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import { officeFont } from '../../core/fonts/office-fonts.ts';
 import type { GroupItem, Item, Scene } from '../../core/paint/scene.ts';
 import { embedded, paragraph, richText, run } from '../../core/text/text.ts';
 import { defaultNotesMaster } from '../blank.ts';
@@ -50,6 +52,24 @@ test('strict and custom line breaks follow the language of each run, as measured
   expect(starts({ strict: true, custom: { ...lists, language: 'zh-CN' } })).toBe('34434334444344444444');
   expect(starts({ strict: false, custom: { ...lists, language: 'zh-TW' } })).toBe('44434443433444444444');
   expect(starts({ strict: false, custom: { ...lists, language: 'ko-KR' } })).toBe('44434443444344444444');
+});
+
+test('PowerPoint rounds measured advances before fitting each line', () => {
+  provideAll();
+  const fonts: SlideEnvironment['fonts'] = {
+    ...fixedFonts(),
+    width: (text, font, options) => officeFont(font)!.width(text, options?.features, options?.advanceSteps)! * font.size,
+  };
+  const first = (family: string, value: string, width: number) => {
+    const deck = withShapes(box('2', {
+      frame: { x: 0, y: 0, width, height: 100 }, body: { insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0 },
+      text: richText([paragraph([run(value, { font: { latin: family, eastAsian: family }, size: 18, language: 'ja-JP' })],
+        { eastAsianLineBreak: true, hangingPunctuation: false, wordWrap: true })]),
+    }));
+    return lineStarts(sheetOf(deck, slideOf(deck)), ['slides', 0, 'shapes', 0, 'text'], 0, 100, { ...environment, fonts })[0];
+  };
+  expect(first('MS UI Gothic', '田中「ＴｅｎＯｆｆｉｃｅは？」と尋ねました。', 215)).toBe(17);
+  expect(first('Meiryo', '1234567890.1234567890,987654321', 118)).toBe(11);
 });
 
 test('PowerPoint prefers an East Asian alternate language and wraps Korean words and syllables separately', () => {

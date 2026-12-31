@@ -34,7 +34,7 @@ function makeSetting(style: TextStyle, role: FontRole, small: boolean, rtl: bool
     ...(style.features ?? [])];
   return {
     font: { family: familyFor(style, role), size, ...(bold && { bold }), ...(italic && { italic }) },
-    options: { ...(rtl && { rtl }), features, ...(language && { language }) }, share,
+    options: { ...(rtl && { rtl }), features, ...(language && { language }), ...(style.advanceStep && { advanceSteps: size / style.advanceStep }) }, share,
   };
 }
 

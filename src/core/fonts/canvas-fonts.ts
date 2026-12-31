@@ -100,10 +100,10 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
     readonly words: WordWidths;
     measures: Heights | undefined;
   }
-  const measure = (face: Face, text: string, features: readonly string[], rtl: boolean): number => {
-    const own = features.includes('smcp') ? undefined : face.office?.width(text, features);
+  const measure = (face: Face, text: string, features: readonly string[], rtl: boolean, steps?: number): number => {
+    const own = features.includes('smcp') ? undefined : face.office?.width(text, features, steps);
     if (own !== undefined) return own;
-    if (face.letters && hasLetters(text)) return widthWith(face.letters, text, (part) => measure({ ...face, letters: undefined }, part, features, rtl));
+    if (face.letters && hasLetters(text)) return widthWith(face.letters, text, (part) => measure({ ...face, letters: undefined }, part, features, rtl, steps));
     if (face.ratio === undefined) {
       setMode([], false);
       face.ratio = face.office?.average
@@ -190,7 +190,7 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
         ?? listed(font);
     };
 
-    const known = new KnownWidths((font) => faceOf(font).words, (text, font, { features = [], rtl = false }) => measure(faceOf(font), text.replace(FIRM_HYPHEN, '-'), features, rtl));
+    const known = new KnownWidths((font) => faceOf(font).words, (text, font, { features = [], rtl = false, advanceSteps }) => measure(faceOf(font), text.replace(FIRM_HYPHEN, '-'), features, rtl, advanceSteps));
     const ofDocuments = new WeakMap<DocumentFonts, Fonts>();
     const fonts: Fonts = {
       resolve,

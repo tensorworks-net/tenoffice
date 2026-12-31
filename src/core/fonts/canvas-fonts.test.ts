@@ -61,6 +61,14 @@ describe('fonts of a canvas', () => {
     expect(context.calls).toBe(calls);
     expect(fonts.width('word', { family: 'Calibri', size: 10 }, { features: ['-kern'] })).toBeCloseTo(20);
   });
+  test('PowerPoint rounds every advance, caching the result separately for each size', () => {
+    const { fonts } = make(), face = { family: 'Aptos', bold: true, size: 18 }, letters = 'ｶﾀｶﾅ';
+    const native = (size: number) => fonts.width(letters, { ...face, size }, { advanceSteps: 8 * size });
+    expect(native(18)).toBe(4 * 9.125);
+    expect(native(24)).toBe(4 * 12.125);
+    expect(fonts.width(letters, face)).toBe(4 * 18 * 1032 / 2048);
+    expect(native(18)).toBe(4 * 9.125);
+  });
   test('letters that a browser joins against our will are measured and written apart', () => {
     const { context, fonts } = make(), font = { family: 'Carlito', size: 10 }, features = ['-liga', '-clig', '-kern'];
     context.joins = true;

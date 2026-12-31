@@ -58,7 +58,8 @@ Checked by unit tests beside the code, and on the lab machine by
 - [ ] A stand-in drawn a little smaller would come nearer still: Aptos 0.70 with Roboto at 0.86 of the size, Corbel 0.69 with Source Sans 3 at 0.95, Calibri Light 0.65 for 0.57 (`stand-ins.ts --sizes 0.86,0.9,0.95,1`). `Fonts` would have to tell painters and the PDF the size. That a twin (Gelasio for Georgia) fits best at 1 has not been checked
 - [ ] The score against Word's PDFs (`tools/compare/run.ts --word`) and against PowerPoint's thumbnails (`tools/drawing/differences.ts`) has not been measured since the pairs of letters and the new stand-ins came
 - [x] Which fonts a document uses, how much of it is in each, and what stands in for those that are not there (`fontsUsed`), so that a person can be told. A font that came with the document goes before any that stands in
-- [~] Fonts that were not at hand to measure (SimHei, KaiTi, FangSong, Batang, Gulim…) are taken to be on the same square as SimSun; none for Meiryo, Yu Mincho, MingLiU, and those for Arabic, Hebrew, Thai: the substitute's heights
+- [x] PowerPoint rounds each measured letter to an eighth of a point. [Measured widths](../../tools/office/advances.ts) of Latin in MingLiU, PMingLiU, Yu Mincho, Batang, Gulim and Meiryo, and of Latin, kana and punctuation in MS PMincho. Bold letters in the same face can be wider or narrower
+- [~] Fonts still missing measures (SimHei, KaiTi, FangSong…) are taken to be on the same square as SimSun. Some heights, including those for Batang and Gulim, are still borrowed
 - [x] Characters a font lacks come from one for their script, as the fonts beside it have serifs or not; those for private use, which mean something in their own font only, are not looked for in others
 - [x] Symbol, Wingdings 1 to 3, Webdings, Marlett: private codes to Unicode when the font is missing
 

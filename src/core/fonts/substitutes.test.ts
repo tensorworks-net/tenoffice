@@ -116,7 +116,7 @@ describe('measures of the fonts of Office', () => {
       expect(officeFont({ family })).toMatchObject({ eastAsian: true });
     expect(height('Batang')).toBeCloseTo(height('SimSun'));
     expect(officeFont({ family: 'SimHei' })!.width('ab')).toBe(1);
-    expect(officeFont({ family: 'Batang' })!.width('ab')).toBeUndefined();
+    expect(officeFont({ family: 'Batang' })!.width('ab')).toBe((1110 + 1180) / 2048);
     expect(officeFont({ family: 'SimSun' })!.width('中文，a')).toBe(3.5); // not as narrow as its letters
     expect(officeFont({ family: 'Yu Gothic' })!.width('が')).toBe(1);
     expect(officeFont({ family: 'Malgun Gothic' })!.width('가나다 라마바')).toBeCloseTo(6.352, 3);
@@ -151,6 +151,22 @@ describe('measures of the fonts of Office', () => {
       expect(face.width('A ')).toBe((162 + 78) / 256);
     }
   });
+  test('PowerPoint advances for proportional Mincho and the regular and bold East Asian faces', () => {
+    const units = (family: string, chars: string, bold = false) => {
+      const face = officeFont({ family, bold })!;
+      return [...chars].map((letter) => face.width(letter)! * 2048);
+    };
+    expect(units('MS PMincho', 'A1がｶ日')).toEqual([1360, 1024, 1944, 1208, 2048]);
+    expect(units('MS PMincho', 'A1がｶ日', true)).toEqual([1368, 1032, 1952, 1216, 2056]);
+    expect(units('MS PGothic', 'A1がｶ日', true)).toEqual([1304, 1032, 2056, 1160, 2056]);
+    expect(units('MingLiU', 'A1日')).toEqual([1024, 1024, 2048]);
+    expect(units('PMingLiU', 'A1日')).toEqual([1388, 962, 2048]);
+    expect(units('Yu Mincho', 'A1日', true)).toEqual([1421, 1089, 2009]);
+    expect(units('Meiryo', 'A1日')).toEqual([1388, 1272, 2048]);
+    expect(units('Meiryo', 'A1日', true)).toEqual([1516, 1386, 2048]);
+    expect(units('Gulim', 'A1가', true)).toEqual([1298, 1156, 2009]);
+    expect(units('Batang', 'A1가', true)).toEqual([1480, 1198, 2009]);
+  });
   test('MS Mincho and MS Gothic punctuation can take either half a square or a whole one', () => {
     for (const family of ['MS Mincho', 'MS Gothic']) {
       const face = officeFont({ family })!;
@@ -163,7 +179,7 @@ describe('measures of the fonts of Office', () => {
       expect(face.width('日⁏月')).toBeCloseTo(2 + 438 / 2048, 4);
       expect(face.width('永🦅')).toBeUndefined();
     }
-    expect(officeFont({ family: 'MS PMincho' })!.width('a!')).toBeUndefined();
+    expect(officeFont({ family: 'MS PMincho' })!.width('a!')).toBe((116 + 78) / 256);
   });
   test('Hangul takes one square per syllable even where Office borrows its letters', () => {
     for (const family of ['MS Gothic', 'MS Mincho', 'Yu Gothic', 'Gulim', 'Malgun Gothic', 'Batang', 'Arial', 'Calibri', 'Times New Roman']) {

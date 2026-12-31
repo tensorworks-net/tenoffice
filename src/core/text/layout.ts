@@ -45,6 +45,7 @@ export interface TextStyle {
   readonly scale?: number;
   readonly kerning?: boolean;              // default true
   readonly features?: readonly string[];   // OpenType: 'onum', 'dlig'… There are ligatures only with 'liga', as in Office
+  readonly advanceStep?: number;           // PowerPoint rounds letter advances to eighths of a point
   readonly rtl?: boolean;
   readonly complex?: boolean;
   readonly language?: string;

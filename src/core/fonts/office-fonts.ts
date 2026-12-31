@@ -5,8 +5,9 @@ import { entryOf } from '../entries.ts';
 import type { Font } from '../paint/scene.ts';
 import type { FontFile } from './font-file.ts';
 import { extra } from './extras.ts';
-import { baseLetter, DIGITS, gothicCharacters, WIDTH_CHARACTERS } from './office-characters.ts';
+import { baseLetter, DIGITS, gothicCharacters, minchoCharacters, WIDTH_CHARACTERS } from './office-characters.ts';
 import { OFFICE_DATA } from './office-data.ts';
+import { EAST_ASIAN_WIDTHS } from './office-east-asian-data.ts';
 import { GOTHIC_SIGNS, PG_KANA, UI_KANA } from './office-gothic-data.ts';
 import { kerningOf } from './office-pairs.ts';
 import { hangulWidth } from './letterings.ts';
@@ -20,14 +21,14 @@ export interface OfficeFont {
   // Word uses the line metrics of the face supplying a missing glyph.
   readonly borrowedLine?: (text: string) => BorrowedLine | undefined;
   // undefined: not known, for fonts that have a replacement with the same widths, or for other scripts. Kerned but for '-kern'
-  width(text: string, features?: readonly string[]): number | undefined;
+  width(text: string, features?: readonly string[], advanceSteps?: number): number | undefined;
   readonly average: number | undefined;    // of the small letters
 }
 
 const PLAIN = /^[\x20-\x7e]*$/;
 const SAMPLE = 'abcdefghijklmnopqrstuvwxyz';
 // What fills the whole square in the fonts of East Asia, however wide their letters are. In proportional Japanese
-// Gothic only the Chinese characters do.
+// Gothic and Mincho only the Chinese characters do.
 const SQUARE = /^[\p{Script=Han}\u3000-\u303f\u3041-\u3096\u30a0-\u30ff\uff01-\uff5e]$/u, HAN = /^\p{Script=Han}$/u;
 const HANGUL = /^[\u1100-\u11ff\u3131-\u318e\uac00-\ud7a3]$/;
 const HALF_KANA = /^[\uff61-\uff9f]$/;
@@ -107,13 +108,13 @@ function fixedJapanese(text: string): number | undefined {
   return sum;
 }
 
-// Fonts that were not there to be measured, drawn on the same square as one that was: East Asian fonts of one time are
-// alike in this. The Chinese ones also have letters half as wide as they are high, as that has.
+// Related East Asian fonts can share line heights. The advances measured in PowerPoint take precedence
+// for proportional Mincho and the Chinese and Korean faces whose Latin letters differ.
 const SAME_SQUARE: Readonly<Record<string, string>> = {
   simhei: 'simsun', fangsong: 'simsun', kaiti: 'simsun', 'ms pmincho': 'ms mincho', batang: 'simsun', gulim: 'simsun',
   dotum: 'simsun', gungsuh: 'simsun', pmingliu: 'mingliu', 'dfkai-sb': 'simsun',
 };
-const OWN_WIDTHS = new Set(['ms pmincho', 'batang', 'gulim', 'dotum', 'gungsuh', 'pmingliu', 'dfkai-sb']);
+const OWN_WIDTHS = new Set(['dotum', 'gungsuh', 'dfkai-sb']);
 
 // Horizontal measures and letter heights from the font descriptors in Word's PDF of word-mixed-heights.docx.
 // Its line heights agree with word-unicode2.docx G5, G7, G12, G15 and G16. Use the full tables when available.
@@ -166,7 +167,8 @@ const dataOf = (name: string): string | undefined => {
 };
 
 function read(name: string, style: number): OfficeFont | undefined {
-  if (Object.hasOwn(SAME_SQUARE, name)) {
+  const measured = entryOf(EAST_ASIAN_WIDTHS, name)?.split('/');
+  if (!measured && Object.hasOwn(SAME_SQUARE, name)) {
     const like = read(entryOf(SAME_SQUARE, name)!, 0);
     return like && OWN_WIDTHS.has(name) ? { ...like, width: hangulWidth, average: undefined } : like;
   }
@@ -175,13 +177,21 @@ function read(name: string, style: number): OfficeFont | undefined {
   // A style the font does not have is made of the nearest one, without changing its widths.
   const part = [style, style & 1, style & 2, 0].map((i) => styles[i]).find(Boolean)!;
   const [heights, widths = ''] = part.split('|'), gothic = name === 'ms ui gothic' || name === 'ms pgothic';
-  const codes = gothic ? readWidths(GOTHIC_SIGNS, 1 / 2048, gothicCharacters(false)) : readWidths(widths, 1 / 2048);
+  const mincho = name === 'ms pmincho', bold = (style & 1) === 1;
+  const codes = gothic ? readWidths(GOTHIC_SIGNS, 1 / 2048, gothicCharacters(false))
+    : readWidths(measured?.[style & 1] ?? measured?.[0] ?? widths, 1 / 2048, mincho ? minchoCharacters() : WIDTH_CHARACTERS);
   if (gothic) for (const [letter, width] of readWidths(name === 'ms ui gothic' ? UI_KANA : PG_KANA, 1 / 2048, gothicCharacters(true))) codes.set(letter, width);
   const values = (heights || styles[0]!.split('|')[0]!).split(' '), eastAsian = values[8] === 'E';
-  const square = gothic ? HAN : SQUARE, fixed = FIXED_JAPANESE.has(name), korean = name === 'malgun gothic';
+  const square = gothic || mincho ? HAN : SQUARE, fixed = FIXED_JAPANESE.has(name), korean = name === 'malgun gothic';
   const borrows = BORROWS_GOTHIC.has(name), cells = eastAsian || borrows;
+  // PowerPoint's bold Japanese and Korean faces have their own advances even for full-width letters.
+  const narrow = bold && name === 'yu mincho', koreanBold = bold && (name === 'batang' || name === 'gulim');
+  const synthetic = bold && (gothic || mincho || borrows);
+  const squareWidth = narrow ? 2009 / 2048 : koreanBold ? 2010 / 2048 : synthetic ? 2056 / 2048 : 1;
+  const halfWidth = narrow ? 1005 / 2048 : synthetic || (bold && (korean || name === 'gulim')) ? 1032 / 2048 : 0.5;
+  if (bold && (gothic || mincho)) for (const [letter, width] of codes) if (width) codes.set(letter, width + 1 / 256);
   if (korean) for (const [pair, width] of KOREAN_BRACKETS) for (const bracket of pair) codes.set(bracket, width / 2048);
-  const width = (text: string, features?: readonly string[]): number | undefined => {
+  const width = (text: string, features?: readonly string[], steps?: number): number | undefined => {
     if (fixed) return fixedJapanese(text);
     if (name === 'calibri' && /^[\u0900-\u097f]/.test(text)) return mangalWidth(text);
     if (name === 'mangal' && !codes.size) return mangalWidth(text);
@@ -189,10 +199,12 @@ function read(name: string, style: number): OfficeFont | undefined {
     if (!codes.size && !cells) return hangulWidth(text);
     let sum = 0;
     for (const char of PLAIN.test(text) ? text : baseLetter(text).replaceAll('\u00ad', '')) {
-      const one = codes.get(char) ?? (cells && square.test(char) || HANGUL.test(char) ? 1 : cells && HALF_KANA.test(char) ? 0.5 : undefined);
+      const one = codes.get(char) ?? (cells && square.test(char) ? squareWidth
+        : HANGUL.test(char) ? (koreanBold ? 2009 / 2048 : 1) : cells && HALF_KANA.test(char) ? halfWidth : undefined);
       if (!one) return undefined;
-      sum += one;
+      sum += steps ? Math.round(one * steps) : one;
     }
+    if (steps) sum /= steps;
     return text.length < 2 || features?.includes('-kern') ? sum : sum - (kerningOf({ family: name, bold: (style & 1) > 0, italic: style > 1 })?.(text) ?? 0);
   };
   const sample = width(SAMPLE, ['-kern']);

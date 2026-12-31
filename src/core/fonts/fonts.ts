@@ -59,6 +59,7 @@ export interface TextOptions {
   // as in CSS. The same list goes into `TextItem.features`.
   readonly features?: readonly string[];
   readonly language?: string;           // picks between the shapes of Chinese, Japanese and Korean fonts
+  readonly advanceSteps?: number;       // steps per em, when individual glyph advances are rounded
 }
 
 // In points at the font's size; both `ascent` and `descent` are positive.
