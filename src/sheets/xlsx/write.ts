@@ -285,9 +285,10 @@ export async function writePackage(
     definition = slicers.known(key, number, definition);
     return [{ key, number, part, cache, id: relate(part, 'pivotCacheDefinition', TYPES.pivotCache, definition) }];
   });
+  const cacheByKey = new Map(caches.map((item) => [item.key, item]));
   let pivots = 0;
   const pivot = ({ cache }: PivotTable) => {
-    const found = caches.find(({ key }) => key === cache);
+    const found = cache === undefined ? undefined : cacheByKey.get(cache);
     return (
       found && {
         cacheId: found.number, cachePart: found.part, cache: found.cache,

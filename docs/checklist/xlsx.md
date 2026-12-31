@@ -119,6 +119,10 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 
 ## Pivot tables (§18.10)
 
+- [x] A [pivot with one missing cache link](../../src/sheets/xlsx/pivots.test.ts) recovers the connection from the other link.
+  Excel 16.0 build 20326 reopened both generated repairs and refreshed the total from 60 to 130 after a source edit.
+  An absent or truncated cache with no other copy cannot be recovered this way.
+
 - [x] Where they are, their fields and style, and their caches: modeled as far as showing them needs; the rest of the definition is kept and written with what changed. While it is kept, number formats stand in it as codes, for they get other numbers when the file is written
 - [x] Tables that ask for a refresh on opening, and have no lines or nothing in their cells, are worked out when they are read (`pivots-left.ts`)
 - [x] Pivot tables that have no XML, from xls or made here: written with their fields, for Excel and LibreOffice to work out when they open the file. One whose data is not in the workbook is written as plain cells, with a warning

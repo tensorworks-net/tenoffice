@@ -208,26 +208,28 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
   const date1904 = isYes(attribute(child(workbook, 'x:workbookPr'), 'date1904')),
     fileVersion = child(workbook, 'x:fileVersion'),
     fromExcel = source === XML_SOURCE && attribute(fileVersion, 'appName') === 'xl';
-  const pivotCaches: Record<string, PivotCache> = {};
-  for (const cache of caches) {
-    const root = load('data of a pivot table', cache.part), records = file.related(cache.part, 'pivotCacheRecords');
+  const pivotCaches: Record<string, PivotCache> = {},
+    cacheIds = new Map<string, string | undefined>();
+  const readCache = (cache: (typeof caches)[number], root: XmlElement): void => {
+    const records = file.related(cache.part, 'pivotCacheRecords');
     const recordsText = records === undefined ? undefined : attempt('data of a pivot table', records, () => {
       if (source === XML_SOURCE) return decodeXml(file.data(records) ?? new Uint8Array());
       const element = source.xml(file, records);
       return element && writeXml(element, { prefix: 'x' });
     });
-    if (root)
-      setEntry(
-        pivotCaches,
-        cache.id,
-        readPivotCache(
-          root,
-          (element) => keeper.keep(keepCodes(element, styles.code), cache.part),
-          recordsText || undefined,
-          styles.code,
-          date1904,
-        ),
-      );
+    setEntry(pivotCaches, cache.id, readPivotCache(
+      root,
+      (element) => keeper.keep(keepCodes(element, styles.code), cache.part),
+      recordsText || undefined,
+      styles.code,
+      date1904,
+    ));
+  };
+  for (const cache of caches) {
+    const key = cache.part.toLowerCase();
+    if (!cacheIds.has(key)) cacheIds.set(key, cache.id);
+    const root = load('data of a pivot table', cache.part);
+    if (root) readCache(cache, root);
   }
 
   // Worksheet OLE links use the same external reference numbers as cell formulas.
@@ -250,9 +252,24 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
       date1904, fromExcel,
     },
     code: styles.code,
-    cacheOf(name) {
-      const id = caches.find((one) => one.part.toLowerCase() === name.toLowerCase())?.id,
-        found = id === undefined ? undefined : entryOf(pivotCaches, id);
+    cacheOf(name, wanted) {
+      // A cache is linked twice, by the table's own relationship and by the
+      // workbook's list. Either can survive when the other has been lost.
+      const key = name?.toLowerCase();
+      let id = key ? cacheIds.get(key) : undefined;
+      if (name && key && !cacheIds.has(key)) {
+        const root = file.has(name) ? load('data of a pivot table', name) : undefined;
+        if (root?.name === 'x:pivotCacheDefinition') {
+          id = claimCache(wanted);
+          const cache = { id, part: name };
+          caches.push(cache);
+          names.set(key, cachePart(id));
+          readCache(cache, root);
+        }
+        cacheIds.set(key, id);
+      }
+      if (id === undefined && wanted !== undefined && entryOf(pivotCaches, wanted)) id = wanted;
+      const found = id === undefined ? undefined : entryOf(pivotCaches, id);
       return id === undefined ? undefined : { id, fields: found?.fields ?? [] };
     },
     tableId: claimer(),

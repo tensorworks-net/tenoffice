@@ -38,7 +38,8 @@ export interface SheetContext {
   readonly sink: Omit<CellSink, 'grid'>;
   readonly differentials: readonly CellFormat[];
   readonly code: (id: number) => string | undefined; // of a number format
-  readonly cacheOf: (part: string) => { readonly id: string; readonly fields: readonly PivotCacheField[] } | undefined; // the pivot cache that is in a part
+  readonly cacheOf: (part: string | undefined, id: string | undefined) =>
+    { readonly id: string; readonly fields: readonly PivotCacheField[] } | undefined;
   readonly tableId: (wanted: string | undefined) => string; // gives each table a number of its own
   readonly slicerCaches: ReadonlyMap<string, SlicerItems>;
   readonly oldControls: typeof import('./old-controls.ts') | undefined; // if there is VML
@@ -134,10 +135,9 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
     return [readTable(table, id, differentials)];
   });
   const pivots = related('pivotTable').flatMap((name): PivotTable[] => {
-    const pivot = load('pivot table', name),
-      part = file.related(name, 'pivotCacheDefinition'),
-      cache = part === undefined ? undefined : context.cacheOf(part);
+    const pivot = load('pivot table', name);
     if (!pivot) return [];
+    const cache = context.cacheOf(file.related(name, 'pivotCacheDefinition'), attribute(pivot, 'cacheId'));
     const read = readPivotTable(
       pivot,
       cache?.id,

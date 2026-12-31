@@ -135,6 +135,25 @@ test('of a table that was read and then refreshed, what the model does not know 
   expect(textOf(await fileOf(changed), TABLE)).not.toContain('<formats');
 });
 
+test.each(['workbook', 'pivot table'])('a lost %s link to the pivot cache is rebuilt from the other one', async (missing) => {
+  const book = await made({ rows: ['Region'], values: ['Price'] }), file = await fileOf(book);
+  const workbook = '/xl/workbook.xml', part = missing === 'workbook' ? workbook : TABLE;
+  file.unrelate(part, file.relationships(part).find(({ type }) => type === 'pivotCacheDefinition')!.id);
+  if (part === workbook) file.set(part, file.type(part), textOf(file, part).replace(/<pivotCaches>.*?<\/pivotCaches>/, ''));
+  const opened = await read(file.write(), { name: 'pivot.xlsx' });
+  expect(known(opened)).toEqual(known(book));
+  const revised = applyAll(opened, enterValue(opened, select(0, 'C2'), 80).ops);
+  const refreshed = applyAll(revised, refreshPivot(revised, select(1, 'A4')).ops);
+  const saved = await fileOf(refreshed);
+  expect(saved.related(workbook, 'pivotCacheDefinition')).toBe(CACHE);
+  expect(saved.related(TABLE, 'pivotCacheDefinition')).toBe(CACHE);
+  expect(saved.related(CACHE, 'pivotCacheRecords')).toBe(RECORDS);
+  const copy = await read(saved.write(), { name: 'pivot.xlsx' });
+  expect(copy.sheets[1]!.pivots![0]!.cache).toBeDefined();
+  expect(copy.sheets[1]!.grid.cell(3, 1)?.value).toBe(80);
+  expect(copy.sheets[1]!.grid.cell(6, 1)?.value).toBe(130);
+});
+
 test('a table that asks for a refresh and has nothing in its cells is worked out by the reader', async () => {
   const book = await made({ rows: ['Region'], values: ['Price'] }),
     [data, sheet] = book.sheets;
