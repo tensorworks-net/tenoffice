@@ -64,10 +64,14 @@ const tabs = (close: boolean): Codec<RawParagraph> => ({
   },
   write({ tabs: stops, isOfLevel = false }) {
     if (!stops?.length || isOfLevel !== close) return undefined;
-    const cleared = stops.filter(({ align }) => align === 'clear').slice(0, 64), added = stops.filter(({ align }) => align !== 'clear').slice(0, 64);
+    // Word requires strictly ascending, distinct positions, even when rounding to twips makes two stops coincide.
+    const positions = new Map<number, TabStop>();
+    for (const stop of stops) positions.set(Math.max(-LONGEST, Math.min(LONGEST, Math.round(stop.at * 20))), stop);
+    const ordered = [...positions].sort(([a], [b]) => a - b);
+    const cleared = ordered.filter(([, { align }]) => align === 'clear').slice(0, 64), added = ordered.filter(([, { align }]) => align !== 'clear').slice(0, 64);
     return [
-      cleared.length, ...cleared.flatMap(({ at }) => i16(at * 20)), ...(close ? cleared.flatMap(() => i16(CLOSE)) : []), added.length, ...added.flatMap(({ at }) => i16(at * 20)),
-      ...added.map(({ align = 'start', leader }) => (align === 'start' && isOfLevel ? LIST_TAB : TAB_ALIGNMENTS.write(align) ?? 0) | ((TAB_LEADERS.write(leader ?? 'none') ?? 0) << 3)),
+      cleared.length, ...cleared.flatMap(([at]) => u16(at)), ...(close ? cleared.flatMap(() => i16(CLOSE)) : []), added.length, ...added.flatMap(([at]) => u16(at)),
+      ...added.map(([, { align = 'start', leader }]) => (align === 'start' && isOfLevel ? LIST_TAB : TAB_ALIGNMENTS.write(align) ?? 0) | ((TAB_LEADERS.write(leader ?? 'none') ?? 0) << 3)),
     ];
   },
 });
@@ -146,7 +150,7 @@ export const PARAGRAPH: Codecs<RawParagraph> = codecs<RawParagraph>(
   [0x2405, flag('keepLines')],
   [0x2406, flag('keepWithNext')],
   [0x2407, flag('pageBreakBefore')],
-  [0x260a, property('listLevel', (value) => Math.min(8, value.u8()), (level) => [level])],
+  [0x260a, property('listLevel', (value) => value.u8(), (level) => [Math.max(0, Math.min(8, level))])],
   [0x460b, number('listId', 2)],
   [0x240c, flag('suppressLineNumbers')],
   [0xc60d, tabs(false)],
@@ -319,13 +323,15 @@ function paragraphProps(raw: RawParagraph, context: ReadContext, below: Below): 
   const before = space('Before'), after = space('After');
   // An empty frame undoes that of the style.
   const frame = FRAME_KEYS.some((key) => raw[key] !== undefined) ? frameOf(whole) ?? (below.raw && frameOf(below.raw) && {}) : undefined;
-  const list = listId === undefined ? (listLevel === undefined ? undefined : { id: '', level: listLevel })
+  // 0xC skips the paragraph in its list, including a list inherited from its style (sprmPIlvl).
+  const level = Math.min(8, listLevel ?? 0);
+  const list = listLevel === 0xc ? null : listId === undefined ? (listLevel === undefined ? undefined : { id: '', level })
     : listId === 0 || listId === NOT_IN_LIST ? null : context.lists[Math.abs(listId)] ?? null;
   return {
     ...props,
     ...(before !== undefined && { spaceBefore: before }),
     ...(after !== undefined && { spaceAfter: after }),
-    ...(list !== undefined && { list: typeof list === 'string' ? { id: list, level: listLevel ?? 0 } : list }),
+    ...(list !== undefined && { list: typeof list === 'string' ? { id: list, level } : list }),
     // One with a negative number keeps the indents that it has without the list.
     ...(listId !== undefined && listId < 0 && listId !== NOT_IN_LIST && { indentStart: props.indentStart ?? 0, indentFirst: props.indentFirst ?? 0 }),
     ...(frame && { frame }),

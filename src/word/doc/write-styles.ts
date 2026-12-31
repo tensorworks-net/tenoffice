@@ -166,7 +166,7 @@ export function writeLists(definitions: Readonly<Record<string, ListDefinition>>
 
   const overrides = new Bytes().u32(Object.keys(lists).length), more = new Bytes();
   for (const { definition, overrides: changes = {} } of Object.values(lists)) {
-    const changed = Object.entries(changes);
+    const changed = Object.entries(changes).filter(([index]) => /^[0-8]$/.test(index));
     overrides.u32(numbers.get(definition) ?? 0, 0, 0).u8(changed.length, 0, 0, 0);
     more.u32(0xffffffff);
     for (const [at, { start, level }] of changed) {

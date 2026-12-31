@@ -60,8 +60,10 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 ## Paragraphs, lists (2.6.2, 2.9.147–2.9.151)
 
 - [x] Indents, spacing (in points, lines and automatic), tabs that a style has and a paragraph clears, borders, shading, frames and drop caps, East Asian settings
+- [x] Stops at the same twip take the last setting there (`Issue206.docx`, `182611.docx`, `598299.docx`). Clearing 64 stops and adding 64 new ones fits in two changes.
 - [x] Frames kept apart by `sprmPFNoAllowOverlap` (0x2462), including a paragraph that clears this setting of its style, in documents and templates
 - [x] Lists (their tab, "list tab", is read as one to the left): definitions with nine levels, their text, picture bullets, single, multilevel and hybrid ones, overrides of start and level, names, levels with styles
+- [x] A level of 12 skips the paragraph. When writing a ten-level Writer list, the ninth level is the last available and overrides stop there too.
 - [x] The automatic numbers of Word 6 and 95 (ANLD) become lists that number the same, also with bullets or paragraphs without a number between them, in headings, and down the columns of a table `[r]`. Headings and bullets have them from their style, as in later files
 - [ ] Those that count across the cells of a row: none of the 2,308 files has them, and they count down
 - [~] What a list can say in other formats and not here: a custom number format such as `001` (told with a warning), and that its levels come from a list style (they are written with the list)
@@ -139,6 +141,7 @@ that differ clearly were looked at, and the values checked in the file itself.
 - [x] Its structure is checked against what [MS-DOC], [MS-ODRAW] and [MS-CFB] demand, by code that shares nothing with the reader (`test/strict/`): positions, tables of positions, pieces, pages of
   formatting, values and places of all modifications, ends of cells and rows, styles, lists, notes, fields, bookmarks, drawings, sectors. A rule is there if Word's own files keep it:
   `test/doc-strict.corpus.ts --by Microsoft`, and `--ours` for what we write. Each test of the writer checks its file with it
+- [x] All 2,431 readable Writer and Word files in the Apache OpenOffice archive passed the checks after conversion to DOC, including both `Meloman` manuals. Seven damaged ODTs were refused.
 - [~] What is written was opened in LibreOffice. No Word was there to open it
 - [x] What LibreOffice draws of our file beside what it draws of the original (`tools/compare/converted.ts`), 60 files each. Corrected by it: the code of fields that only mark something (XE, TC) is
   marked as Word does (sprmCFFldVanish), or it is shown as text; a line thinner than an eighth of a point is one of an eighth, as none at all is drawn thicker; lines that are at least 0 high stay so

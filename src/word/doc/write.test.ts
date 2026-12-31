@@ -14,6 +14,7 @@ import { MACROS, VBA } from './fib.ts';
 import { doc } from './index.ts';
 import { open } from './open.ts';
 import { LONGEST_PARAGRAPH } from './pages.ts';
+import { readParagraph } from './paragraph.ts';
 import { read } from './read.ts';
 import { readSettings, writeSettings } from './settings.ts';
 import { readStyleHeads } from './styles.ts';
@@ -62,6 +63,16 @@ it('writes text that was moved as deleted and inserted, and left and right by th
   expect(body.blocks[0]).toMatchObject({ content: [{ text: 'a', props: { deleted: revision } }, { text: 'b', props: { inserted: revision } }] });
   expect(body.blocks.slice(1).map((block) => (block as Paragraph).props.align)).toEqual(['end', 'end', 'start']);
 });
+it('combines coincident tab stops after converting their positions to twips', () => {
+  const tabs = [{ at: 20 }, { at: 10, align: 'end' }, { at: 20.01, align: 'center', leader: 'dot' }, { at: 10, align: 'clear' }, { at: 1590 }, { at: 1600, align: 'decimal' }] as const;
+  const { body } = trip([paragraph('tabs', { tabs })]);
+  expect((body.blocks[0] as Paragraph).props.tabs).toEqual([{ at: 10, align: 'clear' }, { at: 20, align: 'center', leader: 'dot' }, { at: 1584, align: 'decimal' }]);
+});
+it('can clear and replace all 64 stops without damaging what follows in the paragraph', () => {
+  const tabs = Array.from({ length: 64 }, (_, i) => [{ at: i * 10, align: 'clear' as const }, { at: i * 10 + 5 }]).flat();
+  const { body } = trip([paragraph('tabs', { tabs, spaceAfter: 14 })]);
+  expect((body.blocks[0] as Paragraph).props).toMatchObject({ tabs, spaceAfter: 14 });
+});
 it('writes formatting that is too long for a page into the Data stream', () => {
   const tabs = Array.from({ length: 60 }, (_, i) => ({ at: 10 + i * 10, align: 'start' as const })), layout: ParagraphProps = {
     tabs, borderTop: RED, borderBottom: RED, borderStart: RED, borderEnd: RED, shading: { fill: { rgb: 'EEEEEE' } },
@@ -99,6 +110,20 @@ it('writes lists with their levels and what single ones change', () => {
   expect(definition!.levels.slice(0, 2)).toMatchObject(levels);
   expect(Object.values(lists)).toMatchObject([{}, { overrides: { 0: { start: 5 } } }]);
   expect(body.blocks[0]).toMatchObject({ props: { list: { id: Object.keys(lists)[1], level: 1 } } });
+});
+it('limits OpenDocument lists and their overrides to the nine levels in Word', () => {
+  const level = { format: 'decimal', text: '%1.' };
+  const { lists, body } = trip([paragraph('a', { list: { id: '1', level: 9 } })], {
+    listDefinitions: { a: { type: 'multi', levels: Array.from({ length: 10 }, () => level) } },
+    lists: { 1: { definition: 'a', overrides: { 8: { start: 5 }, 9: { level } } }, 2: { definition: 'a', overrides: { 0: { start: 3 } } } },
+  });
+  expect(Object.values(lists).map(({ overrides }) => overrides)).toEqual([{ 8: { start: 5 } }, { 0: { start: 3 } }]);
+  expect(body.blocks[0]).toMatchObject({ props: { list: { id: Object.keys(lists)[0], level: 8 } } });
+});
+it('skips a paragraph with sprmPIlvl 0xC in either its own or its style’s list', () => {
+  const context = { fonts: [], authors: [], styles: [], lists: [undefined, '1'], warn: () => {} };
+  const level = { code: 0x260a, value: Uint8Array.of(12) }, list = { code: 0x460b, value: Uint8Array.of(1, 0) };
+  for (const prls of [[level], [level, list]]) expect(readParagraph(prls, context).props.list).toBeNull();
 });
 it('switches capitals off before it switches small ones on, which are one thing to some programs', () => {
   const data = Buffer.from(write(createDocument(text(paragraph([run('a', { caps: 'small' }), run('b', { caps: 'all' }), run('c', { strike: 'single' })])))));

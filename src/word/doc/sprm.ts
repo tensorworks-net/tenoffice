@@ -21,7 +21,7 @@ export interface Prl {
   readonly value: Uint8Array;              // without the count that some begin with
 }
 
-const T_DEF_TABLE = 0xd608, P_CHG_TABS = 0xc615;
+const T_DEF_TABLE = 0xd608, P_CHG_TABS = 0xc615, P_CHG_TABS_PAPX = 0xc60d;
 // By the highest three bits of the code. 0: the value begins with its length.
 const SIZES = [1, 1, 2, 4, 2, 2, 0, 3];
 
@@ -51,6 +51,13 @@ export function readPrls(data: Uint8Array): Prl[] {
 }
 
 export function writePrl(to: Bytes, code: number, value: ArrayLike<number>): void {
+  // PChgTabsPapx has no long form. A full set of removals and additions fits in two separate changes.
+  if (code === P_CHG_TABS_PAPX && value.length > 255) {
+    const at = 1 + 2 * value[0]!, bytes = Array.from(value);
+    to.u16(code).u8(at + 1).bytes(bytes.slice(0, at)).u8(0);
+    to.u16(code).u8(1 + bytes.length - at, 0).bytes(bytes.slice(at));
+    return;
+  }
   to.u16(code);
   if (code === T_DEF_TABLE) to.u16(value.length + 1);
   else if (!SIZES[code >> 13]) to.u8(Math.min(255, value.length));
