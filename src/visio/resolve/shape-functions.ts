@@ -4,7 +4,7 @@ import { daysOf } from '../formula/dates.ts';
 import { evaluate } from '../formula/evaluate.ts';
 import type { CallNode, Node } from '../formula/parse.ts';
 import { errorOf, integerOf, isPoint, numberOf, textOf, unknown, type Point, type Value } from '../formula/value.ts';
-import type { VisioField, VisioPage } from '../model.ts';
+import type { StyleSheet, VisioField, VisioPage } from '../model.ts';
 import { pageCount } from './preview.ts';
 import { hasCategory, RELATION, relationsOf } from './relations.ts';
 import type { Place, SheetView } from './sheets.ts';
@@ -134,7 +134,11 @@ const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
   ['SHAPETEXT', shapeText],
   ['TEXTWIDTH', (node, place) => measured(node, place).width],
   ['TEXTHEIGHT', (node, place) => measured(node, place).height],
-  ['NAME', (node, place) => named(node, place, sheetOf(node, place).shape, '')],
+  ['NAME', (node, place) => {
+    const target = sheetOf(node, place);
+    if (node.sheet?.of === 'style') return named(node, place, target.sheet as StyleSheet, '');
+    return named(node, place, target.shape, target.shape ? `Sheet.${target.id}` : '');
+  }],
   ['ID', (node, place) => Number(sheetOf(node, place).id)],
   ['MASTERNAME', (node, place) => {
     const { shape, copied } = sheetOf(node, place);

@@ -15,6 +15,16 @@ function worth(formula: string): Value | undefined {
 const near = (formula: string, value: number): void => expect(worth(formula), formula).toBeCloseTo(value, 9);
 
 describe('formulas', () => {
+  test('NAME uses the referenced sheet ID for an unnamed shape, and the selected language for shapes and styles', () => {
+    const first = shapeOf('5', {
+      Own: ['', 'NAME()'], Other: ['', 'Sheet.2!NAME()'], Local: ['', 'Sheet.9!NAME()'], Universal: ['', 'Sheet.9!NAME(750)'],
+      Style: ['', 'Styles!"Red pen"!NAME()'], StyleU: ['', 'Styles!"Red pen"!NAME(750)'],
+    });
+    const style = { id: '8', name: 'Crayon rouge', universalName: 'Red pen', cells: {}, sections: {} };
+    const view = viewIn(drawingOf([first, shapeOf('2'), shapeOf('9', PLACED, { name: 'Porte', universalName: 'Door' })], { styles: [style] }), '5', true);
+    expect(['Own', 'Other', 'Local', 'Universal', 'Style', 'StyleU'].map((cell) => view.string(cell))).toEqual(['Sheet.5', 'Sheet.2', 'Porte', 'Door', 'Crayon rouge', 'Red pen']);
+  });
+
   test('numbers have units, and come to inches and radians', () => {
     near('25.4 mm', 1);
     near('72 pt', 1);

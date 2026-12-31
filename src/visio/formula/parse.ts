@@ -203,7 +203,8 @@ class Parser {
     let sheet: SheetReference | undefined;
     for (;;) {
       this.#take(SPACE);
-      const words = this.#text[this.#at] === '\'' ? [this.#quoted('\'')] : this.#words();
+      const quote = this.#text[this.#at];
+      const words = quote === '\'' || (sheet?.of === 'style' && quote === '"') ? [this.#quoted(quote)] : this.#words();
       const word = words[0]!, lower = word.toLowerCase();
       if (words.length === 1 && (lower === 'pages' || lower === 'masters') && this.#text[this.#at] === '[') {
         const quote = this.#text[++this.#at];
