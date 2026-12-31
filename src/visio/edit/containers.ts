@@ -11,6 +11,7 @@ import { sizeOf } from '../resolve/pages.ts';
 import { alongWith, categoriesIn, containersOf, hasCategory, isContainer, itemsOf, listOf, membersOf, RELATION, relationsIn, structureOf, userCell } from '../resolve/relations.ts';
 import { pageSheets, type SheetView } from '../resolve/sheets.ts';
 import { moveShapes } from './arrange.ts';
+import { activeLayerCells } from './carry.ts';
 import { contentsAt, isLocked, newId, nothing, pathTo, pickedIn, plain, putCell, selectShapes, viewAt, type Command, type Picked, type ShapeSelection } from './context.ts';
 import { isLine, setFrame } from './frames.ts';
 import { holdOf } from './glue.ts';
@@ -248,7 +249,7 @@ function putContainer(draft: Draft<VisioDocument>, page: Path, id: string, box: 
   });
   draft.insert([...page, 'shapes'], 0, [{
     ...shape, type: 'group', name: `${list ? 'List' : 'Container'}.${id}`,
-    cells: { ...shape.cells, ...Object.fromEntries(Object.entries({ ObjType: 1, ShapePlaceStyle: 15, DisplayLevel: -25000, DontMoveChildren: 1, IsTextEditTarget: 0, LockCalcWH: 1, DisplayMode: 1 }).map(([name, value]) => [name, { value }])) },
+    cells: { ...shape.cells, ...activeLayerCells(draft.document, page), ...Object.fromEntries(Object.entries({ ObjType: 1, ShapePlaceStyle: 15, DisplayLevel: -25000, DontMoveChildren: 1, IsTextEditTarget: 0, LockCalcWH: 1, DisplayMode: 1 }).map(([name, value]) => [name, { value }])) },
     sections: { ...sections, Geometry1: { ...outline!, cells: { ...outline!.cells, NoQuickDrag: { value: 1 } } }, User: { rows: user } }, // a click inside is none on it
     shapes: heading === 'none' ? [] : [headingShape(id, String(Number(id) + 1), heading, title, styleOf)],
   }]);

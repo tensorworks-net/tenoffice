@@ -7,6 +7,7 @@ import { placeOf } from '../formula/parse.ts';
 import type { Cell, VisioDocument } from '../model.ts';
 import { sizeOf } from '../resolve/pages.ts';
 import { RELATION, relationsIn, structureOf } from '../resolve/relations.ts';
+import { activeLayerCells } from './carry.ts';
 import { contentsAt, newId, nothing, plain, putCell, selectShapes, viewAt, type ShapeSelection } from './context.ts';
 import { setFrame } from './frames.ts';
 import { putLook, type ShapeLook } from './look.ts';
@@ -34,7 +35,7 @@ export function addCallout(drawing: VisioDocument, target: Path, { text = '', at
   draft.insert([...page, 'shapes'], contents.shapes.length, [{
     // The editor selects the label as part of inserting the callout, even when it starts blank.
     ...shape, name: `Callout.${id}`, text: shape.text ?? EMPTY_TEXT,
-    cells: { ...shape.cells, ObjType: plain(4), DisplayLevel: plain(25000), ShapePlaceStyle: plain(15), Relationships: related(new Map([[RELATION.target, [view.id]]])) },
+    cells: { ...shape.cells, ...activeLayerCells(drawing, page), ObjType: plain(4), DisplayLevel: plain(25000), ShapePlaceStyle: plain(15), Relationships: related(new Map([[RELATION.target, [view.id]]])) },
     sections: {
       ...shape.sections,
       User: { rows: { msvStructureType: { cells: { Value: { value: 'Callout', unit: 'STR' } } }, msvShapeCategories: { cells: { Value: { value: 'DoNotContain', unit: 'STR' } } }, msvSDTargetIntersection: { cells: { Value: { value: 'PNT(0,0)', unit: 'PNT', formula: 'PNT(0,0)' } } } } },

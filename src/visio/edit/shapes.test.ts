@@ -240,6 +240,44 @@ describe('elsewhere', () => {
     expect(way(pasted, 0)).toEqual(way(joined, 2));
   });
 
+  test('all active unlocked layers take new shapes, lines, pictures, containers and callouts', async () => {
+    let drawing = two;
+    for (const name of ['Pipes', 'Plan', 'Drawing']) drawing = done(drawing, edit.addLayer(drawing, undefined, P, { name, active: true, locked: name === 'Plan' }));
+    const box = { x: 80, y: 40, width: 20, height: 20 }, image = { type: 'image/png', data: encodePng({ width: 1, height: 1, data: new Uint8Array(4) }) };
+    const choices = [
+      edit.insertShapes(drawing, P, [box, { from: [20, 30], to: [100, 60] }]),
+      edit.insertPicture(drawing, P, image, box), edit.addCallout(drawing, at(0), { text: 'Note' }), edit.makeContainer(drawing, pick(0, 1)),
+    ];
+    for (const change of choices) {
+      const added = done(drawing, change);
+      for (const { path } of change.selection.shapes) expect(edit.viewAt(added, path)!.string('LayerMember')).toBe('0;2');
+    }
+    for (const type of ['vdx', 'vsdx'] as const) {
+      const reopened = await read(await write(drawing, type));
+      const added = done(reopened, edit.insertShapes(reopened, P, [box]));
+      expect(edit.viewAt(added, at(2))!.string('LayerMember')).toBe('0;2');
+    }
+  });
+
+  test('paste and master drops prefer predefined layers, refuse locked destinations, and assign otherwise unlayered shapes', () => {
+    let from = done(two, edit.addLayer(two, undefined, P, { name: 'Wires' }));
+    from = done(from, edit.setShapeLayers(from, pick(0), ['0']));
+    const clip = edit.copyShapes(from, pick(0, 1))!;
+    const stencil = { ...from, masters: from.pages[0]!.shapes.map((shape, i) => ({ id: String(i), name: `Part ${i}`, sheet: from.pages[0]!.sheet, shapes: [shape] })) };
+    for (const locked of [true, false]) {
+      let into = createDrawing();
+      into = done(into, edit.addLayer(into, undefined, P, { name: 'Drawing', active: true }));
+      into = done(into, edit.addLayer(into, undefined, P, { name: 'Wires', locked }));
+      const pasted = done(into, edit.pasteShapes(into, P, clip)), dropped = done(into, edit.dropMasters(into, P, [
+        { master: '0', in: stencil, at: [100, 100] }, { master: '1', in: stencil, at: [300, 100] },
+      ]));
+      for (const doc of [pasted, dropped]) {
+        expect(edit.viewAt(doc, at(0))!.string('LayerMember')).toBe(locked ? '' : '1');
+        expect(edit.viewAt(doc, at(1))!.string('LayerMember')).toBe('0');
+      }
+    }
+  });
+
   test('a clip is a file, and brings masters, layers and pictures', async () => {
     const layer = edit.addLayer(two, undefined, P, { name: 'Pipes' });
     let from = done(two, layer);

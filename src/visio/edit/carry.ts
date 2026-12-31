@@ -6,9 +6,12 @@ import type { Draft } from '../../core/drawing/edit/draft.ts';
 import { addMedia } from '../../core/drawing/edit/media.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
-import type { Contents, Master, Row, Sheet, StyleSheet, VisioDocument, VisioShape } from '../model.ts';
+import type { Cells, Contents, Master, Row, Sheet, StyleSheet, VisioDocument, VisioShape } from '../model.ts';
+import { placeOf } from '../formula/parse.ts';
+import { lockedLayers } from '../resolve/pages.ts';
 import { PATTERN_CELLS, patternIn, type PatternCell } from '../resolve/patterns.ts';
 import { pageSheets } from '../resolve/sheets.ts';
+import { contentsAt } from './context.ts';
 import { everyShape } from './refs.ts';
 
 const APART = 4096;
@@ -171,21 +174,34 @@ export class Carrier {
   }
 }
 
+// New shapes without predefined membership belong to all active layers
+// on the destination page. A locked layer cannot accept another shape.
+export function activeLayerCells(drawing: VisioDocument, page: Path): Cells {
+  const contents = contentsAt(drawing, page);
+  if (!contents?.sheet.sections['Layer']) return {};
+  const sheets = pageSheets(drawing, contents), { sheet } = sheets, locked = lockedLayers(sheets);
+  const active = sheet.rows('Layer').filter((id) => !locked.has(id) && sheet.is(placeOf('Active', 'Layer', id)));
+  return active.length ? { LayerMember: { value: active.join(';') } } : {};
+}
+
 // Layers go by their names: the numbers are each page's own. Puts shapes that come from other contents on the page's layers.
 export function onLayers(draft: Draft<VisioDocument>, page: Path, from: Contents, shapes: readonly VisioShape[], memberOf: (shape: VisioShape) => string): VisioShape[] {
-  const source = pageSheets(draft.document, from).sheet, numbers = new Map<string, string>(), list = [...page, 'sheet', 'sections', 'Layer', 'rows'];
+  const drawing = draft.document, into = contentsAt(drawing, page), active = activeLayerCells(drawing, page);
+  const locked = into?.sheet.sections['Layer'] && lockedLayers(pageSheets(drawing, into));
+  const source = pageSheets(drawing, from).sheet, numbers = new Map<string, string>(), list = [...page, 'sheet', 'sections', 'Layer', 'rows'];
   const nameAt = (row: Row): string => String(row.cells['NameUniv']?.value ?? row.cells['Name']?.value ?? '');
   const numberOf = (id: string): string | undefined => {
     const known = numbers.get(id), row = entryOf(from.sheet.sections['Layer']?.rows ?? {}, id) ?? (source.rows('Layer').includes(id) ? { cells: {} } : undefined);
     if (known !== undefined || !row) return known;
     const rows = draft.get<Readonly<Record<string, Row>>>(list) ?? {}, same = Object.entries(rows).find(([, other]) => nameAt(other) === nameAt(row))?.[0], next = same ?? String(Math.max(-1, ...Object.keys(rows).map(Number)) + 1);
+    if (same !== undefined && locked?.has(same)) return undefined;
     if (same === undefined) { if (draft.get(list) === undefined) draft.set([...page, 'sheet', 'sections', 'Layer'], { rows: {} }); draft.set([...list, next], row); }
     numbers.set(id, next);
     return next;
   };
   const move = (shape: VisioShape): VisioShape => {
-    const own = memberOf(shape), next = own.split(';').filter(Boolean).flatMap((id) => numberOf(id) ?? []).join(';');
-    return { ...shape, ...(own !== '' && { cells: { ...shape.cells, LayerMember: { value: next } } }), ...(shape.shapes && { shapes: shape.shapes.map(move) }) };
+    const own = memberOf(shape), layers = own === '' ? active : { LayerMember: { value: own.split(';').flatMap((id) => numberOf(id.trim()) ?? []).join(';') } };
+    return { ...shape, ...(layers['LayerMember'] && { cells: { ...shape.cells, ...layers } }), ...(shape.shapes && { shapes: shape.shapes.map(move) }) };
   };
   return shapes.map(move);
 }

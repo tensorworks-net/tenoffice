@@ -14,7 +14,7 @@ import type { Master, VisioDocument, VisioShape } from '../model.ts';
 import { outlinesOf } from '../resolve/geometry.ts';
 import { pageSheets, type SheetView } from '../resolve/sheets.ts';
 import { characterCells, characterProps } from '../resolve/text.ts';
-import { Carrier, onLayers } from './carry.ts';
+import { activeLayerCells, Carrier, onLayers } from './carry.ts';
 import { contentsAt, isGuarded, isLocked, newId, nothing, pickedIn, putCell, rounded, selectShapes, viewAt, type Command, type Picked, type ShapeSelection } from './context.ts';
 import { standalone } from './detach.ts';
 import { endsOf, frameOf, isLine, setEnd, setFrame, setFrames } from './frames.ts';
@@ -45,7 +45,10 @@ const needPage = (drawing: VisioDocument, page: Path): void => { if (!contentsAt
 export function insertShapes(drawing: VisioDocument, page: Path, shapes: readonly (NewShape | NewLine)[], { presets }: { readonly presets?: Presets } = {}): Made {
   needPage(drawing, page);
   const draft = new Draft(drawing), styles = stylesIn(draft), contents = contentsAt(drawing, page)!, list = [...page, 'shapes'], first = Number(newId(contents)), start = contents.shapes.length;
-  const all = shapes.map((one, i) => ('from' in one ? newLine(String(first + i), one, styles) : newShape(String(first + i), one, styles, presets)));
+  const layers = activeLayerCells(drawing, page), all = shapes.map((one, i) => {
+    const shape = 'from' in one ? newLine(String(first + i), one, styles) : newShape(String(first + i), one, styles, presets);
+    return layers['LayerMember'] ? { ...shape, cells: { ...shape.cells, ...layers } } : shape;
+  });
   draft.insert(list, start, all);
   // Where they stand is said to all at once: each time the page is asked, all of it is looked at
   setFrames(draft, shapes.flatMap((one, i) => { if ('from' in one) return []; const { x, y, width, height, rotation } = one; return [{ path: [...list, start + i], frame: { x, y, width, height, ...(rotation !== undefined && { rotation }) } }]; }));
@@ -89,7 +92,7 @@ export function insertPicture(drawing: VisioDocument, page: Path, media: Media, 
   const draft = new Draft(drawing), natural = naturalSize(media) ?? { width: room.width, height: room.height }, share = Math.min(1, room.width / natural.width, room.height / natural.height), width = natural.width * share, height = natural.height * share;
   const id = newId(contentsAt(drawing, page)!), { sections: _, ...shape } = newShape(id, { ...room, width, height }, stylesIn(draft)), kind = /\/(?:x-)?(\w+)/.exec(media.type)?.[1]?.toUpperCase() ?? 'PNG';
   const path = add(draft, page, {
-    ...shape, type: 'picture', sections: {}, cells: { ...shape.cells, LinePattern: { value: 0 }, FillPattern: { value: 0 }, LockAspect: { value: 1 }, ImgOffsetX: { value: 0 }, ImgOffsetY: { value: 0 }, ImgWidth: { value: 0, formula: 'Width*1' }, ImgHeight: { value: 0, formula: 'Height*1' } },
+    ...shape, type: 'picture', sections: {}, cells: { ...shape.cells, ...activeLayerCells(drawing, page), LinePattern: { value: 0 }, FillPattern: { value: 0 }, LockAspect: { value: 1 }, ImgOffsetX: { value: 0 }, ImgOffsetY: { value: 0 }, ImgWidth: { value: 0, formula: 'Width*1' }, ImgHeight: { value: 0, formula: 'Height*1' } },
     image: { media: addMedia(draft, media), attributes: /EMF|WMF/.test(kind) ? { ForeignType: 'EnhMetaFile', ...(kind === 'WMF' && { ForeignType: 'MetaFile' }) } : { ForeignType: 'Bitmap', CompressionType: kind === 'JPG' ? 'JPEG' : kind } },
   });
   setFrame(draft, path, { x: room.x + (room.width - width) / 2, y: room.y + (room.height - height) / 2, width, height });
