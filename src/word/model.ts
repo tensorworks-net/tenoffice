@@ -74,6 +74,7 @@ export interface Table extends Embed {
   readonly block: true;
   readonly props: TableProps;
   readonly columns: readonly number[];     // the grid: widths, which cells span
+  readonly previousColumns?: readonly number[]; // the grid before a tracked change, independently of cell widths
   readonly rows: readonly TableRow[];
 }
 export interface TableRow {

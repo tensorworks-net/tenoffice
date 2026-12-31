@@ -364,6 +364,14 @@ class Tracker {
 
   #set(op: SetOp, path: Path): void {
     if (path.at(-2) === 'cells' && this.gapsAt(op.path.slice(0, -3), op.path.at(-3) as number).length) return this.#takeOver(op.path, path, op.set as TableCell);
+    // Dragging a boundary changes two widths. Remember the entire grid only once, before either changes.
+    if (path.at(-2) === 'columns' && typeof path.at(-1) === 'number') {
+      const at = path.slice(0, -2), table = get(this.#document, at) as Table | undefined;
+      if (table?.type === 'table' && !table.previousColumns) {
+        this.#do({ path: [...at, 'previousColumns'], set: table.columns });
+        if (!table.props.formatChange) this.#do({ path: [...at, 'props', 'formatChange'], set: { ...this.#revision, before: layoutOf(table.props) } });
+      }
+    }
     const holder = this.#holderOf(path);
     if (!holder) return this.#do({ ...op, path });
     const { at, key } = holder, props = (get(this.#document, at) ?? {}) as TableCell['props'];

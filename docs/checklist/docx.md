@@ -98,7 +98,7 @@ Time of the processor on a server that was busy with other work, so rather less 
   places the frame at the paragraph, even with a page anchor. Word stores distances with one twip added,
   writing `1` for a position of zero and `-359` for −18 points.
 - [~] A frame offset of −1 twip in the model saves as −2 twips because the stored zero means alignment.
-- [-] `w:tblGridChange`, what the columns were before a tracked change, is lost (2 of 300 files)
+- [x] `w:tblGridChange` keeps the previous column widths. Resizing a column records the original grid with the table formatting change. Rejecting it restores the grid
 - [x] Runs with all of `w:rPr`: fonts by script, hint, sizes, colors with theme and tint, underlines, highlight, borders, East Asian layout, languages…
 - [x] Automatic space that a paragraph only switches off: it has the points of its style (`docx/spacing.ts`)
 - [x] Automatic space is switched off only where the paragraph's own styles have it on that side, since LibreOffice then draws lists without any space (0196-docx.docx)

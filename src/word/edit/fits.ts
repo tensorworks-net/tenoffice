@@ -82,7 +82,7 @@ const NAMED = objectOf<{ id: string }>({ id: TEXT }, {}), NOTHING = objectOf<obj
 const COLUMNS = listOf(NUMBER); // of a table, and the two that a bookmark goes from and to: at the same place, so what is put there has to suit both
 const NOTE = objectOf<Of<'footnote'>>({ content: CONTENT }, { mark: TEXT }), MOVED = objectOf<Of<'moveToStart'>>({ id: TEXT }, { name: TEXT, revision: REVISION });
 const EMBEDS: Shape = byType<Exclude<WordEmbed, { type: 'math' }> | TextField | { type: 'math'; omml: string; display?: unknown }>({
-  table: objectOf<Of<'table'>>({ props: TABLE_PROPS, columns: COLUMNS, rows: listOf(objectOf<TableRow>({ props: ROW, cells: listOf(objectOf<TableCell>({ props: CELL, content: CONTENT }, {})) }, {})) }, {}),
+  table: objectOf<Of<'table'>>({ props: TABLE_PROPS, columns: COLUMNS, rows: listOf(objectOf<TableRow>({ props: ROW, cells: listOf(objectOf<TableCell>({ props: CELL, content: CONTENT }, {})) }, {})) }, { previousColumns: COLUMNS }),
   drawing: objectOf<Of<'drawing'>>({ drawing: DRAWINGS }, {
     anchor: objectOf<Anchor>({ x: PLACE, y: PLACE, wrap: only('none', 'square', 'tight', 'through', 'topAndBottom') }, { wrapSide: WORD, wrapPolygon: listOf(tupleOf(NUMBER, NUMBER)), z: NUMBER, width: RELATIVE, height: RELATIVE }), margin: INSETS, overhang: INSETS,
     rule: objectOf<At<InlineDrawing, 'rule'>>({ align: WORD }, { percent: NUMBER }), vml: SOURCE, canvas: SOURCE, alternative: SOURCE,

@@ -276,6 +276,20 @@ test('phonetic guides', () => {
 const cell = (content: string, props = ''): string => `<w:tc>${props && `<w:tcPr>${props}</w:tcPr>`}${content}</w:tc>`;
 const table = (rows: string, columns = 2): string => `<w:tbl><w:tblPr/><w:tblGrid>${'<w:gridCol w:w="1000"/>'.repeat(columns)}</w:tblGrid>${rows}</w:tbl>`;
 
+test('a previous table grid can have a different number of columns and has its own revision id', () => {
+  // LibreOffice testTrackChangesInsertedTableCell.docx
+  const grid = (widths: number[]) => widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('');
+  const before = grid([3117, 75, 3117, 75, 3117, 75]), now = grid([3117, 3118, 3115]);
+  const props = '<w:tblPr><w:tblPrChange w:id="1" w:author="Adam"><w:tblPr/></w:tblPrChange></w:tblPr>';
+  const document = documentOf(`<w:tbl>${props}<w:tblGrid>${now}<w:tblGridChange w:id="2"><w:tblGrid>${before}</w:tblGrid></w:tblGridChange></w:tblGrid><w:tr>${cell(p('')).repeat(3)}</w:tr></w:tbl>`);
+  const table = document.body.blocks[0] as Table, xml = bodyOf(document);
+  expect(table.columns).toEqual([155.85, 155.9, 155.75]);
+  expect(table.previousColumns).toEqual([155.85, 3.75, 155.85, 3.75, 155.85, 3.75]);
+  expect(xml).toContain(`<w:tblGrid>${before}</w:tblGrid></w:tblGridChange>`);
+  expect(new Set([...xml.matchAll(/<w:tbl(?:Pr|Grid)Change w:id="(\d+)"/g)].map((match) => match[1])).size).toBe(2);
+  expect(readPackage(written(document)).body.blocks[0]).toEqual(table);
+});
+
 test('tables, with controls around rows and cells', () => {
   const control = (content: string): string => `<w:sdt><w:sdtPr/><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
   const document = same(`${table(`${control(`<w:tr>${cell(p(r('a')))}${control(cell(p(r('b'))))}</w:tr>`)}<w:tr>${cell(p(''), '<w:gridSpan w:val="2"/>')}</w:tr>`)}${p('')}`);

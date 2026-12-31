@@ -71,7 +71,8 @@ function inTable(path: Path, from: number, table: Table): RevisionAt[] {
   const add = (props: Marked, where: Pick<RevisionAt, 'of' | 'row' | 'cell'>): void => {
     for (const kind of REVISIONS) if (props[kind]) found.push({ path, from, to: from + 1, kind, ...where, revision: props[kind] });
   };
-  add(table.props as Marked, { of: 'table' });
+  // The old grid belongs to the table's formatting change. A grid on its own has no author or date.
+  add(table.previousColumns && !table.props.formatChange ? { formatChange: {} } : table.props as Marked, { of: 'table' });
   for (const [row, { props, cells }] of table.rows.entries()) {
     add(props as Marked, { of: 'row', row });
     for (const [cell, { props }] of cells.entries()) add(props as Marked, { of: 'cell', row, cell });
@@ -361,8 +362,13 @@ const lastSection = (document: WordDocument, accept: boolean): Op[] =>
 // Paths are from the table down. Undefined if nothing is left of it.
 function inOneTable(table: Table, list: readonly RevisionAt[], accept: boolean): Op[] | undefined {
   const ops: Op[] = [];
+  let grid: readonly number[] | undefined;
   const rows = new Set<number>(), cells = table.rows.map(() => new Set<number>());
   for (const { of, kind, row, cell } of list) {
+    if (of === 'table' && kind === 'formatChange' && table.previousColumns) {
+      grid = table.previousColumns;
+      if (!table.props.formatChange) continue;
+    }
     if (goes(kind, accept)) {
       if (cell !== undefined) cells[row!]!.add(cell);
       else if (row !== undefined) rows.add(row);
@@ -377,6 +383,11 @@ function inOneTable(table: Table, list: readonly RevisionAt[], accept: boolean):
   if (rows.size === table.rows.length) return undefined;
 
   if (cells.some(({ size }) => size)) append(ops, withoutColumns(table, rows, cells));
+  // A cell deletion can itself remove columns. Restore the exact old grid after those removals.
+  if (grid) {
+    ops.push({ path: ['previousColumns'], set: undefined });
+    if (!accept) ops.push({ path: ['columns'], set: grid });
+  }
   for (let row = table.rows.length - 1; row >= 0; row--) {
     if (rows.has(row)) ops.push({ path: ['rows'], at: row, remove: 1, insert: [] });
     else for (const cell of [...cells[row]!].sort((a, b) => b - a)) ops.push({ path: ['rows', row, 'cells'], at: cell, remove: 1, insert: [] });

@@ -14,6 +14,8 @@ import { measure } from './values.ts';
 
 interface Part { readonly props: { readonly controls?: Controls } }
 
+const widths = (grid: XmlElement | undefined) => [...elements(grid, 'w:gridCol')].map(({ attributes }) => Math.max(0, measure(attributes['w:w']) ?? 0));
+
 export function readTable(element: XmlElement, reader: TextReader): { readonly table?: Table; readonly waiting: readonly Inline[] } {
   const { context, flow } = reader, between = new Flow();
   reader.flow = between;
@@ -34,9 +36,12 @@ export function readTable(element: XmlElement, reader: TextReader): { readonly t
   });
   reader.flow = flow;
   if (!rows.length) return { waiting: between.take() };
-  const columns = [...elements(child(element, 'w:tblGrid'), 'w:gridCol')].map(({ attributes }) => Math.max(0, measure(attributes['w:w']) ?? 0));
+  const grid = child(element, 'w:tblGrid'), columns = widths(grid), previous = child(grid, 'w:tblGridChange', 'w:tblGrid');
   return {
-    table: { type: 'table', block: true, props: readTableProps(single(element, 'w:tblPr'), context, reader.inlineTables), columns: columns.length ? columns : columnsOf(rows), rows },
+    table: {
+      type: 'table', block: true, props: readTableProps(single(element, 'w:tblPr'), context, reader.inlineTables),
+      columns: columns.length ? columns : columnsOf(rows), ...(previous && { previousColumns: widths(previous) }), rows,
+    },
     waiting: between.take(),
   };
 }

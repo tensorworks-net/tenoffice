@@ -14,6 +14,7 @@ import { sort } from './sort.ts';
 import { deleteColumns, deleteRows, insertColumns, insertRows, moveRows } from './tables/rows.ts';
 import { deleteTable, insertTable, tableToText, textToTable } from './tables/insert.ts';
 import { mergeCells } from './tables/merge.ts';
+import { resizeColumn, setColumnWidth } from './tables/look.ts';
 import { at, document, done, shown, table, tableIn } from './testing.ts';
 import { backspace, deleteForward, deleteSelection, enter, typeText } from './text.ts';
 import { revisionBy, tracked } from './track.ts';
@@ -96,6 +97,26 @@ test('rows and columns', () => {
   expect(shown(check(start, on, moveRows(start, on, 0)))).toBe('[c|d / a|b / c|d / e|f]\n');
   check(start, on, moveRows(start, on, 3));
   check(start, on, deleteTable(start, on));
+});
+
+test('a tracked column resize remembers the grid before the first drag and restores any preferred cell widths', () => {
+  const start = document([table([[{ text: 'a', props: { width: 100 } }, 'b'], ['c', 'd']])]), on = at(start, 'c|');
+  const first = check(start, on, resizeColumn(start, on, ['body', 0], 0, 25));
+  expect(tableIn(first)).toMatchObject({ columns: [125, 75], previousColumns: [100, 100] });
+  const next = track(first, on, setColumnWidth(first, on, 80)).document;
+  expect(revisionsIn(next).filter(({ of }) => of === 'table')).toMatchObject([{ revision: ann }]);
+  expect(tableIn(next)).toMatchObject({ columns: [80, 75], previousColumns: [100, 100] });
+  expect(applyAll(next, rejectRevisions(next, on).ops).body).toEqual(start.body);
+});
+
+test('an old grid without table property changes is reviewable and restored after a column goes', () => {
+  const current = { ...table([['a', { text: 'b', props: { inserted: ann } }, 'c']]), previousColumns: [50, 150] };
+  const start = document([current]), on = at(start, 'a|');
+  expect(revisionsIn(start).map(({ of }) => of)).toEqual(['table', 'cell']);
+  const rejected = applyAll(start, rejectRevisions(start, on).ops);
+  expect(tableIn(rejected)).toEqual(table([['a', 'c']], {}, [50, 150]));
+  const accepted = applyAll(start, acceptRevisions(start, on).ops);
+  expect(tableIn(accepted)).toEqual(table([['a', 'b', 'c']]));
 });
 
 test('a merged cell begins in the first row that is left when its beginning goes', () => {

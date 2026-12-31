@@ -8,13 +8,16 @@ import { writeControl } from './controls.ts';
 import { writeCellProps, writeRowProps, writeTableProps } from './table-props.ts';
 import type { TextWriter } from './write-text.ts';
 
+const gridColumns = (columns: readonly number[]) => columns.map((width) => xml('w:gridCol', { 'w:w': Math.max(0, fromTwips(width)) }));
+
 export function writeTable(table: Table, writer: TextWriter): XmlElement | undefined {
-  const { props, columns, rows } = withShortRows(table);
+  const { props, columns, previousColumns, rows } = withShortRows(table);
   const { context } = writer, filled = rows.filter(({ cells }) => cells.length);
   if (!filled.length) return undefined;
   return xml('w:tbl', null,
     writeTableProps(props, context) ?? xml('w:tblPr'),
-    xml('w:tblGrid', null, columns.map((width) => xml('w:gridCol', { 'w:w': Math.max(0, fromTwips(width)) }))),
+    xml('w:tblGrid', null, gridColumns(columns),
+      previousColumns && xml('w:tblGridChange', { 'w:id': context.nextId() }, xml('w:tblGrid', null, gridColumns(previousColumns)))),
     within(filled, context, (row) => xml('w:tr', null,
       row.props.exceptions && writeTableProps(row.props.exceptions, context, 'w:tblPrEx'),
       writeRowProps(row.props, context),
