@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import type { KeptPart } from '../../core/document/document.ts';
 import { Package } from '../../core/package/opc.ts';
-import { parseXml, serialize } from '../../core/package/xml.ts';
+import { child, elements, parseXml, serialize } from '../../core/package/xml.ts';
 import { strictPackage } from '../../../test/strict/packages.ts';
 import { enterValue } from '../edit/enter.ts';
 import { select } from '../edit/selection.ts';
@@ -72,6 +72,18 @@ test('in an xlsb too, where the query is in records', async () => {
   const records = new RecordWriter(), wanted = QUERY.replace('nextId="9"', 'nextId="10" unboundColumnsRight="1"').replace('</x:queryTableFields>', '<x:queryTableField id="9" dataBound="0" tableColumnId="1"/></x:queryTableFields>');
   writeTree(records, parseXml(wanted), shapesOf('x:queryTable')!, {} as never);
   expect(Buffer.from(data).toString('hex')).toBe(Buffer.from(records.out.copy()).toString('hex'));
+});
+
+test('reordering query columns moves their original fields and leaves their numbers reserved', async () => {
+  const book = filled('xlsx'), table = book.sheets[0]!.tables![0]!;
+  const columns = [table.columns[1]!, { name: 'A\nB' }, table.columns[0]!];
+  const moved = { ...table, columns, range: 'A1:C4', filter: { range: 'A1:C4' } };
+  const workbook = { ...book, sheets: [{ ...book.sheets[0]!, tables: [moved] }] };
+  expect(await seen(workbook)).toBe('S!$A$1:$C$4; People 2, - 1, City 5');
+  const saved = Package.read(await write(workbook, 'xlsx'));
+  const kept = child(saved.xml('/xl/tables/table1.xml'), 'x:tableColumns');
+  expect([...elements(kept)].map(({ attributes: { name, id, queryTableFieldId } }) => [name, id, queryTableFieldId]))
+    .toEqual([['People', '2', '4'], ['A_x000a_B', '1', '9'], ['City', '5', '3']]);
 });
 
 test('a table without its query is one like others', async () => {

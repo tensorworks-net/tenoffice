@@ -6,7 +6,7 @@ import type { DefinedName, Sheet, SheetTable, Workbook } from '../model.ts';
 import { areaName, areaOf, parseRange } from '../refs.ts';
 import { parseExtra } from './extra.ts';
 import { escapeInline, isYes, unescape } from './fields.ts';
-import { columnIds } from './tables.ts';
+import { columnIds, savedColumns } from './tables.ts';
 
 export interface QueryParts {
   of(table: string): XmlElement | undefined; // of the table with this id
@@ -28,10 +28,9 @@ export function withQueries(workbook: Workbook, parts: QueryParts): Workbook {
 const isFilled = ({ extra }: SheetTable): boolean => extra?.includes('tableType="queryTable"') === true;
 
 function follow(sheet: Sheet, table: SheetTable, parts: QueryParts, names: DefinedName[]): SheetTable {
-  const kept = child(parseExtra(table.extra), 'x:table')!, ofColumns = [...elements(child(kept, 'x:tableColumns'), 'x:tableColumn')];
-  const known = new Map(ofColumns.map((column) => [unescape(attribute(column, 'name') ?? ''), column]));
+  const kept = child(parseExtra(table.extra), 'x:table')!, known = savedColumns(kept);
   const query = parts.of(table.id), refresh = child(query, 'x:queryTableRefresh'), old = [...elements(child(refresh, 'x:queryTableFields'), 'x:queryTableField')];
-  const ids = columnIds(table), left = new Map(old.map((field) => [attribute(field, 'id'), field]));
+  const ids = columnIds(table, known), left = new Map(old.map((field) => [attribute(field, 'id'), field]));
   let next = Math.max(Number(attribute(refresh, 'nextId') ?? 1), ...old.map((field) => Number(attribute(field, 'id')) + 1));
   const fields = table.columns.map(({ name, formula }, i): XmlElement => {
     const id = attribute(known.get(name), 'queryTableFieldId'), own = left.get(id);
@@ -43,7 +42,7 @@ function follow(sheet: Sheet, table: SheetTable, parts: QueryParts, names: Defin
   const first = fields.findIndex(isBound), last = fields.findLastIndex(isBound), range = parseRange(table.range);
   if (!query || !refresh || first < 0 || !range) {
     parts.drop(table.id);
-    return { ...table, extra: extraOf(kept, table, (i) => known.get(table.columns[i]!.name), ['tableType', 'connectionId'], ['queryTableFieldId']) };
+    return { ...table, extra: extraOf(kept, table, ids, (i) => known.get(table.columns[i]!.name), ['tableType', 'connectionId'], ['queryTableFieldId']) };
   }
 
   const gone = [...left.values()].filter((field) => isBound(field) && attribute(field, 'name') !== undefined);
@@ -68,7 +67,7 @@ function follow(sheet: Sheet, table: SheetTable, parts: QueryParts, names: Defin
     const one = known.get(table.columns[i]!.name);
     return { ...one ?? xml('x:tableColumn'), attributes: { uniqueName: String(ids[i]), ...one?.attributes, queryTableFieldId: attribute(fields[i]!, 'id')! } };
   };
-  return { ...table, extra: extraOf(kept, table, column) };
+  return { ...table, extra: extraOf(kept, table, ids, column) };
 }
 
 const isBound = (field: XmlElement): boolean => attribute(field, 'dataBound') === undefined || isYes(attribute(field, 'dataBound')!);
@@ -77,9 +76,10 @@ const without = ({ attributes, ...element }: XmlElement, names: readonly string[
 
 // What a table keeps beside the model, with these columns and without some of its attributes and theirs.
 function extraOf(
-  kept: XmlElement, table: SheetTable, column: (i: number) => XmlElement | undefined, less: readonly string[] = [], lessOfColumns: readonly string[] = [],
+  kept: XmlElement, table: SheetTable, ids: readonly number[], column: (i: number) => XmlElement | undefined,
+  less: readonly string[] = [], lessOfColumns: readonly string[] = [],
 ): string {
-  const ids = columnIds(table), columns = table.columns.map(({ name }, i): XmlElement => {
+  const columns = table.columns.map(({ name }, i): XmlElement => {
     const one = without(column(i) ?? xml('x:tableColumn'), lessOfColumns);
     return { ...one, attributes: { ...one.attributes, name: escapeInline(name), id: String(ids[i]) } };
   });

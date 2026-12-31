@@ -108,15 +108,22 @@ function leftoverOf(root: XmlElement, columns: readonly XmlElement[]): XmlElemen
   };
 }
 
-// The numbers that queries and slicers know the columns by. New columns get those that are free.
-export const columnIds = (table: SheetTable): readonly number[] =>
-  idsOf(table, [...elements(child(parseExtra(table.extra), 'x:table', 'x:tableColumns'), 'x:tableColumn')]);
+// The columns can be reordered or have others inserted before them. Match their
+// saved properties and query ids by the same decoded names, once per table.
+export function savedColumns(table: XmlElement | undefined): ReadonlyMap<string, XmlElement> {
+  const saved = new Map<string, XmlElement>();
+  for (const column of elements(child(table, 'x:tableColumns'), 'x:tableColumn'))
+    saved.set(unescape(column.attributes.name ?? ''), column);
+  return saved;
+}
 
-function idsOf({ columns }: SheetTable, kept: readonly XmlElement[]): readonly number[] {
-  const known = new Map(kept.map(({ attributes: { name = '', id } }) => [unescape(name), Number(id ?? 0)])), used = new Set(known.values());
+// The numbers that queries and slicers know the columns by. New columns get those that are free.
+export function columnIds(table: SheetTable, saved = savedColumns(child(parseExtra(table.extra), 'x:table'))): readonly number[] {
+  const used = new Set<number>();
+  for (const column of saved.values()) used.add(Number(column.attributes.id ?? 0));
   let free = 0;
-  return columns.map(({ name }) => {
-    const own = known.get(name);
+  return table.columns.map(({ name }) => {
+    const own = Number(saved.get(name)?.attributes.id ?? 0);
     if (own) return own;
     do free++; while (used.has(free));
     return free;
@@ -130,12 +137,10 @@ export function writeTable(
   extra?: XmlElement,
   tables?: ReadonlySet<string>, // the names of all, see `tableNames`
 ): XmlElement {
-  const place = { table: table.name, tables }, kept = child(extra, 'x:table'),
-    keptColumns = [...elements(child(kept, 'x:tableColumns'), 'x:tableColumn')];
-  const ids = idsOf(table, keptColumns);
+  const place = { table: table.name, tables }, kept = child(extra, 'x:table'), saved = savedColumns(kept);
+  const ids = columnIds(table, saved);
   const columns = table.columns.map((column, i) => {
-    const { name, formula, totalsFormula, formats = {} } = column,
-      rest = keptColumns.find((one) => unescape(attribute(one, 'name') ?? '') === name);
+    const { name, formula, totalsFormula, formats = {} } = column, rest = saved.get(name);
     const numbers = Object.entries(FORMATS).map(([part, attributeName]) => {
       const format = formats[part as keyof typeof FORMATS];
       return [attributeName, format && differential(format)];
@@ -160,7 +165,9 @@ export function writeTable(
   );
   if (!kept) return element;
   // A name that differs from what is shown. And Excel, which says of each table that it never had totals, does not open one that has them and says so.
-  const { name = element.attributes['name']!, totalsRowShown, ...others } = kept.attributes;
+  const attributes: Record<string, string> = { ...kept.attributes }, name = attributes.name ?? element.attributes['name']!;
+  delete attributes.name;
+  if (table.totals) delete attributes.totalsRowShown;
   return mergeExtra(
     { ...element, attributes: { ...element.attributes, name } },
     {
@@ -169,7 +176,7 @@ export function writeTable(
       children: [
         {
           ...kept,
-          attributes: { ...others, ...(!table.totals && totalsRowShown !== undefined && { totalsRowShown }) },
+          attributes,
           children: kept.children.filter(
             (node) => typeof node !== 'object' || !('name' in node) || node.name !== 'x:tableColumns',
           ),

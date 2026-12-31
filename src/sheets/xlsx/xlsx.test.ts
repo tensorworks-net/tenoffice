@@ -659,7 +659,7 @@ test('what a table says of a column beyond the model stays with it, however its 
       file.set(
         '/xl/tables/table1.xml',
         `${TYPE}.table+xml`,
-        `<table ${MAIN} id="1" name="T" displayName="T" ref="A1:B3"><autoFilter ref="A1:B3"/><tableColumns count="2"><tableColumn id="1" name="a"/><tableColumn id="2" name="b_x000a_c" dataCellStyle="Date"/></tableColumns></table>`,
+        `<table ${MAIN} id="1" name="T" displayName="T" ref="A1:B3" totalsRowShown="0" insertRow="0"><autoFilter ref="A1:B3"/><tableColumns count="2"><tableColumn id="1" name="a"/><tableColumn id="2" name="b_x000a_c" dataCellStyle="Date"/></tableColumns></table>`,
       );
       file.relate('/xl/worksheets/sheet1.xml', 'table', '/xl/tables/table1.xml', { id: 'rId9' });
     },
