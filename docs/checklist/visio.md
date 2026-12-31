@@ -12,6 +12,7 @@ interface in three browsers, as somebody would with the mouse, the keys and fing
 - [x] vsdx vstx vssx, and with macros vsdm vstm vssm, read and written, with a password too
 - [x] Pages, those that lie behind others, masters, style sheets, themes, colors, pictures, properties of the document
 - [x] Cells with value, unit, formula and error; rows and sections, also those that only say that the master's is gone
+- [x] Named rows written with only `LocalName` by third-party exporters can be used in formulas and saved as VSDX or VDX
 - [x] What the model has no place for is kept and written again: windows, data connections, macros, embedded files, icons of masters
 - [x] What was not changed is written as it was read, and the same drawing gives the same bytes
 - [x] Two shapes, pages or masters with the same number: the later one gets another. Parts that lead to one another in circles come to an end

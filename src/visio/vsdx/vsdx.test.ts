@@ -42,6 +42,22 @@ describe('files', () => {
     expect(await write(after)).toEqual(await write(after));
   });
 
+  test('user cells with only LocalName are found by formulas and keep their names across formats', async () => {
+    const shape = shapeOf('1', { Width: [1, '2*User.ScaleAdj'] }, { sections: {
+      User: { rows: { ScaleAdj: { localName: 'ScaleAdj', cells: cellsOf({ Value: 3 }) },
+        Extra: { localName: 'Zusatz', cells: cellsOf({ Value: 4 }) } } },
+    } });
+    const data = await patched(drawingOf([shape]), {
+      'visio/pages/page1.xml': (xml) => xml.replace(' N="ScaleAdj"', ''),
+    });
+    const drawing = await read(data);
+    for (const one of [drawing, await again(drawing), await read(await write(drawing, 'vdx'))]) {
+      const view = viewAt(one, ['pages', 0, 'shapes', 0], true)!;
+      expect(view.rows('User')).toEqual(['ScaleAdj', 'Extra']);
+      expect(view.number('Width')).toBe(6);
+    }
+  });
+
   test('numbers stay as they were written', async () => {
     const data = await patched(drawingOf([shapeOf('1', { PinX: 77 })]), { 'visio/pages/page1.xml': (xml) => xml.replace(/V="77"/, 'V="1.50" U="MM" E="#REF!" F="No Formula"') }), { pages: [page] } = await read(data);
     expect(page!.shapes[0]!.cells['PinX']).toEqual({ value: '1.50', unit: 'MM', formula: 'No Formula', error: '#REF!' });

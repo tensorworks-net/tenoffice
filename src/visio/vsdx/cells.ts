@@ -31,7 +31,9 @@ function readRow(element: XmlElement, into: Record<string, Row>, next: number): 
   const { N: name, IX: index, T: type, Del: deleted, LocalName: localName } = element.attributes;
   const cells: Record<string, Cell> = {};
   for (const node of elements(element, 'vis:Cell')) addCell(node, cells);
-  setEntry(into, index ?? name ?? String(next), {
+  // Some writers (notably Aspose) give user cells only LocalName, even in formulas that refer to them.
+  const key = index ?? name ?? (localName && !Object.hasOwn(into, localName) ? localName : String(next));
+  setEntry(into, key, {
     cells,
     ...(index !== undefined && name !== undefined && { name }),
     ...(localName !== undefined && { localName }),
