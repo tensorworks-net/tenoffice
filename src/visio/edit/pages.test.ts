@@ -8,11 +8,37 @@ import { pages } from '../layout/index.ts';
 import type { VisioDocument } from '../model.ts';
 import { sizeOf } from '../resolve/pages.ts';
 import { headerText } from '../resolve/header-footer.ts';
-import { addPage, connectShapes, fitPage, frameOf, growPage, growsByItself, headerFooterOf, holdOf, lockShapes, moveShapes, selectShapes, setHeaderFooter, setPageLook, settled, viewAt } from './index.ts';
+import { addPage, connectShapes, deletePages, editDrawing, fitPage, frameOf, growPage, growsByItself, headerFooterOf, holdOf, lockShapes, moveShapes, repair, selectShapes, setHeaderFooter, setPageLook, settled, validate, viewAt } from './index.ts';
 
 const P: Path = ['pages', 0], at = (i: number): Path => [...P, 'shapes', i], done = (drawing: VisioDocument, change: Edit<unknown>): VisioDocument => applyAll(drawing, settled(drawing, change).ops);
 const two = (): VisioDocument => createDrawing({ pages: [{ shapes: [{ x: 40, y: 60, width: 100, height: 60 }, { x: 300, y: 60, width: 80, height: 40 }] }] });
 const size = (drawing: VisioDocument) => sizeOf(drawing, drawing.pages[0]!), corner = (drawing: VisioDocument, i: number) => { const { x, y } = frameOf(viewAt(drawing, at(i))!, size(drawing)); return [x, y].map(Math.round); };
+
+it('restores a foreground after concurrent last-page deletions and leaves a standalone stencil alone', async () => {
+  const made = createDrawing({ pages: [{ name: 'A' }, { name: 'B' }] }), master = { ...two().pages[0]!, name: 'Boxes' };
+  const stencil = { ...made, pages: [], masters: [master] };
+  expect(repair(stencil)).toEqual([]);
+  for (const extra of [[], [{ ...made.pages[0]!, background: true as const, name: 'Page-1', id: '10' }]]) {
+    const start = { ...stencil, pages: [...made.pages, ...extra] };
+    const a = editDrawing(start, { client: 1 }), b = editDrawing(start, { client: 2 });
+    a.apply(deletePages(a.document, undefined, [0]).ops);
+    b.apply(deletePages(b.document, undefined, [1]).ops);
+    a.merge(b.changes());
+    b.merge(a.changes());
+    expect([...validate(a.document, start)]).toHaveLength(1);
+    const ops = repair(a.document, start);
+    expect(ops).toEqual(repair(b.document, start));
+    a.apply(ops);
+    b.merge(a.changes(b.version));
+    expect(a.document).toEqual(b.document);
+    expect(a.document.pages.slice(1)).toEqual(extra);
+    expect(a.document.pages[0]?.background).toBeUndefined();
+    expect(a.document.pages[0]?.name).toBe(extra.length ? 'Page-2' : 'Page-1');
+    expect(a.document.masters).toEqual([master]);
+    expect(repair(a.document, start)).toEqual([]);
+    expect((await read(await write(a.document))).pages).toHaveLength(extra.length + 1);
+  }
+});
 
 describe('a page that grows', () => {
   it.each([[[700, 0], [1, 0], [0, 0]], [[0, 900], [0, 1], [0, 0]], [[-100, 0], [1, 0], [1, 0]], [[0, -100], [0, 1], [0, 1]], [[-900, -100], [2, 1], [2, 1]]] as const)('by whole sheets, when a shape goes %j', (by, sheets, before) => {

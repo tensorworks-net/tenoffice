@@ -64,9 +64,9 @@ test(`${RUNS} pairs of people at once come to the same valid drawing`, () => {
       ann.merge(fromBob);
       const label = `seed ${seed}, round ${round}: ${done.join(' ')}`;
       if (!equal(ann.document, bob.document)) expect(ann.document, label).toEqual(bob.document);
-      const mended = applyAll(ann.document, repair(ann.document));
-      expect([...validate(mended)], label).toEqual([]);
-      const ops = repair(ann.document);
+      const ops = repair(ann.document, start), mended = applyAll(ann.document, ops);
+      expect([...validate(mended, start)], label).toEqual([]);
+      expect(mended.pages.some((page) => !page.background), label).toBe(true);
       if (ops.length) { ann.apply(ops); bob.merge(ann.changes(bob.version)); }
     }
     [...pages(ann.document, environment)];

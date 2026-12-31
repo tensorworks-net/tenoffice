@@ -6,6 +6,7 @@ import { edited, textProblems, textsIn } from '../../core/text/edit/index.ts';
 import { newPage } from '../blank.ts';
 import type { Contents, DrawingComment, VisioDocument, VisioShape } from '../model.ts';
 import { pagesBehind } from '../resolve/pages.ts';
+import { freeName } from './carry.ts';
 import { placeIn } from './context.ts';
 import { dropComments, everyShape, letGo, renumbered } from './refs.ts';
 
@@ -17,9 +18,14 @@ function* contentsOf({ pages, masters }: VisioDocument): Generator<{ readonly pa
   for (const [i, contents] of masters.entries()) yield { path: ['masters', i], contents };
 }
 
-export function* validate(drawing: VisioDocument): Generator<string> {
+// A library of masters may have no pages. After a merge the starting drawing tells us whether
+// there must be a foreground page: two people can each have deleted the other's last page.
+const needsPage = (drawing: VisioDocument, start?: VisioDocument): boolean =>
+  !drawing.pages.length && !drawing.masters.length || !!start?.pages.some((page) => !page.background) && !drawing.pages.some((page) => !page.background);
+
+export function* validate(drawing: VisioDocument, start?: VisioDocument): Generator<string> {
   const { pages, masters, styles, comments = [] } = drawing;
-  if (!pages.length && !masters.length) yield 'there is no page';
+  if (needsPage(drawing, start)) yield pages.length ? 'there is no foreground page' : 'there is no page';
   for (const [what, list] of [['pages', pages], ['masters', masters], ['styles', styles]] as const) for (const id of twice(list.map((one) => one.id))) yield `two ${what} have the id ${id}`;
   for (const [i, { name, behind }] of pages.entries()) {
     if (behind !== undefined && !pages.some(({ id, background }) => id === behind && background)) yield `${name} has the page ${behind} behind it, which is no background`;
@@ -52,14 +58,20 @@ function faultsIn(contents: Contents): readonly string[] {
 }
 
 // Operations that make a drawing keep to all of the above. They follow from the drawing alone.
-export function repair(drawing: VisioDocument): readonly Op[] {
-  if (validate(drawing).next().done) return [];
+export function repair(drawing: VisioDocument, start?: VisioDocument): readonly Op[] {
+  if (validate(drawing, start).next().done) return [];
   const draft = new Draft(drawing);
   for (const list of ['pages', 'masters', 'styles'] as const) {
     const ids = draft.document[list].map(({ id }) => id);
     for (const [i, id] of ids.entries()) if (ids.indexOf(id) !== i) draft.set([list, i, 'id'], String(Math.max(...draft.document[list].map((one) => Number(one.id) || 0)) + 1));
   }
-  if (!draft.document.pages.length && !draft.document.masters.length) draft.insert(['pages'], 0, [newPage('0', 'Page-1')]);
+  if (needsPage(drawing, start)) {
+    const { pages, comments } = draft.document, used = new Set([...pages, ...start?.pages ?? []].map(({ id }) => id));
+    for (const comment of comments ?? []) used.add(comment.page);
+    let id = 0;
+    while (used.has(String(id))) id++;
+    draft.insert(['pages'], 0, [newPage(String(id), freeName(pages, 'Page-1'))]);
+  }
   for (const [i, { behind }] of draft.document.pages.entries()) if (behind !== undefined && (!draft.document.pages.some(({ id, background }) => id === behind && background) || isRound(draft.document, i))) draft.set(['pages', i, 'behind'], undefined);
   for (const { path } of [...contentsOf(draft.document)]) repairContents(draft, path);
   for (const { path, text } of textsIn({ pages: draft.document.pages, masters: draft.document.masters })) for (const op of edited(path, [...textProblems(text)].flatMap(({ fix }) => fix))) draft.add(op);

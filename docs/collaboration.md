@@ -269,6 +269,11 @@ whose number it is, with the first change made with it. `mayUndo` is asked by pe
 
 **The server edits as well**, with `room.editor`: to put something in, to correct what `repair` finds, to go back to a version.
 
+For Visio, pass the starting drawing to `repair(current, start)` after merging edits. If two people deleted
+the last two foreground pages independently, the server can add one blank page and share the repair.
+A stencil containing only masters remains valid when it started without pages. `validate(current, start)`
+checks the same rule.
+
 **Beginning anew.** After half a million changes (`longest`), when nobody is there, the room begins a new history with the document as
 it is (`shorten`). The old one is kept for thirty days (`keepFor`). Whoever comes back within that time gets what was done in it,
 sees what is new in what they did themselves, and does it to the new document. After that it cannot be done any more, and `lost` gets
