@@ -93,12 +93,13 @@ export function previewIn(root: CfbStorage, aspect = 1): Uint8Array | undefined 
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength), u32 = (at: number): number => view.getUint32(at, true);
     const marker = u32(0), format = u32(4), at = 8 + u32(8); // skip the device it was made for
     if ((marker !== 0xffffffff && marker !== 0xfffffffe) || at < 12 || at + 28 > data.length) continue;
-    const rank = (u32(at) === aspect ? 2 : 0) + (format === ENHANCED ? 1 : 0);
+    const content = data.subarray(at + 28, at + 28 + u32(at + 24)), enhanced = format === ENHANCED && isEmf(content);
+    const rank = (u32(at) === aspect ? 2 : 0) + Number(enhanced);
     if (rank <= score) continue;
-    const content = data.subarray(at + 28, at + 28 + u32(at + 24));
-    if (format === ENHANCED && isEmf(content)) best = content;
+    if (enhanced) best = content;
     else if (format === BITMAP && isDib(content) && content.length >= content[0]!) best = content;
-    else if (format === METAFILE && isWmf(content)) best = asMetafile(content, u32(at + 16), u32(at + 20));
+    // Some Excel objects say EMF but wrap the EMF in WMF comment records. The WMF reader plays the embedded EMF.
+    else if ((format === METAFILE || format === ENHANCED) && isWmf(content)) best = asMetafile(content, u32(at + 16), u32(at + 20));
     else continue;
     score = rank;
     if (score === 3) break;

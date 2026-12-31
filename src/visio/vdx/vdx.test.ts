@@ -140,6 +140,18 @@ describe('pictures', () => {
     expect((await again(drawing)).pages).toEqual(drawing.pages);
   });
 
+  test('Excel presentations marked as EMF can contain a WMF wrapper (poi/visio_with_embeded)', async () => {
+    const shown = bytesOf((out) => out.u32(0xffffffff).u32(14).u32(4).u32(1).zeros(12).u32(2540).u32(1270).u32(metafile.length).bytes(metafile));
+    const object = writeCfb({ entries: [['\x02OlePres000', shown]] });
+    const fileIn = await read(file(page(foreign(object, "ForeignType='Object'"))));
+    for (const doc of [fileIn, await again(fileIn), await read(await writeAny(fileIn, 'vsdx'))]) {
+      const image = doc.pages[0]!.shapes[0]!.image!;
+      expect(doc.media[image.object!]!.data).toEqual(object);
+      expect(doc.media[image.media!]!.type).toBe('image/x-wmf');
+      expect(doc.media[image.media!]!.data.subarray(22)).toEqual(metafile);
+    }
+  });
+
   test('copies of the same embedded bytes can show either the contents or the icon', async () => {
     const presentation = (type: number, aspect: number, bytes: Uint8Array) =>
       bytesOf((out) => out.u32(0xffffffff).u32(type).u32(4).u32(aspect).zeros(12).u32(2540).u32(1270).u32(bytes.length).bytes(bytes));
