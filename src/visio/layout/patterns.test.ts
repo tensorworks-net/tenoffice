@@ -24,6 +24,14 @@ const owner = (id: string, formula = 'USE("Hatch")', color = 2) => shapeOf(id, {
 const fills = (scene: Scene) => all(scene).flatMap((item) => item.type === 'path' ? item.fill ?? [] : []);
 
 describe('a fill from the drawing’s stencil', () => {
+  test('a defined fill takes priority over an enabled gradient even after VDX conversion', async () => {
+    const one = owner('1'), drawing = drawingOf([{ ...one, cells: { ...one.cells, FillGradientEnabled: { value: 1 } } }], { masters: [master(4)] });
+    for (const doc of [drawing, await read(await write(drawing)), await read(await write(drawing, 'vdx'))]) {
+      const [pattern] = fills(painted(doc));
+      expect(pattern?.type === 'pattern' && fills(pattern.tile)).toEqual([{ type: 'solid', color: [255, 0, 0, 0.75] }]);
+    }
+  });
+
   test('the tile starts at the lower left and takes its black ink from the shape', () => {
     const drawing = drawingOf([owner('1'), owner('2', 'GUARD(THEMEGUARD(USE("hatch")))'), owner('3', 'USE("Locale")', 4)], { masters: [master(4)] });
     const scene = painted(drawing), tiles = fills(scene).filter((fill) => fill.type === 'pattern');

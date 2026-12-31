@@ -11,6 +11,7 @@ import { emptyGradient, gradientOf } from '../layout/fills.ts';
 import { INHERITED, NO_FORMULA, THEMED, type Cell, type Cells, type Contents, type Row, type Section, type Sheet, type VisioDocument, type VisioShape } from '../model.ts';
 import { pictureClip } from '../resolve/geometry.ts';
 import { matrixOnPage, sizeOf } from '../resolve/pages.ts';
+import { CUSTOM, patternIn } from '../resolve/patterns.ts';
 import { castsMembers, showsShadow } from '../resolve/shadows.ts';
 import { pageSheets, Place, SheetView } from '../resolve/sheets.ts';
 import { GROUPS, ROWS } from './names.ts';
@@ -137,6 +138,12 @@ const WAYS = [25, 28, 27, 30] as const; // right, down, left, up
 function shading(view: SheetView, approximated?: Set<string>): Cells | undefined {
   const pattern = view.number('FillPattern');
   if (!view.is('FillGradientEnabled') || (!view.shape && pattern >= 25)) return undefined;
+  // A live USE fill takes precedence even when the gradient switch is
+  // on. Replacing it with a shading here would detach the pattern master.
+  if (pattern === CUSTOM) {
+    const formula = view.find(placeOf('FillPattern'))?.formula;
+    if (formula && patternIn(view.page.common.drawing.masters, 'FillPattern', formula)) return undefined;
+  }
   const fill = gradientOf(view, 'Fill');
   if (!fill?.stops.length) return { FillPattern: { value: 0 } };
   const color = (one: Color) => { const rgba = resolveColor(one); return { value: '#' + toHex(rgba).toLowerCase(), clear: 1 - rgba[3] }; };
