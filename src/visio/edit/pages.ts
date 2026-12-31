@@ -14,6 +14,7 @@ import { nothing, plain } from './context.ts';
 import { setByHand } from './redirect.ts';
 import { frameOf } from './frames.ts';
 import { dropComments } from './refs.ts';
+import { pageReferences } from './page-refs.ts';
 
 const MOST = 72 * 1000;                    // points: larger than any paper, and something is wrong with where a shape is
 const need = (drawing: VisioDocument, index: number): VisioPage => { const page = drawing.pages[index]; if (!page) throw new RangeError(`There is no page ${index}`); return page; };
@@ -31,10 +32,13 @@ export function addPage<S>(drawing: VisioDocument, selection: S, { at, name, bac
 // There is always one left to look at.
 export function deletePages<S>(drawing: VisioDocument, selection: S, indexes: readonly number[]): Edit<S> {
   const draft = new Draft(drawing), gone = new Set(indexes.filter((index) => drawing.pages[index])), ids = new Set([...gone].map((index) => drawing.pages[index]!.id));
-  if (!drawing.pages.some((page, i) => !page.background && !gone.has(i))) return nothing(selection);
+  if (!gone.size || !drawing.pages.some((page, i) => !page.background && !gone.has(i))) return nothing(selection);
+  pageReferences(draft, drawing, new Set([...gone].map((i) => drawing.pages[i]!)));
   for (const index of [...gone].sort((a, b) => b - a)) draft.remove(['pages'], index);
   for (const [i, { behind }] of draft.document.pages.entries()) if (behind !== undefined && ids.has(behind)) draft.set(['pages', i, 'behind'], undefined);
   dropComments(draft, ({ page }) => ids.has(page));
+  const top = drawing.settings?.topPage;
+  if (top !== undefined && ids.has(top)) draft.set(['settings', 'topPage'], undefined);
   return { ops: draft.ops, selection };
 }
 
@@ -53,14 +57,21 @@ export function movePage<S>(drawing: VisioDocument, selection: S, from: number, 
   return { ops: draft.ops, selection };
 }
 
-// Formulas call it by its other name, which stays.
+// The first rename of an automatically named page gives it its universal
+// name too. A later local rename leaves that name, and formulas using it, alone.
 export function renamePage<S>(drawing: VisioDocument, selection: S, index: number, name: string): Edit<S> {
   const page = need(drawing, index), others = drawing.pages.filter((one) => one !== page);
   const wanted = name.trim() && freeName(others, name.trim());
   if (!wanted || wanted === page.name) return nothing(selection);
-  const draft = new Draft(drawing);
-  if (page.universalName === undefined) draft.set(['pages', index, 'universalName'], page.name);
+  const draft = new Draft(drawing), flag = page.attributes?.['IsCustomNameU'];
+  // Legacy XML has no custom-name flag. Its generated universal names still
+  // have the same numbered form, even in localized drawings.
+  const automatic = flag === undefined ? /^(?:Page|V?Background)-\d+$/i.test(page.name) : /^(?:0|false)$/i.test(flag);
+  const universal = page.universalName ?? (automatic ? wanted : page.name);
   draft.set(['pages', index, 'name'], wanted);
+  draft.set(['pages', index, 'universalName'], universal === wanted ? undefined : universal);
+  draft.set(['pages', index, 'attributes'], { ...page.attributes, IsCustomName: '1', IsCustomNameU: '1' });
+  pageReferences(draft, drawing, new Set([page]), { name: wanted, universal });
   return { ops: draft.ops, selection };
 }
 

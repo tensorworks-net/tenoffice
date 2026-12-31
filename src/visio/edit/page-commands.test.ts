@@ -5,7 +5,7 @@ import { read, write } from '../files.ts';
 import type { VisioDocument } from '../model.ts';
 import { sizeOf } from '../resolve/pages.ts';
 import { cellsOf, drawingOf, PLACED, shapeOf, viewIn } from '../testing.ts';
-import { cellNamed, fitPage, frameOf, growPage, growsByItself, setPageColor, setPageLook, settled, viewAt } from './index.ts';
+import { cellNamed, deletePages, editDrawing, fitPage, frameOf, growPage, growsByItself, linksOf, renamePage, setPageColor, setPageLook, settled, viewAt } from './index.ts';
 
 const done = (drawing: VisioDocument, change: Edit<unknown>) => applyAll(drawing, settled(drawing, change).ops);
 const sheet = (drawing: VisioDocument) => viewAt(drawing, ['pages', 0])!;
@@ -63,4 +63,56 @@ test('the constrained page height controls the distance from the top and the bac
 test('a protected page cannot shift shapes by tiles it did not gain', () => {
   const initial = source('GUARD(9IN)'), first = initial.pages[0]!, drawing = { ...initial, pages: [{ ...first, shapes: [shapeOf('1', { ...PLACED, PinX: -10 })] }] };
   expect(growPage(drawing, undefined, 0)).toMatchObject({ ops: [], by: [0, 0] });
+});
+
+function linkedPages(): VisioDocument {
+  const link = (value: string, address = '') => ({ cells: cellsOf({ Address: address, SubAddress: value }) });
+  const nested = shapeOf('3', PLACED, { sections: {
+    User: { rows: {
+      Uncached: { cells: { Value: { formula: 'Pages[Page-1]!ThePage!PageWidth*2' } } },
+      Width: { cells: cellsOf({ Value: [8.5, 'Pages[Page-1]!ThePage!PageWidth'] }) },
+      Page: { cells: cellsOf({ Value: ['Page-1', 'Pages["Page-1"]!ThePage!PAGENAME()'] }) },
+      Label: { cells: cellsOf({ Value: ['Pages[Page-1]!ThePage!PageWidth', '"Pages[Page-1]!ThePage!PageWidth"'] }) },
+    } },
+    Hyperlink: { rows: { Map: link('Page-1'), Shape: link('Page-1/Sea'), Other: link('Page-1', 'https://example.org/other.vsdx') } },
+  } });
+  return drawingOf([], { pages: [newPage('0', 'Page-1', 612, 792), {
+    ...newPage('4', 'Page-2'), shapes: [shapeOf('2', PLACED, { type: 'group', shapes: [nested] })],
+  }] });
+}
+const linked = (drawing: VisioDocument) => viewAt(drawing, ['pages', drawing.pages.length - 1, 'shapes', 0, 'shapes', 0])!;
+
+test('a default page receives its universal name on the first rename and only local links change on the second', async () => {
+  const start = linkedPages(), renamed = done(start, renamePage(start, undefined, 0, 'Renamed & Page'));
+  for (const type of ['vsdx', 'vdx'] as const) {
+    const first = await read(await write(renamed, type)), second = done(first, renamePage(first, undefined, 0, 'Second rename'));
+    for (const drawing of [first, await read(await write(second, type))]) {
+      const page = drawing.pages[0]!, view = linked(drawing);
+      expect(page.universalName ?? page.name).toBe('Renamed & Page');
+      expect(view.find(cellNamed('User.Width'))?.formula).toBe('Pages[Renamed & Page]!ThePage!PageWidth');
+      expect(view.find(cellNamed('User.Page'))?.formula).toBe('Pages["Renamed & Page"]!ThePage!PAGENAME()');
+      expect(view.string(cellNamed('User.Page'))).toBe(page.name);
+      expect(view.find(cellNamed('User.Label'))?.formula).toBe('"Pages[Page-1]!ThePage!PageWidth"');
+      expect(linksOf(view).map((link) => link.page)).toEqual([page.name, page.name + '/Sea', 'Page-1']);
+    }
+  }
+  const quoted = done(start, renamePage(start, undefined, 0, "Harbor's ] chart"));
+  expect(linked(quoted).find(cellNamed('User.Width'))?.formula).toBe("Pages['Harbor''s ] chart']!ThePage!PageWidth");
+  expect(linked(quoted).string(cellNamed('User.Page'))).toBe("Harbor's ] chart");
+});
+
+test('removing a page preserves the last value of a cross-page reference and the original link text, and undo restores both', async () => {
+  const editor = editDrawing(linkedPages()), before = editor.document;
+  editor.apply(settled(before, deletePages(before, undefined, [0])).ops);
+  const after = editor.document;
+  for (const drawing of [after, await read(await write(after)), await read(await write(after, 'vdx'))]) {
+    expect(drawing.pages.map(({ id }) => id)).toEqual(['4']);
+    expect(drawing.settings?.topPage).not.toBe('0');
+    expect(linked(drawing).number(cellNamed('User.Width'))).toBe(8.5);
+    expect(linked(drawing).number(cellNamed('User.Uncached'))).toBe(17);
+    expect(linked(drawing).find(cellNamed('User.Width'))?.formula).toBeUndefined();
+    expect(linksOf(linked(drawing))[0]?.page).toBe('Page-1');
+  }
+  editor.undo();
+  expect(editor.document).toEqual(before);
 });

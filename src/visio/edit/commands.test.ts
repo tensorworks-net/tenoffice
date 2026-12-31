@@ -126,7 +126,9 @@ describe('pages', () => {
   test('new ones are like the one before, with a name of their own', () => {
     expect([second.index, twice.pages.map(({ name }) => name), sizeOf(twice, twice.pages[1]!).width]).toEqual([1, ['Page-1', 'Page-2'], 600]);
     expect(done(start, edit.duplicatePage(start, undefined, 0)).pages.map(({ name, shapes }) => [name, shapes.length])).toEqual([['Page-1', 2], ['Page-2', 2]]);
-    expect(done(twice, edit.renamePage(twice, undefined, 1, 'Plan')).pages[1]).toMatchObject({ name: 'Plan', universalName: 'Page-2' });
+    const named = done(twice, edit.renamePage(twice, undefined, 1, 'Plan'));
+    expect(named.pages[1]!.universalName ?? named.pages[1]!.name).toBe('Plan');
+    expect(done(named, edit.renamePage(named, undefined, 1, 'Plan A')).pages[1]).toMatchObject({ name: 'Plan A', universalName: 'Plan' });
     expect(edit.renamePage(twice, undefined, 1, 'Page-1').ops).toEqual([]); // that one is taken
     expect(done(twice, edit.movePage(twice, undefined, 1, 0)).pages.map(({ name }) => name)).toEqual(['Page-2', 'Page-1']);
   });

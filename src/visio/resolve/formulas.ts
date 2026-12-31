@@ -99,6 +99,8 @@ function readers(includeNames: boolean) {
 }
 
 const all = readers(true), values = readers(false);
+// Rename and delete can skip ordinary sheets. Recalculation will consult the same cache.
+export const readsPage = all.sheet;
 const compared = new WeakMap<VisioDocument, WeakMap<VisioDocument, boolean>>();
 export function pageReaders(before: VisioDocument, after: VisioDocument) {
   if (before.masters !== after.masters || before.pages.length !== after.pages.length) return all;

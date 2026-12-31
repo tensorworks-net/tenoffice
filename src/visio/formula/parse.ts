@@ -94,13 +94,21 @@ export interface WrittenCall {
   readonly spans: readonly (readonly [from: number, end: number])[];
 }
 
+interface WrittenPage { readonly name: string; readonly from: number; readonly end: number }
+
 class Parser {
   readonly #text: string;
   readonly #calls: WrittenCall[] | undefined;
+  readonly #pages: WrittenPage[] | undefined;
   #at = 0;
   #depth = 0;
 
-  constructor(text: string, calls?: WrittenCall[]) { this.#text = text; this.#calls = calls; if (text.startsWith('=')) this.#at++; }
+  constructor(text: string, calls?: WrittenCall[], pages?: WrittenPage[]) {
+    this.#text = text;
+    this.#calls = calls;
+    this.#pages = pages;
+    if (text.startsWith('=')) this.#at++;
+  }
 
   all(): Node {
     const node = this.#operations(0);
@@ -226,7 +234,7 @@ class Parser {
       const words = quote === '\'' || (sheet?.of === 'style' && quote === '"') ? [this.#quoted(quote)] : this.#words();
       const word = words[0]!, lower = word.toLowerCase();
       if (words.length === 1 && (lower === 'pages' || lower === 'masters') && this.#text[this.#at] === '[') {
-        const quote = this.#text[++this.#at];
+        const start = ++this.#at, quote = this.#text[start];
         let name: string;
         if (quote === '"' || quote === "'") name = this.#quoted(quote);
         else {
@@ -235,6 +243,7 @@ class Parser {
           name = this.#text.slice(this.#at, end);
           this.#at = end;
         }
+        if (lower === 'pages') this.#pages?.push({ name, from: start, end: this.#at });
         this.#expect(']');
         this.#expect('!');
         sheet = lower === 'pages' ? { page: name } : { master: name };
@@ -299,6 +308,27 @@ export function writtenCalls(text: string): { readonly root: Node; readonly call
     if (!(error instanceof Error && 'code' in error)) throw error;
     return undefined;
   }
+}
+
+// Change just the sheet qualifiers, preserving formula text and string literals.
+// A missing replacement means the referenced page was deleted.
+export function changePageNames(text: string, replace: (name: string) => string | undefined): string | undefined {
+  const pages: WrittenPage[] = [];
+  try { new Parser(text, undefined, pages).all(); }
+  catch (error) {
+    if (!(error instanceof Error && 'code' in error)) throw error;
+    return text;
+  }
+  let result = '', at = 0;
+  for (const { name, from, end } of pages) {
+    const next = replace(name);
+    if (next === undefined) return undefined;
+    if (next === name) continue;
+    const first = text[from], quote = first === '"' || first === "'" ? first : next.includes(']') || /^['"]/.test(next) ? "'" : '';
+    result += text.slice(at, from) + (quote ? quote + next.replaceAll(quote, quote + quote) + quote : next);
+    at = end;
+  }
+  return at ? result + text.slice(at) : text;
 }
 
 const MOST = 20_000;                       // formulas that are remembered; a drawing has a few hundred different ones
