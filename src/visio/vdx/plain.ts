@@ -71,10 +71,28 @@ const colorCell = (color: string): Cell => ({ value: /^\d+$/.test(color) ? Numbe
 
 // ---- outlines ----
 
-// The place of a point: so much of the width or the height.
-function part(cell: Cell | undefined, of: 'Width' | 'Height', view: SheetView, own: boolean): Cell {
-  const { value = 0, formula } = cell ?? {}, share = formula === undefined || formula === INHERITED || formula === NO_FORMULA ? String(value) : `(${formula})`;
-  return { value: Number((Number(value) * view.number(of)).toPrecision(15)), formula: own ? `${of}*${share}` : INHERITED };
+// A relative row in VSDX holds fractions. In VDX its cells hold distances. A reference to
+// another such cell will therefore already be scaled, including the last point of a closed path.
+const POINTS = /(?<!\d)"(?:[^"]|"")*"|(?<!\d)'(?:[^']|'')*'|(?<![!\p{L}\p{M}\p{N}_.])Geometry(\d+)\.([XYAB])(?:(\d+)|\[(\d+)\])(?![\p{L}\p{M}\p{N}_.])/giu;
+type Axis = 'Width' | 'Height';
+function distance(formula: string, of: Axis, view: SheetView): string {
+  if (!/Geometry\d+\./i.test(formula)) return of + '*(' + formula + ')';
+  let absolute = false;
+  const changed = formula.replace(POINTS, (text: string, section?: string, cell?: string, row?: string, index?: string) => {
+    if (!section) return text;
+    const type = view.rowType('Geometry' + section, row ?? index!);
+    if (!type?.startsWith('Rel') || (/[AB]/i.test(cell!) && type !== 'RelEllipticalArcTo')) return text;
+    const axis = /[XA]/i.test(cell!) ? 'Width' : 'Height';
+    if (axis === of && text === formula) { absolute = true; return text; }
+    return '(' + text + '/' + axis + ')';
+  });
+  return absolute ? changed : of + '*(' + changed + ')';
+}
+
+function part(cell: Cell | undefined, of: Axis, view: SheetView, own: boolean): Cell {
+  const { value = 0, formula } = cell ?? {};
+  const scaled = !own || formula === INHERITED ? INHERITED : !formula || formula === NO_FORMULA ? of + '*' + String(value) : distance(formula, of, view);
+  return { value: Number((Number(value) * view.number(of)).toPrecision(15)), formula: scaled };
 }
 
 const isOutline = (name: string): boolean => /^Geometry\d+$/.test(name);
