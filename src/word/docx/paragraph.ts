@@ -25,16 +25,17 @@ const alignment: Codec<ParagraphProps> = {
   write: (props, name, context) => props.align && xml(name, { 'w:val': ALIGNMENTS.write(props.align) ?? ((props.align === 'left') === context.isRtl(props) ? 'right' : 'left') }),
 };
 
+const listLevel = (level: number): number => Math.min(8, Math.max(0, level));
 const list: Codec<ParagraphProps> = {
   read(element, props) {
     const id = child(element, 'w:numId')?.attributes['w:val'], level = integer(child(element, 'w:ilvl')?.attributes['w:val']);
     if (id === '0') props.list = null;
-    else if (id !== undefined || level !== undefined) props.list = { id: id ?? '', level: Math.min(8, Math.max(0, level ?? 0)) };
+    else if (id !== undefined || level !== undefined) props.list = { id: id ?? '', level: listLevel(level ?? 0) };
   },
   write({ list }, name, context) {
     if (list === undefined) return undefined;
     if (!list) return xml(name, null, xml('w:numId', { 'w:val': 0 }));
-    return xml(name, null, xml('w:ilvl', { 'w:val': list.level }), list.id && xml('w:numId', { 'w:val': context.listNumber(list.id) }));
+    return xml(name, null, xml('w:ilvl', { 'w:val': listLevel(list.level) }), list.id && xml('w:numId', { 'w:val': context.listNumber(list.id) }));
   },
 };
 

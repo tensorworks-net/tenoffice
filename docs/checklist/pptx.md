@@ -9,9 +9,10 @@ lists what became less; `pptx.test.ts` has a test for each fault that was found.
 Whether PowerPoint would open a written file without asking to repair it, `./dev small node test/pptx-strict.corpus.ts` tries to
 say without PowerPoint: it saves decks as pptx, checks every part against the schemas (`test/pptx.validate.py`) and what no schema
 says (`test/pptx.rules.py`: unique ids, targets that exist, content types, ids of masters and layouts that do not collide, sections
-that name every slide once), and leaves out what the original had already. Of 1,000 decks (500 pptx, 300 ppt, 200 odp) 3 were
-refused when they were read, none crashed, and 996 have no complaint. The one that is left has a link that its original
-has too, which is encrypted, so that the checker cannot see that. No version of PowerPoint has opened them.
+that name every slide once), and leaves out what the original had already. On 2026-12-31 the default 1,000-deck run
+produced 997 presentations with no new complaints (498 pptx, 299 ppt, 200 odp), three refusals and no crashes.
+All 448 readable decks in the Apache OpenOffice archive passed too, including four checked separately with the supplied
+passwords. One damaged ODP was refused. These were file checks, without launching PowerPoint.
 
 On 2026-12-27 PowerPoint 2021 (16.0 build 20326) opened 203 of 203 generated PPT and PPTX test files, up from 158.
 These included deliberately invalid settings. We checked show selections, link destinations and replies through PowerPoint's

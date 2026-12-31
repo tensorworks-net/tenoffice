@@ -23,6 +23,17 @@ test('addresses have no spaces, which Office takes for damage', () => {
   expect(Package.read(pack.write()).relationships('/a.xml').map(({ target }) => target)).toEqual(['https://example.com/power%20cut.gif', 'file:///C:\\My%20files\\a.doc', '?a=[1]']);
 });
 
+test('OpenOffice package image links escape the colons in the archive URL exactly once', () => {
+  const pack = new Package();
+  pack.set('/a.xml', 'application/xml', '<x/>');
+  const link = 'vnd.sun.star.pkg://file:%2F%2F%2FC:%2FProgram%2520Files%2Fimages.zip/sw/menu:icon.png';
+  for (const target of [link, 'https://example.org:8080/image']) pack.relate('/a.xml', 'image', target, { external: true });
+  const saved = Package.read(Package.read(pack.write()).write());
+  expect(saved.relationships('/a.xml').map(({ target }) => target)).toEqual([
+    'vnd.sun.star.pkg://file%3A%2F%2F%2FC%3A%2FProgram%2520Files%2Fimages.zip/sw/menu:icon.png', 'https://example.org:8080/image',
+  ]);
+});
+
 test('Mac workbook links keep their colons without implying a URI scheme (tdf#127720, tdf#122226)', () => {
   const pack = new Package();
   pack.set('/chart.xml', 'application/xml', '<x/>');

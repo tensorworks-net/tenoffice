@@ -265,6 +265,9 @@ function decodeName(name: string): string {
 // Office has no spaces and the like in addresses, and takes a file that has some for a damaged one.
 function encodeAddress(address: string): string {
   const uri = address.replace(/[\s"<>^`{|}]/g, encodeURIComponent);
+  // OpenOffice puts the archive's URL in the authority of a package link. Literal colons there would introduce a port.
+  const archive = /^(vnd\.sun\.star\.pkg:\/\/)([^/?#]*:[^/?#]*)/i.exec(uri);
+  if (archive) return archive[1]! + archive[2]!.replaceAll(':', '%3A') + uri.slice(archive[0].length);
   // Old Mac chart links use colons between folders. If the first segment
   // has a colon but no scheme, make the relative path explicit (RFC 3986 §4.2).
   return /^[^:/?#]*:/.test(uri) && !/^[a-z][a-z0-9+.\-]*:/i.test(uri) ? './' + uri : uri;

@@ -84,6 +84,20 @@ test('lists, with a picture for a bullet and levels of their own', () => {
   expect(document.lists).toEqual(lists);
 });
 
+test('OpenOffice lists with ten levels and overrides fit the nine of Word (Meloman_User_Guide.odt)', () => {
+  const levels = Array.from({ length: 10 }, (_, i) => ({ format: 'decimal', text: String(i) }));
+  const overrides = Object.fromEntries(levels.map((level, i) => [i, { level, start: 10 + i }]));
+  const document = createDocument([paragraph('deep', { list: { id: '1', level: 9 } })], {
+    listDefinitions: { 0: { levels } }, lists: { 1: { definition: '0', overrides }, 2: { definition: '0', overrides: { 9: { start: 9 }, 8: { start: 8 } } } },
+  });
+  const saved = readPackage(written(document));
+  expect(saved.listDefinitions['0']!.levels).toEqual(levels.slice(0, 9));
+  expect(Object.values(saved.lists['1']!.overrides!)).toEqual(Object.values(overrides).slice(0, 9));
+  expect(saved.lists['2']!.overrides).toEqual({ 8: { start: 8 } });
+  expect(partOf(document, MAIN)).toContain('<w:ilvl w:val="8"/>');
+  expect(Object.keys(overrides)).toHaveLength(10);
+});
+
 test('the text of a level has as many characters as Word takes, of which a number is one', () => {
   const texts = ['Appendix %1.%2.%3.%4.%5.%6.%7.%8.%9  ', `${'x'.repeat(30)}%1.`, 'x'.repeat(40)];
   const { listDefinitions } = again({ listDefinitions: { 0: { levels: texts.map((text) => ({ format: 'decimal', text })) } }, lists: { 1: { definition: '0' } } });

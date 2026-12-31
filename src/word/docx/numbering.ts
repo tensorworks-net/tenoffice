@@ -128,8 +128,10 @@ export function writeNumbering({ listDefinitions, lists }: Numbering, context: W
   };
   const definitions = Object.entries(listDefinitions).map(([id, definition]) => xml('w:abstractNum', { 'w:abstractNumId': entryOf(numbers, id), 'w15:restartNumberingAfterBreak': definition.restartAfterBreak },
     writeChildren(definition, DEFINITION, context), definition.levels.slice(0, 9).map(writeLevel)));
+  // An OpenDocument list continued with another style can override all ten levels. Word has only levels 0 to 8.
   const all = Object.entries(lists).flatMap(([id, { definition, overrides = {} }]) => (entryOf(numbers, definition) === undefined ? [] : [xml('w:num', { 'w:numId': context.listNumber(id) },
     xml('w:abstractNumId', { 'w:val': entryOf(numbers, definition) }),
-    Object.entries(overrides).map(([index, { start, level }]) => xml('w:lvlOverride', { 'w:ilvl': index }, start !== undefined && xml('w:startOverride', { 'w:val': start }), level && writeLevel(level, Number(index)))))]));
+    Object.entries(overrides).filter(([index]) => /^[0-8]$/.test(index)).map(([index, { start, level }]) =>
+      xml('w:lvlOverride', { 'w:ilvl': index }, start !== undefined && xml('w:startOverride', { 'w:val': start }), level && writeLevel(level, Number(index)))))]));
   return xml('w:numbering', null, [...pictures.values()].map(([, element]) => element), definitions, all);
 }
