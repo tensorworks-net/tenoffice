@@ -56,7 +56,8 @@ export class WordLayout {
   readonly #pages: LaidPage[];
   // Pages of an earlier version that may come back once the layout is past what has changed, in order and as they are to
   // be in this one, but for their index.
-  readonly #ahead: LaidPage[];
+  #ahead: LaidPage[];
+  #first = 0;                             // first page still ahead. Removing each from the front would shift the whole book
   #totals: Totals | undefined;             // of the earlier version, until those of this one are known
   #counted = false;                        // they are,
   #checked = 0;                            // and so many pages are known to say them, if they say any
@@ -83,13 +84,22 @@ export class WordLayout {
   // With those that an earlier version had after them, for a scroll bar that does not jump while someone writes: most come back
   // as they were, and if all have to be made anew there will be about as many.
   get expected(): readonly LaidPage[] {
-    return this.complete ? this.#pages : [...this.#pages, ...this.#ahead.length ? this.#ahead : this.#former.slice(this.#pages.length)];
+    return this.complete ? this.#pages : this.#pages.concat(this.#first < this.#ahead.length ? this.#ahead.slice(this.#first) : this.#former.slice(this.#pages.length));
+  }
+  // Most questions about the expected pages need only their number or one of them.
+  get #length(): number {
+    if (this.complete) return this.#pages.length;
+    return this.#first < this.#ahead.length ? this.#pages.length + this.#ahead.length - this.#first : Math.max(this.#pages.length, this.#former.length);
+  }
+  #expectedAt(index: number): LaidPage | undefined {
+    if (index < this.#pages.length || this.complete) return this.#pages[index];
+    return this.#first < this.#ahead.length ? this.#ahead[index - this.#pages.length + this.#first] : this.#former[index];
   }
 
   // ---- what is not laid out yet ----
 
   // How many pages there will be, with those before the first one here. A guess until all are there.
-  get count(): number { return this.before + (this.#goesOnFrom ? Math.ceil(this.#guessed(allLines(this.document.body)) - ROUNDED) : this.expected.length); }
+  get count(): number { return this.before + (this.#goesOnFrom ? Math.ceil(this.#guessed(allLines(this.document.body)) - ROUNDED) : this.#length); }
   // How many pages are before the first one here: none, but in what `startingAt` makes.
   get before(): number { return this.#from?.before ?? 0; }
   // Whether the pages that there are go as far as that.
@@ -99,14 +109,19 @@ export class WordLayout {
   }
   // The page that something is on, and where a page begins: guesses as long as it is not there, as good as that of `count`.
   pageOf(place: Place): number {
-    const { expected } = this, after = expected.findIndex(({ start: { at } }) => isBefore(place, at));
-    if (after >= 0 || !this.#goesOnFrom || this.reaches(place)) return this.before + Math.max(0, (after < 0 ? expected.length : after) - 1);
+    let after = pageAfter(this.#pages, 0, place);
+    if (after === this.#pages.length && !this.complete) {
+      // At the join the pages left from before an edit can overlap those just laid out.
+      if (this.#first < this.#ahead.length) after += pageAfter(this.#ahead, this.#first, place) - this.#first;
+      else while (after < this.#former.length && !isBefore(place, this.#former[after]!.start.at)) after++;
+    }
+    if (after < this.#length || !this.#goesOnFrom || this.reaches(place)) return this.before + Math.max(0, after - 1);
     return Math.min(this.before + Math.floor(this.#guessed(linesTo(this.document.body, place)) + ROUNDED), this.count - 1);
   }
   placeOf(page: number): Place {
-    const { expected, document: { body } } = this, { block, row } = expected[page - this.before]?.start.at ?? {};
+    const { body } = this.document, { block, row } = this.#expectedAt(page - this.before)?.start.at ?? {};
     if (block !== undefined) return { block: Math.min(block, body.blocks.length - 1), ...(row && { row }) };
-    return placeAfter(body, this.#linesThere + Math.max(0, page - this.before - expected.length) * this.#perPage);
+    return placeAfter(body, this.#linesThere + Math.max(0, page - this.before - this.#length) * this.#perPage);
   }
 
   // Another layout of the same document, for whoever goes to a place far ahead and cannot wait for the pages before it. It begins
@@ -122,7 +137,7 @@ export class WordLayout {
 
   // Where the pages that are known end, those of an earlier version included; undefined if that is the end of the document.
   get #goesOnFrom(): Place | undefined {
-    const last = this.expected.at(-1);
+    const last = this.#expectedAt(this.#length - 1);
     return last ? last.next?.at : this.#from?.at ?? { block: 0 };
   }
   // How many lines of the document they have, and how many go on one. The first pages are often emptier than the others, so a
@@ -130,10 +145,10 @@ export class WordLayout {
   get #linesThere(): number { return linesTo(this.document.body, this.#goesOnFrom ?? { block: this.document.body.blocks.length }); }
   get #perPage(): number {
     const begun = this.#from ? linesTo(this.document.body, this.#from.at) : 0;
-    return Math.max(1, (this.#linesThere - begun + linesOn(this.context.source.sections.list[0]!.props)) / (this.expected.length + 1));
+    return Math.max(1, (this.#linesThere - begun + linesOn(this.context.source.sections.list[0]!.props)) / (this.#length + 1));
   }
   // So many pages from the first one here to that line, with a part of the last.
-  #guessed(lines: number): number { return this.expected.length + Math.max(0, lines - this.#linesThere) / this.#perPage; }
+  #guessed(lines: number): number { return this.#length + Math.max(0, lines - this.#linesThere) / this.#perPage; }
 
   // ---- making pages ----
 
@@ -171,6 +186,10 @@ export class WordLayout {
     if (this.complete) return this.#correct();
     const start = this.#start();
     this.#pages.push(this.#takeOver(start) ?? this.#lay(start, this.#pages.length));
+    if (this.#first && this.#first === this.#ahead.length) {
+      this.#ahead = [];
+      this.#first = 0;
+    }
     return true;
   }
 
@@ -191,21 +210,27 @@ export class WordLayout {
   #lay(start: PageStart, index: number): LaidPage {
     const { context } = this, { sections } = context.source;
     if (context.pageless) {
-      const known = this.#ahead.map((page) => page.start.at).filter((at) => at.block > start.at.block && !at.row && !at.offset)
-        .map(({ block }) => block);
-      return layStretch(context, sections.list[0]!, start, index, new Set(known));
+      const known = new Set<number>();
+      for (let i = this.#first; i < this.#ahead.length; i++) {
+        const { at } = this.#ahead[i]!.start;
+        if (at.block > start.at.block && !at.row && !at.offset) known.add(at.block);
+      }
+      return layStretch(context, sections.list[0]!, start, index, known);
     }
     return ended(layPage(context, sections, start, index, this.#totals));
   }
 
   #takeOver(start: PageStart): LaidPage | undefined {
     const ahead = this.#ahead, { block, row = 0 } = start.at;
-    const passed = ahead.findIndex(({ start: { at } }) => at.block > block || (at.block === block && (at.row ?? 0) >= row));
-    ahead.splice(0, passed < 0 ? ahead.length : passed);
-    for (let i = 0; i < ahead.length && ahead[i]!.start.at.block === start.at.block; i++) {
+    while (this.#first < ahead.length) {
+      const { at } = ahead[this.#first]!.start;
+      if (at.block > block || (at.block === block && (at.row ?? 0) >= row)) break;
+      this.#first++;
+    }
+    for (let i = this.#first; i < ahead.length && ahead[i]!.start.at.block === block; i++) {
       if (!equal(ahead[i]!.start, start)) continue;
       const page = ahead[i]!, index = this.#pages.length;
-      ahead.splice(0, i + 1);
+      this.#first = i + 1;
       return !this.#saysTheSame(page) ? undefined : page.index === index ? page : { ...page, index };
     }
     return undefined;
@@ -241,7 +266,8 @@ export class WordLayout {
       this.#pages[this.#checked] = again;
       // A longer number can move text to the next page. That is rare enough to go on from there, though not forever.
       if (!equal(again.next, page.next) && this.#recounts++ < MOST_RECOUNTS) {
-        this.#ahead.splice(0, Infinity, ...this.#pages.splice(this.#checked + 1));
+        this.#ahead = this.#pages.splice(this.#checked + 1);
+        this.#first = 0;
         this.#counted = false;
       }
       return true;
@@ -266,7 +292,9 @@ export class WordLayout {
     while (tail < least - head && same(from.length - 1 - tail, to.length - 1 - tail)) tail++;
 
     const rest = from.length - tail, shift = to.length - from.length;
-    const isShown = [...this.#pages, ...this.#ahead].some(({ start, next }) => start.at.block <= head && next?.at.block === head);
+    const remaining = this.#ahead.slice(this.#first);
+    const shows = ({ start, next }: LaidPage): boolean => start.at.block <= head && next?.at.block === head;
+    const isShown = this.#pages.some(shows) || remaining.some(shows);
     const table = isShown && !shift && rest === head + 1 ? editedTable(this.context, context, head) : undefined;
     const unchanged = (page: LaidPage): boolean => (page.reach <= head && page.next !== undefined) || table?.endsBefore(page) === true;
     const kept = this.#pages.findIndex((page) => !unchanged(page)), pages = kept < 0 ? [...this.#pages] : this.#pages.slice(0, kept);
@@ -280,7 +308,7 @@ export class WordLayout {
       return by;
     };
     const ahead: LaidPage[] = [];
-    for (const page of [...this.#pages.slice(pages.length), ...this.#ahead]) {
+    for (const page of this.#pages.slice(pages.length).concat(remaining)) {
       if (showsEndnotes(page) && !source.hasNotesOf(old)) continue;
       if (unchanged(page) || table?.beginsAfter(page)) { ahead.push(page); continue; }
       const by = shiftOf(page);
@@ -292,7 +320,7 @@ export class WordLayout {
     const again = (page: LaidPage): LaidPage =>
       (boxes.some((block) => block >= page.start.at.block && block <= (page.next?.at.block ?? Infinity)) ? { ...page } : table?.kept(page) ?? page);
     const began = movedTo(this.#from, document, head, rest, shift);
-    if (began?.at !== this.#from?.at) { ahead.unshift(...pages); pages.length = 0; }
+    if (began?.at !== this.#from?.at) return new WordLayout(context, { ahead: pages.concat(ahead).map(again), totals: this.#totals, from: began });
     return new WordLayout(context, { pages: pages.map(again), ahead: ahead.map(again), totals: this.#totals, from: began });
   }
 
@@ -307,6 +335,19 @@ const MOST_RECOUNTS = 3;
 const ROUNDED = 1e-6;                      // so much of a page is none
 const isBefore = (one: Place, other: Cursor): boolean =>
   one.block < other.block || (one.block === other.block && (other.row ? (one.row ?? 0) < other.row : other.offset !== undefined && !one.row));
+
+// Pages are ordered by block. Several may begin within one paragraph, table or set of notes.
+function pageAfter(pages: readonly LaidPage[], from: number, place: Place): number {
+  let low = from, high = pages.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (pages[middle]!.start.at.block < place.block) low = middle + 1;
+    else high = middle;
+  }
+  while (low < pages.length && !isBefore(place, pages[low]!.start.at)) low++;
+  return low;
+}
+
 const SHARED = ['headers', 'section', 'settings', 'media', 'noteSeparators'] as const; // beside the styles, which the formatter goes by
 
 // The section that a block is in.

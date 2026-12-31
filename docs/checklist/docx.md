@@ -27,7 +27,9 @@ they should be against what Word 365 wrote after opening them, 372 pairs of whic
 - [x] On a phone's screen (390 px) with fingers and the keyboard, in Chromium: all three applications. A sheet goes on under a pointer that is held past its edge
 - [ ] After the last changes not tried again: Firefox (there the start knob of a selection and pasting at the end had failed) and WebKit, SvelteKit's `dev`,
   and `npm start` in a copy of the repository.
-- [ ] Opening LargeDocument.docx (18,473 pages) was measured only with a generated book of 16,900 pages: first page 4 ms, jump 0.1 s, all of it 49 s
+- [x] GemBox LargeDocument.docx (12,566,833 words) yielded all 18,473 pages in Node with Windows line measures. On server2, reading and
+  painting the first page took 1.8 CPU seconds, jumping near the end 11 ms and laying out the whole document 33 seconds including the read.
+  Looking up 4,000 page numbers took 14 ms after indexing the laid pages by block.
 - [ ] Whether a browser can scroll that far is not checked: elements have a greatest height, in Firefox probably near 15,700 pages
 
 ## Files

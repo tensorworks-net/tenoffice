@@ -17,7 +17,7 @@ function remembered<T extends Block | TableRow>(what: T, count: (what: T) => num
 }
 
 const linesOf = (block: Block): number => remembered(block, (own) => {
-  if (own.type === 'table') return (own as Table).rows.reduce((sum, row) => sum + linesOfRow(row), 0);
+  if (own.type === 'table') return linesBefore((own as Table).rows, linesOfRow).at(-1)!;
   if (!isParagraph(own)) return 1;
   let letters = 0, lines = 1;
   for (const inline of own.content) {
@@ -31,36 +31,39 @@ const linesOf = (block: Block): number => remembered(block, (own) => {
 const linesOfRow = (row: TableRow): number => remembered(row, ({ cells }) =>
   cells.reduce((most, { content }) => Math.max(most, content.blocks.reduce((sum, block) => sum + 1 + (linesOf(block) - 1) * cells.length, 0)), 1));
 
-const sums = new WeakMap<readonly Block[], Float64Array>();
-// How many lines there are before each block, and at the end of the list in all.
-function linesBefore({ blocks }: RichText): Float64Array {
-  let all = sums.get(blocks);
+const sums = new WeakMap<readonly (Block | TableRow)[], Float64Array>();
+// How many lines there are before each block or row, and at the end of the list in all.
+function linesBefore<T extends Block | TableRow>(items: readonly T[], count: (item: T) => number): Float64Array {
+  let all = sums.get(items);
   if (!all) {
-    sums.set(blocks, (all = new Float64Array(blocks.length + 1)));
-    for (const [i, block] of blocks.entries()) all[i + 1] = all[i]! + linesOf(block);
+    sums.set(items, (all = new Float64Array(items.length + 1)));
+    for (let i = 0; i < items.length; i++) all[i + 1] = all[i]! + count(items[i]!);
   }
   return all;
 }
 
-export const allLines = (text: RichText): number => linesBefore(text).at(-1)!;
+export const allLines = (text: RichText): number => linesBefore(text.blocks, linesOf).at(-1)!;
 
 export function linesTo(text: RichText, { block, row = 0 }: Place): number {
-  const table = text.blocks[block], before = linesBefore(text)[Math.min(block, text.blocks.length)]!;
-  return before + (row && table?.type === 'table' ? (table as Table).rows.slice(0, row).reduce((sum, each) => sum + linesOfRow(each), 0) : 0);
+  const table = text.blocks[block], before = linesBefore(text.blocks, linesOf)[Math.min(block, text.blocks.length)]!;
+  if (!row || table?.type !== 'table') return before;
+  const { rows } = table as Table;
+  return before + linesBefore(rows, linesOfRow)[Math.min(row, rows.length)]!;
 }
 
-// The block after so many lines, or the row of a table.
-export function placeAfter(text: RichText, lines: number): Place {
-  const before = linesBefore(text);
-  let low = 0, high = Math.max(text.blocks.length - 1, 0);
+function indexAfter(before: Float64Array, lines: number): number {
+  let low = 0, high = Math.max(before.length - 2, 0);
   while (low < high) {
     const middle = (low + high + 1) >> 1;
     if (before[middle]! <= lines) low = middle; else high = middle - 1;
   }
-  const table = text.blocks[low];
-  if (table?.type !== 'table') return { block: low };
-  const { rows } = table as Table;
-  let row = 0;
-  for (let rest = lines - before[low]!; row < rows.length - 1 && rest >= linesOfRow(rows[row]!); row++) rest -= linesOfRow(rows[row]!);
-  return row ? { block: low, row } : { block: low };
+  return low;
+}
+
+// The block after so many lines, or the row of a table.
+export function placeAfter(text: RichText, lines: number): Place {
+  const before = linesBefore(text.blocks, linesOf), block = indexAfter(before, lines), table = text.blocks[block];
+  if (table?.type !== 'table') return { block };
+  const row = indexAfter(linesBefore((table as Table).rows, linesOfRow), lines - before[block]!);
+  return row ? { block, row } : { block };
 }

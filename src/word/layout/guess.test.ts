@@ -4,6 +4,7 @@ import { blockStarts, paragraph, richText, type Block } from '../../core/text/te
 import type { Table, WordDocument } from '../model.ts';
 import { layoutDocument } from './layout.ts';
 import { caret } from './positions.ts';
+import { allLines, linesTo, placeAfter } from './guess.ts';
 import { bodiesOf, lay, wordDocument } from './testing.ts';
 
 const book = (count: number): WordDocument =>
@@ -65,4 +66,31 @@ test('a layout can begin at a row of a table', () => {
   expect(Math.abs(place.row! - layout.pageAt(20)!.start.at.row!)).toBeLessThan(30);
   expect(bodiesOf(layoutDocument(document, { fonts: fixedFonts() }).startingAt({ block: 1, row: 200 }).finish())[0]![0]).toContain('row 200');
   expect(far.finish().pages.at(-1)!.next).toBeUndefined();
+});
+
+test('a row can be found by its line in a large uneven table and after replacing a row', () => {
+  const rows = Array.from({ length: 2000 }, (_, i) => 'x'.repeat(80 * (i % 3) + 1));
+  const first = table(rows), before = richText([paragraph('title'), first, paragraph('end')]);
+  const other = { ...first, rows: first.rows.with(1, table(['short']).rows[0]!) }, after = richText([paragraph('title'), other, paragraph('end')]);
+  expect(allLines(before) - allLines(after)).toBe(1);
+  for (const row of [0, 1, 2, 1200, 1999]) {
+    const at = { block: 1, ...(row && { row }) };
+    for (const text of [before, after]) expect(placeAfter(text, linesTo(text, at))).toEqual(at);
+  }
+  expect(placeAfter(before, allLines(before) - 1)).toEqual({ block: 2 });
+});
+
+test('looking up pages across a partial relayout follows split paragraphs and the remaining old pages', () => {
+  const doc = wordDocument(Array.from({ length: 120 }, (_, i) => paragraph('abc '.repeat(i % 5 === 0 ? 120 : 25))));
+  const full = lay(doc), change = full.update(replaced(doc, typed(0, 'Much shorter')));
+  for (const index of [0, 4, 15, 49, 90]) {
+    change.pageAt(index);
+    const pages = change.expected;
+    for (let block = 0; block < doc.body.blocks.length; block += 7) {
+      const after = pages.findIndex(({ start: { at } }) => at.block > block || (at.block === block && at.offset !== undefined));
+      expect(change.pageOf({ block })).toBe(Math.max(0, (after < 0 ? pages.length : after) - 1));
+    }
+    for (let page = 0; page < pages.length; page += 9) expect(change.placeOf(page)).toEqual({ block: pages[page]!.start.at.block });
+  }
+  expect(bodiesOf(change.finish())).toEqual(bodiesOf(lay(change.document)));
 });
