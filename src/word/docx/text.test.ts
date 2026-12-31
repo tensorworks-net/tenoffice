@@ -84,6 +84,29 @@ test('a field has its code on its start, and its result between start and end', 
   expect(embedOf(document, 'fieldStart')).toEqual({ type: 'fieldStart', instruction: 'PAGE' });
 });
 
+test('result-free Word EQ phonetic guides retain both formatted runs through a native ruby', () => {
+  const begin = 'EQ \\* jc2 \\* "Font:Kozuka Mincho Pro R" \\* hps16 \\o\\ad(\\s\\up 19(';
+  const part = (text: string, size: number) => `<w:r><w:rPr><w:sz w:val="${size}"/></w:rPr><w:instrText>${text}</w:instrText></w:r>`;
+  const result = documentOf(p(char('begin') + part(begin, 40) + part('にがつ', 16) + part('),二月)', 40) + char('end') + r('!')));
+  for (const doc of [result, documentOf(bodyOf(result))]) {
+    expect(outline(doc)).toBe('[ruby]!');
+    const ruby = embedOf(doc, 'ruby');
+    expect(ruby).toMatchObject({ align: 'distributeSpace', size: 8, raise: 19 });
+    expect(inlines(ruby.text)).toMatchObject([{ text: 'にがつ', props: { size: 8 } }]);
+    expect(inlines(ruby.base)).toMatchObject([{ text: '二月', props: { size: 20 } }]);
+  }
+  const simple = documentOf(p('<w:fldSimple w:instr="EQ \\* jc0 \\* hps10 \\o(\\s\\up 9(きょう);今日)"/>'));
+  expect(plainText(embedOf(simple, 'ruby').base)).toBe('今日');
+});
+
+test('an EQ field keeps its result, state or unrelated equation', () => {
+  const guide = code('EQ \\* jc0 \\* hps10 \\o(\\s\\up 9(きょう),今日)');
+  const result = documentOf(p(char('begin') + guide + char('separate') + r('today') + char('end')
+    + char('begin', ' w:fldLock="1"') + guide + char('end')
+    + char('begin') + code('EQ \\* MERGEFORMAT \\o(\\s\\up 9(x),y)') + char('end')));
+  expect(outline(result)).toBe('[fieldStart]today[fieldEnd][fieldStart][fieldEnd][fieldStart][fieldEnd]');
+});
+
 test('the text of a button, which has no result, is there where the result would be', () => {
   const document = documentOf(p(`${char('begin')}${code('MACROBUTTON Tick ')}<w:r><w:rPr><w:b/></w:rPr><w:instrText>click</w:instrText></w:r>${char('end')}<w:fldSimple w:instr="GOTOBUTTON Here go"/>`));
   expect(outline(document)).toBe('[fieldStart]click[fieldEnd][fieldStart]go[fieldEnd]');

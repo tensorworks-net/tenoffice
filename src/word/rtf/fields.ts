@@ -8,6 +8,7 @@ import { isParagraph, type Embed, type Inline, type RichText } from '../../core/
 import { sliceText } from '../../core/text/delta.ts';
 import { inLine } from '../doc/drawings.ts';
 import { instructionOf, labelOf, lookOf } from '../fields/code.ts';
+import { RUBY_ALIGN } from '../fields/ruby.ts';
 import type { FieldStart, FormField, InlineDrawing, Ruby } from '../model.ts';
 import type { RawCharacter } from './character.ts';
 import type { Mutable } from './codec.ts';
@@ -163,7 +164,6 @@ function symbolOf(instruction: string, reader: Reader): { readonly text: string;
 
 // EQ \* jc2 \* "Font:MS Mincho" \* hps10 \o\ad(\s\up 9(ruby),base)
 const RUBY = /^EQ\s+(?!\s)(.*?)\\o\s*(?:\\a[a-z]\s*)?\(\s*\\s\s*\\up\s*(?:(\d+)\s*)?\((.{0,1000}?)\)\s*[,;]/is;
-export const RUBY_ALIGN = ['center', 'distributeLetter', 'distributeSpace', 'left', 'right', 'rightVertical'];
 // Goes by the text itself, not by the instruction, which leaves out what else stands in it, such as a note.
 function rubyOf(code: RichText): Ruby | undefined {
   const plain = plainOf(code), found = RUBY.exec(plain.trim());

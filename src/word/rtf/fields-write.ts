@@ -3,8 +3,9 @@ import { namespaces } from '../../core/package/namespaces.ts';
 import { elements, parseXml } from '../../core/package/xml.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import type { Embed } from '../../core/text/text.ts';
+import { RUBY_ALIGN } from '../fields/ruby.ts';
 import type { FormField, InlineDrawing, Ruby } from '../model.ts';
-import { FORM_EXTRA, FORM_INPUTS, FORM_TYPES, RUBY_ALIGN } from './fields.ts';
+import { FORM_EXTRA, FORM_INPUTS, FORM_TYPES } from './fields.ts';
 import { escapeRtf } from './output.ts';
 
 const quoted = (text: string): string => `"${text.replace(/["\\]/g, '\\$&')}"`;

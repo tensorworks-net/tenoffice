@@ -6,6 +6,7 @@ import type { CharacterProps, ParagraphProps } from '../../core/text/properties.
 import type { Embed, RichText } from '../../core/text/text.ts';
 import { Flow } from '../docx/flow.ts';
 import { instructionOf, labelOf, lookOf } from '../fields/code.ts';
+import { readRuby } from '../fields/ruby.ts';
 import type { ClearingBreak, FieldStart, FormField, InlineDrawing, Note, SectionProps } from '../model.ts';
 import type { AutoNumbers } from './auto-numbers.ts';
 import type { Characters, Run } from './characters.ts';
@@ -15,7 +16,6 @@ import { inLine } from './drawings.ts';
 import { readParagraph, type ReadParagraph } from './paragraph.ts';
 import { lastBefore } from './plc.ts';
 import { readTables, type RowParts } from './read-table.ts';
-import { readRuby } from './ruby.ts';
 import type { Prl } from './sprm.ts';
 import type { StyleSheet } from './styles.ts';
 

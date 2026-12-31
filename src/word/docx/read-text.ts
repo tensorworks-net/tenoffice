@@ -6,6 +6,7 @@ import type { CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../..
 import { richText, paragraph, run, type RichText } from '../../core/text/text.ts';
 import { attribute, child, elements, isElement, textContent, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { instructionOf, labelOf, lookOf } from '../fields/code.ts';
+import { readRuby } from '../fields/ruby.ts';
 import type { FieldStart, InlineDrawing, MathEmbed, Note, PositionedTab, Ruby, WordEmbed } from '../model.ts';
 import { chooseContent, innermost } from './alternates.ts';
 import { childProps, REVISION_KINDS } from './character.ts';
@@ -244,32 +245,48 @@ export class TextReader {
       case 'separate':
         this.#endCode();
         break;
-      case 'end':
-        this.#label(this.#endCode());
+      case 'end': {
+        const guide = this.#endCode(true);
         this.#fields.pop();
-        this.flow.embed({ type: 'fieldEnd' } as WordEmbed, props);
+        if (!guide) this.flow.embed({ type: 'fieldEnd' } as WordEmbed, props);
+      }
     }
   }
 
-  #endCode(): RichText | undefined {
+  // An EQ phonetic guide from an older Word document has no result of its own.
+  #guide(start: FieldStart, code: RichText, look: CharacterProps): boolean {
+    if (start.form || start.dirty || start.locked || start.data || !/^EQ\s/i.test(start.instruction) || !/\\\*\s*(?:jc|hps)\d/i.test(start.instruction)) return false;
+    const ruby = readRuby(code);
+    if (!ruby) return false;
+    this.flow.embed(ruby, look);
+    return true;
+  }
+
+  #endCode(noResult = false): boolean {
     const field = this.#fields.at(-1);
-    if (!field?.code) return undefined;
+    if (!field?.code) return false;
     const code = field.code.piece(), look = lookOf(code) ?? field.props;
     this.flow = field.outer;
-    this.flow.embed({ ...field.start, ...instructionOf(code, look) } as FieldStart, look);
-    this.#fields[this.#fields.length - 1] = { ...field, code: undefined };
-    return code;
+    const start: FieldStart = { ...field.start, ...instructionOf(code, look) };
+    if (noResult && this.#fields.length === 1 && this.#guide(start, code, look)) return true;
+    this.flow.embed(start, look);
+    if (noResult) this.#label(code);
+    else this.#fields[this.#fields.length - 1] = { ...field, code: undefined };
+    return false;
   }
 
   // What a button shows, whose field has no result.
-  #label(code: RichText | undefined): void {
-    if (code) for (const { text, embed, props } of labelOf(code)) if (embed) this.flow.embed(embed, props); else this.flow.text(text!, props);
+  #label(code: RichText): void {
+    for (const { text, embed, props } of labelOf(code)) if (embed) this.flow.embed(embed, props); else this.flow.text(text!, props);
   }
 
   // `element` says more about the field: a `w:fldSimple`, or the `w:fldChar` that begins one.
   field(instruction: string, props: CharacterProps, element?: XmlElement, result?: () => void): void {
-    this.flow.embed({ type: 'fieldStart', instruction: instruction.trim().replace(/\r\n?|\n/g, '\v'), ...(element && fieldState(element)) } as FieldStart, props);
-    if (element && !elements(element).length) this.#label(richText([paragraph([run(instruction, props)])]));
+    const start: FieldStart = { type: 'fieldStart', instruction: instruction.trim().replace(/\r\n?|\n/g, '\v'), ...(element && fieldState(element)) };
+    const code = element && !elements(element).length ? richText([paragraph([run(instruction, props)])]) : undefined;
+    if (code && !this.#fields.length && this.#guide(start, code, props)) return;
+    this.flow.embed(start, props);
+    if (code) this.#label(code);
     else result?.();
     this.flow.embed({ type: 'fieldEnd' } as WordEmbed, props);
   }
