@@ -13,6 +13,7 @@ libreoffice-25.8.7.3/sc/qa/unit/data/functions/text/fods/leftb.fods
 libreoffice-25.8.7.3/sc/qa/unit/data/functions/text/fods/lenb.fods
 libreoffice-25.8.7.3/sc/qa/unit/data/functions/text/fods/midb.fods
 libreoffice-25.8.7.3/sc/qa/unit/data/functions/text/fods/rightb.fods
+libreoffice-25.8.7.3/sc/qa/unit/data/functions/text/fods/searchb.fods
 libreoffice-26.2.7.3/sc/qa/unit/data/functions/logical/fods/ifs.fods
 libreoffice-26.2.7.3/sc/qa/unit/data/functions/spreadsheet/fods/textafter.fods
 libreoffice-26.2.7.3/sc/qa/unit/data/functions/spreadsheet/fods/textbefore.fods
@@ -32,6 +33,7 @@ libreoffice-5.4.7.2/sc/qa/unit/data/functions/text/fods/len.fods
 libreoffice-5.4.7.2/sc/qa/unit/data/functions/text/fods/mid.fods
 libreoffice-5.4.7.2/sc/qa/unit/data/functions/text/fods/replace.fods
 libreoffice-5.4.7.2/sc/qa/unit/data/functions/text/fods/right.fods
+libreoffice-5.4.7.2/sc/qa/unit/data/functions/text/fods/search.fods
 libreoffice-6.0.7.3/sc/qa/unit/data/functions/date_time/fods/minute.fods
 libreoffice-6.0.7.3/sc/qa/unit/data/functions/date_time/fods/second.fods
 libreoffice-6.0.7.3/sc/qa/unit/data/functions/mathematical/fods/round.fods
@@ -421,6 +423,8 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/rept.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/right.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/rightb.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/roman.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/search.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/searchb.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/substitute.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/trim.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/unichar.fods

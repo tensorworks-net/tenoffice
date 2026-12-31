@@ -246,6 +246,10 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   UTF-16 code units. FIND, XMATCH and XLOOKUP accept longer strings. [Tests](../../src/sheets/formula/functions/lookup.test.ts)
 - [x] Long wildcard patterns work in XMATCH, XLOOKUP and find-and-replace
   without exhausting the regular expression stack. [Editor tests](../../src/sheets/edit/find.test.ts)
+- [x] In Calc files with regular expressions enabled, SEARCH and SEARCHB find the earliest of several
+  [literal alternatives](../../test/interop/sheets-history.ts). The Excel formula uses LET and AGGREGATE,
+  handles errors in the source cell and updates after edits. The ODS writer restores the original pattern.
+  SEARCHB uses Calc’s double-byte counts. Excel with a single-byte default language counts characters.
 - [x] In mixed Calc ranges, COUNTIF and two-argument SUMIF apply numeric comparisons to TRUE and FALSE as 1 and 0.
   A numeric COUNTIF key ignores numeric strings. Text keys also count their literal spelling, so `"01"` and
   `"1"` can give different totals. [Tests](../../src/sheets/ods/ods.test.ts)

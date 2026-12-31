@@ -22,6 +22,7 @@ import { forecastNames } from '../formula/forecast-names.ts';
 import { originalDatabase } from './database-criteria.ts';
 import { originalCriteria } from './numeric-criteria.ts';
 import { originalRanks } from './percent-rank.ts';
+import { originalSearch } from './search.ts';
 import { tildes } from './tilde.ts';
 import { originalMeasures } from './units.ts';
 import { toOpenFormula, type FormulaPlace } from './formulas.ts';
@@ -39,7 +40,7 @@ function calcFormula(formula: string, wildcards: boolean): string {
   const converted = originalMeasures(originalCurrency(originalCharacters(originalBeta(formula))));
   const typed = originalRanks(originalDatabase(originalCriteria(converted)));
   const native = forecastNames(originalFactors(typed), false);
-  return wildcards ? tildes(native, false) : native;
+  return wildcards ? tildes(native, false) : originalSearch(native);
 }
 
 function shownAs(code: string | undefined): Shown {

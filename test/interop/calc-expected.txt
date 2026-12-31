@@ -363,6 +363,8 @@ text/fods/rept.fods
 text/fods/right.fods
 text/fods/rightb.fods
 text/fods/roman.fods
+text/fods/search.fods
+text/fods/searchb.fods
 text/fods/substitute.fods
 text/fods/trim.fods
 text/fods/unichar.fods

@@ -843,6 +843,17 @@ async function checkCounts(
   }
 }
 
+test('Calc SEARCH alternatives choose the earliest occurrence and preserve source errors', async () => {
+  const data = ['BARx foo', 'zzfoo', 'barxxFOO', 'no match', '=1/0', 'foo|bar'];
+  const find = '=SEARCH("foo|bar";[.A1])';
+  await checkCounts(data, [
+    find, '=SEARCHB("foo|bar";[.A2])', '=SEARCH("foo|bar";[.A3];3)',
+    '=IFERROR(SEARCH("foo|bar";[.A4]);0)', '=ERROR.TYPE(SEARCH("foo|bar";[.A5]))',
+  ], [1, 3, 6, 0, 2], 'table:use-regular-expressions="true"');
+  for (const settings of ['table:use-wildcards="true"', 'table:use-regular-expressions="false"'])
+    await checkCounts(data, ['=IFERROR(SEARCH("foo|bar";[.A1]);0)', '=SEARCH("foo|bar";[.A6])'], [0, 1], settings);
+});
+
 test('COUNTIF pattern switches, true blanks and calculated arrays survive ODS and XLSX', async () => {
   const values = [null, 0, 1, '=TRUE()', '=""', 'A', 'a', 'abc', '=1/0', '1', 'Abc', 'AbC', 'aBc', 'abc', 'ABC', 'aBC', 'AbC', 'aBCx'];
   const patterns = ['.*', '.+', '(?-i)A', '(?-i)abc', 'a(?-i)B(?i)c', '(?-i)a(?i)b(?-i)C', '(?i)abc'];

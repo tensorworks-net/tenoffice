@@ -57,6 +57,26 @@ function nativeRows(
 }
 
 export const sheetHistory: readonly Example<Workbook>[] = [
+  ...([
+    ['SEARCH', 1002, 'SEARCH finds the first of several words and preserves Unicode positions', [[3, 6], [4, 2], [23, 3], [24, 8], [26, 3]]],
+    // Calc and the DBCS form of SEARCHB count Hangul Jamo as two bytes in A32.
+    // Excel with a single-byte default language returns character position 10.
+    ['SEARCHB', 1491, 'SEARCHB finds a later alternative and counts bytes before a Hangul match', [[31, 5], [32, 19]]],
+  ] as const).map(([name, line, title, values]): Example<Workbook> => {
+    const path = 'sc/qa/unit/data/functions/text/fods/' + name.toLowerCase() + '.fods';
+    return {
+      file: 'libreoffice/' + path, source: revision + path + '#L' + line, issue: 'Calc ' + name, title, office: true,
+      async check(book, stage) {
+        const calc = await recalculate(book), sheet = book.sheets[1]!;
+        for (const [row, expected] of values) {
+          const cell = sheet.grid.cell(row - 1, 0);
+          assert.ok(cell?.formula?.includes(name + '('));
+          if (stage === 'read') assert.equal(cell?.value, expected, 'Calc cache A' + row);
+          assert.equal(calc.value(1, row - 1, 0), expected, 'A' + row);
+        }
+      },
+    };
+  }),
   rows('date_time', 'datevalue', 617, 'DATEVALUE reads Jan1, 2015 as New Year’s Day', 4, 42005),
   rows('date_time', 'isoweeknum', 681, 'ISOWEEKNUM places Jan11, 2015 in the second ISO week', 3, 2),
   rows('date_time', 'eomonth', 558, 'EOMONTH counts one month from Jan11, 2015 to the last day of February', 3, 42063),
