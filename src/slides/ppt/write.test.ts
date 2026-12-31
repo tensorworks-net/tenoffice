@@ -55,6 +55,18 @@ test('what is written a second time is what was read', async () => {
   expect(await back(first)).toEqual(first);
 });
 
+test('a vertical box that the old records would turn the wrong way has its editable text beside a picture', async () => {
+  const directions = ['mongolian', 'rotated90', 'rotated270', 'stacked', 'stackedRtl', 'eastAsian', 'horizontal'] as const;
+  const text = richText([paragraph([run('First', { size: 12, link: { url: 'https://example.org/' } })]), paragraph('Second')]);
+  const boxes = directions.map((direction, i) => box(String(i + 2), { text, body: { direction, insetLeft: 22, insetRight: 4, anchor: 'center' } }));
+  const file = await write(withSlide({ shapes: boxes })), [slide] = openFile(file, {}).all(T.Slide);
+  expect(strictFile(file)).toEqual([]);
+  const { shapes } = readShapes(records(findRecord(records(slide!), T.Drawing)!)[0]!);
+  expect(shapes.map(({ props }) => !!props.pib && !!props.metroBlob)).toEqual([true, true, true, true, true, false, false]);
+  const opened = read(file).slides[0]!.shapes;
+  expect(opened.slice(0, 5)).toMatchObject(boxes.slice(0, 5).map(({ body }) => ({ type: 'shape', body, text })));
+});
+
 test('shapes keep what older versions cannot say', async () => {
   const [glowing] = await shapes(box('2', {
     fill: { type: 'gradient', angle: 45, stops: [{ at: 0, color: { theme: 'accent1', changes: [['lumMod', 0.6]] } }, { at: 1, color: { theme: 'accent2' } }] },

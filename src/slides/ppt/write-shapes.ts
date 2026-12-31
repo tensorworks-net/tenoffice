@@ -3,6 +3,7 @@
 import type { ColorContext } from '../../core/color.ts';
 import type { Warning } from '../../core/document/document.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
+import { paintDrawing } from '../../core/drawing/paint/drawing.ts';
 import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import type { Drawing, Fill, Frame, Group, ObjectFrame, Picture, Placeholder, Shape } from '../../core/drawing/model.ts';
 import { forOffice } from '../../core/drawing/object-charts.ts';
@@ -10,7 +11,7 @@ import type { FindDiagram, LayOut } from '../../core/drawing/ooxml/diagrams.ts';
 import { fontOf, themeFill } from '../../core/drawing/paint/look.ts';
 import { cascadeCharacter } from '../../core/drawing/list-style.ts';
 import { textLayout } from '../../core/drawing/paint/text.ts';
-import { CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, closeGroup, fillGroup, fillOf, isFillEnough, NO_CENTER, sceneShapes, withColor, writeDrawings, writePart, writtenFonts, type ArtNumbers, type ArtPictureStore, type ArtWriteHost } from '../../core/ole/art/index.ts';
+import { CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, closeGroup, fillGroup, fillOf, isFillEnough, NO_CENTER, sceneEmf, sceneShapes, withColor, writeDrawings, writePart, writtenFonts, type ArtNumbers, type ArtPictureStore, type ArtWriteHost } from '../../core/ole/art/index.ts';
 import { bytes, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, richText, type RichText } from '../../core/text/text.ts';
@@ -75,6 +76,7 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
   const { sheet, kind } = page, { theme } = sheet, colors = colorsOn(sheet), cells = new Map<Shape, CharacterProps>(), texts = new Map<string, readonly number[]>();
   const environment = environmentFor(sheet, deck.environment), diagram = deck.layOut?.(environment);
   const onMaster = kind !== 'slide' && kind !== 'notes';
+  const pictured = new Map<Drawing, number>(); // number of the picture beside a complete shape in DrawingML
   let position = kind === 'master' ? PLACES.length : 0;
   const taken = new Set<number>();          // a master may have a second body, and notes of OpenDocument, too
   const host: ArtWriteHost = {
@@ -87,6 +89,14 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
     replace: (drawing) => {
       const resolved = resolveDrawing(drawing, sheet);
       switch (resolved.type) {
+        case 'shape': {
+          if (drawing.type === 'shape' && cells.has(drawing)) return resolved;
+          const number = verticalPicture(resolved, environment, deck.pictures);
+          if (!number) return resolved;
+          pictured.set(drawing, number);
+          const { id, name, frame } = resolved;
+          return { type: 'picture', id, ...(name && { name }), ...(frame && { frame }), image: { type: 'image' } };
+        }
         case 'table': return tableGroup(resolved, environment, cells);
         case 'diagram': return asGroup(resolved, drawnShapes(resolved) ?? environment.diagram?.(resolved, environment) ?? []);
         case 'chart': {
@@ -97,10 +107,17 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
         default: return resolved;
       }
     },
-    props: (drawing) => (drawing.type === 'table' ? tableProps(drawing) : drawing.type === 'object' ? { pictureId: objectOf(drawing) } : isLoose(resolveDrawing(drawing, sheet), sheet, environment) ? { fFitShapeToText: false } : undefined),
-    metro: (drawing) => blotted(placed(drawing, sheet)), enough: { scheme: schemeColor, text: (drawing, child) => isTextEnough(drawing, child) && deck.objects.saysAll(drawing) && !(drawing.placeholder && onMaster) && !(drawing.type === 'shape' && shrinking(bodyOf(drawing, sheet))) && (theme.minor.latin === deck.plainFont || !leavesFont(drawing)) },
+    props: (drawing) => {
+      const pib = pictured.get(drawing);
+      if (pib) return { pib };
+      if (drawing.type === 'table') return tableProps(drawing);
+      if (drawing.type === 'object') return { pictureId: objectOf(drawing) };
+      return isLoose(resolveDrawing(drawing, sheet), sheet, environment) ? { fFitShapeToText: false } : undefined;
+    },
+    metro: (drawing) => pictured.has(drawing) ? drawing : blotted(placed(drawing, sheet)),
+    enough: { scheme: schemeColor, text: (drawing, child) => !pictured.has(drawing) && isTextEnough(drawing, child) && deck.objects.saysAll(drawing) && !(drawing.placeholder && onMaster) && !(drawing.type === 'shape' && shrinking(bodyOf(drawing, sheet))) && (theme.minor.latin === deck.plainFont || !leavesFont(drawing)) },
     records: (drawing, frame, child) => {
-      const written = textOf(drawing), data = clientData(drawing, written?.nine);
+      const written = pictured.has(drawing) ? undefined : textOf(drawing), data = clientData(drawing, written?.nine);
       return [
         ...(child ? [] : [writeAnchor(frame)]), ...(data.length ? [writeContainer(CLIENT_DATA, data)] : []), ...(written ? [writeContainer(CLIENT_TEXT, written.records)] : []),
       ];
@@ -171,6 +188,18 @@ export function writePageShapes(given: readonly Drawing[], page: WritePage, deck
   const behind = { ...filled, ...(center && { fillToLeft: 0.5 - 1 / 65536, fillToRight: 0.5 - 1 / 65536 }), ...(!isKnown && { metroBlob: metroOf(background) }) };
   const { container, ids } = writeDrawings(drawings.map((drawing) => (drawing.type === 'group' ? closeGroup(drawing) : drawing)), host, behind);
   return { drawing: writeContainer(T.Drawing, [container]), shapes: ids, texts, diagram };
+}
+
+// PowerPoint reads text in the old records as running down from the right, even when the DrawingML beside it
+// gives another direction. For those boxes it writes the complete, editable shape beside a picture instead.
+function verticalPicture(shape: Shape, environment: DrawingEnvironment, pictures: ArtPictureStore): number | undefined {
+  const { body, frame } = shape, direction = body?.direction;
+  if (!direction || direction === 'horizontal' || direction === 'eastAsian' || shape.placeholder || shape.connector
+      || !frame || frame.width <= 0 || frame.height <= 0 || isEmpty(shape.text) || isWordArt(shape)) return undefined;
+  const { width, height } = frame, scene = paintDrawing(shape, environment, { x: 0, y: 0, width, height });
+  if (!scene.length) return undefined;
+  const data = sceneEmf({ width, height, scene, media: pictures.media }, environment.fonts);
+  return pictures.addMedium({ type: 'image/x-emf', data });
 }
 
 const NOWHERE = -1;

@@ -99,6 +99,8 @@ which records in which order, of what size and with what marks (`src/slides/ppt/
 - [x] Lines of OpenDocument, which are as high as the font and not 1.2 times its size: the difference becomes line spacing in whole percents (`src/slides/office-lines.ts`) `[w]`
 - [x] Letters with a pattern or without a fill: older versions see the nearest color, newer ones all of it in the DrawingML `[w]`
 - [x] When DrawingML with blotted-out text is beside a shape, its formatting is joined with the characters of the records, which may have been changed since
+- [x] Vertical text boxes with rotated, Mongolian or stacked text have their editable DrawingML beside a metafile for older readers.
+  PowerPoint 2021 retained all six vertical directions on opening and saving as PPTX. Checked the picture in LibreOffice as well.
 - [~] Fonts for complex scripts and further East Asian ones (extension 10) `[r]`; when written they are in the DrawingML beside the text
 - [-] The font for ANSI characters where it is another than the text's: PowerPoint does not show it
 - [~] Formulas: text in one line, as √(x+1), for older versions. PowerPoint 2010 and later find the formula in the DrawingML
