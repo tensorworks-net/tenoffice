@@ -21,6 +21,7 @@ export interface Depth {
   readonly contourColor?: Color;
   readonly material: string;
   readonly bevel?: Bevel;                  // around the face
+  readonly backBevel?: Bevel;              // around the reverse face
 }
 
 export interface Bevel {
@@ -46,16 +47,21 @@ function read(text: string): Depth | undefined {
     return undefined;
   }
   const scene = child(root, 'a:scene3d'), solid = child(root, 'a:sp3d'), camera = child(scene, 'a:camera'), light = child(scene, 'a:lightRig');
-  const turn = turnOf(camera), lightTurn = turnOf(light), bevel = child(solid, 'a:bevelT');
+  const turn = turnOf(camera), lightTurn = turnOf(light);
   const size = (element: XmlElement | undefined, name: string, usual = 0): number => Math.max(0, length(attribute(element, name)) ?? usual);
   const color = (name: string): Color | undefined => readColor(child(solid, name));
   const extrusionColor = color('a:extrusionClr'), contourColor = color('a:contourClr'), fieldOfView = angle(attribute(camera, 'fov'));
-  const edge = bevel && { preset: attribute(bevel, 'prst') ?? 'circle', width: size(bevel, 'w', 6), height: size(bevel, 'h', 6) };
+  const edge = (bevel: XmlElement | undefined): Bevel | undefined => {
+    if (!bevel) return undefined;
+    const width = size(bevel, 'w', 6), height = size(bevel, 'h', 6);
+    return width && height ? { preset: attribute(bevel, 'prst') ?? 'circle', width, height } : undefined;
+  };
+  const bevel = edge(child(solid, 'a:bevelT')), backBevel = edge(child(solid, 'a:bevelB'));
   return {
     camera: attribute(camera, 'prst') ?? 'orthographicFront', ...(turn && { turn }), zoom: Math.min(10, Math.max(0.01, fraction(attribute(camera, 'zoom')) ?? 1)), ...(fieldOfView !== undefined && { fieldOfView }),
     light: attribute(light, 'rig') ?? 'threePt', lightFrom: attribute(light, 'dir') ?? 't', ...(lightTurn && { lightTurn }),
     height: length(attribute(solid, 'z')) ?? 0, extrusion: size(solid, 'extrusionH'), ...(extrusionColor && { extrusionColor }), contour: size(solid, 'contourW'), ...(contourColor && { contourColor }),
-    material: attribute(solid, 'prstMaterial') ?? 'warmMatte', ...(edge && edge.width > 0 && edge.height > 0 && { bevel: edge }),
+    material: attribute(solid, 'prstMaterial') ?? 'warmMatte', ...(bevel && { bevel }), ...(backBevel && { backBevel }),
   };
 }
 
@@ -65,7 +71,7 @@ function turnOf(element: XmlElement | undefined): Turn | undefined {
 }
 
 // Whether the shape is a body at all, on which light falls, or as flat as the page.
-export const isSolid = ({ extrusion, contour, bevel }: Depth): boolean => extrusion > 0 || contour > 0 || bevel !== undefined;
+export const isSolid = ({ extrusion, contour, bevel, backBevel }: Depth): boolean => extrusion > 0 || contour > 0 || bevel !== undefined || backBevel !== undefined;
 
 // Whether it comes from an old file: there a line around a body was kept, but not drawn.
 export const isOld = ({ light, extrusion }: Depth): boolean => light.startsWith('legacy') && extrusion > 0;

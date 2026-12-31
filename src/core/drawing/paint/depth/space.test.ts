@@ -146,6 +146,15 @@ describe('a body from an old file', () => {
 });
 
 describe('a beveled edge', () => {
+  test('the reverse of a turned body has its own bevel', () => {
+    const turned = '<a:scene3d><a:camera prst="orthographicFront"><a:rot lat="0" lon="10800000" rev="0"/></a:camera></a:scene3d>';
+    const bevels = body('', '<a:bevelT w="127000" h="127000"/><a:bevelB w="25400" h="38100" prst="angle"/>');
+    expect(spaceOf(placed('orthographicFront', bevels), box)!.bevel).toEqual({ preset: 'circle', width: 10, height: 10 });
+    expect(spaceOf(turned + bevels, box)!.bevel).toEqual({ preset: 'angle', width: 2, height: 3 });
+    expect(paths(paint(turned + BEVEL)).some(({ fill }) => fill?.type === 'linear')).toBe(false);
+    expect(paths(paint(turned + bevels)).some(({ fill }) => fill?.type === 'linear')).toBe(true);
+  });
+
   const edges = (props: Partial<Shape>, bevel = '<a:bevelT w="127000" h="127000"/>') => paths(paint(placed('orthographicFront', body('', bevel)), props)).filter(({ fill }) => fill?.type === 'linear');
 
   test('is lighter where the light comes from', () => {

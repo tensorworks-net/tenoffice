@@ -19,7 +19,7 @@ const OF_DRAWINGS: readonly (readonly [what: string, has: (drawing: Drawing) => 
   ['Pictures in two colors, and with one color replaced by another, are written as they were before', (drawing) => pictureOf(drawing)?.changes?.some(({ type }) => type === 'duotone' || type === 'recolor') ?? false],
   ['3-D shapes are written in the way of older programs, without bevels', (drawing) => {
     const depth = depthOf(lookOf(drawing)?.scene3d);
-    return Boolean(depth?.bevel || (depth?.extrusion && !depth.camera.startsWith('legacy')));
+    return Boolean(depth?.bevel || depth?.backBevel || (depth?.extrusion && !depth.camera.startsWith('legacy')));
   }],
   ['Tiles of pictures that are mirrored in turns are written all alike', (drawing) => (pictureOf(drawing)?.tile?.flip ?? 'none') !== 'none'],
   ['Text that stays upright in a turned shape is written turned with it', (drawing) => Boolean(drawing.type === 'shape' && drawing.body?.upright && drawing.frame?.rotation && drawing.text)],

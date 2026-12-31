@@ -15,7 +15,7 @@ import { GROUPS, ROWS } from './names.ts';
 const CELLS = GROUPS.filter(({ name }) => ['Line', 'Fill', 'TextBlock'].includes(name)).flatMap(({ cells }) => cells), LETTERS = ROWS.filter(({ section }) => section === 'Character' || section === 'Paragraph');
 
 // What nothing before 2013 can show, by the cell that turns it on.
-const LATER: Readonly<Record<string, string>> = { GlowSize: 'glows', SoftEdgesSize: 'soft edges', ReflectionSize: 'reflections', BevelTopType: 'bevels', BevelBottomType: 'bevels', SketchEnabled: 'lines as if drawn by hand' };
+const LATER: Readonly<Record<string, string>> = { GlowSize: 'glows', SoftEdgesSize: 'soft edges', ReflectionSize: 'reflections', BevelTopType: 'bevels', BevelBottomType: 'bevels', RotationType: '3-D rotations', SketchEnabled: 'lines as if drawn by hand' };
 
 export function plainer(drawing: VisioDocument, warn: (message: string) => void): VisioDocument {
   const lost = new Set<string>(), approximated = new Set<string>();

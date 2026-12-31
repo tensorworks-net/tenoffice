@@ -22,7 +22,7 @@ export type OtherShape =
   | { readonly master: string; readonly in?: VisioDocument } // its id, and the stencil that it is in: absent, the drawing itself
   | { readonly outline: string; readonly presets?: Presets }; // as `insertShapes` has them
 
-const LOOKS = /^(?:Line|Fill|Shdw|ShapeShdw|Glow|Reflection|SoftEdges|BeginArrow|EndArrow|Compound|RotateGradient|QuickStyle|Bevel|Sketch|LeftMargin|RightMargin|TopMargin|BottomMargin|VerticalAlign)/;
+const LOOKS = /^(?:Line|Fill|Shdw|ShapeShdw|Glow|Reflection|SoftEdges|BeginArrow|EndArrow|Compound|RotateGradient|QuickStyle|Bevel|Rotation|Perspective|DistanceFromGround|KeepTextFlat|Sketch|LeftMargin|RightMargin|TopMargin|BottomMargin|VerticalAlign)/;
 const KEPT = /^(?:LayerMember|Relationships|Comment|NonPrinting|Lock\w+|ShapeKeywords)$/, ENDS = /^(?:(?:Begin|End)[XY]|(?:Beg|End)Trigger|ConFixedCode|ShapeRouteStyle|ConLineRouteExt|ConLineJump\w+)$/;
 const OF_PARTS = /\bSheet\.\d+\.\d/;       // what asks for a part that only the master had
 const NUMBERED = /\.\d+$/; // the name of a copy: what it is a copy of, and its number

@@ -15,7 +15,8 @@ test('the depth of an old shape is said and read again: how deep, where to, in w
   const sides = ['ObliqueTopRight', 'ObliqueRight', 'ObliqueBottomLeft', 'ObliqueFront', 'PerspectiveTopLeft', 'PerspectiveBottom'];
   for (const side of sides) {
     const before = depthOf(scene(`legacy${side}`, 'extrusionH="430200" prstMaterial="legacyMetal"><a:bevelT w="13500" h="13500" prst="angle"/>'))!;
-    expect(again(scene(`legacy${side}`, 'extrusionH="430200" prstMaterial="legacyMetal"><a:bevelT w="13500" h="13500" prst="angle"/>'))).toEqual(before);
+    // The legacy extrusion has the same narrow angle on both faces.
+    expect(again(scene(`legacy${side}`, 'extrusionH="430200" prstMaterial="legacyMetal"><a:bevelT w="13500" h="13500" prst="angle"/>'))).toEqual({ ...before, backBevel: before.bevel });
   }
 });
 

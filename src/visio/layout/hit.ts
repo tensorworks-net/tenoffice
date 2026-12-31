@@ -5,13 +5,15 @@ import { get, type Path, type TextPosition } from '../../core/document/op.ts';
 import { distanceTo, flatten, isInside, type Point, type Polyline } from '../../core/drawing/geometry/path.ts';
 import { intoText, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { inflate, NOWHERE, pointBounds, transformRect, union } from '../../core/paint/bounds.ts';
-import { invertMatrix, multiply, transformPoint, type Matrix, type Rect } from '../../core/paint/scene.ts';
+import { IDENTITY, invertMatrix, multiply, transformPoint, type Matrix, type Rect } from '../../core/paint/scene.ts';
 import * as lines from '../../core/text/layout.ts';
 import type { TextRange } from '../../core/text/edit/index.ts';
 import type { Contents, VisioDocument, VisioShape } from '../model.ts';
 import { outlinesOf } from '../resolve/geometry.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
+import { atCentre, projectionOf, type Projection } from './depth.ts';
 import { environmentFor, type VisioEnvironment } from './environment.ts';
+import { gradientOf } from './fills.ts';
 import { hiddenLayers, inPaintOrder, matrixOnPage, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { shapeText, textRect } from './paint.ts';
 
@@ -35,6 +37,8 @@ interface Area {
   readonly layout?: TextLayout;
   readonly letters?: Rect;
   readonly picture?: Rect;
+  readonly textPoint?: (x: number, y: number) => Point;
+  readonly sides?: readonly Polyline[];
 }
 const targets = new WeakMap<PageSheets, { readonly environment: VisioEnvironment; readonly all: readonly Target[] }>();
 function targetsOf(sheets: PageSheets, environment: VisioEnvironment): readonly Target[] {
@@ -86,7 +90,7 @@ function linesOf(view: SheetView, { scale }: PageSize): Outlines {
   const known = flat.get(view.identity);
   if (known?.scale === scale) return known;
   const inside: Polyline[] = [], hollow: Polyline[] = [], along: Polyline[] = [];
-  const filled = view.is('FillPattern'), lined = view.number('LinePattern', 1) && view.number('LineColorTrans') < 1;
+  const filled = view.is('FillPattern'), lined = view.number('LinePattern', 1) && (view.number('LineColorTrans') < 1 || gradientOf(view, 'Line'));
   const halfWidth = Math.max(0, view.number('LineWeight') * 36);
   let bounds = NOWHERE;
   for (const outline of outlinesOf(view, scale)) {
@@ -103,23 +107,54 @@ function linesOf(view: SheetView, { scale }: PageSize): Outlines {
 }
 
 function areaOf(view: SheetView, page: PageSize, environment: VisioEnvironment): Area {
-  const matrix = matrixOnPage(view, page), outlines = linesOf(view, page);
-  const layout = shapeText(view, page, environmentFor(view.page.common.drawing, environment)), letters = layout && textRect(layout);
+  const drawing = environmentFor(view.page.common.drawing, environment), projected = projectionOf(view, page, drawing), outlines = linesOf(view, page);
+  const layout = shapeText(view, page, drawing), letters = layout && textRect(layout);
   const picture = view.type === 'picture' ? { x: 0, y: 0, width: view.number('Width') * page.scale, height: view.number('Height') * page.scale } : undefined;
+  if (projected) {
+    const flat = view.is('KeepTextFlat'), label = flat ? projectionOf(view, page, drawing, true) : projected;
+    const matrix = matrixOnPage(view, page);
+    return projectedArea({ back: invertMatrix(matrix), bounds: outlines.bounds, outlines, layout, letters, picture }, projected, label, matrix, flat);
+  }
+  const matrix = matrixOnPage(view, page);
   let bounds = outlines.bounds;
   if (picture) bounds = union(bounds, picture);
   if (layout && letters) bounds = union(bounds, transformRect(layout.matrix, letters));
   return { back: invertMatrix(matrix), bounds: transformRect(matrix, bounds), outlines, layout, letters, picture };
 }
 
-function hitShape({ outlines, layout, letters, picture }: Area, point: Point, tolerance: number, { fonts }: VisioEnvironment): Omit<Hit, 'path' | 'shape'> | undefined {
+const corners = ({ x, y, width, height }: Rect): Point[] => [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
+
+// Work in page coordinates so even an edge-on face is selectable. Each
+// side joins an edge on the front face to the same edge on the reverse.
+function projectedArea(area: Area, plane: Projection, label: Projection | undefined, matrix: Matrix, flat: boolean): Area {
+  const { outlines, picture, layout, letters } = area;
+  const moved = (line: Polyline): Polyline => ({ closed: line.closed, points: line.points.map(([x, y]) => plane.at(x, y)) });
+  const fills = picture ? [{ closed: true, points: corners(picture) }] : outlines.inside;
+  const inside = fills.map(moved), along = outlines.along.map(moved), sides: Polyline[] = [];
+  if (plane.thickness) for (const { points } of fills) {
+    const front = points.map(([x, y]) => plane.at(x, y, 0)), back = points.map(([x, y]) => plane.at(x, y, -plane.thickness));
+    for (let i = 0; i < points.length; i++) {
+      const next = (i + 1) % points.length;
+      sides.push({ closed: true, points: [front[i]!, front[next]!, back[next]!, back[i]!] });
+    }
+  }
+  let bounds = NOWHERE;
+  for (const line of [...inside, ...along, ...sides]) bounds = union(bounds, pointBounds(line.points));
+  bounds = inflate(bounds, outlines.halfWidth);
+  const result: Area = { back: IDENTITY, bounds, outlines: { ...outlines, inside, along, bounds }, sides };
+  if (!layout || !letters || (!flat && plane.back && plane.thickness)) return result;
+  const points = corners(letters).map(([x, y]) => transformPoint(layout.matrix, x, y)).map((p) => label ? label.at(...p) : transformPoint(matrix, ...p));
+  return { ...result, layout, letters, bounds: union(bounds, pointBounds(points)), textPoint: label ? label.from : (x, y) => transformPoint(area.back, x, y) };
+}
+
+function hitShape({ outlines, layout, letters, picture, textPoint, sides }: Area, point: Point, tolerance: number, { fonts }: VisioEnvironment): Omit<Hit, 'path' | 'shape'> | undefined {
   const { inside, along, halfWidth } = outlines, near = along.length > 0 && distanceTo(along, point) <= tolerance + halfWidth;
   if (layout && letters) {
-    const [x, y] = transformPoint(intoText(layout), ...point);
+    const [x, y] = transformPoint(intoText(layout), ...(textPoint ? textPoint(...point) : point));
     if (contains(letters, x, y) && !(near && !isInside(inside, point, 'evenodd'))) return { part: 'text', offset: lines.blockOffsetAt(layout.block, x, y, fonts).offset };
   }
   if (near) return { part: 'outline' };
-  return (picture && contains(picture, ...point)) || isInside(inside, point, 'evenodd') ? { part: 'inside' } : undefined;
+  return (picture && contains(picture, ...point)) || isInside(inside, point, 'evenodd') || sides?.some((side) => isInside([side], point)) ? { part: 'inside' } : undefined;
 }
 
 // ---- texts ----
@@ -128,8 +163,11 @@ function hitShape({ outlines, layout, letters, picture }: Area, point: Point, to
 export function layoutAt(drawing: VisioDocument, path: Path, environment: VisioEnvironment): TextLayout | undefined {
   const at = path.at(-1) === 'text' ? path.slice(0, -1) : path, contents = pageAt(drawing, at), shape = get(drawing, at) as VisioShape | undefined, view = contents && shape && pageSheets(drawing, contents).get(shape.id);
   if (!view) return undefined;
-  const size = sizeOf(drawing, contents), layout = shapeText(view, size, environmentFor(drawing, environment), undefined, undefined, true);
-  return layout && { ...layout, matrix: multiply(matrixOnPage(view, size), layout.matrix) };
+  const size = sizeOf(drawing, contents), paint = environmentFor(drawing, environment), layout = shapeText(view, size, paint, undefined, undefined, true);
+  if (!layout) return undefined;
+  const plane = paint.space && projectionOf(view, size, paint, view.is('KeepTextFlat'));
+  const matrix = plane ? atCentre(plane, view.number('Width') * size.scale / 2, view.number('Height') * size.scale / 2) : matrixOnPage(view, size);
+  return { ...layout, matrix: multiply(matrix, layout.matrix) };
 }
 
 export interface Caret { readonly from: readonly [x: number, y: number]; readonly to: readonly [x: number, y: number]; readonly rtl?: boolean }

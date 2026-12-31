@@ -82,7 +82,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Canvas, SVG, PDF and print, as for every document here
 - [x] After a change only what is different is painted: with a thousand shapes on a page some 2 ms
 - [x] Lines and fills as if drawn by hand (Sketch): bowed strokes, twice over, the same ones each time from the seed of the shape. The changes of width along a line are not shown
-- [ ] Bevels and turning in three dimensions. They are kept
+- [x] Front and back bevels, lighting, contours, depth, parallel, oblique and perspective rotation. A label can stay flat. Picking follows the projection, including sides and grouped shapes. Selection rectangles use the scale at the centre under perspective. VDX warns when it leaves out these effects
 - [x] Lines that jump over others where they cross: arcs, gaps and corners, by what the page and the line say. Curved lines do not jump
 - [x] Header and footer in the margins of every page of a PDF and in print, with their codes for pages, names and dates
 - [x] Custom fills from a master (`USE("…")`), tiled, centered or stretched to the outline, with the drawing scale and pattern color

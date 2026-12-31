@@ -15,6 +15,7 @@ import { bevelItems, paintSide, sidePath, sidesOf, wires } from './solid.ts';
 
 export interface Space {
   readonly depth: Depth;
+  readonly bevel: Depth['bevel'];          // on the face toward the viewer
   readonly view: View;
   readonly isTurnedAway: boolean;          // one sees its back
   readonly isSolid: boolean;               // a body, on which light falls, or as flat as the page
@@ -33,14 +34,14 @@ type Seen = Pick<PaintEnvironment, 'colors'> & { readonly fonts: Fonts };
 export type SpaceOf = typeof spaceOf;
 
 // Undefined for what is as flat as the page. On a stage only the depth and the height are a shape's own.
-export function spaceOf(scene3d: string | undefined, frame: Frame, stage?: Stage): Space | undefined {
-  const depth = depthOf(stage ? stage.scene3d + (scene3d ?? '') : scene3d);
+export function spaceOf(scene3d: string | Depth | undefined, frame: Frame, stage?: Stage): Space | undefined {
+  const depth = typeof scene3d === 'object' ? scene3d : depthOf(stage ? stage.scene3d + (scene3d ?? '') : scene3d);
   if (!depth) return undefined;
   const view = stage ? viewOf(depth, stage.box, true) : viewOf(depth, frame);
   if (view.isStraight && !isSolid(depth)) return undefined;
   const lighting = lightingOf(depth, view), middle = view.toward(frame.x + frame.width / 2, frame.y + frame.height / 2, 0);
   const space: Space = {
-    depth, view, isTurnedAway: middle[2] < 0, isSolid: isSolid(depth), isOld: isOld(depth), light: (normal, toward = middle) => lighting(normal, toward),
+    depth, view, bevel: middle[2] < 0 ? depth.backBevel : depth.bevel, isTurnedAway: middle[2] < 0, isSolid: isSolid(depth), isOld: isOld(depth), light: (normal, toward = middle) => lighting(normal, toward),
     face: (...face) => litFace(space, ...face), line: (...line) => litLine(space, ...line), place: (...scene) => inSpace(space, ...scene),
   };
   return space;
@@ -50,20 +51,23 @@ export function spaceOf(scene3d: string | undefined, frame: Frame, stage?: Stage
 
 function litFace(space: Space, items: readonly Item[], outlines: readonly PathData[], matrix: Matrix, line = 0): Item[] {
   if (!items.length) return [];
-  const { depth: { bevel }, light, isTurnedAway } = space, straight = facing(space), lit = items.map((item) => recolored(item, straight)), color = firstColor(items) ?? GRAY;
+  const { bevel } = space, light = edgeLight(space), straight = facing(space), lit = items.map((item) => recolored(item, straight)), color = firstColor(items) ?? GRAY;
   const only = items.length === 1 ? items[0] : undefined, isPlain = only?.type === 'path' && only.fill?.type === 'solid';
   const shades = lit.includes(undefined) ? outlines.map((path): Item => ({ type: 'path', path, fill: solid(veil(straight, color)) })) : [];
-  const edges = bevel && !isTurnedAway ? outlines.flatMap((outline) => bevelItems(outline, bevel, matrix, isPlain ? light : (normal) => relative(light(normal), straight), { color, isPlain, line })) : [];
+  const edges = bevel ? outlines.flatMap((outline) => bevelItems(outline, bevel, matrix, isPlain ? light : (normal) => relative(light(normal), straight), { color, isPlain, line })) : [];
   return [...lit.map((item, i) => item ?? items[i]!), ...shades, ...edges];
 }
 
 const facing = ({ light, isTurnedAway }: Space): Lit => light([0, 0, isTurnedAway ? -1 : 1]);
 
+const edgeLight = ({ light, isTurnedAway }: Space): ((normal: Vector) => Lit) =>
+  isTurnedAway ? ([x, y, z]) => light([x, y, -z]) : light;
+
 function litLine(space: Space, items: readonly Item[], matrix: Matrix): Item[] {
-  const { depth: { bevel }, light, isTurnedAway } = space;
+  const { bevel } = space, light = edgeLight(space);
   return items.flatMap((item): readonly Item[] => {
     const stroke = item.type === 'path' && !item.fill && !item.stroke?.dash ? item.stroke : undefined, isWhole = item.type === 'path' && item.path.filter(([kind]) => kind === 'M').length === item.path.filter(([kind]) => kind === 'Z').length;
-    if (bevel && !isTurnedAway && item.type === 'path' && stroke?.paint.type === 'solid' && stroke.width > 0 && isWhole) {
+    if (bevel && item.type === 'path' && stroke?.paint.type === 'solid' && stroke.width > 0 && isWhole) {
       return bevelItems(item.path, bevel, matrix, light, { color: stroke.paint.color, isPlain: true, line: stroke.width, isLine: true });
     }
     return [recolored(item, facing(space)) ?? item];

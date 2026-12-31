@@ -144,7 +144,7 @@ export const setLook: Command<[look: ShapeLook]> = (drawing, selection, look) =>
 };
 
 // Back to what the master and the styles say.
-const LOOKS = /^(?:Line|Fill|Shdw|ShapeShdw|Glow|Reflection|SoftEdges|BeginArrow|EndArrow|Rounding|Compound|RotateGradient|QuickStyle(?!Type)|Bevel|Sketch)/;
+const LOOKS = /^(?:Line|Fill|Shdw|ShapeShdw|Glow|Reflection|SoftEdges|BeginArrow|EndArrow|Rounding|Compound|RotateGradient|QuickStyle(?!Type)|Bevel|Rotation|Perspective|DistanceFromGround|KeepTextFlat|Sketch)/;
 export const clearLook: Command = (drawing, selection) => {
   const draft = new Draft(drawing);
   for (const { path, shape, view } of openLeaves(drawing, pickedIn(drawing, selection))) {

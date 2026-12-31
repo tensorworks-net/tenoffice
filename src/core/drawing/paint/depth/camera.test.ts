@@ -33,6 +33,7 @@ describe('cameras', () => {
     for (const camera of ['prst="perspectiveContrastingLeftFacing">', 'prst="obliqueTopLeft"><a:rot lat="1200000" lon="1800000" rev="600000"/>', 'prst="legacyObliqueBottom"><a:rot lat="0" lon="1800000" rev="0"/>']) {
       const { at, onPlane } = seen(camera, { ...box, rotation: 20 });
       expect(near(onPlane(...at(130, 80, 0)), [130, 80]), camera).toBe(true);
+      expect(near(onPlane(...at(130, 80, -25), -25), [130, 80]), camera).toBe(true);
     }
   });
 

@@ -179,12 +179,12 @@ function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironmen
   const shadows = items.length ? inner.filter(({ type }) => type === 'innerShadow') : [];
   if (shadows.length) inner = inner.filter(({ type }) => type !== 'innerShadow');
   const color = space && (lineColor(line) ?? firstColor(items));
-  if (space?.depth.bevel && items.length) items = [solidBody(items, shadows, (opaque) => space.face(opaque, edges, matrix, drawn.length ? line?.value.width : 0))];
+  if (space?.bevel && items.length) items = [solidBody(items, shadows, (opaque) => space.face(opaque, edges, matrix, drawn.length ? line?.value.width : 0))];
   else {
     if (space) items = space.face(items, edges, matrix);
     if (shadows.length) items = [{ type: 'group', items, effects: shadows }];
   }
-  if (space?.depth.bevel) inner = inner.filter(({ type }) => type !== 'softEdge'); // PowerPoint has none on beveled ones
+  if (space?.bevel) inner = inner.filter(({ type }) => type !== 'softEdge'); // PowerPoint has none on beveled ones
   items.push(...space?.line(drawn, matrix) ?? drawn);
   if (inner.length && items.length) items = [{ type: 'group', items, effects: inner }];
   let all: Scene = [...(items.length ? [{ type: 'group', items, transform: matrix } as const] : []), ...written];

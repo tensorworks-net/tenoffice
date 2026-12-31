@@ -17,7 +17,7 @@ export interface View {
   at(x: number, y: number, z: number): Point;
   toward(x: number, y: number, z: number): Vector; // from there to the viewer, of any length
   away(x: number, y: number, z: number): number; // how far from the viewer, or from anywhere if he is far away
-  onPlane(x: number, y: number): Point;    // the place on the plane z = 0 that is seen here
+  onPlane(x: number, y: number, z?: number): Point; // the place on a face (normally z = 0) seen here
   toLight(direction: Vector): Vector;      // the same direction in the space where the lights have their places
 }
 
@@ -85,9 +85,9 @@ function view(turn: Turn, box: Frame, { isStraight, slant: [slantX, slantY], dis
   return {
     isStraight, ...(!distance && { matrix: [ax - ox, ay - oy, bx - ox, by - oy, ox, oy] }),
     at, toward, toLight: (direction) => within(lights, upright(direction)), away: (x, y, z) => (distance ? Math.hypot(...toward(x, y, z)) : -dot([x, y, z], viewer)),
-    onPlane: (x, y) => {
+    onPlane: (x, y, z = 0) => {
       const [u, v, w] = sum(back(scaled(sum(own(x, y, 0), [0, 0, -height]), 1 / zoom)), [0, 0, -height]), [dx, dy, dz] = toward(cx + u, cy + v, w);
-      return [cx + u - (dx * w) / dz, cy + v - (dy * w) / dz];
+      return [cx + u - (dx * (w - z)) / dz, cy + v - (dy * (w - z)) / dz];
     },
   };
 }

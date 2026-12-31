@@ -124,7 +124,8 @@ const ELSEWHERE = new Set(['frame', 'media', 'kept', 'grid', 'extra', 'props', '
 const USED = [0, 1 << 8, 1 << 9, 1 << 10], DEEP = 3; // as many bits further on it is said that the theme's stands in space
 
 function needsOf(document: OfficeDocument): number {
-  const own = needsIn(document), needs = own & (DIAGRAMS | DRAWN) ? own | needsOfLooks(document.media, (own & DIAGRAMS) !== 0) : own;
+  const own = 'kind' in document && document.kind === 'visio' ? diagramNeeds(document) : needsIn(document);
+  const needs = own & (DIAGRAMS | DRAWN) ? own | needsOfLooks(document.media, (own & DIAGRAMS) !== 0) : own;
   return USED.some((bit) => needs & bit && needs & (bit << DEEP)) ? needs | SPACE : needs;
 }
 
@@ -142,6 +143,33 @@ const TURNED = /<\w+:camera\b[^<>]*(?:\bprst="(?!orthographicFront")|[^/]>)/;
 const looks = new WeakMap<object, { readonly drawn: number; readonly made: number }>();
 
 const known = new WeakMap<object, number>();
+
+// Diagram geometry can contain hundreds of thousands of rows. Only the text
+// and a few sheet cells call for additional painters. Look at masters and
+// styles as well, since a page can inherit the effect without a local cell.
+const bySheet = new WeakMap<object, number>();
+interface SheetTree {
+  readonly pages?: readonly SheetTree[];
+  readonly masters?: readonly SheetTree[];
+  readonly styles?: readonly SheetTree[];
+  readonly shapes?: readonly SheetTree[];
+  readonly text?: unknown;
+  readonly cells?: Readonly<Record<string, { readonly value?: number | string; readonly formula?: string }>>;
+}
+
+function diagramNeeds(part: object): number {
+  let needs = bySheet.get(part);
+  if (needs !== undefined) return needs;
+  const { pages, masters, styles, shapes, text, cells } = part as SheetTree;
+  needs = needsIn(text);
+  if (cells) for (const key of ['RotationType', 'BevelTopType', 'BevelBottomType']) {
+    const cell = entryOf(cells, key);
+    if (cell && (Number(cell.value) > 0 || (cell.value === undefined && cell.formula))) needs |= SPACE;
+  }
+  for (const children of [pages, masters, styles, shapes]) if (children) for (const child of children) needs |= diagramNeeds(child);
+  bySheet.set(part, needs);
+  return needs;
+}
 
 // A document is plain data without cycles, and parts of it that have not changed are the same objects as before.
 function needsIn(value: unknown): number {

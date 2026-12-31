@@ -1,6 +1,7 @@
 // The pages of a drawing as scenes. Each shape is an item that says which it is, painted once and again only when something
 // in it has changed: while one shape is dragged, only that and the lines that hold on to it are.
 import { resolveColor, type Rgba } from '../../core/color.ts';
+import type { Space } from '../../core/drawing/paint/depth/space.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { fillItem, fillPaint } from '../../core/drawing/paint/fill.ts';
 import { lineItems } from '../../core/drawing/paint/outline.ts';
@@ -23,6 +24,7 @@ import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.t
 import { resolvedText, textBody } from '../resolve/text.ts';
 import { placement, type Placement } from '../resolve/transform.ts';
 import { cutToFrame, handOf, hasFrames, hatchingOf, insideOf, isOnBoard, linesOnBoard, sketched, withGap } from './board.ts';
+import { spaceFor } from './depth.ts';
 import { environmentFor, type VisioEnvironment } from './environment.ts';
 import { fillOf, gradientOf, lineColorOf } from './fills.ts';
 import { jumpsOn, withJumps, type Jumps } from './jumps.ts';
@@ -81,11 +83,19 @@ function freshShape(view: SheetView, around: Around): GroupItem | undefined {
   const { page, turned, mirrored: [across, down] } = around, matrix = matrixOf(view, page), linear: Matrix = multiply(turned, [matrix[0], matrix[1], matrix[2], matrix[3], 0, 0]);
   const flips: Around['mirrored'] = [across !== view.is('FlipX'), down !== view.is('FlipY')], mode = view.type === 'group' ? view.number('DisplayMode', 2) : 1;
   const group = view.type === 'group', shadow = !around.suppressShadow && showsShadow(view);
-  const outline = mode ? body(view, around, linear, shadow && !group) : [];
-  const own = mode ? [...lineAround(view, around, flips, outline), ...text(view, around, flips)] : [];
+  const space = spaceFor(view, page, around.environment), solid = space?.isSolid ? { space, edges: [] as PathData[] } : undefined;
+  const outline = mode ? body(view, around, linear, shadow && !group, solid) : [];
+  const flat = space && view.is('KeepTextFlat');
+  const label = mode && (flat || !space?.isTurnedAway || !space.depth.extrusion) ? text(view, around, flips) : [];
+  const own = mode ? [...lineAround(view, around, flips, outline), ...(flat ? [] : label)] : [];
   const suppressShadow = around.suppressShadow || sharedShadow(view, shadow);
   const inner = view.shapes.flatMap((shape) => paintShape(shape, { ...around, turned: linear, mirrored: flips, suppressShadow, deep: around.deep + 1 }) ?? []);
-  const items = mode === 1 ? [...own, ...inner] : [...inner, ...own], source: ShapeSource = { page: view.page.contents.id, shape: view.id };
+  const source: ShapeSource = { page: view.page.contents.id, shape: view.id };
+  let items: Scene = mode === 1 ? [...own, ...inner] : [...inner, ...own];
+  if (space) {
+    items = space.place(items, solid?.edges ?? [], undefined, around.environment);
+    if (flat && label.length) items = [...items, ...label];
+  }
   if (!items.length) return undefined;
   const bounds = { x: 0, y: 0, width: view.number('Width') * page.scale, height: view.number('Height') * page.scale }, link = linkOf(view, bounds);
   // Apply group effects once to the assembled silhouette, including children
@@ -156,7 +166,7 @@ function closedParts(outlines: readonly Outline[], clip = false): PathData {
   return parts;
 }
 
-function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean): Item[] {
+function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, solid?: { space: Space; edges: PathData[] }): Item[] {
   const { page, environment, jumps } = around;
   const outlines = outlinesOf(view, page.scale), width = view.number('Width') * page.scale, height = view.number('Height') * page.scale, items: Item[] = [];
   const box: Rect = width > 0 && height > 0 ? { x: 0, y: 0, width, height } : outlines.length
@@ -171,6 +181,7 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean):
     else if (fill) items.push(fill.type === 'group' ? { ...fill, clipRule: 'evenodd' } : fill);
   }
   items.push(...picture(view, page, outlines, environment));
+  const face = items.length;
   const stroke = strokeOf(view, environment, box, linear);
   if (stroke && onBoard) items.push(...linesOnBoard(view, outlines, stroke, hand));
   else if (stroke) {
@@ -194,8 +205,17 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean):
       }
     }
   }
-  const effects = items.length && view.type !== 'group' ? effectsOf(view, page, linear, box, shadow) : [];
-  return effects.length ? [{ type: 'group', items, effects }] : items;
+  let painted = items;
+  if (solid) {
+    const { space, edges } = solid;
+    if (face) edges.push(inside.length ? inside : rectPath(box));
+    painted = [
+      ...space.face(items.slice(0, face), edges, IDENTITY, stroke?.width),
+      ...space.line(items.slice(face), IDENTITY),
+    ];
+  }
+  const effects = painted.length && view.type !== 'group' ? effectsOf(view, page, linear, box, shadow) : [];
+  return effects.length ? [{ type: 'group', items: painted, effects }] : painted;
 }
 
 function picture(view: SheetView, { scale }: PageSize, outlines: readonly Outline[], { themed: _ }: DrawingEnvironment): Item[] {

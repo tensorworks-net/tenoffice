@@ -20,7 +20,9 @@ const words = (text: string): readonly string[] => text.split(' ');
 const LINE = words('LineWeight LineColor LineColorTrans LinePattern LineCap CompoundType LineGradientEnabled LineGradientDir LineGradientAngle QuickStyleLineColor QuickStyleLineMatrix');
 const ENDS = words('BeginArrow BeginArrowSize EndArrow EndArrowSize');
 const AREA = words('FillForegnd FillForegndTrans FillBkgnd FillBkgndTrans FillPattern FillGradientEnabled FillGradientDir FillGradientAngle RotateGradientWithShape Rounding ShdwForegnd ShdwForegndTrans ShdwPattern ShapeShdwType ShapeShdwOffsetX ShapeShdwOffsetY '
-  + 'ShapeShdwObliqueAngle ShapeShdwScaleFactor ShapeShdwBlur ShapeShdwShow GlowColor GlowColorTrans GlowSize SoftEdgesSize ReflectionTrans ReflectionSize ReflectionDist ReflectionBlur QuickStyleFillColor QuickStyleShadowColor QuickStyleFillMatrix QuickStyleEffectsMatrix');
+  + 'ShapeShdwObliqueAngle ShapeShdwScaleFactor ShapeShdwBlur ShapeShdwShow GlowColor GlowColorTrans GlowSize SoftEdgesSize ReflectionTrans ReflectionSize ReflectionDist ReflectionBlur QuickStyleFillColor QuickStyleShadowColor QuickStyleFillMatrix QuickStyleEffectsMatrix '
+  + 'BevelTopType BevelTopWidth BevelTopHeight BevelBottomType BevelBottomWidth BevelBottomHeight BevelDepthSize BevelDepthColor BevelContourSize BevelContourColor BevelLightingType BevelLightingAngle BevelMaterialType '
+  + 'RotationType RotationXAngle RotationYAngle RotationZAngle Perspective DistanceFromGround KeepTextFlat');
 const LETTERS = words('QuickStyleFontColor QuickStyleFontMatrix'), THEMED_LETTERS = words('Font AsianFont ComplexScriptFont Color').map((name) => cellAt('Character', '0', name));
 
 export interface CopiedLook {
