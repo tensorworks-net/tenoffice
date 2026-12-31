@@ -8,7 +8,7 @@ import { isCfb } from '../../core/package/cfb.ts';
 import { Package } from '../../core/package/opc.ts';
 import { elements, parseXml, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
 import { withDocumentLanguage } from '../languages.ts';
-import type { Contents, DrawingSettings, Sheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
+import type { Contents, DrawingSettings, ShapeImage, Sheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { sheetAttributes, sheetContent } from './cells.ts';
 import { COMMENTS_PART, writeComments } from './comments.ts';
 import { DOCUMENT_ORDER, DOCUMENT_PART, relationshipOf, SETTINGS, SHAPE_TYPES, SHORTCUT, THEME_TYPE, typeOf } from './names.ts';
@@ -26,6 +26,16 @@ const PAGES = '/visio/pages/pages.xml', MASTERS = '/visio/masters/masters.xml';
 const RESERVED = /^\/visio\/(document\.xml|comments\.xml|(pages|masters|theme)\/(?!kept\d+-)[^/]+)$/i;
 
 const OLDER = /^(?:vdx|vx|v14):/;            // what a file of before 2013 had, and these do not
+
+// ForeignType is required even on pictures created in memory. Keep any explicit type the author supplied.
+function imageAttributes(image: ShapeImage, media: MediaWriter): Readonly<Record<string, string>> {
+  if (image.attributes?.['ForeignType']) return image.attributes;
+  const object = image.object !== undefined && media.get(image.object);
+  const type = image.media !== undefined && !object ? media.get(image.media)?.type ?? '' : '';
+  const foreign = /^image\/(x-)?emf$/i.test(type) ? 'EnhMetaFile' : /^image\/(x-)?wmf$/i.test(type) ? 'MetaFile'
+    : /^image\/(bmp|jpe?g|png|gif|tiff?)$/i.test(type) ? 'Bitmap' : type === 'application/inkml+xml' ? 'Ink' : 'Object';
+  return { ...image.attributes, ForeignType: foreign };
+}
 
 export function write(given: VisioDocument, { type, macros, onWarning }: WriteSettings): Promise<Uint8Array<ArrayBuffer>> {
   const drawing = withDocumentLanguage(given), file = new Package(), { pages, masters, styles, themeParts = [], sheet, colors, settings } = drawing;
@@ -49,10 +59,11 @@ export function write(given: VisioDocument, { type, macros, onWarning }: WriteSe
   const writeShape = (shape: VisioShape, part: string): XmlElement => {
     const { id, name, universalName, uniqueId, master, masterShape, deleted, text, image, shapes } = shape;
     const more = kept(shape.extra, part), relation = image && relateImage(shape, part);
+    if (image && relation === undefined) onWarning?.({ message: `Shape ${id} has no picture to embed`, where: part });
     return xml('vis:Shape', {
       ID: id, Type: SHAPE_TYPES[shape.type], NameU: universalName ?? name, Name: name, UniqueID: uniqueId, Master: master, MasterShape: masterShape, Del: deleted, ...sheetAttributes(shape),
     }, sheetContent(shape), more.filter((element) => element.name === 'vis:Trigger'), text && writeText(text), more.filter((element) => element.name !== 'vis:Trigger'),
-    image && xml('vis:ForeignData', image.attributes, relation !== undefined && xml('vis:Rel', { 'r:id': relation })),
+    image && relation !== undefined && xml('vis:ForeignData', imageAttributes(image, media), xml('vis:Rel', { 'r:id': relation })),
     shapes && xml('vis:Shapes', null, shapes.map((one) => writeShape(one, part))));
   };
   // The preview relationship belongs to the object part. A copy shown as an icon can use a

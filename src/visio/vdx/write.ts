@@ -115,7 +115,9 @@ function pictureOf({ image = {} }: VisioShape, media: Readonly<Record<string, Me
     const key = picture ? `${aspectOf(attributes)}:${id}` : '';
     let text = copies.get(key);
     if (text === undefined) copies.set(key, text = toBase64(withPreview(object.data, picture?.data, attributes)));
-    return xml('vdx:ForeignData', { ForeignType: 'Object', ...(object.type === CONTROL && { ObjectType: '33792' }), ...attributes }, text);
+    // VDX requires ObjectType on objects. 0x8000 is OLE2, with 0x400 for controls or 0x200 for embedded data.
+    const ObjectType = attributes['ObjectType'] || (object.type === CONTROL ? '33792' : '33280');
+    return xml('vdx:ForeignData', { ForeignType: 'Object', ...attributes, ObjectType }, text);
   }
   if (!picture) return undefined;
   let saved = encoded.pictures.get(picture);

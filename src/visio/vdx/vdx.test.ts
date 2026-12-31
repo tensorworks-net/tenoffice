@@ -208,6 +208,7 @@ describe('pictures', () => {
       const drawing = drawingOf([shapeOf('1', PLACED, { type: 'picture', image })], { media: { 'object.bin': { type, data }, 'image.emf': { type: 'image/x-emf', data: emf } } });
       const after = await again(drawing), shown = after.pages[0]!.shapes[0]!.image!, object = after.media[shown.object!]!, root = readCfb(object.data);
       expect(after.media[shown.media!]!.data).toEqual(emf);
+      expect(shown.attributes?.['ObjectType']).toBe(control ? '33792' : '33280');
       expect(root.clsid).toEqual(clsid);
       expect(readStream(root, 'Contents')).toEqual(PNG);
       if (control) expect(object.type).toBe(type);

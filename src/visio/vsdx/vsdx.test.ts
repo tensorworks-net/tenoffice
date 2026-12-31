@@ -68,6 +68,21 @@ describe('files', () => {
     expect((await again({ ...drawing, masters: masterOf(many.slice(0, 20)) })).pages[0]!.shapes).toHaveLength(300);
   });
 
+  test('every picture written includes its type and a link to an existing part', async () => {
+    const kinds = ['image/png', 'image/gif', 'image/tiff', 'image/jpeg', 'image/bmp', 'image/x-emf', 'image/wmf', 'image/vnd.ms-photo'];
+    const media = Object.fromEntries(kinds.map((type, i) => [`file${i}.bin`, { type, data: Uint8Array.of(i) }]));
+    const shapes = [...Object.keys(media), 'missing'].map((id, i) => shapeOf(String(i + 1), PLACED, {
+      type: 'picture', image: { media: id, attributes: { ExtentX: '40' } },
+    }));
+    const warnings: string[] = [];
+    const file = await write(drawingOf(shapes, { media }), 'vsdx', { onWarning: ({ message }) => warnings.push(message) });
+    const doc = await read(file), images = doc.pages[0]!.shapes.map(({ image }) => image);
+    expect(images.map((one) => one?.attributes?.['ForeignType'])).toEqual(['Bitmap', 'Bitmap', 'Bitmap', 'Bitmap', 'Bitmap', 'EnhMetaFile', 'MetaFile', 'Object', undefined]);
+    expect(images.slice(0, -1).every((one) => one?.attributes?.['ExtentX'] === '40')).toBe(true);
+    expect(images.at(-1)).toBeUndefined();
+    expect(warnings).toEqual(['Shape 9 has no picture to embed']);
+  });
+
   test('embedded controls and older Word objects keep their own relationships and preview images', async () => {
     const object = writeCfb({ entries: [['Data', Uint8Array.of(1, 2)]] }), image = Uint8Array.of(2, 3, 5);
     for (const [type, relation] of [['application/vnd.ms-office.activeX', 'activeXControlBinary'], ['application/msword', 'oleObject']] as const) {
@@ -96,7 +111,7 @@ describe('files', () => {
     const object = archive.related('/visio/pages/page1.xml', 'oleObject')!;
     expect(archive.data(archive.related(object, 'image')!)).toEqual(bytes);
     const doc = await read(file);
-    expect(doc.pages[0]!.shapes[0]!.image).toEqual(picture.image);
+    expect(doc.pages[0]!.shapes[0]!.image).toEqual({ ...picture.image, attributes: { ForeignType: 'Object' } });
     expect(doc.media['book.bin']!.data).toEqual(data);
   });
 
