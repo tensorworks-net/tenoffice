@@ -150,7 +150,11 @@ export class Carrier {
   media(id: string): string {
     const known = this.#media.get(id), media: Media | undefined = entryOf(this.#from.media, id);
     if (known !== undefined || !media) return known ?? id;
-    const next = entryOf(this.#draft.document.media, id) === media ? id : addMedia(this.#draft, media);
+    if (entryOf(this.#draft.document.media, id) === media) return id;
+    this.#media.set(id, id); // should it refer back to itself
+    const { relationships, name, ...rest } = media;
+    const others = relationships?.map((one) => (one.external || one.anchor ? one : { ...one, target: this.media(one.target) }));
+    const next = addMedia(this.#draft, { ...rest, ...(name && !name.startsWith('/') && { name }), ...(others && { relationships: others }) });
     this.#media.set(id, next);
     return next;
   }

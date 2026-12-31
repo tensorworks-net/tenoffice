@@ -19,6 +19,7 @@ import { colorAt, drawingColor } from '../resolve/colors.ts';
 import { outlinesOf, type Outline } from '../resolve/geometry.ts';
 import { boardOf, fieldText, heightOf, hiddenLayers, INCH, isHidden, matrixFrom, matrixOf, matrixOnPage, pagesBehind, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { CUSTOM, patternIn, type PatternCell } from '../resolve/patterns.ts';
+import { displayedPicture, pictureIds } from '../resolve/pictures.ts';
 import { sharedShadow, showsShadow } from '../resolve/shadows.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { resolvedText, textBody } from '../resolve/text.ts';
@@ -70,9 +71,11 @@ function paintShape(view: SheetView, around: Around): GroupItem | undefined {
   const { page, environment, hidden, printing, front, turned, mirrored: [across, down], deep } = around;
   const layers = hidden.size ? hidden : undefined, board = boardOf(view)?.color, known = paintings.get(view.identity);
   // Most pages consist of single shapes. They have no surrounding transform, children or nested line jumps.
-  const key = !view.parent && !view.shapes.length
+  const key: unknown[] = !view.parent && !view.shapes.length
     ? [environment, page.scale, page.height, layers, printing, front, board, view.shape, around.jumps.get(view.id)?.key]
     : [environment, page.scale, heightOf(view.parent, page), layers, printing, front, board, ...turned.slice(0, 4), across, down, around.suppressShadow, view.shape, ...identities(view.shapes), ...(around.jumps.size ? jumpKeys(view, around.jumps) : [])];
+  // The image id can stay the same when its fallback changes.
+  if (view.shapes.length || view.image) key.push(pictureIds(view.page.common.drawing.media));
   if (!around.pattern && known && isSame(known.key, key)) return known.item;
   const item = isHidden(view, hidden) || view.type === 'guide' || (printing && view.is('NonPrinting')) || deep > DEEPEST ? undefined : freshShape(view, around);
   if (!around.pattern) paintings.set(view.identity, { key, item });
@@ -219,7 +222,7 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
 }
 
 function picture(view: SheetView, { scale }: PageSize, outlines: readonly Outline[], { themed: _ }: DrawingEnvironment): Item[] {
-  const media = view.image?.media;
+  const media = displayedPicture(view.page.common.drawing.media, view.image?.media);
   if (media === undefined) return [];
   const width = view.number('Width'), height = view.number('Height'), wide = view.number('ImgWidth', width), high = view.number('ImgHeight', height);
   const bounds = { x: view.number('ImgOffsetX') * scale, y: (height - view.number('ImgOffsetY') - high) * scale, width: wide * scale, height: high * scale }, clear = view.number('Transparency');

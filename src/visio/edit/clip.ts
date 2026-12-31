@@ -1,5 +1,6 @@
 // Shapes to take elsewhere. What is copied is a drawing of its own, with one page and all that its shapes need: as a file it
 // can be pasted into any program that knows Visio's.
+import type { Media } from '../../core/document/document.ts';
 import type { Path } from '../../core/document/op.ts';
 import { around } from '../../core/drawing/edit/arrange.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
@@ -26,7 +27,18 @@ export function copyShapes(drawing: VisioDocument, selection: ShapeSelection): V
   const shapes = picked.map(({ shape, view }) => (shape.masterShape === undefined ? shape : standalone(view, idOf))), there = new Set(idsOf(shapes)), same = new Map([...there].map((id) => [id, id]));
   const free = shapes.map((shape) => renumbered(shape, same)), connects = contents.connects?.filter(({ from, to }) => there.has(from) && there.has(to)), { name, sheet } = contents;
   const masters = mastersIn(drawing, free);
-  const media = Object.fromEntries([...everyShape([...free, ...masters.flatMap((master) => master.shapes)])].flatMap(({ image }) => [image?.media, image?.object].flatMap((id) => (id !== undefined && entryOf(drawing.media, id) ? [[id, entryOf(drawing.media, id)!]] : []))));
+  const media: Record<string, Media> = {}, needed = new Set<string>();
+  for (const { image } of everyShape([...free, ...masters.flatMap((master) => master.shapes)])) {
+    if (image?.media !== undefined) needed.add(image.media);
+    if (image?.object !== undefined) needed.add(image.object);
+  }
+  // A picture in the selection can itself refer to another picture.
+  for (const id of needed) {
+    const file = entryOf(drawing.media, id);
+    if (!file) continue;
+    setEntry(media, id, file);
+    for (const { target, external, anchor } of file.relationships ?? []) if (!external && !anchor) needed.add(target);
+  }
   const { styles, colors, themeParts, settings } = drawing;
   const draft = new Draft<VisioDocument>({
     kind: 'visio', pages: [{ id: '0', name, sheet, shapes: free.map(unglued), ...(connects?.length && { connects }) }], masters, styles, media, properties: {}, ...(colors && { colors }), ...(themeParts && { themeParts }), ...(settings && { settings }),

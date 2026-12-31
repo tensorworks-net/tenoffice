@@ -8,6 +8,7 @@ import { child, elements, isElement, parseXml, writeXml, xml, type XmlElement } 
 import { withDocumentLanguage } from '../languages.ts';
 import type { Contents, DrawingComment, DrawingSettings, Master, Section, Sheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { drawingColor } from '../resolve/colors.ts';
+import { displayedPicture } from '../resolve/pictures.ts';
 import { initialsOf } from '../vsdx/comments.ts';
 import { SETTINGS, SHAPE_TYPES } from '../vsdx/names.ts';
 import { writeConnect } from '../vsdx/shared.ts';
@@ -100,7 +101,7 @@ const COMPRESSIONS: Readonly<Record<string, string>> = { 'image/png': 'PNG', 'im
 
 function pictureOf({ image = {} }: VisioShape, media: Readonly<Record<string, Media>>, encoded: Map<Media, string>, warn: (message: string) => void): XmlElement | undefined {
   const { ForeignType: _, CompressionType: __, ...attributes } = image.attributes ?? {}, object = image.object === undefined ? undefined : entryOf(media, image.object);
-  const picture = image.media === undefined ? undefined : entryOf(media, image.media);
+  const id = displayedPicture(media, image.media), picture = id === undefined ? undefined : entryOf(media, id);
   if (object) return xml('vdx:ForeignData', { ForeignType: 'Object', ...(object.type === CONTROL && { ObjectType: '33792' }), ...attributes }, toBase64(withPreview(object.data, picture?.data, attributes)));
   if (!picture) return undefined;
   // VDX repeats the data on every shape. Share its text in memory, but keep the attributes of each instance.
