@@ -87,19 +87,25 @@ interface Styles {
 const nameOf = ({ type, name }: Style): string => `${type} ${name.toLowerCase()}`;
 const defaultsOf = ({ styles }: WordDocument): Map<string, string> => new Map(Object.entries(styles).filter(([, style]) => style.default).map(([id, { type }]) => [type, id]));
 
+export function stylesNamed({ styles }: WordDocument): (style: Style) => string | undefined {
+  const names = new Map(Object.entries(styles).map(([id, style]) => [nameOf(style), id]));
+  return (style) => names.get(nameOf(style));
+}
+
 function stylesByName(document: WordDocument, source: WordDocument): Styles {
-  const here = new Map(Object.entries(document.styles).map(([id, style]) => [nameOf(style), id])), defaults = defaultsOf(document);
-  const ids = new Map<string, string>(), added: [string, Style][] = [];
+  const here = stylesNamed(document), defaults = defaultsOf(document);
+  const ids = new Map<string, string>(), added: [string, Style][] = [], taken = new Set<string>();
   for (const [id, style] of Object.entries(source.styles)) {
-    const known = (style.default ? defaults.get(style.type) : undefined) ?? here.get(nameOf(style));
-    if (known === undefined) added.push([free(id, document, ids), style]);
+    const known = (style.default ? defaults.get(style.type) : undefined) ?? here(style);
+    if (known === undefined) added.push([free(id, document, taken), style]);
     ids.set(id, known ?? added.at(-1)![0]);
   }
-  return { ids, added: linked(added, ids) };
+  return { ids, added: linked(added, ids, taken) };
 }
 
 function stylesBeside(document: WordDocument, source: WordDocument): Styles {
-  const here = new Map(Object.entries(document.styles).map(([id, style]) => [nameOf(style), id])), defaults = defaultsOf(document);
+  const here = stylesNamed(document), defaults = defaultsOf(document), taken = new Set<string>();
+  const freeName = namesBeside(document, source);
   const sameDefaults = equal(document.defaults, source.defaults), ids = new Map<string, string>(), added: [string, Style][] = [];
   const isSame = (id: string, other: string, depth = 0): boolean => {
     const [a, b] = [entryOf(source.styles, id), entryOf(document.styles, other)];
@@ -108,15 +114,15 @@ function stylesBeside(document: WordDocument, source: WordDocument): Styles {
     return isSame(a.basedOn, b.basedOn, depth + 1);
   };
   for (const [id, style] of Object.entries(source.styles)) {
-    const known = here.get(nameOf(style)) ?? (style.default ? defaults.get(style.type) : undefined);
+    const known = here(style) ?? (style.default ? defaults.get(style.type) : undefined);
     if (known !== undefined && isSame(id, known)) {
       ids.set(id, known);
       continue;
     }
-    const to = free(id, document, ids), { default: _, ...rest } = style;
+    const to = free(id, document, taken), { default: _, ...rest } = style;
     // What was said by the defaults has to be said by the styles that all others are based on, and what only those here say taken back.
     const root = style.basedOn === undefined && style.type !== 'character' && style.type !== 'list' && !sameDefaults;
-    const name = known === undefined ? style.name : freeName(document, style.name);
+    const name = freeName(style.name);
     added.push([to, {
       ...rest, name, ...(name !== style.name && { custom: true }),
       ...(root && {
@@ -127,33 +133,44 @@ function stylesBeside(document: WordDocument, source: WordDocument): Styles {
     ids.set(id, to);
   }
   const normal = defaultsOf(source).get('paragraph'), own = normal === undefined ? undefined : ids.get(normal);
-  return { ids, added: linked(added, ids), ...(own !== undefined && own !== defaults.get('paragraph') && { normal: own }) };
+  return { ids, added: linked(added, ids, taken), ...(own !== undefined && own !== defaults.get('paragraph') && { normal: own }) };
 }
 
 const against = (defaults: object | undefined): object => Object.fromEntries(Object.keys(defaults ?? {}).flatMap((key) => { const nothing = entryOf(NOTHING, key); return nothing === undefined ? [] : [[key, nothing]]; }));
 
 const lookOf = ({ type, character, paragraph, table, row, cell, conditions }: Style): Partial<Style> => ({ type, ...Object.fromEntries(Object.entries({ character, paragraph, table, row, cell, conditions }).filter(([, value]) => value !== undefined)) });
 
-function free(id: string, { styles }: WordDocument, taken: Ids): string {
-  const used = new Set(taken.values());
+function free(id: string, { styles }: WordDocument, taken: Set<string>): string {
   let result = id;
-  for (let i = 1; Object.hasOwn(styles, result) || used.has(result); i++) result = `${id}${i}`;
-  return result;
-}
-function freeName({ styles }: WordDocument, name: string): string {
-  const names = new Set(Object.values(styles).map((style) => style.name.toLowerCase()));
-  let result = name;
-  for (let i = 2; names.has(result.toLowerCase()); i++) result = `${name} (${i})`;
+  for (let i = 1; Object.hasOwn(styles, result) || taken.has(result); i++) result = `${id}${i}`;
+  taken.add(result);
   return result;
 }
 
+// A name made up to avoid a collision must also leave room for styles to come.
+function namesBeside(document: WordDocument, source: WordDocument): (name: string) => string {
+  const used = new Map(Object.values(document.styles).map(({ name }) => [name.toLowerCase(), 2]));
+  const reserved = new Set(Object.values(source.styles).map(({ name }) => name.toLowerCase()));
+  return (name) => {
+    const key = name.toLowerCase();
+    let next = used.get(key);
+    if (next === undefined) {
+      used.set(key, 2);
+      return name;
+    }
+    while (used.has(`${key} (${next})`) || reserved.has(`${key} (${next})`)) next++;
+    used.set(key, next + 1);
+    used.set(`${key} (${next})`, 2);
+    return `${name} (${next})`;
+  };
+}
+
 // Styles name others: those they are based on, that follow them, that go with them.
-const linked = (added: readonly [string, Style][], ids: Ids): [string, Style][] => added.map(([id, style]) => {
+const linked = (added: readonly [string, Style][], ids: Ids, taken: ReadonlySet<string>): [string, Style][] => added.map(([id, style]) => {
   const others = (['basedOn', 'next', 'linked'] as const).flatMap((key) => (style[key] === undefined ? [] : [[key, ids.get(style[key])] as const]));
   const { basedOn: _, next: _next, linked: _linked, ...rest } = style;
   // A pair is one only if both know of it.
-  const isPair = (other: string | undefined): boolean => added.some(([key]) => key === other);
-  return [id, { ...rest, ...Object.fromEntries(others.filter(([key, other]) => other !== undefined && (key !== 'linked' || isPair(other)))) }];
+  return [id, { ...rest, ...Object.fromEntries(others.filter(([key, other]) => other !== undefined && (key !== 'linked' || taken.has(other)))) }];
 });
 
 // ---- lists ----

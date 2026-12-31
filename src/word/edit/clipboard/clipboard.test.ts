@@ -74,6 +74,22 @@ test('or keep their look beside those that are here', () => {
   expect(pasted(from, '|One', copy(from, at(from, '[two]'))!, 'keepLook').styles).toBe(from.styles);
 });
 
+test('renamed styles reserve later names and keep both ends of a link across ID collisions', () => {
+  const into = document('x', { styles: { S: { type: 'paragraph', name: 'Title' } } });
+  const from = document([paragraph([run('a', { style: 'S1' })], { style: 'S' }), paragraph('b', { style: 'T' })], { styles: {
+    S: { type: 'paragraph', name: 'TITLE', linked: 'S1', character: { bold: true } },
+    S1: { type: 'character', name: 'Title Char', linked: 'S' },
+    T: { type: 'paragraph', name: 'Title (2)', basedOn: 'S' },
+  } });
+  const after = pasted(into, '|x', from, 'keepLook');
+  expect(after.styles).toMatchObject({
+    S: { name: 'Title' }, S1: { name: 'TITLE (3)', linked: 'S11' },
+    S11: { name: 'Title Char', linked: 'S1' }, T: { name: 'Title (2)', basedOn: 'S1' },
+  });
+  expect(block(after).props.style).toBe('S1');
+  expect(block(after).content[0]!.props.style).toBe('S11');
+});
+
 test('colors of another theme become what they are', () => {
   const from = document([paragraph([run('a', { color: { theme: 'accent1' }, font: { latin: '+mj-lt' } })])]), { theme } = from;
   const into = { ...document('z'), theme: { ...theme, colors: { ...theme.colors, accent1: { rgb: '00FF00' } } } };

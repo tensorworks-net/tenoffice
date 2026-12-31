@@ -10,6 +10,7 @@ import { child, parseXml } from '../../core/package/xml.ts';
 import { omit, textsIn } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { embedded, embeds, isParagraph, paragraph, richText, type Block, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
+import { stylesNamed } from '../edit/clipboard/adapt.ts';
 import { onlyNeeded, rewrite } from '../edit/clipboard/content.ts';
 import { Host } from '../edit/clipboard/host.ts';
 import { allowedAt } from '../edit/clipboard/paste.ts';
@@ -28,7 +29,7 @@ const DEEPEST = 10, MOST = 100_000;
 export async function withChunks(document: WordDocument, options: ReadOptions, within: Within = { depth: 0, left: { count: MOST } }): Promise<WordDocument> {
   const { body, headers, comments, kept } = document, texts = { body, headers, comments }, parts = kept?.parts ?? {};
   const sources = new Map<string, Source | undefined>(), brought = new Set<Source>(), staying = new Set<string>(), found = new Map<Block, readonly Block[]>(), host = new Host(document);
-  let importedHeaders = false;
+  let importedHeaders = false, named: ReturnType<typeof stylesNamed> | undefined;
   for (const { path, text } of textsIn(texts)) {
     for (const block of text.blocks) {
       if (!isChunk(block)) continue;
@@ -42,7 +43,8 @@ export async function withChunks(document: WordDocument, options: ReadOptions, w
       }
       brought.add(source);
       importedHeaders ||= Object.keys(source.document.headers).length > 0;
-      found.set(block, allowedAt(path, host.take(keepLook ? sourceLook(source, document) : withLook(source, document), keepLook)).blocks);
+      const file = keepLook ? sourceLook(source, document) : withLook(source, document, named ??= stylesNamed(document));
+      found.set(block, allowedAt(path, host.take(file, keepLook)).blocks);
     }
   }
   const put = <T>(value: T): T => rewrite(value, (value) => {
@@ -179,7 +181,7 @@ function sourceLook({ document: source, look }: Source, host: WordDocument): Wor
 // (word-imported-documents AC3a, b, c, e and k). Imported styles based on that same style
 // still need their own defaults (word-imported-styles AS1 to AS5). Pages and RTF also
 // carry their own defaults, and a document of several sections uses the host's.
-function withLook({ document: source, look }: Source, document: WordDocument): WordDocument {
+function withLook({ document: source, look }: Source, document: WordDocument, named: ReturnType<typeof stylesNamed>): WordDocument {
   if (!look || (look === 'word' && source.body.blocks.some((block) => isParagraph(block) && block.props.section))) return source;
   const { chain, paragraphStyle } = styleSheet(source), last = look === 'word' ? source.body.blocks.at(-1) : undefined, looks = new Map<string | undefined, Look | undefined>();
   const matching = new Set<string | undefined>();
@@ -191,7 +193,7 @@ function withLook({ document: source, look }: Source, document: WordDocument): W
   const lookOf = (style: string | undefined): Look | undefined => {
     if (looks.has(style)) return looks.get(style);
     const id = style ?? paragraphStyle, there = id === undefined ? undefined : entryOf(source.styles, id), isUsual = style === undefined || there?.default === true;
-    const here = look === 'word' && there ? Object.entries(document.styles).find(([, style]) => isCalled(style, there))?.[0] : undefined;
+    const here = look === 'word' && there ? named(there) : undefined;
     if (here !== undefined) matching.add(style);
     const result = look === 'typewriter' ? { character: { font: TYPEWRITER }, paragraph: NONE } : isUsual || here !== undefined ? differenceOf([source, style], [document, here]) : undefined;
     looks.set(style, result);
@@ -217,7 +219,6 @@ function withLook({ document: source, look }: Source, document: WordDocument): W
   return { ...source, body, styles };
 }
 interface Look { readonly character: CharacterProps; readonly paragraph: ParagraphProps }
-const isCalled = ({ type, name }: Style, other: Style): boolean => type === other.type && name.toLowerCase() === other.name.toLowerCase();
 const TYPEWRITER = { latin: 'Courier New', other: 'Courier New', complex: 'Courier New' };
 
 // What a style of one document says that another's does not. Languages and the fonts of other scripts are not said.
