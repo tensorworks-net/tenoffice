@@ -42,6 +42,8 @@ test('slide kerning keeps signed adjustments across gaps and rounds each pair on
   const adjust = readSlideKerning(data);
   expect(adjust('AVzoAV', 2048)).toBe(-82 + 50 - 82);
   expect(adjust('AV', 144)).toBe(-144 / 25);
+  expect(adjust('AV', 512)).toBe(-513 / 25);  // -512.5 divisions
+  expect(adjust('zo', 512)).toBe(313 / 25);
   expect(adjust('AVzoAV', 144)).toBe(-6 + 4 - 6);
   expect(adjust('A日Vz🌳o', 144)).toBe(0);
   expect(readSlideKerning(writeSlideKerning({ ...font, kerning: () => undefined }))('AV', 2048)).toBe(0);

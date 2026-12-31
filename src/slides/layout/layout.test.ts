@@ -70,6 +70,21 @@ test('PowerPoint rounds measured advances before fitting each line', () => {
   };
   expect(first('MS UI Gothic', '田中「ＴｅｎＯｆｆｉｃｅは？」と尋ねました。', 215)).toBe(17);
   expect(first('Meiryo', '1234567890.1234567890,987654321', 118)).toBe(11);
+
+  // At 16 pt in Aptos Narrow italic, the text up to and including "widely" takes 179.02 pt.
+  const words = (width: number, indentStart = 0, indentEnd = 0) => {
+    const deck = withShapes(box('2', {
+      frame: { x: 0, y: 0, width, height: 100 }, body: { insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0 },
+      text: richText([paragraph([run('Maximum values vary widely across categories.',
+        { font: { latin: 'Aptos Narrow' }, size: 16, italic: true, language: 'en-US' })], { indentStart, indentEnd })]),
+    }));
+    return lineStarts(sheetOf(deck, slideOf(deck)), ['slides', 0, 'shapes', 0, 'text'], 0, 100, { ...environment, fonts })[0];
+  };
+  expect(words(179.124)).toBe(20);
+  expect(words(179.125)).toBe(27);
+  expect(words(300, 120.974)).toBe(27);
+  expect(words(300, 0, 120.976)).toBe(20);
+  expect(words(300, 60.47, 60.47)).toBe(27);
 });
 
 test('PowerPoint prefers an East Asian alternate language and wraps Korean words and syllables separately', () => {

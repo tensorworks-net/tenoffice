@@ -68,6 +68,7 @@ export interface FillOptions {
 interface NextTab { readonly x: number; readonly stop: TabStop; readonly end?: number }
 
 export class Filler {
+  private readonly tolerance: number;
   private readonly paragraph: LayoutParagraph;
   private readonly analysis: Analysis;
   private readonly stops: readonly TabStop[];
@@ -75,6 +76,7 @@ export class Filler {
 
   constructor(paragraph: LayoutParagraph, analysis: Analysis) {
     this.paragraph = paragraph;
+    this.tolerance = paragraph.mark.advanceStep ? 1e-7 : TOLERANCE;
     this.analysis = analysis;
     this.stops = (paragraph.tabs ?? []).filter(({ align }) => align !== 'clear' && align !== 'bar').sort((a, b) => a.at - b.at);
   }
@@ -89,6 +91,13 @@ export class Filler {
   }
 
   fill(from: Cursor, options: FillOptions): Filled {
+    // PowerPoint fits text to whole eighths of a point across the column, after the shape's insets
+    // but before paragraph indents. Even one hundredth over that limit starts a new line.
+    const step = this.paragraph.mark.advanceStep;
+    if (step) {
+      const edge = Math.floor(options.edge / step + this.tolerance) * step;
+      if (edge !== options.edge) options = { ...options, edge, limit: options.limit - (options.edge - edge) };
+    }
     const filled = this.fillLine(from, options), grid = this.paragraph.grid;
     if (grid?.characters) {
       if (grid.snap === false || grid.onlyEastAsian) return filled;
@@ -100,7 +109,9 @@ export class Filler {
   // Where the unit of the grid begins that a place is in, or the next one. Without a grid the place itself.
   inUnits(x: number): number {
     const unit = this.paragraph.grid?.characters;
-    return unit ? Math.ceil(x / unit - 0.01) * unit : x;
+    if (unit) return Math.ceil(x / unit - 0.01) * unit;
+    // PowerPoint rounds each indent to twips independently.
+    return this.paragraph.mark.advanceStep ? Math.round(x * 20) / 20 : x;
   }
 
   // Whether the next line begins with what is no letter of East Asia.
@@ -137,7 +148,7 @@ export class Filler {
       const frame = frameOf(item);
       x += previous ? piece.gap : frame;
       if (unit && previous && previous.item.eastAsian !== item.eastAsian && !this.paragraph.grid?.onlyEastAsian) x = start + Math.ceil((x - start) / unit - 0.01) * unit;
-      if (piece.space || item.kind === 'mark' || x + width + frame + spaceThatStays(pieces[index + 1]) <= limit - between * item.style.size + TOLERANCE) {
+      if (piece.space || item.kind === 'mark' || x + width + frame + spaceThatStays(pieces[index + 1]) <= limit - between * item.style.size + this.tolerance) {
         if (piece.space && kept) between += kept;
         placed.push({ piece, index, x, width });
         x += width;
@@ -181,7 +192,7 @@ export class Filler {
     let room = pieces.slice(index, after).reduce((sum, piece) => sum + this.emptyIn(piece), 0);
     for (let i = placed.length - 1; i >= 0 && !placed[i]!.tab; i--) room += this.emptyIn(placed[i]!.piece);
     const empty = whole > 0 ? limit - endOf(placed.slice(0, whole), start) : 0; // if it goes to the next line
-    return end - limit <= Math.min(room, MOST_TIGHTENED * empty) + TOLERANCE ? end : undefined;
+    return end - limit <= Math.min(room, MOST_TIGHTENED * empty) + this.tolerance ? end : undefined;
   }
 
   // Where the text ends with the rest of a word that goes on at `x`, and the piece after it.
@@ -233,7 +244,7 @@ export class Filler {
       if (spaces) room += spaces * spaceGives(item);
     }
     for (let i = index; room && i < pieces.length && !pieces[i]!.space && !['break', 'tab'].includes(pieces[i]!.item.kind); i++) end += pieces[i]!.gap + pieces[i]!.join + pieces[i]!.width;
-    return room && end - limit <= room + TOLERANCE ? end : undefined;
+    return room && end - limit <= room + this.tolerance ? end : undefined;
   }
 
   // Where the text ends if a justified line takes in more of the word that does not fit: all of it, or up to the next place
@@ -243,7 +254,7 @@ export class Filler {
     if (!compatibility?.shrinkSpaces || grid?.characters || !SQUEEZED.has(align)) return undefined;
     if (compatibility.shrinkSpaces === 'wordPerfect') {
       const { end } = this.wordAt(index, x);
-      return placed.some(({ piece: { space } }) => space) && end - limit <= WORD_PERFECT * (end - start) + TOLERANCE ? end : undefined;
+      return placed.some(({ piece: { space } }) => space) && end - limit <= WORD_PERFECT * (end - start) + this.tolerance ? end : undefined;
     }
     let spaces = 0, count = 0, letters = 0, last = 0;
     for (const { piece: { space, item, start: from, end }, width, tab } of placed) {
@@ -260,14 +271,14 @@ export class Filler {
     let now: LineEnd = { end: endsAt(first), spaces: spaces - last }, next: LineEnd | undefined;
     const add = (end: number, divided: boolean): void => {
       const one = { end: end + (divided ? hyphen : 0), spaces, divided };
-      if (one.end <= limit + TOLERANCE) now = one;
+      if (one.end <= limit + this.tolerance) now = one;
       else next ??= one;
     };
     for (let i = first + 1; i <= placed.length; i++)
       if ((placed[i]?.piece ?? piece).breakBefore) add(endsAt(i), this.endsWithSoftHyphen(placed[i - 1]!.piece));
     // Word does this for a longer part than one that fits, not for the first one (HY1d and HY4a in its trials).
     const parts = mayHyphenate ? this.divisions(piece) : [];
-    if (parts.length && x + parts[0]!.part.width + hyphen <= limit + TOLERANCE) for (const { part } of parts) add(x + part.width, true);
+    if (parts.length && x + parts[0]!.part.width + hyphen <= limit + this.tolerance) for (const { part } of parts) add(x + part.width, true);
     const { end, after } = this.wordAt(index, x);
     add(end, this.endsWithSoftHyphen(pieces[after - 1]!));
     if (!next || (align === 'distribute' && next.divided)) return undefined;
@@ -290,7 +301,7 @@ export class Filler {
     }
     // In Word a word that does not fit behind a tab takes that to the next line, and is broken if it does not fit there either.
     const behind = this.paragraph.compatibility?.wordTabs && piece.breakBefore ? placed.at(-1) : undefined;
-    const isBehind = behind?.tab !== undefined && behind.tab.at <= edge + TOLERANCE;
+    const isBehind = behind?.tab !== undefined && behind.tab.at <= edge + this.tolerance;
     if (isBehind && placed.slice(0, -1).some(({ width }) => width > 0)) return done(placed.length - 1, { index: behind.index });
     const least = isBehind ? Infinity : placed.findIndex(({ width }) => width > 0) + 1 || Infinity; // anchors alone are no line
     if (piece.breakBefore && placed.length >= least && !this.softHyphenPasses(placed, placed.length, limit))
@@ -346,7 +357,7 @@ export class Filler {
   // Whether ending the line after an optional hyphen would make it too long, for then the hyphen shows.
   private softHyphenPasses(placed: readonly Placed[], count: number, limit: number): boolean {
     const last = placed[count - 1]!;
-    return this.endsWithSoftHyphen(last.piece) && last.x + last.width + this.hyphenWidth(last.piece.item) > limit + TOLERANCE;
+    return this.endsWithSoftHyphen(last.piece) && last.x + last.width + this.hyphenWidth(last.piece.item) > limit + this.tolerance;
   }
 
   private endWithHyphen(line: Filled): Filled {
@@ -358,7 +369,7 @@ export class Filler {
 
   // The longest beginning of a word that fits with a hyphen, by the paragraph's dictionary.
   private hyphenate(piece: Piece, x: number, limit: number): Piece | undefined {
-    const room = limit + TOLERANCE - x, hyphen = this.hyphenWidth(piece.item), letter = this.paragraph.hyphenation?.room === 'letter';
+    const room = limit + this.tolerance - x, hyphen = this.hyphenWidth(piece.item), letter = this.paragraph.hyphenation?.room === 'letter';
     return this.divisions(piece).findLast(({ part, end }) => (letter ? this.part(piece, piece.start, end + 1).width : part.width + hyphen) <= room)?.part;
   }
 
@@ -401,7 +412,7 @@ export class Filler {
   }
   private divideUntil(piece: Piece, end: number, room: number, force: boolean): Piece | undefined {
     const ends: number[] = [], fits = (index: number): boolean =>
-      this.analysis.measure(piece.item, piece.start, ends[index]!) <= room + TOLERANCE;
+      this.analysis.measure(piece.item, piece.start, ends[index]!) <= room + this.tolerance;
     let at = piece.start, low = -1;                           // `low` fits, what is beyond `high` does not
     for (const letter of graphemes(this.analysis.text.slice(piece.start, end))) {
       ends.push((at += letter.length));
@@ -432,17 +443,17 @@ export class Filler {
     const stop = 'tab' in inline ? inline.tab : this.stopAfter(x, first);
     const align = stop.align ?? 'start';
     const { compatibility, tabs } = this.paragraph;
-    if (goesOn && stop.at > Math.max(limit, edge) + TOLERANCE) return undefined;
+    if (goesOn && stop.at > Math.max(limit, edge) + this.tolerance) return undefined;
     if (align === 'start' && stop.at > edge && compatibility?.tabsPastMargin && tabs?.includes(stop))
       return { x: stop.at, stop, end: stop.at + this.widthAfter(index + 1) };
-    if (align === 'start') return stop.at > Math.max(limit, edge) + TOLERANCE ? undefined
+    if (align === 'start') return stop.at > Math.max(limit, edge) + this.tolerance ? undefined
       : { x: Math.max(x, stop.at), stop, ...(stop.at > limit && { end: edge }) };
     const whole = this.widthAfter(index + 1), before = align === 'decimal' ? this.widthAfter(index + 1, this.pointAfter(index + 1)) : whole;
     // A stop past the edge is where the line ends, and what stands at it ends there.
-    const isPast = stop.at > edge + TOLERANCE && compatibility?.tabsPastMargin === false;
+    const isPast = stop.at > edge + this.tolerance && compatibility?.tabsPastMargin === false;
     const place = isPast ? limit - whole : align === 'center' ? Math.min(stop.at - before / 2, Math.max(limit, edge, stop.at) - before) : stop.at - before;
     // Text that has no room before a stop beyond the indent goes on to the edge.
-    if (place < x - TOLERANCE) return { x, stop, ...(stop.at > limit && !isPast && { end: edge }) };
+    if (place < x - this.tolerance) return { x, stop, ...(stop.at > limit && !isPast && { end: edge }) };
     return { x: Math.max(x, place), stop, ...(isPast ? {} : align !== 'decimal' ? { end: place + before } : stop.at > limit && { end: Math.max(edge, stop.at) }) };
   }
 

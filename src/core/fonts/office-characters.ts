@@ -10,6 +10,8 @@ export const SLIDE_SYMBOLS = '¥¢¤₩₹₽₫₺₦⁄‰±÷−¦¬µ¶¿¡�
 
 // PowerPoint positions glyphs on eighths of a point, with 25 smaller divisions (1/200 pt) for each kern adjustment.
 export const KERN_STEPS = 25;
+// Half a division goes away from zero for both wider and closer pairs.
+export const roundKern = (steps: number): number => steps < 0 ? -Math.round(-steps) : Math.round(steps);
 
 const range = (first: number, last: number): string => Array.from({ length: last - first + 1 }, (_, i) => String.fromCharCode(first + i)).join('');
 
