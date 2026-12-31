@@ -3,7 +3,8 @@
 import { entryOf } from '../../core/entries.ts';
 import { currencyResult } from './currency.ts';
 import { FUNCTIONS } from './functions.ts';
-import type { CallNode, CellNode, Node, Operator } from './parse.ts';
+import { parseFormula, type CallNode, type CellNode, type Node, type Operator } from './parse.ts';
+import { toNumber } from './units.ts';
 import { booleanOf, errorOf, FormulaError, isCurrency, isPoint, numberOf, textOf, unknown, type Value } from './value.ts';
 
 export interface Scope {
@@ -104,13 +105,31 @@ function errorIn(node: Node | undefined, scope: Scope): string | undefined {
   }
 }
 
+// MS-VSDX 2.5.6.1. A Boolean argument may itself be a formula in quotes. This is how older
+// stencils refer to the previous result of their own Action cell. Bound expansion of indirect
+// references too, e.g. where the formula text in User.Flag says NOT(User.Flag).
+let nested = 0, expanded = 0;
+export function condition(value: Value, scope: Scope): boolean {
+  if (typeof value !== 'string') return booleanOf(value);
+  const number = toNumber(value);
+  if (number !== undefined) return number !== 0;
+  if (nested === 0) expanded = 0;
+  if (nested >= 8 || ++expanded > 256 || value.length > 32_767) throw errorOf('#VALUE!');
+  nested++;
+  try {
+    return booleanOf(evaluate(parseFormula(value), scope));
+  } finally {
+    nested--;
+  }
+}
+
 function call(node: CallNode, scope: Scope): Value {
   const { name, arguments: given } = node, [first, second, third] = given;
   // Those that do not need all of their arguments
   switch (name) {
     case 'IF': {
       if (!first) throw errorOf('#VALUE!');
-      const chosen = booleanOf(evaluate(first, scope)) ? second : third;
+      const chosen = condition(evaluate(first, scope), scope) ? second : third;
       return chosen ? evaluate(chosen, scope) : 0;
     }
     case 'IFERROR':
@@ -125,7 +144,7 @@ function call(node: CallNode, scope: Scope): Value {
     case 'ISERR': return ![undefined, '#N/A'].includes(errorIn(first, scope));
     case 'ISERRNA': return errorIn(first, scope) === '#N/A';
     case 'ISERRVALUE': return errorIn(first, scope) === '#VALUE!';
-    case 'SETATREF': return !first || (third && booleanOf(evaluate(third, scope))) ? 0 : evaluate(first, scope); // the last says that only what it does is wanted
+    case 'SETATREF': return !first || (third && condition(evaluate(third, scope), scope)) ? 0 : evaluate(first, scope); // the last says that only what it does is wanted
     case 'REF': throw errorOf('#REF!');
     case 'NA': throw errorOf('#N/A');
   }
@@ -140,5 +159,9 @@ function call(node: CallNode, scope: Scope): Value {
     if (measure?.kind === 'value') unit = measure.unit;
     else if (measure?.kind === 'cell') unit = scope.unit?.(measure);
   }
-  return plain(given.map((argument) => argument && evaluate(argument, scope)), scope, unit);
+  const values = given.map((argument) => argument && evaluate(argument, scope));
+  if (name === 'NOT' || name === 'AND' || name === 'OR') {
+    for (const [index, value] of values.entries()) if (typeof value === 'string') values[index] = condition(value, scope);
+  }
+  return plain(values, scope, unit);
 }

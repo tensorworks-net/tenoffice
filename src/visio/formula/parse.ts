@@ -64,6 +64,8 @@ export function parsePlace(words: readonly string[], index?: number): CellPlace 
   if (second === undefined) return placeOf(first);
   const geometry = /^geometry(\d+)$/i.exec(first)?.[1], section = geometry ? `Geometry${geometry}` : entryOf(SECTIONS, first.toLowerCase()) ?? first;
   if (third !== undefined) return placeOf(third, section, second);
+  // Before Actions had names Visio wrote Actions.Action for the first row, Actions.Action[2] for the next.
+  if (section === 'Actions' && /^action$/i.test(second)) return placeOf('Action', section, `Row_${index ?? 1}`);
   const letter = /^([A-Za-z])(\d+)$/.exec(second), usual = entryOf(DEFAULT_CELLS, section);
   // Rows of geometries are counted from 1 in files too, for their first is the geometry itself
   if (letter && (!usual || section === 'Control')) return placeOf(letter[1]!.toUpperCase(), section, String(Number(letter[2]) - (geometry ? 0 : 1)));

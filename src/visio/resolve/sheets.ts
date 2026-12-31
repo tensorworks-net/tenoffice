@@ -15,7 +15,7 @@ import { errorOf, FormulaError, isPoint, numberOf, textOf, unknown, type Value }
 import { NO_FORMULA, THEMED, type Cell, type Contents, type Master, type ShapeImage, type Sheet, type StyleSheet, type VisioDocument, type VisioPage, type VisioShape } from '../model.ts';
 import { findCell, hasRow, rowKeys, rowType, sectionNames, type Found, type Levels, type Styles } from './cascade.ts';
 import { drawingColor } from './colors.ts';
-import { lookAround, readsPages, readsPagesInStyles } from './formulas.ts';
+import { isEvent, lookAround, readsPages, readsPagesInStyles } from './formulas.ts';
 import { callAbout, sheetFound } from './shape-functions.ts';
 import { themeValue } from './theme.ts';
 
@@ -336,7 +336,7 @@ export class SheetView {
 
   #evaluate(place: CellPlace, found: Found): Value | FormulaError | undefined {
     const { cell, formula, level } = found;
-    if (formula === undefined || this.#isLiteral(found)) return this.#literal(cell, place);
+    if (formula === undefined || this.#isLiteral(found) || isEvent(place.cell, place.section)) return this.#literal(cell, place);
     try {
       const value = coordinate(evaluate(parseFormula(formula), new Place(this, place, level)), place);
       // Files store language tags, whereas a formula that reads one gets a Windows language ID.

@@ -70,7 +70,8 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Errors as values, `ISERR` and its like; formulas that go round in circles come to an end
 - [~] Of 34,342 formulas in 62 files of others 33,106 come to what was saved beside them. 107 do not: 59 of them in one file, others about themes. 1,129 are not compared, for they do something
   when run, ask for the size of a text, which takes fonts, or for the shapes of a container
-- [ ] What a formula does when it is run: `SETF`, `RUNADDON`, `CALLTHIS`, `DOCMD`. It is kept
+- [x] Action results change only on invocation. The shape menu can toggle saved state, choose a list item, or set cells on a shape, another shape or the page with `SETF`, including conditional and compound choices
+- [-] Commands that require external programs, add-ons or Visio itself (`RUNADDON`, `CALLTHIS`, `DOCMD`) are kept but never run
 - [-] Names of functions and cells in other languages: files have the English ones
 
 ## Looks (`visio/resolve`, `visio/layout`)

@@ -6,8 +6,11 @@ import type { PageSheets, SheetView } from './sheets.ts';
 const isFormula = (formula: string | undefined): formula is string => formula !== undefined && formula !== NO_FORMULA && formula !== '';
 
 // Which cells of a sheet have formulas. After a change most of it is still the same, and is not looked through again.
-const inCells = new WeakMap<Cells, readonly CellPlace[]>(), inSections = new WeakMap<Section, readonly CellPlace[]>();
-const placesIn = (cells: Cells, section?: string, row?: string): CellPlace[] => Object.entries(cells).flatMap(([name, { formula }]: [string, Cell]) => (isFormula(formula) ? [placeOf(name, section, row)] : []));
+const inCells = new WeakMap<Cells, readonly CellPlace[]>(), inSections = new WeakMap<Section, { name: string; places: readonly CellPlace[] }>();
+// These cells remember the result of the last event. Reading them must never trigger the event again.
+export const isEvent = (cell: string, section?: string): boolean => section === 'Actions' ? cell === 'Action'
+  : section === undefined && (cell === 'TheText' || cell === 'EventDblClick' || cell === 'EventDrop' || cell === 'EventMultiDrop' || cell === 'EventXFMod');
+const placesIn = (cells: Cells, section?: string, row?: string): CellPlace[] => Object.entries(cells).flatMap(([name, { formula }]: [string, Cell]) => (isFormula(formula) && !isEvent(name, section) ? [placeOf(name, section, row)] : []));
 function ofCells(cells: Cells): readonly CellPlace[] {
   let known = inCells.get(cells);
   if (!known) inCells.set(cells, known = placesIn(cells));
@@ -15,8 +18,8 @@ function ofCells(cells: Cells): readonly CellPlace[] {
 }
 function ofSection(name: string, section: Section): readonly CellPlace[] {
   let known = inSections.get(section);
-  if (!known) inSections.set(section, known = [...placesIn(section.cells ?? {}, name), ...Object.entries(section.rows).flatMap(([row, { cells }]) => placesIn(cells, name, row))]);
-  return known;
+  if (known?.name !== name) inSections.set(section, known = { name, places: [...placesIn(section.cells ?? {}, name), ...Object.entries(section.rows).flatMap(([row, { cells }]) => placesIn(cells, name, row))] });
+  return known.places;
 }
 function* ofSheet({ cells, sections }: Sheet): Generator<readonly CellPlace[]> {
   yield ofCells(cells);

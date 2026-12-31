@@ -1,8 +1,11 @@
 import { expect, test } from 'vitest';
 import { applyAll, type Edit } from '../../core/document/op.ts';
 import { createDrawing } from '../create.ts';
+import { read, write } from '../files.ts';
+import { placeOf } from '../formula/parse.ts';
 import type { Cell, Row, VisioDocument } from '../model.ts';
 import { STENCILS } from '../stencils/index.ts';
+import { drawingOf, PLACED, shapeOf, viewIn } from '../testing.ts';
 import { actionsOf, runAction } from './actions.ts';
 import { dataOf } from './cells.ts';
 import { selectShapes, viewAt } from './context.ts';
@@ -35,6 +38,69 @@ test('what a shape offers is in its order, with its marks, and without what only
   expect(dataOf(two)[0]).toMatchObject({ value: 'Two' });
   expect(actionsOf(two)[1]).toMatchObject({ on: true });
   for (const key of ['Off', 'Dialog', 'none']) expect(runAction(drawing, picked, key).ops).toEqual([]);
+});
+
+test('a legacy action keeps its result until chosen, even on copies of a master and after saving', async () => {
+  const row = { cells: {
+    Menu: formula('IF(Actions.Row_4.Action,"Hide Shape Text","Show Shape Text")'),
+    Checked: formula('Actions.Row_4.Action'), Action: { value: 1, formula: 'NOT("actions.action[4]")' },
+  } };
+  const source = shapeOf('5', { ...PLACED, HideText: [0, 'NOT(Actions.Row_4.Action)'], EventDblClick: [17, '1+2'] }, { sections: { Actions: { rows: { Row_4: row } } } });
+  const master = { id: '8', name: 'Server', sheet: { cells: {}, sections: {} }, shapes: [source] };
+  const drawing = drawingOf(['2', '3'].map((id) => shapeOf(id, {}, { master: '8' })), { masters: [master] });
+  const before = viewIn(drawing, '2', true), action = placeOf('Action', 'Actions', 'Row_4');
+  expect([before.number(action), before.number('HideText'), before.number('EventDblClick')]).toEqual([1, 0, 17]);
+  expect(actionsOf(before)).toEqual([{ key: 'Row_4', label: 'Hide Shape Text', on: true }]);
+  const hidden = run(drawing, 'Row_4');
+  expect(viewIn(hidden, '3').number(action)).toBe(1);
+  expect(hidden.masters).toBe(drawing.masters);
+  for (const copy of [hidden, await read(await write(hidden)), await read(await write(hidden, 'vdx'))]) {
+    const after = viewIn(copy, '2');
+    expect([after.number(action), after.number('HideText'), after.number('EventDblClick')]).toEqual([0, 1, 17]);
+    expect(actionsOf(after)).toEqual([{ key: 'Row_4', label: 'Show Shape Text' }]);
+    const shown = viewIn(run(copy, 'Row_4'), '2');
+    expect([shown.number(action), shown.number('HideText')]).toEqual([1, 0]);
+  }
+});
+
+test('an action on a rack can switch labels for the whole page', () => {
+  const toggle = withRows({ Row_1: {
+    Menu: formula('IF(ThePage!User.ShowAllPorts,"Hide &All Port Labels","Show &All Port Labels")'),
+    Action: formula('SETF(GetRef(ThePage!User.ShowAllPorts),NOT(ThePage!User.ShowAllPorts))'),
+  } });
+  const page = toggle.pages[0]!, flag = placeOf('Value', 'User', 'ShowAllPorts');
+  const drawing = { ...toggle, pages: [{ ...page, sheet: { ...page.sheet, sections: { User: { rows: { ShowAllPorts: { cells: { Value: { value: 1, unit: 'BOOL' } } } } } } },
+    shapes: [...page.shapes, shapeOf('200', { HideText: [0, 'NOT(ThePage!User.ShowAllPorts)'] })] }] };
+  const hidden = run(drawing, 'Row_1'), other = viewIn(hidden, '200');
+  expect(other.page.sheet.find(flag)?.cell).toEqual({ unit: 'BOOL', value: 0 });
+  expect(other.number('HideText')).toBe(1);
+  expect(actionsOf(viewAt(hidden, at)!)[0]?.label).toBe('Show All Port Labels');
+  expect(viewIn(run(hidden, 'Row_1'), '200').number('HideText')).toBe(0);
+});
+
+test('conditional and compound commands take one branch and apply all changes together', () => {
+  const drawing = withRows({
+    Row_1: { Menu: text('Toggle'), Action: { formula: 'NOT("Actions.Action")+SETF("Width",IF(Actions.Row_1.Action,1,3))', value: 0 } },
+    Lock: { Menu: text('Lock'), Action: formula('IF(LockTextEdit=0,SETF("LockTextEdit","GUARD(1)"),SETF("LockTextEdit","GUARD(0)"))') },
+    Unknown: { Menu: text('Addon'), Action: formula('IF(User.Open,SETF("Width",1),RUNADDON("Other"))') },
+    Bad: { Menu: text('Bad'), Action: formula('SETF("Width",3)+SETF("Height","2+")') },
+    Missing: { Menu: text('Missing'), Action: formula('SETF("Width",3)+SETF("Sheet.999!Height",2)') },
+    Errors: { Menu: text('Errors'), Action: formula('SETF("Width",3)+SETF("Height",1/0)') },
+  });
+  expect(actionsOf(viewAt(drawing, at)!).map(({ key }) => key)).not.toContain('Unknown');
+  const on = run(drawing, 'Row_1');
+  expect(viewAt(on, at)!.number('Width')).toBe(3);
+  expect(viewAt(run(on, 'Row_1'), at)!.number('Width')).toBe(1);
+  const locked = run(drawing, 'Lock');
+  expect(viewAt(locked, at)!.find(placeOf('LockTextEdit'))?.formula).toBe('GUARD(1)');
+  expect(viewAt(run(locked, 'Lock'), at)!.number('LockTextEdit')).toBe(0);
+  for (const key of ['Bad', 'Missing', 'Errors', 'Unknown']) expect(runAction(drawing, picked, key).ops).toEqual([]);
+});
+
+test('a label copied into a list property is the selected text, even if it parses as a cell name', () => {
+  const drawing = withRows({ Row_2: { Menu: text('Two'), Action: formula('SETF("Prop.Kind",Actions.Row_2.Menu)') } });
+  const view = viewAt(run(drawing, 'Row_2'), at)!;
+  expect(view.find(placeOf('Value', 'Property', 'Kind'))?.cell).toEqual({ value: 'Two' });
 });
 
 test('every choice that a shape of ours offers can be made', async () => {

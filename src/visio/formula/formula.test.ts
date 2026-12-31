@@ -16,6 +16,13 @@ function worth(formula: string): Value | undefined {
 const near = (formula: string, value: number): void => expect(worth(formula), formula).toBeCloseTo(value, 9);
 
 describe('formulas', () => {
+  test('a Boolean can be a formula in quotes, evaluated in this cell’s scope', () => {
+    near('IF("Sheet.2!Width>Width",Width,0)', 2);
+    expect(worth('AND("User.Size","NOT(0)","Width=2")')).toBe(true);
+    expect(worth('NOT("Height-1")')).toBe(true);
+    const shape = shapeOf('1', { Flag: 'NOT(Flag)', Check: [12, 'IFERROR(NOT(Flag),42)'] });
+    expect(viewIn(drawingOf([shape]), '1', true).number('Check')).toBe(42);
+  });
   test('NAME uses the referenced sheet ID for an unnamed shape, and the selected language for shapes and styles', () => {
     const first = shapeOf('5', {
       Own: ['', 'NAME()'], Other: ['', 'Sheet.2!NAME()'], Local: ['', 'Sheet.9!NAME()'], Universal: ['', 'Sheet.9!NAME(750)'],
