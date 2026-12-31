@@ -89,7 +89,7 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
         open.push({ replaced: shown?.replaces === true, link: linkIn(embed) ?? leads });
         if (shown?.replaces) covered++;
         if (shown?.depends && RANK[shown.depends] > RANK[depends]) depends = shown.depends;
-        const old = shown?.replaces && !context.fieldCodes ? oldLook(embed, content.slice(place + 1)) : undefined;
+        const old = shown?.replaces && !context.fieldCodes ? oldLook(embed, content, place + 1) : undefined;
         inlines.push(shown?.text ? { embed, style: old ? context.style(old, index).style : style, shows: shown.text, isText: true } : { embed, style });
         continue;
       }
@@ -141,10 +141,14 @@ interface FieldText {
 }
 
 // What stands for a result looks like the first letter of the field's code, or with \* MERGEFORMAT like the result (asked of Word 2021).
-function oldLook({ instruction, form }: FieldStart, after: readonly Inline[]): CharacterProps | undefined {
+function oldLook({ instruction, form }: FieldStart, content: readonly Inline[], start: number): CharacterProps | undefined {
   if (!form && !/\\\*\s*mergeformat/i.test(instruction)) return undefined;
-  const first = after.find(({ text, embed }) => text !== undefined || embed?.type === 'fieldEnd');
-  return first?.text === undefined ? undefined : first.props;
+  for (let i = start; i < content.length; i++) {
+    const { text, embed, props } = content[i]!;
+    if (text !== undefined) return props;
+    if (embed?.type === 'fieldEnd') break;
+  }
+  return undefined;
 }
 
 function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts, number: string | undefined, language?: string): FieldText | undefined {
