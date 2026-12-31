@@ -13,6 +13,7 @@ import { OFFICE_THEME } from '../office-theme.ts';
 import { viewOf } from './depth/camera.ts';
 import { depthOf } from './depth/scene.ts';
 import { paintDrawing } from './drawing.ts';
+import { gradientStops } from './fill.ts';
 import { paintingWith } from './load.ts';
 import { painters } from './testing.ts';
 import type { DrawingEnvironment } from './environment.ts';
@@ -287,6 +288,14 @@ test('a table may have a style of its own', () => {
   const ownStyle = { id: '{1}', name: 'x', parts: { whole: { fill: red } } };
   expect(paths(paint(table({ ownStyle }))).filter(({ fill }) => fill).map(colorOf)).toContainEqual([255, 0, 0, 1]);
   expect(paths(paint(table({ ownStyle, style: DEFAULT_TABLE_STYLE }))).map(colorOf)).not.toContainEqual([255, 0, 0, 1]);
+});
+
+test('equal pairs of resolved colors share their sampled stops and different middle positions do not', () => {
+  const red = { rgb: 'ff0000' }, blue = { rgb: '0000ff' };
+  const stops = (at: number) => gradientStops({ type: 'gradient', stops: [{ at: 0, color: red }, { at, color: blue }, { at: 1, color: red }] }, {});
+  expect(stops(0.4)).toBe(stops(0.4));
+  expect(stops(0.4)).not.toBe(stops(0.6));
+  expect(stops(0.6).some((stop) => stop.at === 0.6 && stop.color[2] === 255)).toBe(true);
 });
 
 test('a round gradient that says nothing of its focus spreads from the middle', () => {

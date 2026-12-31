@@ -55,6 +55,18 @@ test('a box gradient grows from its focus to its bounds', () => {
   expect(at(1, 20)[0]).toBeGreaterThan(230);
 });
 
+test('box gradients reuse the tile across sizes but keep different focal points separate', () => {
+  const stops = [{ at: 0, color: BLACK }, { at: 1, color: RED }];
+  const tile = (x: number, size: number, offset: number) => box(x, 0, size, size, {
+    type: 'box', bounds: { x, y: 0, width: size, height: size }, focus: { x: x + offset, y: 0, width: 0, height: 0 }, stops,
+  });
+  const scene = [tile(0, 10, 0), tile(10, 20, 0), tile(30, 10, 10)];
+  expect(canvasesFor(scene, [{}, {}])).toEqual([2, 0]);
+  const at = painted(scene);
+  expect(at(10, 0)[0]).toBeLessThan(15);
+  expect(at(30, 0)[0]).toBeGreaterThan(230);
+});
+
 test('a tile repeats from its origin', () => {
   const at = painted([box(0, 0, 40, 40, { type: 'pattern', width: 10, height: 10, transform: translation(5, 0), tile: [box(0, 0, 5, 10)] })]);
   expect([at(2, 5)[3], at(7, 5)[3], at(12, 5)[3], at(17, 5)[3]]).toEqual([0, 255, 0, 255]);

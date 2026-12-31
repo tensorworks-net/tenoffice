@@ -20,7 +20,7 @@ export function styleOf(painter: Painter, paint: Paint): Style | undefined {
     case 'solid': return cssColor(simple.color);
     case 'linear': return withStops(painter.context.createLinearGradient(...simple.from, ...simple.to), simple);
     case 'radial': return simple.transform ? undefined : radial(painter.context, simple);
-    case 'box': return boxPattern(painter, paint, simple);
+    case 'box': return boxPattern(painter, simple);
     case 'pattern': return tilePattern(painter, simple);
   }
 }
@@ -114,9 +114,12 @@ function tilePattern(painter: Painter, paint: PatternPaint): CanvasPattern | str
 // from fading, for they are all of one color.
 const BOX_PIXELS = 256, COLORS = 1024;
 
-function boxPattern({ context, createCanvas }: Painter, paint: Paint, simple: GradientPaint & { type: 'box' }): CanvasPattern {
-  const { x, y, width, height } = simple.bounds, across = width / BOX_PIXELS, down = height / BOX_PIXELS;
-  const canvas = remembered(paint, 'box', (weigh) => {
+function boxPattern({ context, createCanvas }: Painter, simple: GradientPaint & { type: 'box' }): CanvasPattern {
+  const { bounds: { x, y, width, height }, focus, stops } = simple, across = width / BOX_PIXELS, down = height / BOX_PIXELS;
+  // A tile is always the same size. Its colors and the focus relative
+  // to the box determine its pixels, irrespective of page position.
+  const key = ['box', (focus.x - x) / width, (focus.y - y) / height, focus.width / width, focus.height / height].join(' ');
+  const canvas = remembered(stops, key, (weigh) => {
     const canvas = createCanvas(BOX_PIXELS, BOX_PIXELS);
     weigh(BOX_PIXELS * BOX_PIXELS);
     drawBoxes(contextOf(canvas), simple, across, down);
@@ -129,9 +132,13 @@ function drawBoxes(context: Context, { bounds, focus, stops }: GradientPaint & {
   const image = context.createImageData(BOX_PIXELS, BOX_PIXELS);
   const colors = new Uint8ClampedArray(Array.from({ length: COLORS + 1 }, (_, i) => colorAt(stops, i / COLORS)).flatMap(([red, green, blue, alpha]) => [red, green, blue, alpha * 255]));
   const from = new Uint32Array(colors.buffer), to = new Uint32Array(image.data.buffer);
+  // The distance from a rectangular focus is the larger of two independent
+  // distances. Each row and column needs its divisions only once.
+  const horizontal = new Float64Array(BOX_PIXELS);
+  for (let i = 0; i < BOX_PIXELS; i++) horizontal[i] = Math.round(boxFraction(bounds.x, bounds.width, focus.x, focus.width, bounds.x + (i + 0.5) * across) * COLORS);
   for (let row = 0, at = 0; row < BOX_PIXELS; row++) {
-    const y = bounds.y + (row + 0.5) * down;
-    for (let column = 0; column < BOX_PIXELS; column++) to[at++] = from[Math.round(boxFraction(bounds, focus, bounds.x + (column + 0.5) * across, y) * COLORS)]!;
+    const vertical = Math.round(boxFraction(bounds.y, bounds.height, focus.y, focus.height, bounds.y + (row + 0.5) * down) * COLORS);
+    for (let column = 0; column < BOX_PIXELS; column++) to[at++] = from[Math.max(horizontal[column]!, vertical)]!;
   }
   context.putImageData(image, 0, 0);
 }

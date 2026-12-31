@@ -59,9 +59,8 @@ function gradientPaint(fill: GradientFill, box: Rect, environment: PaintEnvironm
     const cell = { x: 0, y: 0, width: all.width, height: all.height }, { tile: _, ...whole } = fill, paint = gradientPaint(whole, cell, environment, turned);
     return paint && repeated({ type: 'path', path: rectPath(cell), fill: paint }, cell, fill.flip, all.x, all.y);
   }
-  const own = fill.stops.map(({ at, color }) => ({ at, color: resolveColor(color, environment.colors) })).sort((a, b) => a.at - b.at);
-  if (own.length < 2) return own[0] && solid(own[0].color);
-  const stops = isOfTwoColors(own) ? own.flatMap((stop, i) => (i ? inLight(own[i - 1]!, stop) : stop)) : own;
+  const stops = gradientStops(fill, environment);
+  if (stops.length < 2) return stops[0] && solid(stops[0].color);
   if (!fill.path) return { type: 'linear', ...linearEnds(all, (fill.angle ?? 0) - turned, fill.scaled), stops };
   const focus = inset(box, fill.focus ?? MIDDLE);
   if (fill.path !== 'circle') return { type: 'box', bounds: all, focus, stops };
@@ -140,6 +139,22 @@ const MIDDLE: Insets = { left: 0.5, top: 0.5, right: 0.5, bottom: 0.5 };
 // of slides). The backends do the latter, so the former get stops in between.
 const isOfTwoColors = (stops: readonly GradientStop[]): boolean =>
   isOpaque(stops) && stops[0]!.at === 0 && stops.at(-1)!.at === 1 && (stops.length === 2 || (stops.length === 3 && !change(stops[0]!.color, stops[2]!.color)));
+
+// Repeated artwork often has hundreds of shapes with the same two
+// colors. Share the sampled steps even when the shapes have different
+// bounds. Use resolved colors so themes and overrides cannot alias.
+const blends = new Map<string, readonly GradientStop[]>();
+export function gradientStops(fill: GradientFill, environment: PaintEnvironment): readonly GradientStop[] {
+  const own = fill.stops.map(({ at, color }) => ({ at, color: resolveColor(color, environment.colors) })).sort((a, b) => a.at - b.at);
+  if (own.length < 2 || !isOfTwoColors(own)) return own;
+  const key = `${own[0]!.color} ${own[1]!.color} ${own[1]!.at} ${own.length}`;
+  const known = blends.get(key);
+  if (known) return known;
+  const stops = own.flatMap((stop, i) => (i ? inLight(own[i - 1]!, stop) : stop));
+  if (blends.size >= 256) blends.clear();
+  blends.set(key, stops);
+  return stops;
+}
 
 // The stops after `from`, up to `to`.
 function inLight(from: GradientStop, to: GradientStop): GradientStop[] {

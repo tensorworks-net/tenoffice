@@ -49,6 +49,17 @@ test('a gradient that is used twice is defined once', () => {
   expect(text.match(/url\(#gradient1\)/g)).toHaveLength(2);
 });
 
+test('sharing stops keeps the kind, coordinates, focus and transform of each gradient', () => {
+  const stops = [{ at: 0, color: BLACK }, { at: 1, color: RED }];
+  const fill = { type: 'radial', center: [0, 0], radius: 10, stops } as const;
+  const text = svg([fill, fill, { ...fill, focus: [0, 2] as const }, { ...fill, transform: [2, 0, 0, 2, 0, 0] as const },
+    { ...fill, radius: 20 }, { type: 'linear', from: [0, 0], to: [10, 0], stops } as const,
+  ].map((paint) => ({ type: 'path', path: box, fill: paint })));
+  expect(text.match(/<radialGradient/g)).toHaveLength(4);
+  expect(text.match(/<linearGradient/g)).toHaveLength(1);
+  expect(text.match(/url\(#gradient1\)/g)).toHaveLength(2);
+});
+
 test('a group that changes nothing leaves no trace', () => {
   expect(svg([{ type: 'group', transform: [1, 0, 0, 1, 0, 0], opacity: 1, items: [{ type: 'path', path: box, fill: solid(RED) }] }]))
     .toBe('<rect x="10" y="10" width="20" height="5" fill="#ff0000"/>');

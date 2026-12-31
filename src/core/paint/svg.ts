@@ -52,6 +52,7 @@ class Writer {
   // By their content, so that what is used twice is there once.
   readonly defs = new Map<string, { readonly id: string; readonly element: Element }>();
   private readonly counts = new Map<string, number>();
+  private readonly gradients = new WeakMap<GradientPaint['stops'], Map<string, string>>();
   private readonly options: SvgOptions;
 
   constructor(options: SvgOptions) {
@@ -109,11 +110,21 @@ class Writer {
   }
 
   private gradient(paint: Exclude<GradientPaint, { type: 'box' }>): string {
+    // A drawing often reuses one gradient on many copies of a symbol.
+    // Reuse its definition before building and serializing every stop.
+    let group = this.gradients.get(paint.stops);
+    if (!group) this.gradients.set(paint.stops, group = new Map());
+    const key = paint.type === 'linear' ? numbers(...paint.from, ...paint.to)
+      : `radial ${numbers(...paint.center, paint.radius, ...paint.focus ?? [])} ${paint.transform ? matrix(paint.transform) : ''}`;
+    const known = group.get(key);
+    if (known) return known;
     const stops = paint.stops.map(({ at, color: value }) => element('stop', { offset: at, ...color('stop-color', value, 'stop-opacity') }));
     const units = { gradientUnits: 'userSpaceOnUse' };
-    return this.define('gradient', paint.type === 'linear'
+    const ref = this.define('gradient', paint.type === 'linear'
       ? element('linearGradient', { ...units, x1: paint.from[0], y1: paint.from[1], x2: paint.to[0], y2: paint.to[1] }, stops)
       : element('radialGradient', { ...units, cx: paint.center[0], cy: paint.center[1], r: paint.radius, fx: paint.focus?.[0], fy: paint.focus?.[1], gradientTransform: paint.transform && matrix(paint.transform) }, stops));
+    group.set(key, ref);
+    return ref;
   }
 
   // The focus and the four sides around it, each a linear gradient. Within a pattern coordinates start at its corner.
