@@ -164,6 +164,29 @@ function related(view: SheetView, place: Place, ...kinds: number[]): SheetView[]
 }
 const count = (...kinds: number[]): About => (node, place) => related(sheetOf(node, place), place, ...kinds).length;
 
+// A list's Relationships cell gives the order. Asking every item for its
+// number must not create a dependency from each item to every other one.
+// A changed list or a missing or renamed sheet can change the positions.
+const listNumbers = new WeakMap<SheetView, ReadonlyMap<string, number>>();
+function positionsIn(list: SheetView, place: Place): ReadonlyMap<string, number> {
+  place.view.uses(list);
+  place.view.readsOrder = true;
+  let known = listNumbers.get(list);
+  if (!known) {
+    const numbers = new Map<string, number>();
+    for (const id of relationsOf(list).get(RELATION.items) ?? []) {
+      if (list.page.get(id) && id !== list.id) numbers.set(id, numbers.size + 1);
+    }
+    listNumbers.set(list, known = numbers);
+  }
+  return known;
+}
+
+function listOrder(node: CallNode, place: Place): number {
+  const view = sheetOf(node, place), [list] = related(view, place, RELATION.list);
+  return list ? positionsIn(list, place).get(view.id) ?? -1 : -1;
+}
+
 // The sheet that a function finds: CONTAINERSHEETREF(1,"Swimlane")!Width.
 export function sheetFound(node: CallNode, place: Place): SheetView {
   const start = sheetOf(node, place);
@@ -281,8 +304,8 @@ const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
     return found !== undefined && found.level === 0 && found.formula !== undefined;
   }],
 
-  ['CONTAINERCOUNT', count(RELATION.containers, RELATION.list)], ['CONTAINERMEMBERCOUNT', count(RELATION.members, RELATION.items)], ['LISTMEMBERCOUNT', count(RELATION.items)], ['CALLOUTCOUNT', count(RELATION.callouts)],
-  ['LISTORDER', (node, place) => { const view = sheetOf(node, place), [list] = related(view, place, RELATION.list); return list ? related(list, place, RELATION.items).indexOf(view) + 1 : 0; }],
+  ['CONTAINERCOUNT', count(RELATION.containers, RELATION.list)], ['CONTAINERMEMBERCOUNT', count(RELATION.members, RELATION.items)], ['CALLOUTCOUNT', count(RELATION.callouts)],
+  ['LISTMEMBERCOUNT', (node, place) => positionsIn(sheetOf(node, place), place).size], ['LISTORDER', listOrder],
   ['HASCATEGORY', (node, place) => hasCategory(place.view.uses(sheetOf(node, place)), textOf(given(node, 0, place) ?? ''))],
 
   ['PAGENAME', (node, place) => named(node, place, pageOf(node, place), '')],

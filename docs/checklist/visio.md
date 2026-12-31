@@ -154,6 +154,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Lines go around shapes, and those that would run along each other are moved apart. Corners can be moved by hand and stay; `resetRoutes` finds new ways, `reverseLines` turns lines around
 - [x] A line stays as it is until something moves that it goes by: with another color or a new shape on the page none of 695 lines in files of others goes another way
 - [x] Containers and lists: what is in them comes along, they grow with it, and shapes are put in, taken out and lined up; lanes; callouts that point at their shape
+- [x] [LISTORDER](https://learn.microsoft.com/en-us/office/client-developer/visio/listorder-function) counts from one and returns −1 outside a list. Members share one index that follows reordering, deletion and renamed references.
 - [x] Laying out a page or some shapes by itself (`tidyShapes`): as a flow, a tree, a circle or a grid; the same distance between shapes (`spaceShapes`); a shape put into a line, two shapes swapped
 - [x] Twelve themes of our own with four variants each, also for drawings without one, themes from given colors, quick styles by the theme, the color of a page
 - [x] Another shape in place of one, which keeps number, text, data, look, layers, containers, comments and lines (`replaceShapes`); the look of one shape for others (`copyLook`, `applyLook`)

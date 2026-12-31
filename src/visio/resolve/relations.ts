@@ -52,7 +52,10 @@ export function relationsOf(view: SheetView): Relations {
   const cell = entryOf(view.sheet.cells, 'Relationships');
   if (!cell?.formula) return NONE;
   let known = ofView.get(view);
-  if (!known) ofView.set(view, known = relationsIn(cell, (name) => view.page.named(name)?.id));
+  if (!known) ofView.set(view, known = relationsIn(cell, (name) => {
+    view.readsOrder = true; // a rename can change the first match or introduce a previously missing name
+    return view.page.named(name)?.id;
+  }));
   return known;
 }
 

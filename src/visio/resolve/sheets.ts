@@ -145,7 +145,10 @@ export function pageSheets(drawing: VisioDocument, contents: Contents, anew: Way
 function sameOrder(before: PageSheets, now: PageSheets): boolean {
   if (before.contents.shapes === now.contents.shapes) return true;
   const old = before.all();
-  for (const view of now.all()) if (old.next().value?.id !== view.id) return false;
+  for (const view of now.all()) {
+    const previous = old.next().value;
+    if (!previous || previous.id !== view.id || previous.shape?.name !== view.shape?.name || previous.shape?.universalName !== view.shape?.universalName) return false;
+  }
   return !!old.next().done;
 }
 

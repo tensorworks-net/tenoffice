@@ -27,3 +27,33 @@ it('keeps list order, then member order, then remaining shapes without duplicate
   expect(itemsOf(view).map((one) => one.id)).toEqual(['4', '3']);
   expect(membersOf(view).map((one) => one.id)).toEqual(['4', '3', '5', '2']);
 });
+
+it('numbers list items once, skipping deleted references and suppressing numbers outside a list', () => {
+  const list = (order: string) => shapeOf('1', { Relationships: [0, `DEPENDSON(2,${order})`], Count: [0, 'LISTMEMBERCOUNT()'] });
+  const item = (id: string, name?: string) => shapeOf(id, {
+    ...(id === '5' ? {} : { Relationships: [0, 'DEPENDSON(5,Sheet.1!SheetRef())'] as const }),
+    Order: [0, 'LISTORDER()'], Label: ['', 'IF(LISTORDER()=-1,"",LISTORDER()&": ")'],
+  }, { name });
+  const one = list('First!SheetRef(),Sheet.3!SheetRef(),Sheet.3!SheetRef()'), first = item('2', 'First'), second = item('3');
+  const drawing = drawingOf([one, first, second, item('4'), item('5')]), page = drawing.pages[0]!;
+  const read = (shapes: typeof page.shapes) => {
+    const view = viewIn({ ...drawing, pages: [{ ...page, shapes }] }, '3', true);
+    expect(view.number('Order')).toBeGreaterThan(0);
+    expect(view.reads?.size).toBe(1);
+    return [view.page.get('1')!.number('Count'), ...[...view.page.all()].slice(1).map((entry) => entry.string('Label'))];
+  };
+  expect(read(page.shapes)).toEqual([2, '1: ', '2: ', '', '']);
+  expect(read([one, item('2', 'Other'), second])).toEqual([1, '', '1: ']);
+  expect(read([one, first, second])).toEqual([2, '1: ', '2: ']);
+  expect(read([one, second])).toEqual([1, '1: ']);
+  expect(read([list('Sheet.3!SheetRef(),Sheet.2!SheetRef()'), first, second])).toEqual([2, '2: ', '1: ']);
+});
+
+it('finds a list that becomes available by name on a later edit', () => {
+  const item = shapeOf('2', { Relationships: [0, 'DEPENDSON(5,Tasks!SheetRef())'], Position: [-1, 'LISTORDER()'] });
+  const list = shapeOf('1', { Relationships: [0, 'DEPENDSON(2,Sheet.2!SheetRef())'] }, { name: 'Other' });
+  const doc = drawingOf([list, item]);
+  expect(viewIn(doc, '2', true).number('Position')).toBe(-1);
+  const renamed = { ...doc, pages: [{ ...doc.pages[0]!, shapes: [{ ...list, name: 'Tasks' }, item] }] };
+  expect(viewIn(renamed, '2', true).number('Position')).toBe(1);
+});
