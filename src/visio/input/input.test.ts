@@ -253,6 +253,20 @@ describe('writing', () => {
     expect([me.text(0), me.selected]).toEqual(['new', '0: 3']);
   });
 
+  test.each(['type', 'delete', 'paste', 'tab'])('a concurrent layer lock stops the next %s at an open caret', async (kind) => {
+    const drawing = drawn({ shapes: [A] }), layer = addLayer(drawing, undefined, path(), { name: 'Notes' });
+    const added = applyAll(drawing, layer.ops), member = applyAll(added, setShapeLayers(added, selectShapes(path(0)), [layer.id]).ops);
+    const me = new Person(member, environment);
+    me.doubleClick(letter(me, 0, 3));
+    expect(me.selected).toBe('0: 3');
+    me.other((before) => setLayer(before, undefined, path(), layer.id, { locked: true }));
+    if (kind === 'type') me.type('x');
+    if (kind === 'delete') me.input({ does: 'delete', unit: 'letter', direction: -1 });
+    if (kind === 'paste') await me.paste({ 'text/plain': 'x' });
+    if (kind === 'tab') me.press({ does: 'tab', back: false });
+    expect([me.text(0), me.selected]).toEqual(['one two three', '']);
+  });
+
   test('a double click on nothing begins a text there', () => {
     const me = at({ shapes: [A] });
     me.doubleClick([400, 300]);

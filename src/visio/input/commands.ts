@@ -14,7 +14,7 @@ import type { PastePlace } from './clipboard.ts';
 import { moveTo } from './moving.ts';
 import { standingOn } from './places.ts';
 import type { ChartPointer } from './pointer.ts';
-import { isText, NOTHING, shapesIn, type ChartEdit, type ChartSelection } from './selection.ts';
+import { canWriteText, isText, NOTHING, shapesIn, type ChartEdit, type ChartSelection } from './selection.ts';
 import { allTexts, doInput, format } from './text.ts';
 
 export interface CommandOptions extends PastePlace {
@@ -102,25 +102,32 @@ export function chartCommands(options: CommandOptions, pointer: ChartPointer): C
   return {
     field(drawing, selection) {
       if (isText(selection) ? !isCaret(selection) : selection.shapes.length) load().catch(() => {});
-      return isText(selection) ? fieldOf(drawing, selection) : NOT_WRITING;
+      return isText(selection) && canWriteText(drawing, selection) ? fieldOf(drawing, selection) : NOT_WRITING;
     },
     type(drawing, selection, typing) {
-      if (isText(selection)) return typeOver(drawing, selection, typing, typeText);
+      if (isText(selection)) return canWriteText(drawing, selection) ? typeOver(drawing, selection, typing, typeText) : to(NOTHING);
       // What is typed takes the place of what was written there
       const opened = typing.text ? open(drawing, selection) : undefined;
       return opened && chain<VisioDocument, ChartSelection>(drawing, opened.selection, () => opened, (drawing, selection) => (isText(selection) ? typeText(drawing, selectAll(drawing, caret(selection.focus.path, 0)), typing.text) : { ops: [], selection }));
     },
-    input: (drawing, selection, input) => (isText(selection) ? doInput(drawing, selection, input) : inputShapes(drawing, selection, input)),
+    input(drawing, selection, input) {
+      if (!isText(selection)) return inputShapes(drawing, selection, input);
+      return canWriteText(drawing, selection) ? doInput(drawing, selection, input) : to(NOTHING);
+    },
     key: (drawing, selection, event) => (isText(selection) || !pickedIn(drawing, selection).length ? undefined : shortcut(drawing, selection, event)),
     press(drawing, selection, press) {
       if (press.does === 'escape' && (pointer.cancel() || options.away?.())) return to({ ...selection });
-      return isText(selection) ? pressText(drawing, selection, press) : pressShapes(drawing, selection, press);
+      if (!isText(selection)) return pressShapes(drawing, selection, press);
+      return canWriteText(drawing, selection) ? pressText(drawing, selection, press) : to(NOTHING);
     },
     point: (drawing, selection, pressed) => pointer.point(drawing, selection, pressed, pointAt(pressed.event)),
     over: (drawing, selection, at) => pointer.over(drawing, selection, pointAt(at)),
     grabs: (drawing, selection, at) => pointer.grabs(drawing, selection, pointAt(at)),
     cancel: (_, selection) => (pointer.cancel() ? to(selection && { ...selection }) : undefined),
     copy: (drawing, selection) => code?.copied(drawing, selection, environment()),
-    paste: async (clipboard, files) => (await load()).pasted(clipboard, files, options),
+    async paste(clipboard, files) {
+      const insert = await (await load()).pasted(clipboard, files, options);
+      return insert && ((drawing, selection) => isText(selection) && !canWriteText(drawing, selection) ? to(NOTHING) : insert(drawing, selection));
+    },
   };
 }

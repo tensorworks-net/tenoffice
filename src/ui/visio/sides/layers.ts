@@ -39,14 +39,18 @@ function row(ui: ChartUi, layer: Layer, hasShapes: boolean, isOn: boolean): HTML
   onPress(more, () => {
     const { left, bottom } = more.getBoundingClientRect();
     ui.shell.openMenu({ clientX: left, clientY: bottom } as MouseEvent, [
-      { label: 'Printed', on: layer.print, run: change({ print: !layer.print }) }, { label: 'For what is new', on: layer.active, run: change({ active: !layer.active }) }, '-',
-      { label: 'Select what is on it', run: () => { ui.select(selectShapes(...standingOn(ui.document, [...ui.path]).filter(({ view }) => layersOf(view).includes(id)).map(({ path }) => path))); } }, { label: 'Rename', run: () => rename(ui, layer) },
+      { label: 'Printed', on: layer.print, run: change({ print: !layer.print }) }, { label: 'For what is new', off: layer.locked, on: layer.active, run: change({ active: !layer.active }) }, '-',
+      { label: 'Select what is on it', off: layer.locked, run: () => {
+        const candidates = standingOn(ui.document, [...ui.path]).filter(({ view }) => !view.is('LockSelect') && layersOf(view).includes(id));
+        ui.select(selectShapes(...pickedIn(ui.document, { shapes: candidates }).map(({ path }) => path)));
+      } },
+      { label: 'Rename', run: () => rename(ui, layer) },
       { label: 'Delete', run: () => { ui.change((document, selection) => removeLayer(document, selection, ui.path, id)); } },
     ]);
   });
   // With shapes selected each layer says whether they are on it
   const place = hasShapes && !ui.isReadOnly ? h('input', { type: 'checkbox', 'aria-label': `On ${layer.name}` }) : undefined;
-  if (place) { place.checked = isOn; place.addEventListener('change', () => { ui.shapes((document, selection) => setShapeLayers(document, selection, [id], place.checked ? 'add' : 'remove')); ui.focus(); }); }
+  if (place) { place.disabled = layer.locked; place.checked = isOn; place.addEventListener('change', () => { ui.shapes((document, selection) => setShapeLayers(document, selection, [id], place.checked ? 'add' : 'remove')); ui.focus(); }); }
   const element = h('div', { class: 'to-layer' }, place ? h('label', {}, place, name) : name, toggle('Show', EYE, layer.visible, change({ visible: !layer.visible })), toggle('Lock', lock, layer.locked, change({ locked: !layer.locked })), !ui.isReadOnly && more);
   setAttribute(element, 'data-off', !layer.visible);
   return element;
