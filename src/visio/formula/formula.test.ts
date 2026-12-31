@@ -141,6 +141,8 @@ describe('formulas', () => {
     near('_ELLIPSE_THETA(-45 deg,2,1,1,1,1)', -Math.PI / 4);
     near('_ELLIPSE_THETA(0,1,1,1,1,1)', 0);
     near('_ELLIPSE_ECC(0,1,1,1,1E9,1,0)', 1e9);
+    near('_ELLIPSE_ECC(0,1,1,1,2E200,1E200,0)', 2);
+    near('_ELLIPSE_ECC(0,1,1,1,2E-200,1E-200,0)', 2);
     near('_ELLIPSE_ECC(0,2,1,1,0,1,0)', 1);
     expect(worth('ISERR(_ELLIPSE_THETA(0,1,1,1,0,0))')).toBe(true);
   });

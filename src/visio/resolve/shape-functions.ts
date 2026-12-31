@@ -2,8 +2,8 @@
 import { plainText } from '../../core/text/text.ts';
 import { daysOf } from '../formula/dates.ts';
 import { evaluate } from '../formula/evaluate.ts';
-import { bound } from '../formula/functions.ts';
-import { parseFormula, type CallNode, type Node } from '../formula/parse.ts';
+import { bound, stretched } from '../formula/functions.ts';
+import { parseFormula, placeOf, type CallNode, type Node } from '../formula/parse.ts';
 import { errorOf, FormulaError, integerOf, isPoint, numberOf, textOf, unknown, type Point, type Value } from '../formula/value.ts';
 import { THEMED, type StyleSheet, type VisioField, type VisioPage } from '../model.ts';
 import { fixedTheme } from './fixed-theme.ts';
@@ -160,6 +160,22 @@ function fontName(node: CallNode, place: Place): string {
   return name;
 }
 
+// C and D of an EllipticalArcTo row describe the axes together. A
+// matching pair supplies the orientation convention, never the radii.
+function ellipse(node: CallNode, place: Place): number {
+  const { view, place: { section, row, cell } } = place, theta = node.name === '_ELLIPSE_THETA';
+  const values = node.arguments.map((one) => one && evaluate(one, place));
+  let before;
+  if (section?.startsWith('Geometry') && row !== undefined && cell === (theta ? 'C' : 'D')) {
+    const c = view.find(placeOf('C', section, row)), d = view.find(placeOf('D', section, row));
+    const angle = Number(c?.cell.value), ratio = Number(d?.cell.value);
+    if (c?.formula?.startsWith('_ELLIPSE_THETA(') && d?.formula?.startsWith('_ELLIPSE_ECC(') &&
+        parseFormula(theta ? c.formula : d.formula) === node && Number.isFinite(angle) && Number.isFinite(ratio) && ratio > 0) before = { angle, ratio };
+  }
+  const axes = stretched(values, before);
+  return theta ? axes.angle : axes.ratio;
+}
+
 const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
   ['FONT', fontName], ['FONTTOID', fontName],
   ['THEMEPROP', (node, place) => variantProperty(sheetOf(node, place), textOf(given(node, 0, place) ?? ''))],
@@ -184,6 +200,7 @@ const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
   }],
   ['RECTSECT', pathFunction], ['PATHLENGTH', pathFunction], ['POINTALONGPATH', pathFunction],
   ['NEARESTPOINTONPATH', pathFunction], ['ANGLEALONGPATH', pathFunction], ['PATHSEGMENT', pathFunction],
+  ['_ELLIPSE_THETA', ellipse], ['_ELLIPSE_ECC', ellipse],
 
   ['PAR', (node, place) => between(place, subject(node.arguments[0], place), place.view.parent, pointAt(node, place))],
   ['LOC', (node, place) => between(place, subject(node.arguments[0], place), place.view, pointAt(node, place))],

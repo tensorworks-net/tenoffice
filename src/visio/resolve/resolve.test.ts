@@ -93,6 +93,26 @@ test('numeric units keep their original spelling in the file and compare as numb
   expect(view.sheet.cells['Width']!.value).toBe('2.50');
 });
 
+test('ellipse rows keep their axis convention at a tie and follow a resize through the other axis', () => {
+  function axes(width: number, height: number, c: number, d: number, source = '-0.3,1,1,1'): number[] {
+    const args = source + ',Width,Height';
+    const shape = shapeOf('1', { Width: width, Height: height }, { sections: {
+      Geometry1: rowsOf(['MoveTo', { X: 0, Y: 0 }], ['EllipticalArcTo', {
+        X: 1, Y: 0, A: 0.5, B: 0.5, C: [c, '_ELLIPSE_THETA(' + args + ')'], D: [d, '_ELLIPSE_ECC(' + args + ',Geometry1.C2)'],
+      }]),
+    } });
+    const view = viewIn(drawingOf([shape]), '1', true);
+    return ['C', 'D'].map((cell) => view.number(placeOf(cell, 'Geometry1', '2')));
+  }
+  expect(axes(1, 1, -0.75, 1)).toEqual([-0.75, 1]);
+  expect(axes(2, 1, -Math.PI, 2)).toEqual([-Math.PI, 2]);
+  expect(axes(1, 2, 0, 0.75)).toEqual([0, 0.5]);
+  expect(axes(1, 2, 0, 2)).toEqual([-Math.PI / 2, 2]);
+  expect(axes(1, 2, 0, 1.25, '-0.3,1,5,4')[1]).toBeCloseTo(2.5);
+  expect(axes(1, 1, 0, 1.25, '-0.3,1,5,4')).toEqual([0, 1.25]);
+  expect(axes(3, 2, 0, 1.25, '-0.3,1,5,4')[1]).toBeCloseTo(1.2);
+});
+
 test('a control row may refer to its own coordinates by name, without masking ordinary cells', () => {
   const handle = (name: string) => ({ cells: cellsOf({ X: 3, Y: 4, DynX: [0, name], DynY: [0, name + '.Y'] }) });
   const shape = shapeOf('1', PLACED, { sections: { Control: { rows: { TextPosition: handle('TextPosition'), Width: handle('Width') } } } });

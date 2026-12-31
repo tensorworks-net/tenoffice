@@ -101,22 +101,41 @@ export function bound(given: Given, angle = false): number {
 
 // An ellipse with an axis at `angle` that is `ratio` times as long as the other one, stretched with the shape that it is
 // part of: from the size it was drawn at to that of today.
-function stretched(given: Given): { readonly angle: number; readonly ratio: number } {
-  const angle = number(given, 0), ratio = number(given, 1), across = number(given, 4) / number(given, 2), down = number(given, 5) / number(given, 3);
+interface Axes { readonly angle: number; readonly ratio: number }
+export function stretched(given: Given, before?: Axes): Axes {
+  const angle = number(given, 0), ratio = number(given, 1), width = number(given, 4), height = number(given, 5);
+  // A common power of two leaves the mantissas alone and keeps very
+  // large or very small dimensions in range when squaring.
+  const x = width / number(given, 2), y = height / number(given, 3), size = Math.max(Math.abs(x), Math.abs(y));
+  if (!Number.isFinite(size) || !size) throw errorOf('#DIV/0!');
+  const scale = size < 1e-150 || size > 1e150 ? 2 ** Math.min(1023, Math.floor(Math.log2(size))) : 1;
+  const across = x / scale, down = y / scale;
   const cos = Math.cos(angle), sin = Math.sin(angle);
   // The matrix whose columns are the two axes, times its transpose
   const a = across * across * (ratio * ratio * cos * cos + sin * sin), d = down * down * (ratio * ratio * sin * sin + cos * cos), b = across * down * (ratio * ratio - 1) * sin * cos;
   const middle = (a + d) / 2, reach = Math.hypot((a - d) / 2, b), long = middle + reach;
   if (!Number.isFinite(long) || !long) throw errorOf('#DIV/0!');
-  if (reach < 1e-12 * long) return { angle: 0, ratio: 1 };
+  // On a circle the axis is indeterminate. Decimal approximations of
+  // lengths and angles in the file should not turn it after an edit.
+  if (reach < 1e-10 * long) return { angle: before?.angle ?? 0, ratio: 1 };
   // Visio measures the major axis in the negative half turn. A horizontal axis can point either
   // way. Near the seam use the original orientation, since the stored angles are decimal radians.
   const axis = Math.atan2(2 * b, a - d) / 2;
-  const theta = Math.abs(axis) < 1e-12 ? (cos < 0 ? -Math.PI : 0) : axis > 0 ? axis - Math.PI : axis;
+  const left = before ? before.angle < -Math.PI / 2 : cos < 0;
+  const theta = Math.abs(axis) < 1e-12 ? (left ? -Math.PI : 0) : axis > 0 ? axis - Math.PI : axis;
   // The product of the two radii is the absolute determinant of the stretch. Subtracting reach
   // from middle instead loses the smaller radius of very thin ellipses.
   const area = Math.abs(across * down * ratio);
-  return { angle: theta, ratio: area ? finite(long / area) : 1 };
+  const eccentricity = area ? finite(long / area) : 1;
+  // Some Visio stencils keep the horizontal axis of a stretched
+  // circle and write a ratio below one. Square BPMN icons instead
+  // store the major/minor ratio with zero rotation. Do not carry that
+  // convention over to a change in aspect or an exchange of axes.
+  if (ratio === 1 && area && before && Math.abs(before.angle) < 1e-12 && Math.abs(across) < Math.abs(down)) {
+    if (before.ratio < 1) return { angle: 0, ratio: 1 / eccentricity };
+    if (width === height && Math.abs(before.ratio - eccentricity) < 1e-10) return { angle: 0, ratio: eccentricity };
+  }
+  return { angle: theta, ratio: eccentricity };
 }
 
 function curve(kind: Curve['curve']): PlainFunction {

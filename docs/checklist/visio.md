@@ -78,6 +78,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 ## Formulas (`visio/formula`)
 
 - [x] Numbers with units, cells of the shape, of others, of pages, the document, masters and styles, by name or by number
+- [x] A measured number compares numerically even when its spelling is preserved in XML. Elliptical arcs keep their axis convention through a resize, including nearly circular and very thin arcs.
 - [x] Formulas resolve mixed-case and translated row names, including swimlane labels. Edits through those names keep the original row. USE accepts a master GUID with or without quotes.
 - [x] Saved values and text fields update across pages and through other formulas. Page numbers and names on backgrounds follow the foreground, including number formats and universal names
 - [x] `THEMEPROP` reads Embellishment and MultiFormat from the current variant. Control formulas can use the name of their own row without a prefix
