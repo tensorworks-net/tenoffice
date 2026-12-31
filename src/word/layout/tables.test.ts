@@ -360,6 +360,24 @@ test('text goes beside a floating table where it has a quarter of an inch, in al
   expect([beside(81, '15'), beside(83, '15'), beside(81, '14'), beside(83, '14')]).toEqual(['91,10 one', '10,20 one', '91,10 one', '10,20 one']);
 });
 
+test('a floating table separates the space between paragraphs and text clears its borders', () => { // word-floats3.docx H9, H10
+  const side = { style: 'single', width: 2 };
+  const beside = table([40], rowsOf(3), { borders: { start: side, end: side },
+    floating: { x: { relativeTo: 'margin', align: 'left' }, margin: { end: 5 } } });
+  expect(places([paragraph('above', { spaceAfter: 7 }), beside, paragraph('below', { spaceBefore: 12 })])).toEqual([
+    ['10,10 above', '57,39 below', '12,27 r0', '12,37 r1', '12,47 r2'],
+  ]);
+});
+
+test('a floating table that forbids overlap goes beside the first when there is room', () => { // word-floats3.docx H14
+  const side = { style: 'single', width: 2 };
+  const at = (offset: number, width: number) => table([width], rowsOf(2), { borders: { start: side, end: side },
+    floating: { x: { relativeTo: 'margin', align: 'left' }, y: { relativeTo: 'paragraph', offset }, margin: { end: 5 }, overlap: false } });
+  const across = (width: number) => places([at(0, width), at(6, width), end])[0];
+  expect(across(30)).toEqual(['85,10 end', '12,10 r0', '12,20 r1', '50,16 r0', '50,26 r1']);
+  expect(across(65)).toEqual(['82,10 end', '12,10 r0', '12,20 r1', '12,30 r0', '12,40 r1']);
+});
+
 test('until Word 2010 it is the text in a floating table that is placed, not its border', () => { // measured in the modes 11, 12, 14 and 15
   const margins = { start: 10, end: 20 }, at = (mode: string, x: object) => places([table([60], [['T']], { cellMargins: margins, floating: { x: { relativeTo: 'column', ...x }, y: { relativeTo: 'paragraph', offset: 0 } } } as TableProps), end],
     { settings: { compatibility: { compatibilityMode: mode } } })[0]!.find((line) => line.endsWith('T'));

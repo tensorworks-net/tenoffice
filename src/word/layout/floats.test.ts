@@ -411,6 +411,18 @@ test('a paragraph goes to the next page with a drawing that would hang into the 
   expect([texts(21, { wrap: 'none' }), texts(21, { y: AT('page', 90) })]).toEqual([[9], [9]]); // over the text, and placed on the page
 });
 
+test('a drawing taller than the page of text takes one full line with it', () => { // word-floats2.docx G16
+  const body = (height: number, anchor: Partial<Anchor> = {}) => paragraph([
+    embedded(drawing(40, height, anchor)), run('one two three four five six seven eight nine'),
+  ]);
+  expect(places(paragraph('above'), body(101))).toEqual([
+    ['10,10 above'], ['10,10 one two three four'], ['10,10 five six seven eight', '10,20 nine'],
+  ]);
+  expect(places(body(100))[0]![0]).toBe('50,10 one two');
+  expect(places(body(101, { y: AT('page', 10) }))[0]![0]).toBe('50,10 one two');
+  expect(places(body(101, { wrap: 'none' }))).toHaveLength(1);
+});
+
 test('a drawing may hang into the margin before Word 2013, and is moved up to the end of the text since then', () => {
   const above = Array.from({ length: 7 }, (_, i) => paragraph(`${i}`)), place = (mode: string, height: number, anchor: Partial<Anchor>) =>
     lay(wordDocument([...above, paragraph([embedded(drawing(20, height, anchor)), run('x')])], { settings: { compatibility: { compatibilityMode: mode } } })).pages

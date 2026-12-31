@@ -211,7 +211,7 @@ tdf58944-repeating-table-header and floattable-wrap-on-all-pages. Both rules wer
 - [ ] Measure again, and look at tdf104492.docx and tdf38575_fullWidthLine.docx, whose second pages begin elsewhere since the changes to what floats
 - [ ] A word alone in the only gap of a justified line, right of an object, stands at its end in Word (word-stops-drawings.docx page 29); ours does so only for the last of several gaps
 - [ ] An object placed above the top of the page's text by its paragraph (DR9), beside notes (DR10c), an indented table beside an object (DR11b), a VML box as high as its text (DR1c)
-- [ ] An object higher than the page (word-floats2.docx G16: one line on the page), word-floats3.docx H9, H10, H14b
+- [x] Word keeps one full line with a drawing taller than the page of text (`word-floats2.docx` G16). A floating table separates the spacing of paragraphs. Text clears its outer borders and a second table that forbids overlap can stand alongside it (`word-floats3.docx` H9, H10, H14b).
 - [ ] For unstyled tables with no explicit indent, Word may supply a different indent when the margins or spacing change.
 - [ ] Other probes: stops-tables RW6 (48 pages for 52), stops-rows2 (33 for 36), rules2 Q5 to Q7 (23 for 24), notes-across-pages (8 for 10), watertight-stops (39 for 42), table-widths TW11 to TW15, KE8b, KE9a, HD4b, HD7 to HD9a, CO1a, GT1, VM4, VM8, VM14, NT21, GR13
 - [ ] Without a common cause: 0047-docx.docx, 0075-docx.docx, 435413.docx, 45690.docm, "Merged table.docx", test_segfault_while_save.docx, tdf115719b.docx, 236054, 409409, 649344

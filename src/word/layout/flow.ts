@@ -342,10 +342,15 @@ class Flow {
   // Whether a drawing that text goes around and that is placed by its paragraph would end below the text's room, if only in the margin
   // of the page. Then the paragraph goes to the next page or column with it (word-floats.docx F20, word-floats2.docx G11, G12, G17),
   // but not before Word 2013 (asked of Word 2021 with 460 documents).
-  #floatsHangOver(): boolean {
-    const { floats } = this.#marks.at(-1)!, { height, isCell, breaks } = this.#room;
-    return !isCell && breaks === true && !this.#room.context.drawingsHangOver && this.#floats.slice(floats).some(({ drawing, y, height: own }) =>
-      drawing !== undefined && drawing.anchor!.wrap !== 'none' && followsText(drawing.anchor!.y) && y + own > height + TOLERANCE);
+  #floatsHangOver(first: Line): boolean {
+    const { height, isCell, breaks, context } = this.#room;
+    if (isCell || !breaks || context.drawingsHangOver) return false;
+    for (let i = this.#marks.at(-1)!.floats; i < this.#floats.length; i++) {
+      const { drawing, y, height: own, offset } = this.#floats[i]!;
+      if (drawing && drawing.anchor!.wrap !== 'none' && followsText(drawing.anchor!.y)
+        && y + own > height + TOLERANCE && (this.#occupied || (context.drawingsMoveUp && own > height + TOLERANCE && offset < first.end))) return true;
+    }
+    return false;
   }
 
   // How far down a cell has to reach for what floats in it.
@@ -382,13 +387,16 @@ class Flow {
       const lowest = context.countsMargins ? laid.layout.lines.at(-1) : undefined, height = lowest ? lowest.top + lowest.height - laid.origin : 0;
       const placed = this.#floating(index, floats, format.turn, laid, { x: this.#room.x, y: this.#room.y + top, width, height }, textTop, gap);
       if (placed === 'again') return 'again';
-      if (placed) laid = this.#lines(format, text, offset, textTop, space);
-      if (this.#occupied && (this.#lowest() > this.#room.height + TOLERANCE || (!offset && this.#floatsHangOver()))) { count = laid.first; break; }
+      const over = placed && !offset && this.#floatsHangOver(laid.layout.lines[laid.first]!);
+      if (this.#occupied && (over || this.#lowest() > this.#room.height + TOLERANCE)) { count = laid.first; break; }
+      // A drawing taller than the page's text cannot go further. Word keeps one full-width line
+      // with it on an empty page before it wraps any of the paragraph (word-floats2.docx G16).
+      if (placed && !over) laid = this.#lines(format, text, offset, textTop, space);
       // In a split row Word keeps the space below the last paragraph on each page.
       // Automatic spacing vanishes only at the actual end of the cell.
       const end = this.#room.isParted && (following ? context.document.settings.textRules !== 'writer' : !format.automaticAfter)
         ? this.#cellEnd(format.after, 0) : 0;
-      ({ count, stop } = this.#fit(index, format, laid, offset > opening, textTop, below + end));
+      ({ count, stop } = this.#fit(index, format, laid, offset > opening, textTop, below + end, over));
       // Those of lines that do not go in go on with them. If none does, it may be because of those of the first (word-floats2.docx G12).
       const next = laid.layout.lines[Math.max(count, laid.first + 1)]?.start;
       if (next === undefined || !floats.some((float) => float.offset >= next)) break;
@@ -502,7 +510,7 @@ class Flow {
 
   // How many lines go in, up to which one, and what else ends them here.
   #fit(index: number, format: ParagraphFormat, { layout, first, origin }: Lines, continued: boolean, textTop: number,
-    below: number): { count: number; stop?: Stop } {
+    below: number, onlyFirst: boolean): { count: number; stop?: Stop } {
     const { notes, height, breaks, context, obstacles, x, y, width } = this.#room, marks: number[] = [], { lines } = layout;
     let count = first;
     for (; count < lines.length; count++) {
@@ -524,6 +532,7 @@ class Flow {
         && obstacles.near(x, width, y + top, height - top)) break;
       if (notes && !notes.take(referred, bottom, forced, count < 2 && index > this.#from.block && this.#keepsWithNext(index - 1))) break;
       if (ending) return { count: count + 1, stop: line.ends as Stop };
+      if (onlyFirst) return { count: count + 1 };
     }
     let kept = breakableAt(format, lines.length, first, count, continued, this.#occupied);
     if (context.keepsWordsOnPage && kept < lines.length) {
@@ -757,7 +766,19 @@ class Flow {
     const { left, right } = overhang(context, format), { margin } = floating;
     const whole = lay(Infinity)!, placed = placeBeside(floating, { width: measured.width - left - right, height: inText ? 0 : whole.height },
       surroundings, { left: (margin?.start ?? 0) + left, right: (margin?.end ?? 0) + right }), inside = { ...placed, x: placed.x - left, width: measured.width };
-    const box = begun ? { ...inside, y } : obstacles.clearOf({ ...inside, height: whole.height }, format.table);
+    // Measured widths end halfway through the outer borders. Keep text clear of the other half too.
+    const around = { top: margin?.top ?? 0, bottom: margin?.bottom ?? 0,
+      left: (margin?.start ?? 0) - Math.min(0, left), right: (margin?.end ?? 0) - Math.min(0, right) };
+    let box = { ...inside, height: whole.height };
+    if (begun) box.y = y;
+    else if (floating.overlap === false) {
+      // If possible a second table stands beside the first, at the height it asked for. Allow the full
+      // thickness of its border between the two, measured from the grid (word-floats3.docx H14).
+      const space = { ...around, left: around.left - Math.min(0, left), right: around.right - Math.min(0, right) };
+      const beside = obstacles.besideOthers(grown(box, space), format.table, page, floating.x?.align === 'right');
+      box.x = beside.x + space.left;
+      box.y = beside.y + space.top;
+    } else box = obstacles.clearOf(box, format.table);
     const end = !Number.isFinite(height) ? Infinity : !inText && context.tablesFillMargin
       ? Math.max(page.y + page.height, y + height) : y + height;
     const fits = box.y + whole.height <= end + TOLERANCE;
@@ -772,9 +793,13 @@ class Flow {
       content: { text: this.#story.text, from: { ...from, block: index }, x: 0, y: 0, width: own.width, height: own.height,
         blocks: [table], floats: [] },
     });
-    const { top: above = 0, bottom = 0, start = 0, end: after = 0 } = floating.margin ?? {};
-    if (this.#avoid({ owner: format.table, box: grown(own, { top: above, bottom, left: start, right: after }),
-      wrap: 'square' })) return 'again';
+    if (this.#avoid({ owner: format.table, box: grown(own, around), wrap: 'square' })) return 'again';
+    // The table separates the paragraphs. The space after the first has already been taken when the
+    // space before the second is measured, even if they fit beside the table (word-floats3.docx H9).
+    if (!begun) {
+      this.#y = top;
+      this.#above = { after: 0 };
+    }
     const fragment: BlockFragment = { type: 'empty', y: this.#y }, next = laid.next && { block: index, ...laid.next };
     if (!next || !this.#room.breaks || !context.textGoesOnBeside) return { fragment, ...(next && { next, stop: laid.stop ?? 'full' }) };
     this.#tables.push(next);
