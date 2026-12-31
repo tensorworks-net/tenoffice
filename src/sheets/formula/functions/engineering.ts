@@ -183,7 +183,6 @@ export const functions: Functions = {
   BITXOR: bits((a, b) => a ^ b),
   BITLSHIFT: shift(true),
   BITRSHIFT: shift(false),
-  CONVERT_OOO: fn([number, text, text], convert),
   ...refusingAll({
     IMTAN: complex((z) => slope(z, Math.cos(z.re), 1)),
     IMCOT: complex((z) => (size(z) === 0 ? NUM : slope(z, Math.sin(z.re), -1))),

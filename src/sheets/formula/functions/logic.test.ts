@@ -39,3 +39,21 @@ test('names can be functions, also of themselves', async () => {
   const names = [{ name: 'Factorial', formula: 'LAMBDA(n,IF(n<2,1,n*Factorial(n-1)))' }, { name: 'Double', formula: 'LAMBDA(x,2*x)' }];
   expect(await results(cases, {}, { names })).toEqual(cases);
 });
+
+test('old Calc currency conversion requires exactly one EUR and treats the currency codes as case sensitive', async () => {
+  await check({
+    'CONVERT_OOO(100,"ATS","EUR")': 100 / 13.7603, 'CONVERT_OOO(100,"EUR","DEM")': 195.583,
+    'CONVERT_OOO(100,"EUR","BGN")': 195.583, 'CONVERT_OOO(100,"EUR","HRK")': 753.45,
+    'CONVERT_OOO(100,"EUR","skK")': '#N/A', 'CONVERT_OOO(1,"EUR","EUR")': '#N/A',
+    'CONVERT_OOO(1,"DEM","ATS")': '#N/A', 'CONVERT_OOO(1,"kg","g")': '#N/A', 'CONVERT(1,"kg","g")': 1000,
+    'EUROCONVERT(100,"EUR","PTE")': 20048, 'EUROCONVERT(1,"EUR","GRD")': 341,
+    'EUROCONVERT(1,"EUR","PTE",TRUE)': 200.482, 'EUROCONVERT(100,"EUR","PTE","x")': '#VALUE!',
+  });
+  const calc: Cases = {
+    'EUROCONVERT(100,"EUR","PTE")': 20048.2, 'EUROCONVERT(1,"EUR","GRD")': 340.75,
+    'EUROCONVERT(1234.987,"DEM","EUR",TRUE,3)': 631.439, 'EUROCONVERT(1234.987,"FRF","DEM",TRUE,3)': 368.22998159,
+    'EUROCONVERT(1234.987,"EUR","FRF",TRUE,3)': 8100.98367559, 'EUROCONVERT(0.5,"EUR","EUR",0,2)': '#VALUE!',
+    'EUROCONVERT(1,"EUR","skK")': 30.13, 'EUROCONVERT(1.23456,"EUR","EUR")': 1.23456,
+  };
+  expect(await results(calc, {}, { dialect: 'opendocument' })).toEqual(calc);
+});

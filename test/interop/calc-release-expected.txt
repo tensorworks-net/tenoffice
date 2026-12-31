@@ -182,6 +182,7 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/ceiling.precise.
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/ceiling.xcl.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/color.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/combin.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/convert_ooo.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/cos.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/cosh.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/cot.fods
@@ -189,6 +190,7 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/coth.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/csc.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/csch.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/degrees.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/euroconvert.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/even.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/fact.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/floor.math.fods

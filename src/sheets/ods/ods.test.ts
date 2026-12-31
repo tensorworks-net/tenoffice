@@ -876,3 +876,23 @@ test('CLEAN conversion follows its own inputs and leaves unrelated characters ou
   await calc.finish();
   expect([calc.value(0, 40, 0), calc.value(0, 40, 1)]).toEqual(['', '']);
 });
+
+test('old and current Calc currency conversions keep references without requiring Excel add-ins', async () => {
+  const functions = ['ORG.OPENOFFICE.CONVERT([.A1];[.B1];[.C1])', 'EUROCONVERT([.A1];[.B1];[.C1])',
+    'EUROCONVERT(1234.987;"FRF";"DEM";1;3)', 'EUROCONVERT(1234.987;"DEM";"EUR";;3)',
+    'EUROCONVERT(100;"EUR";"SKK";;)', 'ORG.OPENOFFICE.CONVERT(1;"EUR";"skK")'];
+  const table = '<table:table-row><table:table-cell office:value-type="float" office:value="100"/>'
+    + '<table:table-cell office:value-type="string" office:string-value="EUR"/>'
+    + '<table:table-cell office:value-type="string" office:string-value="PTE"/>'
+    + functions.map((f) => `<table:table-cell table:formula="of:=${f.replaceAll('"', '&quot;')}"/>`).join('') + '</table:table-row>';
+  const book = await read({ table });
+  for (const doc of [book, await again(book), await xlsx.read!(await xlsx.write!(book))]) {
+    const calc = new Calculation(doc, { all: true });
+    await calc.finish();
+    expect(functions.map((_, i) => calc.value(0, 0, i + 3))).toEqual([
+      20048.2, 20048.2, expect.closeTo(368.22998159, 10), 631.44, { error: '#VALUE!' }, { error: '#N/A' },
+    ]);
+    const saved = find(await xmlOf(doc), 'table:table-cell').map((node) => node.attributes['table:formula']).filter(Boolean);
+    expect(saved).toEqual(functions.map((f) => 'of:=' + f));
+  }
+});

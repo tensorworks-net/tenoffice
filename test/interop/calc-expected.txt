@@ -108,6 +108,7 @@ mathematical/fods/ceiling.precise.fods
 mathematical/fods/ceiling.xcl.fods
 mathematical/fods/color.fods
 mathematical/fods/combin.fods
+mathematical/fods/convert_ooo.fods
 mathematical/fods/cos.fods
 mathematical/fods/cosh.fods
 mathematical/fods/cot.fods
@@ -115,6 +116,7 @@ mathematical/fods/coth.fods
 mathematical/fods/csc.fods
 mathematical/fods/csch.fods
 mathematical/fods/degrees.fods
+mathematical/fods/euroconvert.fods
 mathematical/fods/even.fods
 mathematical/fods/fact.fods
 mathematical/fods/floor.math.fods

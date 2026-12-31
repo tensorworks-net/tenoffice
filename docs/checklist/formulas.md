@@ -62,6 +62,11 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   in another cell can still be interpreted differently by Excel.
 - [x] Calc TIMEVALUE and VALUE accept `4PM`. For literal times the reader inserts the space Excel needs.
   [The TIMEVALUE workbook](../../test/interop/sheets-history.ts) checks both forms.
+- [x] The old OpenOffice CONVERT exchanges currencies, while OpenFormula CONVERT changes units.
+  [tdf#69539 and EUROCONVERT](../../test/interop/sheets.ts) cover the case rules and Calc's rounding.
+  Excel 2021 and Calc agreed on 2,704 generated conversions, including invalid codes.
+- [~] ODS conversions use LET and XLOOKUP in Excel so they can recalculate without Euro Currency Tools.
+  Older Excel versions lack these functions. ODS output restores the native calls if the calculation is unchanged.
 - [x] CLEAN removes C0 and C1 controls. Calc also removes DEL and unassigned characters.
   [tdf#97706](../../test/interop/sheets.ts) covers computed strings and array formulas.
 - [~] Excel 2021 lacks a Unicode category test. The XLSX conversion removes DEL and up to 32 unassigned

@@ -1,8 +1,10 @@
 // What a cell or a value is. Also the functions that would have to ask somebody else: what stands in for the outside
 // world is a value that says so, never a request.
 import { entryOf } from '../../../core/entries.ts';
-import { toNumber } from '../coerce.ts';
+import { toLogical, toNumber } from '../coerce.ts';
 import { formatAt } from '../../format.ts';
+import { calcDecimals, EURO } from '../euro.ts';
+import { roundTo } from '../shown.ts';
 import { crossing } from '../operators.ts';
 import type { CellFormat } from '../../model.ts';
 import { cellName } from '../../refs.ts';
@@ -145,7 +147,11 @@ export const functions: Functions = {
 
   HYPERLINK: fn([text, omittable(any)], (link, shown = link) => shown),
   GETPIVOTDATA: pivotFunction,
-  EUROCONVERT: fn([number, text, text, optional(any), optional(integer)], euroConvert),
+  EUROCONVERT: fnAt([number, text, text, optional(any), optional(integer)], euroConvert),
+  CONVERT_OOO: fn([number, text, text], (amount, from, to) => {
+    const source = entryOf(EURO, from), target = entryOf(EURO, to);
+    return source && target && (from === 'EUR') !== (to === 'EUR') ? amount / source[0] * target[0] : NA;
+  }),
 
   ...toolPak({
     ISEVEN: parity(false),
@@ -159,18 +165,17 @@ const topLeft = (result: Result, at: At): Value => {
   if (result instanceof Reference) return at.book.read(result.areas[0]!.sheet, result.areas[0]!.top, result.areas[0]!.left);
   return result instanceof Matrix ? result.at(0, 0) : result instanceof Lambda ? VALUE : result ?? null;
 };
-// How much of each currency was a euro, and how many decimals it had.
-const EURO: Readonly<Record<string, readonly [rate: number, decimals: number]>> = {
-  EUR: [1, 2], ATS: [13.7603, 2], BEF: [40.3399, 0], DEM: [1.95583, 2], ESP: [166.386, 0], FIM: [5.94573, 2], FRF: [6.55957, 2], IEP: [0.787564, 2],
-  ITL: [1936.27, 0], LUF: [40.3399, 0], NLG: [2.20371, 2], PTE: [200.482, 0], GRD: [340.75, 0], SIT: [239.64, 2], MTL: [0.4293, 2], CYP: [0.585274, 2],
-  SKK: [30.126, 2], EEK: [15.6466, 2], LVL: [0.702804, 2], LTL: [3.4528, 2], HRK: [7.5345, 2], BGN: [1.95583, 2],
-};
-function euroConvert(amount: number, from: string, to: string, full: Value = false, precision?: number): Value {
+
+function euroConvert({ book }: At, amount: number, from: string, to: string, full: Value = false, precision?: number): Value {
   const source = entryOf(EURO, from.toUpperCase()), target = entryOf(EURO, to.toUpperCase());
   if (!source || !target || (precision !== undefined && precision < 3)) return VALUE;
+  const exact = toLogical(full), calc = book.workbook.dialect === 'opendocument';
+  if (isError(exact)) return exact;
   if (source === target) return amount;
   let euros = amount / source[0];
-  if (precision !== undefined) euros = Number(euros.toPrecision(precision));
+  if (precision !== undefined && source[0] !== 1) {
+    euros = calc ? roundTo(euros, precision) : Number(euros.toPrecision(Math.min(precision, 100)));
+  }
   const result = euros * target[0];
-  return full === true || (typeof full === 'number' && full !== 0) ? result : Number(result.toFixed(target[1]));
+  return exact ? result : roundTo(result, calc ? calcDecimals(to.toUpperCase()) : target[1]);
 }

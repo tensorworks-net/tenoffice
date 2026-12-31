@@ -147,7 +147,7 @@ FLOOR(number, significance) Rounds toward zero to a multiple
 # LibreOffice
 CEILING.XCL(number, significance) Rounds away from zero to a multiple, as Excel's CEILING
 COLOR(red, green, blue, [alpha]) A color as one number
-CONVERT_OOO(number, from_unit, to_unit) From one unit to another
+CONVERT_OOO(number, source, target) Between euros and one currency they replaced
 FLOOR.XCL(number, significance) Rounds toward zero to a multiple, as Excel's FLOOR
 RAND.NV() A random number that stays until all is calculated again
 RANDBETWEEN.NV(bottom, top) A random whole number that stays until all is calculated again

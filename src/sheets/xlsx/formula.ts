@@ -49,6 +49,7 @@ function withoutPrefix({ type, text }: Token): string {
   const name = text.replace(PREFIX, '');
   // Some XLSX files from Calc contain an Analysis service method in place of a
   // ToolPak function. Restrict the repair to calls with a known Excel equivalent.
+  if (type === 'function' && name.toUpperCase() === 'ORG.OPENOFFICE.CONVERT') return 'CONVERT_OOO';
   const method = type === 'function' && /^com\.sun\.star\.sheet\.addin\.analysis\.get([a-z0-9]+)$/i.exec(name);
   if (method) {
     const info = functionByName(method[1]!.toUpperCase());
@@ -62,7 +63,7 @@ function withoutPrefix({ type, text }: Token): string {
 // From a file to the model.
 export function readFormula(source: string, date1904 = false): string {
   const formula = source[0] === '=' ? source.slice(1) : source;
-  if (!/_xl|\.analysis\.get|^(?:IFERROR\()?DUMMYFUNCTION\(/i.test(formula)) return formula;
+  if (!/_xl|ORG\.OPENOFFICE\.CONVERT|\.analysis\.get|^(?:IFERROR\()?DUMMYFUNCTION\(/i.test(formula)) return formula;
   const own = original(formula);
   if (own !== formula) return own;
   const tokens = tokenize(formula), out = tokens.map(withoutPrefix);

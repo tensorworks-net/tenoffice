@@ -202,3 +202,8 @@ test('ASC keeps Excel horizontal bars and converts Calc bars in references and n
   expect(writeReadable('ASC(A1)')).toBe('ASC(A1)');
   expect(writeReadable('JIS(ASC(A1))', { fromOdf: true })).toBe('DBCS(ASC(SUBSTITUTE(A1,"―","ｰ")))');
 });
+
+test('OpenOffice currency conversion from Calc XLSX keeps its distinct name', () => {
+  expect(readFormula('_xlfn.ORG.OPENOFFICE.CONVERT(100,"EUR","BGN")')).toBe('CONVERT_OOO(100,"EUR","BGN")');
+  expect(readFormula('ORG.OPENOFFICE.CONVERT(100,"ATS","EUR")')).toBe('CONVERT_OOO(100,"ATS","EUR")');
+});

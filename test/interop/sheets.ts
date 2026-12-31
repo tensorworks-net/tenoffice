@@ -89,6 +89,30 @@ export const sheets: readonly Example<Workbook>[] = [
     },
   },
   {
+    file: folder + 'functions/mathematical/fods/convert_ooo.fods', issue: 'tdf#69539', office: true,
+    source: qa + 'data/functions/mathematical/fods/convert_ooo.fods#L1794',
+    title: 'OpenOffice CONVERT accepts euros and one case-sensitive currency code without rounding',
+    async check(book) {
+      const calculation = await recalculate(book);
+      assert.equal(calculation.value(1, 1, 0), 100 / 13.7603);
+      assert.equal(calculation.value(1, 2, 0), 195.583);
+      assert.deepEqual(calculation.value(1, 17, 0), { error: '#N/A' });
+      assert.equal(calculation.value(0, 2, 1), true);
+    },
+  },
+  {
+    file: folder + 'functions/mathematical/fods/euroconvert.fods', issue: 'Calc EUROCONVERT', office: true,
+    source: qa + 'data/functions/mathematical/fods/euroconvert.fods#L1746',
+    title: 'EUROCONVERT rounds escudos to cents, accepts mixed case and rejects invalid precision',
+    async check(book) {
+      const calculation = await recalculate(book);
+      assert.equal(calculation.value(1, 11, 0), 20048.2);
+      assert.equal(calculation.value(1, 17, 0), 3012.6);
+      assert.deepEqual(calculation.value(1, 24, 0), { error: '#VALUE!' });
+      assert.equal(calculation.value(0, 2, 1), true);
+    },
+  },
+  {
     file: folder + 'functions/text/fods/clean.fods', issue: 'tdf#97706', office: true,
     source: qa + 'data/functions/text/fods/clean.fods#L2151',
     title: 'CLEAN removes Unicode controls and unassigned characters while retaining assigned text',

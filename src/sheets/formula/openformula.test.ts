@@ -5,6 +5,8 @@ import { sheetOf } from './testing.ts';
 
 // What OpenDocument files write, and the same in Excel's grammar.
 const BOTH: Record<string, string> = {
+  'of:=ORG.OPENOFFICE.CONVERT(100;"ATS";"EUR")': 'CONVERT_OOO(100,"ATS","EUR")',
+  'of:=CONVERT(10;"m";"km")': 'CONVERT(10,"m","km")',
   'of:=JIS([.A1])': 'DBCS(A1)',
   'of:=SUM([.A1:.B2];3)': 'SUM(A1:B2,3)',
   "of:=[$Data.C3]+[$'My sheet'.$B$2]": "Data!C3+'My sheet'!$B$2",
