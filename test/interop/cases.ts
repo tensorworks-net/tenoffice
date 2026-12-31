@@ -47,6 +47,7 @@ import { fitting } from './slides-fitting.ts';
 import { word } from './word.ts';
 import { wordArt } from './word-art.ts';
 import { wordBoxes } from './word-boxes.ts';
+import { wordCjk } from './word-cjk.ts';
 import { wordColumns } from './word-columns.ts';
 import { wordControls } from './word-controls.ts';
 import { wordDrawings } from './word-drawings.ts';
@@ -63,7 +64,7 @@ import { wordUno } from './word-uno.ts';
 import { wordXml } from './word-xml.ts';
 
 export const cases: ReadonlyMap<string, Example<AnyDocument>[]> = Map.groupBy<string, Example<AnyDocument>>(
-  [...word, ...wordArt, ...wordBoxes, ...wordColumns, ...wordControls, ...wordDrawings, ...wordForms, ...wordHeaders,
+  [...word, ...wordArt, ...wordBoxes, ...wordCjk, ...wordColumns, ...wordControls, ...wordDrawings, ...wordForms, ...wordHeaders,
     ...wordLayout, ...wordNotes, ...wordLegacy, ...wordReferences, ...wordReleases, ...wordTableArchive, ...wordTables, ...wordUno, ...wordXml,
     pieLabels, errorBars, pictures, ...openoffice,
     ...sheets, ...csv, ...addin, ...sheetArchive, ...arrays, ...excelFunctions, ...sheetCse, ...sheetDatabase, ...sheetDeleted,
