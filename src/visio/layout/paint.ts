@@ -26,7 +26,7 @@ import { environmentFor, type VisioEnvironment } from './environment.ts';
 import { fillOf, gradientOf, lineColorOf } from './fills.ts';
 import { jumpsOn, withJumps, type Jumps } from './jumps.ts';
 import { dashOf, lineWithEnds } from './lines.ts';
-import { inked, motifOf, patternedFill, type Motif } from './patterns.ts';
+import { inked, motifOf, patternedEnd, patternedFill, type Motif } from './patterns.ts';
 
 // What a painted shape is, as the `source` of its item in the scene.
 export interface ShapeSource {
@@ -118,7 +118,9 @@ function patternFor(view: SheetView, name: PatternCell, around: Around, color: R
     const items = sheets.shapes.flatMap((shape) => paintShape(shape, context) ?? []);
     painted.set(environment, pattern = motifOf(sheets, page, items) ?? null);
   }
-  return pattern ? inked(pattern, color) : undefined;
+  if (!pattern) return undefined;
+  const paper = name === 'FillPattern' ? resolveColor(colorAt(view, 'FillForegnd', 'FillForegndTrans') ?? { rgb: 'FFFFFF' }) : undefined;
+  return inked(pattern, color, paper);
 }
 
 const COMPOUNDS = [undefined, 'double', 'thickThin', 'thinThick', 'triple'] as const;
@@ -135,7 +137,7 @@ function body(view: SheetView, around: Around, linear: Matrix): Item[] {
   if (hatching) items.push(...hatching);
   else if (inside.length) {
     const custom = view.number('FillPattern') === CUSTOM && patternFor(view, 'FillPattern', around, see(view, 'FillBkgnd', 'FillBkgndTrans'));
-    const fill = custom ? patternedFill(page, inside, box, custom) : fillItem(inside, fillOf(view), box, environment, Math.atan2(linear[1], linear[0]) * 180 / Math.PI);
+    const fill = custom ? patternedFill(page, inside, box, custom, [view.number('LocPinX') * page.scale, height - view.number('LocPinY') * page.scale]) : fillItem(inside, fillOf(view), box, environment, Math.atan2(linear[1], linear[0]) * 180 / Math.PI);
     if (fill?.type === 'path') items.push({ ...fill, rule: 'evenodd' });
     else if (fill) items.push(fill.type === 'group' ? { ...fill, clipRule: 'evenodd' } : fill);
   }
@@ -143,7 +145,15 @@ function body(view: SheetView, around: Around, linear: Matrix): Item[] {
   const stroke = strokeOf(view, environment, box);
   if (stroke && onBoard) items.push(...linesOnBoard(view, outlines, stroke, hand));
   else if (stroke) {
-    const ends = { begin: view.number('BeginArrow'), beginSize: view.number('BeginArrowSize', 2), end: view.number('EndArrow'), endSize: view.number('EndArrowSize', 2) }, compound = COMPOUNDS[view.number('CompoundType')], over = jumps.get(view.id);
+    const begin = view.number('BeginArrow'), end = view.number('EndArrow'), compound = COMPOUNDS[view.number('CompoundType')], over = jumps.get(view.id);
+    const beginSize = view.number('BeginArrowSize', 2), endSize = view.number('EndArrowSize', 2);
+    const first = begin === CUSTOM && patternFor(view, 'BeginArrow', around, lineColorOf(view));
+    const last = end === CUSTOM && patternFor(view, 'EndArrow', around, lineColorOf(view));
+    const ends = {
+      begin, beginSize, end, endSize,
+      ...(first && { customBegin: patternedEnd(first, page, linear, stroke.width, beginSize) }),
+      ...(last && { customEnd: patternedEnd(last, page, linear, stroke.width, endSize) }),
+    };
     for (const { path, lined } of outlines) {
       if (!lined) continue;
       if (compound && !ends.begin && !ends.end) items.push(...lineItems([path], { fill: { type: 'solid', color: colorAt(view, 'LineColor', 'LineColorTrans') ?? { rgb: '000000' } }, width: stroke.width, compound }, environment, box));

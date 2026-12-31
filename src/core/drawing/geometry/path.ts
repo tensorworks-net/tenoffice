@@ -42,11 +42,17 @@ export function subpaths(path: PathData): Subpath[] {
   return found;
 }
 
-export const pathOf = ({ segments, closed }: Subpath): PathData => [
-  ['M', ...segments[0]![0]!],
-  ...segments.map(([, ...points]) => [points.length === 1 ? 'L' : points.length === 2 ? 'Q' : 'C', ...points.flat()] as unknown as PathCommand),
-  ...(closed ? [['Z'] as const] : []),
-];
+export function pathOf({ segments, closed }: Subpath): PathData {
+  const path: PathCommand[] = [['M', ...segments[0]![0]!]];
+  for (const segment of segments) {
+    const b = segment[1]!, c = segment[2], d = segment[3];
+    if (!c) path.push(['L', b[0], b[1]]);
+    else if (!d) path.push(['Q', b[0], b[1], c[0], c[1]]);
+    else path.push(['C', b[0], b[1], c[0], c[1], d[0], d[1]]);
+  }
+  if (closed) path.push(['Z']);
+  return path;
+}
 
 const between = (a: Point, b: Point, t: number): Point => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
@@ -63,27 +69,33 @@ export function splitSegment(segment: Segment, t: number): readonly [Segment, Se
 }
 
 // Few enough straight pieces for the eye not to notice: a tenth of a point at most from the curve.
-export function flattenSegment(segment: Segment, tolerance = 0.1): Point[] {
-  if (segment.length === 2) return [segment[1]!];
+export function segmentSteps(segment: Segment, tolerance = 0.1): number {
+  if (segment.length === 2) return 1;
   let bend = 0;
   for (let i = 2; i < segment.length; i++) {
     bend = Math.max(bend, Math.hypot(segment[i - 2]![0] - 2 * segment[i - 1]![0] + segment[i]![0], segment[i - 2]![1] - 2 * segment[i - 1]![1] + segment[i]![1]));
   }
-  const degree = segment.length - 1, count = Math.min(200, Math.max(1, Math.ceil(Math.sqrt((degree * (degree - 1) * bend) / (8 * tolerance)))));
+  const degree = segment.length - 1;
+  return Math.min(200, Math.max(1, Math.ceil(Math.sqrt((degree * (degree - 1) * bend) / (8 * tolerance)))));
+}
+
+export function flattenSegment(segment: Segment, tolerance = 0.1): Point[] {
+  if (segment.length === 2) return [segment[1]!];
+  const count = segmentSteps(segment, tolerance);
   return Array.from({ length: count }, (_, i) => (i === count - 1 ? segment.at(-1)! : pointAt(segment, (i + 1) / count)));
 }
 
 export function pointAt(segment: Segment, t: number): Point {
   if (t <= 0) return segment[0]!;
   if (t >= 1) return segment.at(-1)!;
-  const s = 1 - t;
-  const by = segment.length === 2 ? [s, t] : segment.length === 3 ? [s * s, 2 * s * t, t * t] : [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t];
-  let x = 0, y = 0;
-  for (const [i, share] of by.entries()) {
-    x += share * segment[i]![0];
-    y += share * segment[i]![1];
+  const s = 1 - t, a = segment[0]!, b = segment[1]!, c = segment[2], d = segment[3];
+  if (!c) return [s * a[0] + t * b[0], s * a[1] + t * b[1]];
+  if (!d) {
+    const p = s * s, q = 2 * s * t, r = t * t;
+    return [p * a[0] + q * b[0] + r * c[0], p * a[1] + q * b[1] + r * c[1]];
   }
-  return [x, y];
+  const p = s * s * s, q = 3 * s * s * t, r = 3 * s * t * t, u = t * t * t;
+  return [p * a[0] + q * b[0] + r * c[0] + u * d[0], p * a[1] + q * b[1] + r * c[1] + u * d[1]];
 }
 
 export interface Polyline {

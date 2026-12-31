@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
-import type { Item, Scene } from '../../core/paint/scene.ts';
+import { multiply, transformPoint, type Item, type Scene } from '../../core/paint/scene.ts';
 import { toSvg } from '../../core/paint/svg.ts';
 import { newPage } from '../blank.ts';
 import { read, write } from '../files.ts';
@@ -60,11 +60,58 @@ describe('a fill from the drawing’s stencil', () => {
     expect(clip?.type === 'group' && clip.clip?.filter(([kind]) => kind === 'Z')).toHaveLength(2);
   });
 
+  test('centering aligns the two pins and preserves the two pattern colors', () => {
+    const tile = shapeOf('3', { ...small, FillForegnd: 1, LocPinX: 0.125, LocPinY: 0 }, { sections: { Geometry1: box } });
+    const first = owner('1'), colored = { ...first, cells: { ...first.cells, LocPinX: { value: 0.5 }, LocPinY: { value: 1 }, FillForegnd: { value: 3 } } };
+    const scene = painted(drawingOf([colored], { masters: [master(4100, { shapes: [tile] })] }));
+    const clip = all(scene).find((item) => item.type === 'group' && item.clip);
+    expect(clip).toMatchObject({ items: [{ transform: [1, 0, 0, 1, 27, -36] }] });
+    expect(fills(scene)).toEqual([{ type: 'solid', color: [0, 255, 0, 1] }]);
+  });
+
   test('a missing, mismatched or empty pattern falls back to the ordinary fill, and a recursive pattern stops', () => {
     for (const masters of [[], [master(1)], [master(4, { shapes: [] })], [master(4, { shapes: [shapeOf('1', { ...small, Width: 0 }, { sections: { Geometry1: box } })] })]]) {
       expect(fills(painted(drawingOf([owner('1')], { masters })))).toEqual([{ type: 'solid', color: [255, 255, 255, 1] }]);
     }
     const [fill] = fills(painted(drawingOf([owner('1')], { masters: [master(4, { shapes: [owner('2')] })] })));
     expect(fill?.type === 'pattern' && fills(fill.tile)).toEqual([{ type: 'solid', color: [255, 255, 255, 1] }]);
+  });
+});
+
+const straight = rowsOf(['RelMoveTo', { X: 0, Y: 0.5 }], ['RelLineTo', { X: 1, Y: 0.5 }]);
+const stroke = { ...PLACED, FillPattern: 0, LinePattern: 1, LineWeight: 0.125, LineColor: 4 };
+const use = [254, 'USE("Hatch")'] as const;
+const pointed = shapeOf('1', { ...small, LocPinX: 0.5 }, { sections: { Geometry1: box } });
+function contentsOf(scene: Scene): Scene {
+  const [shape] = scene;
+  if (shape?.type !== 'group') throw new Error('Expected a shape');
+  return shape.items;
+}
+
+describe('line ends from a master', () => {
+  test('tips face out, the pin sits on the endpoint and the line stops at the back of each end', () => {
+    const line = shapeOf('2', { ...stroke, BeginArrow: use, EndArrow: use, EndArrowSize: 6 }, { sections: { Geometry1: straight } });
+    const [body, begin, end] = contentsOf(painted(drawingOf([line], { masters: [master(2, { shapes: [pointed] })] })));
+    expect(body).toMatchObject({ path: [['M', 9, 36], ['L', expect.closeTo(110.7), 36]] });
+    expect(begin?.type === 'group' && begin.transform).toEqual([expect.closeTo(-0.25), expect.closeTo(0), expect.closeTo(0), -0.25, 9, 40.5]);
+    expect(end?.type === 'group' && end.transform).toEqual([expect.closeTo(0.925), expect.closeTo(0), expect.closeTo(0), expect.closeTo(0.925), expect.closeTo(110.7), expect.closeTo(19.35)]);
+    expect(fills([begin!, end!])).toEqual(Array(2).fill({ type: 'solid', color: [0, 0, 255, 1] }));
+  });
+
+  test('an upright end cancels a rotated and flipped line, and a scaled end ignores the width and size', () => {
+    const line = shapeOf('2', { ...stroke, Angle: 0.6, FlipX: 1, BeginArrow: 4, EndArrow: use, EndArrowSize: 0 }, { sections: { Geometry1: straight } });
+    const scene = painted(drawingOf([line], { masters: [master(0x502)] })), [body, first, last] = contentsOf(scene);
+    expect(body).toMatchObject({ path: [['M', expect.closeTo(25.5), 36], ['L', 144, 36]] });
+    expect(first).toMatchObject({ type: 'path', fill: { type: 'solid' } });
+    if (scene[0]?.type !== 'group' || last?.type !== 'group') throw new Error('Expected end and owner');
+    const matrix = multiply(scene[0].transform!, last.transform!);
+    expect(matrix.slice(0, 4)).toEqual([expect.closeTo(1), expect.closeTo(0), expect.closeTo(0), expect.closeTo(1)]);
+    const [x, y] = transformPoint(scene[0].transform!, 144, 36);
+    expect(transformPoint(matrix, 18, 18)).toEqual([expect.closeTo(x), expect.closeTo(y)]);
+  });
+
+  test('a closed outline has no line ends', () => {
+    const line = shapeOf('2', { ...stroke, BeginArrow: use, EndArrow: use }, { sections: { Geometry1: box } });
+    expect(contentsOf(painted(drawingOf([line], { masters: [master(2)] })))).toMatchObject([{ type: 'path' }]);
   });
 });

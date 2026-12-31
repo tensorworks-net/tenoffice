@@ -1,6 +1,7 @@
 // How lines are drawn: their patterns, and the forty-five things that may stand at their ends.
-import { flatten, pathOf, subpaths, trimEnd, trimStart, type Subpath } from '../../core/drawing/geometry/path.ts';
-import { solid, type Item, type Paint, type PathCommand, type PathData, type Stroke } from '../../core/paint/scene.ts';
+import { distance, pathOf, pointAt, segmentSteps, splitSegment, subpaths, type Point, type Subpath } from '../../core/drawing/geometry/path.ts';
+import { transformPath } from '../../core/drawing/geometry/transform.ts';
+import { solid, type Item, type Matrix, type Paint, type PathCommand, type PathData, type Stroke } from '../../core/paint/scene.ts';
 
 // ---- patterns ----
 
@@ -39,18 +40,19 @@ const ENDS: readonly (End | undefined)[] = [
 ];
 
 const SIZES = [0.6, 0.8, 1, 1.3, 1.7, 2.6, 3.7];
-const halfHeight = (size: number, width: number): number => (SIZES[size] ?? 1) * (1.5 + 1.5 * width);
+export const endScale = (size: number): number => SIZES[size] ?? 1;
+const halfHeight = (size: number, width: number): number => endScale(size) * (1.5 + 1.5 * width);
 
 const QUARTER = 0.5523;
-function read(text: string, place: (x: number, y: number) => [number, number]): PathCommand[] {
+function read(text: string): PathCommand[] {
   return (text.match(/[A-Z][^A-Z]*/g) ?? []).flatMap((piece): PathCommand[] => {
     const [a = 0, b = 0, c = 0, d = 0] = piece.slice(1).trim().split(/\s+/).map(Number);
     switch (piece[0]) {
-      case 'M': return [['M', ...place(a, b)]];
-      case 'L': return [['L', ...place(a, b)]];
-      case 'Q': return [['Q', ...place(a, b), ...place(c, d)]];
+      case 'M': return [['M', a, b]];
+      case 'L': return [['L', a, b]];
+      case 'Q': return [['Q', a, b, c, d]];
       case 'O': {
-        const spot = (x: number, y: number): [number, number] => place(a + x * c, b + y * c), arcs = [[1, 0, 0, 1], [0, 1, -1, 0], [-1, 0, 0, -1], [0, -1, 1, 0]] as const;
+        const spot = (x: number, y: number): [number, number] => [a + x * c, b + y * c], arcs = [[1, 0, 0, 1], [0, 1, -1, 0], [-1, 0, 0, -1], [0, -1, 1, 0]] as const;
         return [['M', ...spot(1, 0)], ...arcs.map(([x, y, p, q]): PathCommand => ['C', ...spot(x + p * QUARTER, y + q * QUARTER), ...spot(p + x * QUARTER, q + y * QUARTER), ...spot(p, q)]), ['Z']];
       }
       default: return [['Z']];
@@ -60,39 +62,102 @@ function read(text: string, place: (x: number, y: number) => [number, number]): 
 
 const WHITE: Paint = solid([255, 255, 255, 1]);
 
-// One end, at the start of a path, and what is left of the path.
-function atStart(path: Subpath, kind: number, size: number, { dash: _, ...stroke }: Stroke): { readonly path: Subpath; readonly items: Item[] } {
-  const shape = ENDS[kind], [points] = flatten(pathOf(path));
-  if (!shape || !points || points.points.length < 2) return { path, items: [] };
-  const half = halfHeight(size, stroke.width), long = Math.max(shape.back, 1) * half, [x, y] = points.points[0]!;
-  // It looks to where the line is by then, so that it does not stand askew on one that bends
-  let along = points.points.at(-1)!;
-  for (const point of points.points) if (Math.hypot(point[0] - x, point[1] - y) >= long) { along = point; break; }
-  const reach = Math.hypot(along[0] - x, along[1] - y) || 1, cos = (along[0] - x) / reach, sin = (along[1] - y) / reach, place = (p: number, q: number): [number, number] => [x + (p * cos - q * sin) * half, y + (p * sin + q * cos) * half];
-  const items = shape.parts.map((part): Item => {
-    const drawn = read(part.slice(1), place), how = part[0];
-    return { type: 'path', path: drawn, ...(how === '*' ? { fill: stroke.paint } : { stroke: { ...stroke, cap: 'round', join: 'round' }, ...(how === 'o' && { fill: WHITE }) }) };
-  });
-  return { path: shape.back ? trimStart(path, shape.back * half) : path, items };
+// There are only as many templates as there are parts of built-in arrows.
+const templates = new Map<string, PathData>();
+
+// From the tip, walk only as far as the back of the arrow. The fractional segment
+// number is the Bézier parameter, so what remains of a curve stays a curve.
+function nearEnd({ segments }: Subpath, last: boolean, cut: number, reach: number): { tip: Point; along: Point; at: number } | undefined {
+  const n = segments.length, tip = last ? segments[n - 1]!.at(-1)! : segments[0]![0]!;
+  let prior = tip, along: Point | undefined, left = cut, at = last ? n : 0;
+  for (let j = 0; j < n; j++) {
+    const index = last ? n - j - 1 : j, segment = segments[index]!;
+    // The ordinary flattening tolerance is fine for direction. For the cut, sample
+    // more closely at the tip, where a small parameter change can move it visibly.
+    const detail = left > 0 && segment.length > 2 ? 8 : 1, steps = segmentSteps(segment) * detail;
+    for (let i = 1; i <= steps; i++) {
+      const point = pointAt(segment, (last ? steps - i : i) / steps);
+      if (left > 0) {
+        const length = distance(prior, point);
+        if (length >= left) {
+          const t = (i - 1 + left / length) / steps;
+          at = index + (last ? 1 - t : t);
+        }
+        left -= length;
+      }
+      prior = point;
+      if (i % detail) continue;
+      const away = distance(tip, point);
+      if (away > 1e-6) {
+        along = point;
+        if (left <= 0 && away >= reach) return { tip, along, at };
+      }
+    }
+  }
+  if (left > 0) at = last ? 0 : n;
+  return along && { tip, along, at };
 }
 
-const turned = ({ segments, closed }: Subpath): Subpath => ({ segments: segments.map((segment) => segment.toReversed()).reverse(), closed });
+export interface CustomEnd {
+  readonly back: number;
+  draw(tip: Point, dx: number, dy: number): Item;
+}
 
-export interface Ends { readonly begin: number; readonly beginSize: number; readonly end: number; readonly endSize: number }
+function drawEnd(piece: Subpath, last: boolean, kind: number, size: number, stroke: Stroke, custom: CustomEnd | undefined, items: Item[]): number {
+  const shape = ENDS[kind], edge = last ? piece.segments.length : 0;
+  if (!shape && !custom) return edge;
+  const half = halfHeight(size, stroke.width), cut = custom?.back ?? (shape?.back ?? 0) * half;
+  const side = nearEnd(piece, last, cut, custom ? cut : Math.max(cut, half));
+  if (!side) return last ? 0 : piece.segments.length;
+  const { tip, along, at } = side, [x, y] = tip, length = distance(tip, along), cos = (along[0] - x) / length, sin = (along[1] - y) / length;
+  if (custom) items.push(custom.draw(tip, -cos, -sin));
+  else if (shape) {
+    const matrix: Matrix = [cos * half, sin * half, -sin * half, cos * half, x, y];
+    for (const part of shape.parts) {
+      let template = templates.get(part);
+      if (!template) templates.set(part, template = read(part.slice(1)));
+      const path = transformPath(template, matrix);
+      if (part[0] === '*') items.push({ type: 'path', path, fill: stroke.paint });
+      else {
+        const { dash: _, ...outline } = stroke;
+        items.push({ type: 'path', path, stroke: { ...outline, cap: 'round', join: 'round' }, ...(part[0] === 'o' && { fill: WHITE }) });
+      }
+    }
+  }
+  return at;
+}
+
+function between(piece: Subpath, from: number, to: number): PathData {
+  if (from === 0 && to === piece.segments.length) return pathOf(piece);
+  const i = Math.floor(from), j = Math.ceil(to), segments = piece.segments.slice(i, j), a = from - i, b = to - (j - 1);
+  if (a > 0) segments[0] = splitSegment(segments[0]!, a)[1];
+  if (b < 1) {
+    const last = segments.length - 1;
+    segments[last] = splitSegment(segments[last]!, last ? b : (b - a) / (1 - a))[0];
+  }
+  return pathOf({ segments, closed: false });
+}
+
+export interface Ends {
+  readonly begin: number;
+  readonly beginSize: number;
+  readonly end: number;
+  readonly endSize: number;
+  readonly customBegin?: CustomEnd;
+  readonly customEnd?: CustomEnd;
+}
 
 // A line with what stands at its ends. Those that are closed have none.
-export function lineWithEnds(path: PathData, stroke: Stroke, { begin, beginSize, end: last, endSize }: Ends): Item[] {
-  if (!begin && !last) return [{ type: 'path', path, stroke }];
+export function lineWithEnds(path: PathData, stroke: Stroke, { begin, beginSize, end: last, endSize, customBegin, customEnd }: Ends): Item[] {
+  if (!ENDS[begin] && !ENDS[last] && !customBegin && !customEnd) return [{ type: 'path', path, stroke }];
   const pieces = subpaths(path);
   if (!pieces.length || pieces.every(({ closed }) => closed)) return [{ type: 'path', path, stroke }];
   const items: Item[] = [], left: PathCommand[] = [];
   for (const piece of pieces) {
-    if (piece.closed) { left.push(...pathOf(piece)); continue; }
-    const start = atStart(piece, begin, beginSize, stroke), finish = atStart(turned(piece), last, endSize, stroke), length = flatten(pathOf(piece))[0]?.points ?? [];
-    items.push(...start.items, ...finish.items);
-    const total = length.reduce((sum, point, i) => (i ? sum + Math.hypot(point[0] - length[i - 1]![0], point[1] - length[i - 1]![1]) : 0), 0), cut = (kind: number, size: number): number => (ENDS[kind]?.back ?? 0) * halfHeight(size, stroke.width);
-    if (cut(begin, beginSize) + cut(last, endSize) >= total) continue; // the ends are all there is to see
-    left.push(...pathOf(trimEnd(start.path, cut(last, endSize))));
+    if (piece.closed) { for (const command of pathOf(piece)) left.push(command); continue; }
+    const from = drawEnd(piece, false, begin, beginSize, stroke, customBegin, items);
+    const to = drawEnd(piece, true, last, endSize, stroke, customEnd, items);
+    if (from < to) for (const command of between(piece, from, to)) left.push(command);
   }
   return [...(left.length ? [{ type: 'path', path: left, stroke } as const] : []), ...items];
 }
