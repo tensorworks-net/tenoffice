@@ -53,6 +53,7 @@ function calculate(operator: Operator, left: number, right: number): number {
 const isColor = (value: Value): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 
 function operation(operator: Operator, left: Value, right: Value, scope: Scope): Value {
+  if (typeof left === 'number' && typeof right === 'number' && (measured(operator) || operator === '^')) return calculate(operator, left, right);
   switch (operator) {
     case '&': return textOf(left) + textOf(right);
     case '+': // the cell of a color behind texts has one more than its number, and that is added to other colors as well
@@ -103,19 +104,63 @@ export function evaluate(node: Node, scope: Scope, result?: ResultUnit): Value {
     }
     case 'operation': {
       const { operator } = node;
-      if (!result || !['+', '-', '*', '/'].includes(operator)) return operation(operator, evaluate(node.left, scope), evaluate(node.right, scope), scope);
-      const a: ResultUnit = {}, b: ResultUnit = {};
-      const left = evaluate(node.left, scope, a), right = evaluate(node.right, scope, b);
-      const value = operation(operator, left, right, scope);
-      if (typeof value === 'number') {
-        if (typeof left === 'string') toNumber(left, a);
-        if (typeof right === 'string') toNumber(right, b);
-        result.name = calculatedUnit(operator, a.name, b.name);
-      }
-      return value;
+      if (node.left.kind === 'operation' && node.left.left.kind === 'operation') return series(node, scope, result);
+      if (!result || !measured(operator)) return operation(operator, evaluate(node.left, scope), evaluate(node.right, scope), scope);
+      const a: ResultUnit = {};
+      return withUnit(node, scope, evaluate(node.left, scope, a), a, result);
     }
     case 'call': return call(node, scope, result);
   }
+}
+
+type Step = Extract<Node, { kind: 'operation' }>;
+const measured = (operator: Operator): boolean => operator === '+' || operator === '-' || operator === '*' || operator === '/';
+
+function withUnit({ operator, right }: Step, scope: Scope, left: Value, a: ResultUnit, result: ResultUnit): Value {
+  const b: ResultUnit = {}, other = evaluate(right, scope, b), value = operation(operator, left, other, scope);
+  if (typeof value === 'number') {
+    if (typeof left === 'string') toNumber(left, a);
+    if (typeof other === 'string') toNumber(other, b);
+    result.name = calculatedUnit(operator, a.name, b.name);
+  }
+  return value;
+}
+
+// A long sum or concatenation is a left-leaning tree, even without
+// nesting in the input. A master and its copies share the same tree.
+interface Series { readonly start: Node; readonly steps: readonly Step[]; readonly units: number }
+const sequences = new WeakMap<Step, Series>();
+
+function sequence(root: Step): Series {
+  const steps: Step[] = [];
+  let start: Node = root, units = 0;
+  while (start.kind === 'operation') {
+    // A comparison, power or concatenation stops the propagation of units.
+    if (units === steps.length && measured(start.operator)) units++;
+    steps.push(start);
+    start = start.left;
+  }
+  const series = { start, steps, units };
+  sequences.set(root, series);
+  return series;
+}
+
+// Read the terms in order without a call for every pending operator.
+function series(root: Step, scope: Scope, result?: ResultUnit): Value {
+  const saved = sequences.get(root) ?? sequence(root), { steps, start } = saved;
+  const units = result ? saved.units : 0;
+  let unit: ResultUnit | undefined = units === steps.length ? {} : undefined;
+  let value = evaluate(start, scope, unit);
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const step = steps[i]!;
+    if (i >= units) value = operation(step.operator, value, evaluate(step.right, scope), scope);
+    else {
+      const next = i ? {} : result!;
+      value = withUnit(step, scope, value, unit ?? {}, next);
+      unit = next;
+    }
+  }
+  return value;
 }
 
 function calculatedUnit(operator: Operator, a?: string, b?: string): string | undefined {

@@ -88,6 +88,21 @@ test('a control row may refer to its own coordinates by name, without masking or
   expect(view.number(placeOf('DynX', 'Control', 'Width'))).toBe(2);
 });
 
+test('long flat expressions keep the order of operations, units, errors and the first referenced sheet', () => {
+  const zeros = '0+'.repeat(12_000), shape = shapeOf('1', { ...PLACED,
+    Many: [0, '16000' + '-1'.repeat(12_000)],
+    PointX: [0, `LOCTOLOC(PNT(0,1),${zeros}Sheet.2!Width+Sheet.3!Width,Width)`],
+    Bad: [0, `IFERROR(1/0+${zeros}1,42)`],
+  }, { sections: { User: { rows: { Long: { cells: cellsOf({ Value: [0, `1 cm+${zeros}3*2 mm`] }) } } } } });
+  const view = viewIn(drawingOf([shape, shapeOf('2', { ...PLACED, PinX: 7 }), shapeOf('3', { ...PLACED, PinX: 11 })]), '1', true);
+  expect(view.value('Many')).toBe(4000);
+  expect(view.value('PointX')).toBe(5);
+  expect(view.value('Bad')).toBe(42);
+  const length = placeOf('Value', 'User', 'Long');
+  expect(view.value(length)).toBeCloseTo(16 / 25.4, 10);
+  expect(view.unit(length)).toBe('CM');
+});
+
 test('references use universal names ahead of translations and accept case differences in sheets, rows and cells', () => {
   const first = shapeOf('1', { ...PLACED, Width: 7 }, { name: 'Swimlane', universalName: 'Other' });
   const lane = shapeOf('2', { ...PLACED, Width: 4 }, { name: 'Bahn', universalName: 'SwimLane', sections: {
@@ -107,6 +122,8 @@ test('references use universal names ahead of translations and accept case diffe
   });
   const doc = drawingOf([first, lane, label]);
   const view = viewIn({ ...doc, pages: [{ ...doc.pages[0]!, universalName: 'Plan' }] }, '3', true);
+  view.page.get('2')!.value('width');
+  view.value('endarrowsize');
   expect(['TxtWidth', 'Alias', 'NamedPoint', 'Styled', 'Local', 'Missing'].map((key) => view.number(key))).toEqual([4, 1, 9, 2, 4, 99]);
 });
 

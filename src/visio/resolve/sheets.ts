@@ -358,7 +358,9 @@ export class SheetView {
   #value(place: CellPlace): Value | FormulaError | undefined {
     const { key } = place, values = this.#values ??= new CellValues(), known = values.get(key);
     if (known === BUSY) return this.#lastValue(place);
-    if (known !== undefined || values.has(key)) return known;
+    // A direct lookup may have cached a missing exact spelling. Formula
+    // references can still resolve another capitalization in a shape or style.
+    if (known !== undefined || (values.has(key) && !('kind' in place))) return known;
     const found = this.find(place), plain = found && this.#isLiteral(found) ? found.cell.value : undefined;
     if (!found && 'kind' in place) {
       const actual = this.address(place);

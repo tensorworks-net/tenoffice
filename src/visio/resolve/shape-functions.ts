@@ -21,16 +21,17 @@ const sheetOf = (node: CallNode, place: Place): SheetView => (node.sheet ? place
 
 // The sheet that an argument is about: the first one that a cell in it is of.
 function subject(node: Node | undefined, place: Place): SheetView {
-  const find = (one: Node | undefined): SheetView | undefined => {
+  const pending = [node];
+  while (pending.length) {
+    const one = pending.pop();
     switch (one?.kind) {
-      case 'cell': return one.sheet && place.sheet(one.sheet);
-      case 'call': for (const inner of one.arguments) { const found = find(inner); if (found) return found; } return undefined;
-      case 'negative': return find(one.of);
-      case 'operation': return find(one.left) ?? find(one.right);
-      default: return undefined;
+      case 'cell': if (one.sheet) return place.sheet(one.sheet); break;
+      case 'call': for (let i = one.arguments.length - 1; i >= 0; i--) pending.push(one.arguments[i]); break;
+      case 'negative': pending.push(one.of); break;
+      case 'operation': pending.push(one.right, one.left); break;
     }
-  };
-  return find(node) ?? place.view;
+  }
+  return place.view;
 }
 
 function pointAt(node: CallNode, place: Place): Point {
