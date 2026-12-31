@@ -140,6 +140,15 @@ export function withOfficeAxes(plot: Plot): Plot {
 
 // Office does not open a file in which a c:bubbleChart has a c:bubble3D of its own, although the schema allows it: its series say it.
 export function writePlot(plot: Plot, series: readonly Series[], axis: (id: string) => string, context: WriteContext): XmlElement {
+  // The stock format requires exactly three or four visible line series. A line chart keeps the same series,
+  // high-low lines and up-down bars when there are fewer or more (LibreOffice testEmptyCharts.odt).
+  if (plot.type === 'stock') {
+    const count = series.filter((one) => one.plot === plot.id && !one.hidden).length;
+    if (count < 3 || count > 4) {
+      context.warn?.({ message: 'Stock charts without three or four visible series are saved as line charts' });
+      plot = { ...plot, type: 'line' };
+    }
+  }
   const [name, { children }] = Object.entries(KINDS).find(([, kind]) => kind.type === plot.type && !kind.threeD === !plot.threeD)
     ?? Object.entries(KINDS).find(([, kind]) => kind.type === plot.type)!;
   const placed = <T extends { readonly labels?: DataLabels }>(one: T): T => (one.labels ? { ...one, labels: placeable(one.labels, plot) } : one);
@@ -148,7 +157,7 @@ export function writePlot(plot: Plot, series: readonly Series[], axis: (id: stri
   const hidden = own.filter(([, { hidden: is }]) => is);
   const labelled = isPie(plot.type) ? f('c:dLbls', 'labels', labels(true)) : FIELD.get('c:dLbls')!;
   const written = children.split(' ').flatMap((part): readonly (XmlNode | undefined)[] => {
-    if (part === 'ser') return own.filter((item) => !hidden.includes(item)).map(([order, one]) => writeSeries(one, order, plot.type, 'c:ser', context));
+    if (part === 'ser') return own.filter(([, one]) => !one.hidden).map(([order, one]) => writeSeries(one, order, plot.type, 'c:ser', context));
     if (part === 'axId') return (plot.axes ?? []).map((id) => xml('c:axId', { val: axis(id) }));
     return (part === 'dLbls' ? labelled : FIELD.get(`c:${part}`)!).write(complete, context);
   });

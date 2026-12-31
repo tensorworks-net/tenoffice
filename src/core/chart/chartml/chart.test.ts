@@ -275,6 +275,25 @@ test('labels are not said to be where Excel does not know them, for it takes the
   expect([placed('bar', 'outsideEnd', 'clustered'), placed('line', 'top')]).toEqual(['dLblPos val="outEnd" dLblPos val="outEnd"', 'dLblPos val="t" dLblPos val="t"']);
 });
 
+test('stock charts keep their high-low lines and all data even outside the required series count', () => {
+  const chart = chartOf(bars());
+  const plots: Plot[] = [{ id: 'prices', type: 'stock', axes: chart.plots[0]!.axes, highLowLines: {} }];
+  const save = (total: number, visible = total) => {
+    const series = Array.from({ length: total }, (_, index) => ({
+      plot: 'prices', index, values: { values: [index + 1, index + 3] }, ...(index >= visible && { hidden: true }),
+    }));
+    return written({ chart: { ...chart, plots, series }, media: {} });
+  };
+  for (const n of [0, 1, 2, 3, 4, 5]) {
+    const { chart: after, xml } = save(n);
+    expect(after.plots[0]!.type).toBe(n === 3 || n === 4 ? 'stock' : 'line');
+    expect(xml).toContain('<c:hiLowLines/>');
+    expect(after.series.map(({ values }) => values?.values[0])).toEqual(Array.from({ length: n }, (_, i) => i + 1));
+  }
+  expect(save(4, 2).chart.plots[0]!.type).toBe('line');
+  expect(save(5, 4).chart.plots[0]!.type).toBe('stock');
+});
+
 test('a leading # can name a category, and only #N/A can be among the numbers', () => {
   const chart = chartOf(bars()), [series] = chart.series;
   const one = { ...series!, categories: { values: [2025, '#Sales', 2026] }, values: { values: [3, '#Sales', '#N/A', '#DIV/0!', 5] } };
