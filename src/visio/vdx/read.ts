@@ -42,10 +42,19 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
       ...(text && { text: readText(text) }), ...(image && { image }), ...(inner && { shapes: elements(inner, 'vdx:Shape').map((one) => readShape(one, claim)) }),
     };
   };
+  // Stencils repeat the full base64 text of large pictures. OLE objects can show a different preview on each shape.
+  const encoded = new Map<string, string>();
   const readImage = (element: XmlElement): ShapeImage => {
-    const { attributes } = element, bytes = fromBase64(textContent(element)), found = isCfb(bytes) ? pictures.object(bytes, attributes) : { media: pictures.picture(bytes) };
-    if (!found.media && !('object' in found)) warn({ message: 'A picture could not be read' });
-    return { ...(found.media !== undefined && { media: found.media }), ...('object' in found && { object: found.object }), ...(Object.keys(attributes).length > 0 && { attributes }) };
+    const { attributes } = element, own = Object.keys(attributes).length ? { attributes } : {}, text = textContent(element);
+    let media = encoded.get(text);
+    if (media === undefined) {
+      const bytes = fromBase64(text);
+      if (isCfb(bytes)) return { ...pictures.object(bytes, attributes), ...own };
+      media = pictures.picture(bytes);
+      if (media === undefined) { warn({ message: 'A picture could not be read' }); return own; }
+      encoded.set(text, media);
+    }
+    return { media, ...own };
   };
 
   const readContents = (element: XmlElement, id: string, names: ReadonlySet<string>): Contents => {

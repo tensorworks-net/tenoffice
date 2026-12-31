@@ -140,6 +140,17 @@ describe('pictures', () => {
     expect((await again(drawing)).pages).toEqual(drawing.pages);
   });
 
+  test('copies of the same embedded bytes can show either the contents or the icon', async () => {
+    const presentation = (type: number, aspect: number, bytes: Uint8Array) =>
+      bytesOf((out) => out.u32(0xffffffff).u32(type).u32(4).u32(aspect).zeros(12).u32(2540).u32(1270).u32(bytes.length).bytes(bytes));
+    const object = writeCfb({ entries: [['\x02OlePres000', presentation(3, 1, metafile)], ['\x02OlePres001', presentation(8, 4, dib)]] });
+    const shapes = [0, 1, 0].map((icon) => foreign(object, `ForeignType='Object' ShowAsIcon='${icon}'`)).join('');
+    const drawing = await read(file(page(shapes)));
+    const images = drawing.pages[0]!.shapes.map(({ image }) => image!);
+    expect(new Set(images.map(({ object }) => object)).size).toBe(1);
+    expect(images.map(({ media }) => drawing.media[media!]!.type)).toEqual(['image/x-wmf', 'image/bmp', 'image/x-wmf']);
+  });
+
   test('previews of a control and an embedded document travel inside the file in VDX', async () => {
     const emf = bytesOf((out) => out.u32(1).u32(88).zeros(24).u32(2540).u32(1270).u32(0x464d4520).zeros(44).u32(14).u32(20).zeros(8).u32(20));
     const wmf = bytesOf((out) => out.u32(0xffffffff).u32(3).u32(4).u32(4).zeros(12).u32(2540).u32(1270).u32(metafile.length).bytes(metafile));
