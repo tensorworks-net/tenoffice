@@ -13,9 +13,12 @@ const EMPTY = DUMMY + '()';
 // Excel removes the UDF prefix when saving. Keep the calculated answer
 // available even after Excel recalculates and reports the unknown function.
 function fallback(replacement: string, value: Scalar | undefined): string {
-  if (value === undefined || typeof value === 'object' || (typeof value === 'number' && !Number.isFinite(value)) ||
-      (typeof value === 'string' && value.length > 255)) return replacement;
-  const wrapped = 'IFERROR(' + replacement + ',' + constantText(value) + ')';
+  if (value === undefined || typeof value === 'object' || (typeof value === 'number' && !Number.isFinite(value))) return replacement;
+  // A NUL is allowed in a cached value but rejected in formula text. Retain
+  // the visible text after Excel recalculates, and leave the cache intact.
+  const visible = typeof value === 'string' ? value.replaceAll('\0', '') : value;
+  if (typeof visible === 'string' && visible.length > 255) return replacement;
+  const wrapped = 'IFERROR(' + replacement + ',' + constantText(visible) + ')';
   return wrapped.length <= 8192 ? wrapped : replacement;
 }
 

@@ -26,6 +26,8 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] R1C1, in INDIRECT and ADDRESS
 - [x] What Excel cannot read (too few arguments, values where it wants cells, texts over 255 characters) does not get into an .xlsx as it is, for Excel
   refuses the whole file: `readable.ts` splits texts and writes the rest as `_xludf.DUMMYFUNCTION("…")`, which is the formula again when we read it
+- [x] A formula containing U+0000 goes into the cell extension. Excel refuses a NUL even as `_x0000_` inside a formula.
+  Excel can display a cached scalar through recalculation, and Tenoffice recovers the original formula after Excel saves.
 - [~] [tdf#139974](https://bugs.documentfoundation.org/show_bug.cgi?id=139974) has a 17,203-character sum.
   Beyond Excel's 8,192-character limit, TenOffice can recover the source from an XLSX cell extension after an
   [Excel save](../../tools/office/formula-length.ps1). A changed cell formula takes precedence. For unreadable formulas

@@ -103,7 +103,7 @@ const cellsOf = (): ReadonlyMap<string, readonly Fits[]> => (cells ??= new Map(C
 const MOST_ARGUMENTS = 255, DEEPEST = 65, SMALLEST = 2.2250738585072014e-308;
 
 export function isReadable(formula: string, macros = false): boolean {
-  if (formula.length > LONGEST) return false;
+  if (formula.length > LONGEST || formula.includes('\0')) return false;
   try { return fits(parse(formula), 0, macros); } catch { return false; }
 }
 
@@ -173,7 +173,9 @@ function givesCells(node: Node): boolean {
 export const DUMMY = '_xludf.DUMMYFUNCTION';
 const seen = new Map<string, boolean>();
 export function readable(formula: string, onReplaced?: (formula: string) => void, macros = false): string {
-  if (formula.length > LONGEST) {
+  // Even encoded as _x0000_, a NUL in a formula makes Excel refuse the
+  // workbook. Leave the argument empty so the cell extension stores it.
+  if (formula.length > LONGEST || formula.includes('\0')) {
     onReplaced?.(formula);
     return DUMMY + '()';
   }

@@ -74,6 +74,23 @@ test('an overlong formula survives Excel removing the UDF prefix, without undoin
   expect((await get(data.replace('urn:tenoffice:', 'urn:other:')))?.formula).not.toBe(formula);
 });
 
+test('a NUL is never written inside an Excel formula, even in a cached fallback', async () => {
+  const formula = 'LEN("a\0b")';
+  const book = withGrid((grid) => {
+    grid.cell(0, 0, { formula, value: 3 });
+    grid.cell(1, 0, { formula: 'LEN(FORMULA(A1))', value: 'text\0here' });
+    grid.cell(2, 0, { formula: 'LEN("_x0000_")', value: 7 });
+  });
+  const xml = await partOf(book, '/xl/worksheets/sheet1.xml');
+  expect(xml).toContain('<f>IFERROR(_xludf.DUMMYFUNCTION(),3)</f>');
+  expect(xml).toContain('<f>IFERROR(_xludf.DUMMYFUNCTION("LEN(FORMULA(A1))"),"texthere")</f>');
+  expect(xml).toContain('<f>LEN("_x005F_x0000_")</f>');
+  const grid = (await again(book)).sheets[0]!.grid;
+  expect(grid.cell(0, 0)).toMatchObject({ formula, value: 3 });
+  expect(grid.cell(1, 0)).toMatchObject({ formula: 'LEN(FORMULA(A1))', value: 'text\0here' });
+  expect(grid.cell(2, 0)?.formula).toBe('LEN("_x0000_")');
+});
+
 test('unsupported calls with scalar results retain them through Excel recalculation', async () => {
   const formula = 'LEN(FORMULA(A1))', values = [17204, 'a&"b"', false, undefined, 'x'.repeat(256), { error: '#N/A' }] as const;
   const book = withGrid((grid) => values.forEach((value, row) =>
