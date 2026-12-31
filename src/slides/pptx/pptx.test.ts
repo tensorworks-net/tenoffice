@@ -729,8 +729,29 @@ test('a link in a diagram leads to a slide, and does not take the slide for a pi
   const data = await pptx.write!(presentation), file = Package.read(data);
   expect(file.relationships('/ppt/diagrams/data1.xml').map(({ id, target }) => [id, target])).toEqual([['rId5', '/ppt/slides/slide2.xml'], ['rId6', '/ppt/slides/NULL']]);
   const back = await pptx.read!(data);
-  expect(Object.keys(back.media)).toEqual(['data1.xml']);
+  expect(Object.keys(back.media).sort()).toEqual(['colors1.xml', 'data1.xml', 'layout1.xml', 'style1.xml']);
   expect(back.media['data1.xml']!.relationships).toEqual([{ id: 'rId5', type: 'slide', target: '300', anchor: true }]);
+});
+
+test('a SmartArt outline with broken relationships gets the named definitions or a layout in the same category', async () => {
+  const base = createPresentation(), frame = { x: 0, y: 0, width: 300, height: 250 }, points = ['Inquiry', 'Response', 'Resolution'].map((word, index) => ({ id: String(index + 2), level: 0, text: richText(word) }));
+  const start = { ...base, slides: [{ ...base.slides[0]!, shapes: [] }] };
+  const made = applyAll(start, insertDiagram(start, ['slides', 0, 'shapes'], frame, { layout: 'cycle2', colors: 'colorful3' }, points).ops);
+  const file = Package.read(await pptx.write!(made)), warnings: string[] = [];
+  for (const name of file.names) {
+    if (/\/diagrams\/(?:layout|colors|drawing)/.test(name)) file.delete(name);
+    if (/\/diagrams\/data/.test(name)) file.set(name, file.type(name), new TextDecoder().decode(file.data(name)).replace('/layout/cycle2', '/layout/cycle5'));
+  }
+  const damaged = await pptx.read!(file.write()), source = damaged.slides[0]!.shapes[0] as DiagramFrame;
+  expect(source.parts.layout).toBeUndefined();
+  const back = await pptx.read!(await pptx.write!(damaged, { onWarning: ({ message }) => warnings.push(message) }));
+  const diagram = back.slides[0]!.shapes[0] as DiagramFrame;
+  expect(warnings).toContainEqual(expect.stringContaining('SmartArt'));
+  expect(diagram.parts.style).toBe(source.parts.style);
+  expect(diagram.content!.points.map(({ text }) => plainText(text))).toEqual(['Inquiry', 'Response', 'Resolution']);
+  expect(parseXml(back.media[diagram.parts.layout!]!.data).attributes['uniqueId']).toContain('/layout/cycle2');
+  expect(parseXml(back.media[diagram.parts.colors!]!.data).attributes['uniqueId']).toContain('/colors/colorful3');
+  expect(source.parts.layout).toBeUndefined();
 });
 
 test('a diagram that was edited is written with the boxes and the drawing that it comes to now', async () => {

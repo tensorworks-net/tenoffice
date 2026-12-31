@@ -13,9 +13,9 @@ import { Draft } from '../draft.ts';
 import { newGuid } from '../ids.ts';
 import { addMedia } from '../media.ts';
 import { ownFrame, slotOf, type DrawingOptions, type DrawingSelection } from '../places.ts';
-import { writeDefinition } from './definition.ts';
 import { LAYOUTS } from './layouts/index.ts';
-import { COLORS, STYLES, writeColors, writeStyle, type LookChoice } from './looks.ts';
+import { COLORS, STYLES, type LookChoice } from './looks.ts';
+import { PARTS, TYPE, type Part } from './parts.ts';
 import { diagramIn, pointPath, type DiagramSelection } from './points.ts';
 
 export {
@@ -26,14 +26,6 @@ export {
 
 const choices = (all: readonly LookChoice[]): readonly LookChoice[] => all.map(({ id, title, category }) => ({ id, title, category }));
 export const DIAGRAM_LAYOUTS = choices(LAYOUTS), DIAGRAM_COLORS = choices(COLORS), DIAGRAM_STYLES = choices(STYLES);
-
-const TYPE = 'application/vnd.openxmlformats-officedocument.drawingml.diagram';
-const PARTS = {
-  layout: { type: `${TYPE}Layout+xml`, of: (id: string) => { const found = LAYOUTS.find((one) => one.id === id); return found && writeDefinition(found); } },
-  colors: { type: `${TYPE}Colors+xml`, of: (id: string) => { const found = COLORS.find((one) => one.id === id); return found && writeColors(found); } },
-  style: { type: `${TYPE}Style+xml`, of: (id: string) => { const found = STYLES.find((one) => one.id === id); return found && writeStyle(found); } },
-} as const;
-type Part = keyof typeof PARTS;
 
 const nameIn = (media: Media | undefined): string | undefined => {
   try {

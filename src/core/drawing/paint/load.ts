@@ -38,7 +38,8 @@ export interface Painters {
   readonly borderArt?: typeof import('../border-art/index.ts'); // of the pages of Word documents. Absent: there are none where they are made of pictures
 }
 
-const DRAWINGS = 1, SHAPES = 2, TABLES = 4, CHARTS = 8, DIAGRAMS = 16, EQUATIONS = 32, WARPS = 64, SPACE = 128, DRAWN = 1 << 16, BORDERS = 1 << 17, MAPS = 1 << 18, IN_ODF = 1 << 19; // the last: diagrams with shapes from a file
+const DRAWINGS = 1, SHAPES = 2, TABLES = 4, CHARTS = 8, DIAGRAMS = 16, EQUATIONS = 32, WARPS = 64, SPACE = 128, DRAWN = 1 << 16, BORDERS = 1 << 17, MAPS = 1 << 18, IN_ODF = 1 << 19;
+const INCOMPLETE = 1 << 21; // SmartArt with data but missing definitions
 const PARTS: { readonly [Name in keyof Painters]-?: readonly [need: number, load: () => Promise<NonNullable<Painters[Name]>>] } = {
   drawings: [DRAWINGS, () => import('./index.ts')],
   presets: [SHAPES, async () => (await import('../geometry/presets.ts')).loadPresets()],
@@ -205,9 +206,10 @@ const needsOfChart = ({ plots, rules }: Partial<Chart>): number => CHARTS | (plo
 const isDiagram = (value: object): value is DiagramFrame => 'type' in value && value.type === 'diagram';
 const isObject = (value: object): value is ObjectFrame => 'type' in value && value.type === 'object';
 
-export const hasDrawnDiagrams = (value: unknown): boolean => (needsIn(value) & DRAWN) !== 0;
+export const hasDrawnDiagrams = (value: unknown): boolean => (needsIn(value) & (DRAWN | INCOMPLETE)) !== 0;
+export const needsDiagramParts = (value: unknown): boolean => (needsIn(value) & INCOMPLETE) !== 0;
 
-// The document with something else for its diagrams that have shapes from a file, wherever they are in it.
+// The document with something else for diagrams with saved shapes or missing definitions, wherever they are in it.
 export function mapDrawnDiagrams<T>(value: T, change: (diagram: DiagramFrame) => Drawing): T {
   if (typeof value !== 'object' || value === null || !hasDrawnDiagrams(value)) return value;
   if (isDiagram(value)) return change(value) as T;
@@ -234,7 +236,8 @@ function ownNeeds(value: Readonly<Record<string, unknown>>): number {
   if (type === 'math') return EQUATIONS;
   if (isObject(value) && value.chart) return withEditedCharts(value) === value ? 0 : needsOfChart(value.chart); // its picture, until it was edited
   if (Array.isArray(effects)) return effects.reduce<number>((sum, effect: Theme['effects'][number], i) => (effect.scene3d ? sum | (USED[i + 1] ?? 0) << DEEP : sum), 0);
-  return (isDiagram(value) ? (drawnShapes(value) ? 0 : DIAGRAMS | SHAPES) | (value.shapes?.length && value.parts ? DRAWN : 0) : 0)
+  return (isDiagram(value) ? (drawnShapes(value) ? 0 : DIAGRAMS | SHAPES) | (value.shapes?.length && value.parts ? DRAWN : 0)
+    | (value.parts?.data && (!value.parts.layout || !value.parts.style || !value.parts.colors) ? INCOMPLETE : 0) : 0)
     | (typeof preset === 'string' && !PLAIN.has(preset) ? SHAPES : 0)
     | (typeof drawing === 'object' || typeof backgroundFill === 'object' || hasGround(section) ? DRAWINGS : 0)
     | (type === 'table' && typeof table === 'object' ? TABLES : 0)
