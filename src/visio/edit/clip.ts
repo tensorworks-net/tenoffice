@@ -25,10 +25,11 @@ export function copyShapes(drawing: VisioDocument, selection: ShapeSelection): V
   // A part of a copy of a master is nothing without the rest
   const shapes = picked.map(({ shape, view }) => (shape.masterShape === undefined ? shape : standalone(view, idOf))), there = new Set(idsOf(shapes)), same = new Map([...there].map((id) => [id, id]));
   const free = shapes.map((shape) => renumbered(shape, same)), connects = contents.connects?.filter(({ from, to }) => there.has(from) && there.has(to)), { name, sheet } = contents;
-  const media = Object.fromEntries([...everyShape([...free, ...mastersIn(drawing, free).flatMap((master) => master.shapes)])].flatMap(({ image }) => [image?.media, image?.object].flatMap((id) => (id !== undefined && entryOf(drawing.media, id) ? [[id, entryOf(drawing.media, id)!]] : []))));
+  const masters = mastersIn(drawing, free);
+  const media = Object.fromEntries([...everyShape([...free, ...masters.flatMap((master) => master.shapes)])].flatMap(({ image }) => [image?.media, image?.object].flatMap((id) => (id !== undefined && entryOf(drawing.media, id) ? [[id, entryOf(drawing.media, id)!]] : []))));
   const { styles, colors, themeParts, settings } = drawing;
   const draft = new Draft<VisioDocument>({
-    kind: 'visio', pages: [{ id: '0', name, sheet, shapes: free.map(unglued), ...(connects?.length && { connects }) }], masters: mastersIn(drawing, free), styles, media, properties: {}, ...(colors && { colors }), ...(themeParts && { themeParts }), ...(settings && { settings }),
+    kind: 'visio', pages: [{ id: '0', name, sheet, shapes: free.map(unglued), ...(connects?.length && { connects }) }], masters, styles, media, properties: {}, ...(colors && { colors }), ...(themeParts && { themeParts }), ...(settings && { settings }),
   });
   putBack(draft, places.flatMap((at, i) => (picked[i]!.path.length > 4 ? [{ path: ['pages', 0, 'shapes', i], at }] : [])));
   return draft.document;
