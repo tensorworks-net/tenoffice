@@ -32,7 +32,8 @@ The test checks 5,676 properties of 172 shapes on opening and after saving and r
 saturated colors and themed gradient settings separately, and allows a one-level rounding difference on 32 of 1,288
 color transformations. For connector jumps it checks 125 policy combinations, 68 radius measurements and 160 straight
 and curved crossings. The [45-degree ties](https://github.com/ChristopherVR/ooxml/blob/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__/native-line-jumps.md)
-vary with endpoint rounding and are reported separately. The inputs are pinned in `test/interop/visio-native.tsv`.
+vary with endpoint rounding and are reported separately. Four edits to a connector with a saved arc are checked again
+after saving as VDX and VSDX. The inputs are pinned in `test/interop/visio-native.tsv`.
 Omit `--fetch` for an offline run.
 
 ## Files (`visio/vsdx`)

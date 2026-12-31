@@ -1,6 +1,10 @@
 // Recordings from Visio's SVG export, in points. The first connector
 // is drawn first, and both have their geometry in page coordinates.
 import assert from 'node:assert/strict';
+import { applyAll, type Edit } from '../../src/core/document/op.ts';
+import { bendsOf, setCell, setPageJumps, settled } from '../../src/visio/edit/index.ts';
+import { read, write } from '../../src/visio/files.ts';
+import { placeOf } from '../../src/visio/formula/parse.ts';
 import { jumpsOn } from '../../src/visio/layout/jumps.ts';
 import { sizeOf } from '../../src/visio/resolve/pages.ts';
 import { pageSheets } from '../../src/visio/resolve/sheets.ts';
@@ -43,7 +47,40 @@ function two(sheet: Record<string, number>, ends: readonly Ends[] = crossing, co
   });
 }
 
-export async function checkJumps(readings: <T>(stem: string) => Promise<T>): Promise<void> {
+interface Recording { name: 'off' | 'gap' | 'size' | 'reverse'; paths: string[] }
+async function checkSavedJumps(input: Uint8Array, recordings: readonly Recording[]) {
+  const drawing = await read(input), selection = undefined;
+  const edits = new Map<string, Edit<undefined>>([
+    ['off', setPageJumps(drawing, selection, 0, { which: 'none' })],
+    ['gap', setPageJumps(drawing, selection, 0, { style: 'gap' })],
+    ['size', setCell(drawing, selection, ['pages', 0], 'LineJumpFactorX', 2)],
+    ['reverse', setCell(drawing, selection, ['pages', 0], 'PageLineJumpDirX', 2)],
+  ]);
+  assert.equal(recordings.length, edits.size);
+  for (const { name, paths } of recordings) {
+    const edit = edits.get(name);
+    assert.ok(edit, name);
+    edits.delete(name);
+    const changed = applyAll(drawing, settled(drawing, edit).ops);
+    // Each native SVG path starts at y = 783. Visio splits the path at a gap.
+    const expected = [...paths.join(' ').matchAll(/([MLA])([\d .-]+)/g)].map(([, op, values]) => {
+      const numbers = values!.trim().split(/ +/).map(Number);
+      const bow = op === 'A' ? numbers[0]! * (numbers[4] ? -1 : 1) : 0;
+      return [op === 'A' ? 'ArcTo' : op === 'M' ? 'MoveTo' : 'LineTo', numbers.at(-2), numbers.at(-1), Math.round(bow)];
+    });
+    for (const document of [changed, await read(await write(changed)), await read(await write(changed, 'vdx'))]) {
+      const line = pageSheets(document, document.pages[0]!).get('1')!;
+      const rows = line.rows('Geometry1').map((key) => {
+        const value = (cell: string) => line.number(placeOf(cell, 'Geometry1', key)) * 72;
+        return [line.rowType('Geometry1', key), Math.round(value('X')), Math.round(792 - value('Y')), Math.round(value('A'))];
+      });
+      assert.deepEqual(rows, expected, name);
+      assert.equal(bendsOf(document, ['pages', 0, 'shapes', 0]).length, 1);
+    }
+  }
+}
+
+export async function checkJumps(readings: <T>(stem: string) => Promise<T>, drawing: Uint8Array): Promise<void> {
   const policy = await readings<Policy>('native-line-jump-policy');
   assert.equal(policy.cases.length, 125);
   for (const [page, h, v, first, second] of policy.cases) {
@@ -81,5 +118,7 @@ export async function checkJumps(readings: <T>(stem: string) => Promise<T>): Pro
     }
     assert.deepEqual(actual, expected, `jump angles ${angle}, ${peerAngle}, code ${pageCode}`);
   }
-  console.log({ policy: policy.cases.length, radii: sizing.cases.length, angles: angles.cases.length, ties });
+  const { cases: edits } = await readings<{ cases: Recording[] }>('native-line-jump-editing');
+  await checkSavedJumps(drawing, edits);
+  console.log({ policy: policy.cases.length, radii: sizing.cases.length, angles: angles.cases.length, ties, edits: edits.length });
 }

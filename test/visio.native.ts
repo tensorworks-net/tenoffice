@@ -119,4 +119,4 @@ for (const { transforms, colors } of await readings<Transform[]>('theme-color-na
 assert.equal(compared, 1288);
 assert.ok(rounded <= 32, `${rounded} colors differ by one level`);
 console.log({ shapes: themes.cases.length, values: 5676, reopens: 4, colors: compared, rounded });
-await checkJumps(readings);
+await checkJumps(readings, await bytes('native-cached-line-jumps.vsdx'));

@@ -5,7 +5,9 @@
 import type { Edit } from '../../core/document/op.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
 import type { VisioDocument } from '../model.ts';
-import { follow } from './glue.ts';
+import { placeIn } from './context.ts';
+import { follow, putRows } from './glue.ts';
+import { jumpEdits } from './jumps.ts';
 import { recalculate } from './recalculate.ts';
 import { arrangeContainers, pointCallouts } from './structure.ts';
 import type { Measure } from '../resolve/sheets.ts';
@@ -22,5 +24,9 @@ export function settled<S>(drawing: VisioDocument, { ops, selection }: Edit<S>, 
   for (let round = 0; round < MOST_ROUNDS && arrangeContainers(draft, drawing); round++) { recalculate(draft, halfway, measure); halfway = draft.document; }
   const isLed = follow(draft, drawing);
   if (pointCallouts(draft, drawing) || isLed) recalculate(draft, halfway, measure);
+  for (const { page, view, rows } of jumpEdits(drawing, draft.document)) {
+    const path = placeIn(view.page.contents, view.id);
+    if (path) putRows(draft, ['pages', page, ...path], view, rows);
+  }
   return { ops: draft.ops, selection };
 }

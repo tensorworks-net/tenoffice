@@ -463,7 +463,7 @@ function layWay(draft: Draft<VisioDocument>, { path, page, curved, isKept, view:
   }
 }
 
-function putRows(draft: Draft<VisioDocument>, path: Path, view: SheetView, rows: readonly Row[]): void {
+export function putRows(draft: Draft<VisioDocument>, path: Path, view: SheetView, rows: readonly Row[]): void {
   const at = [...path, 'sections', GEOMETRY], known = new Set(view.levels.slice(1).flatMap(({ sections }) => Object.keys(sections[GEOMETRY]?.rows ?? {}))), all: Record<string, Row> = {};
   for (const [i, row] of rows.entries()) setEntry(all, String(i + 1), row);
   for (const key of known) if (!entryOf(all, key)) setEntry(all, key, { type: view.rowType(GEOMETRY, key) ?? 'LineTo', cells: {}, deleted: true });

@@ -11,6 +11,7 @@ import type { SheetView } from '../resolve/sheets.ts';
 import { fromPage } from '../resolve/transform.ts';
 import { isGuarded, nothing, putCell, rounded, selectShapes, viewAt, type ShapeSelection } from './context.ts';
 import { isLine, pointInDrawing, setEnd } from './frames.ts';
+import { routeKeys } from './jumps.ts';
 
 const GEOMETRY = 'Geometry1', MANY = 60;   // points. More of them stand in one cell
 
@@ -23,7 +24,7 @@ const CURVES = new Set(['NURBSTo', 'RelCubBezTo', 'RelQuadBezTo', 'SplineStart']
 export function wayOf(view: SheetView): Way | undefined {
   const points: Point[] = [], width = view.number('Width'), height = view.number('Height');
   let curved = false;
-  for (const [i, row] of view.rows(GEOMETRY).entries()) {
+  for (const [i, row] of (routeKeys(view) ?? view.rows(GEOMETRY)).entries()) {
     const type = view.rowType(GEOMETRY, row) ?? 'LineTo', at = (cell: string): number => view.number(placeOf(cell, GEOMETRY, row)), isRelative = type.startsWith('Rel');
     if (type.endsWith('MoveTo') !== (i === 0) || /^(?:Ellipse|InfiniteLine)$/.test(type)) return undefined;
     curved ||= CURVES.has(type);

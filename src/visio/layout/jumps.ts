@@ -44,17 +44,20 @@ const waysOf = new WeakMap<object, { readonly page: PageSize; readonly ways: End
 function waysOnPage(view: SheetView, page: PageSize): Ends {
   const same = view.parent ? undefined : waysOf.get(view.identity);
   if (same && same.page.height === page.height && same.page.scale === page.scale) return same.ways;
-  const matrix = matrixOnPage(view, page), ways = outlinesOf(view, page.scale).filter(({ lined }) => lined).flatMap(({ path }) => { const isStraight = path.every(([kind]) => kind === 'M' || kind === 'L'); return flatten(transformPath(path, matrix), 0.5).map(({ points }) => ({ points, isStraight })); });
+  const matrix = matrixOnPage(view, page), ways = outlinesOf(view, page.scale, true).filter(({ lined }) => lined).flatMap(({ path }) => { const isStraight = path.every(([kind]) => kind === 'M' || kind === 'L'); return flatten(transformPath(path, matrix), 0.5).map(({ points }) => ({ points, isStraight })); });
   waysOf.set(view.identity, { page, ways });
   return ways;
 }
 
-function findJumps(sheets: PageSheets, page: PageSize, hidden: ReadonlySet<string>, printing: boolean): ReadonlyMap<string, Jumps> {
+// For a page that already stores jumps, find the crossings of the original
+// routes, before the arcs interrupted them. These temporary paths are local.
+export function findJumps(sheets: PageSheets, page: PageSize, hidden: ReadonlySet<string>, printing: boolean, routes?: ReadonlyMap<string, readonly Point[]>): ReadonlyMap<string, Jumps> {
   const { sheet, contents } = sheets, pageCode = sheet.number('LineJumpCode', ACROSS), lines: Line[] = [];
   if (isBoard(contents)) return NONE;
   const add = (view: SheetView): void => {
     if (view.number('ObjType') !== 2 || !view.number('LinePattern', 1) || view.number('LineColorTrans') >= 1) return;
-    const pieces: Piece[] = [], ways = waysOnPage(view, page);
+    const pieces: Piece[] = [], route = routes?.get(view.id), matrix = route && matrixOnPage(view, page);
+    const ways = route && matrix ? [{ points: route.map((point) => transformPoint(matrix, ...point)), isStraight: true }] : waysOnPage(view, page);
     const line: Line = { view, order: lines.length, code: view.number('ConLineJumpCode'), pieces, isStraight: ways.every(({ isStraight }) => isStraight) };
     for (const { points } of ways) for (let i = 1; i < points.length; i++) pieces.push({ line, a: points[i - 1]!, b: points[i]!, isFirst: i === 1, isLast: i === points.length - 1 });
     lines.push(line);
@@ -171,16 +174,15 @@ function jumping(path: PathData, { spots, sides }: Jumps): PathData {
   for (const command of path) {
     const to = command[0] === 'Z' ? undefined : command.slice(-2) as unknown as Point;
     if (command[0] === 'L' && from && to) {
-      const long = Math.hypot(to[0] - from[0], to[1] - from[1]), start = from, on = (along: number, aside: number, [p, q]: Point): Point => [start[0] + ((to[0] - start[0]) * along) / long + p * aside, start[1] + ((to[1] - start[1]) * along) / long + q * aside];
-      for (const { from: a, to: b, toward, half } of long ? stretches(start, to, long, spots) : []) {
-        const high = Math.min(half, (b - a) / 2), middle = (a + b) / 2;
-        all.push(['L', ...on(a, 0, toward)]);
-        if (sides === 1) all.push(['M', ...on(b, 0, toward)]);
+      for (const { from: a, to: b, high, on } of stretches(from, to, spots)) {
+        const middle = (a + b) / 2;
+        all.push(['L', ...on(a)]);
+        if (sides === 1) all.push(['M', ...on(b)]);
         else if (sides === 0) {
           const reach = (b - a) / 2, bend = QUARTER * reach;
-          all.push(['C', ...on(a, QUARTER * high, toward), ...on(middle - bend, high, toward), ...on(middle, high, toward)], ['C', ...on(middle + bend, high, toward), ...on(b, QUARTER * high, toward), ...on(b, 0, toward)]);
-        } else if (sides === -1) all.push(['L', ...on(a, high, toward)], ['L', ...on(b, high, toward)], ['L', ...on(b, 0, toward)]);
-        else for (let i = 1; i <= sides; i++) { const angle = Math.PI * (1 - i / sides); all.push(['L', ...on(middle + (Math.cos(angle) * (b - a)) / 2, Math.sin(angle) * high, toward)]); }
+          all.push(['C', ...on(a, QUARTER * high), ...on(middle - bend, high), ...on(middle, high)], ['C', ...on(middle + bend, high), ...on(b, QUARTER * high), ...on(b)]);
+        } else if (sides === -1) all.push(['L', ...on(a, high)], ['L', ...on(b, high)], ['L', ...on(b)]);
+        else for (let i = 1; i <= sides; i++) { const angle = Math.PI * (1 - i / sides); all.push(['L', ...on(middle + (Math.cos(angle) * (b - a)) / 2, Math.sin(angle) * high)]); }
       }
     }
     all.push(command);
@@ -190,7 +192,9 @@ function jumping(path: PathData, { spots, sides }: Jumps): PathData {
 }
 
 // The parts of a straight piece that are jumps. Two that would touch are one.
-function stretches([ax, ay]: Point, [bx, by]: Point, long: number, spots: readonly Spot[]) {
+export function stretches([ax, ay]: Point, [bx, by]: Point, spots: readonly Spot[]) {
+  const long = Math.hypot(bx - ax, by - ay);
+  if (!long) return [];
   const on: { along: number; toward: Point; half: number }[] = [];
   const dx = (bx - ax) / long, dy = (by - ay) / long;
   for (const { at: [x, y], toward, half } of spots) {
@@ -202,5 +206,8 @@ function stretches([ax, ay]: Point, [bx, by]: Point, long: number, spots: readon
     const reach = Math.min(half, along, long - along), last = all.at(-1);
     if (last && along - reach < last.to + 0.5) last.to = Math.max(last.to, along + reach); else all.push({ from: along - reach, to: along + reach, toward, half });
   }
-  return all;
+  return all.map(({ from, to, half, toward: [p, q] }) => ({
+    from, to, high: Math.min(half, (to - from) / 2), side: Math.sign(dx * q - dy * p),
+    on: (along: number, aside = 0): Point => [ax + dx * along + p * aside, ay + dy * along + q * aside],
+  }));
 }
