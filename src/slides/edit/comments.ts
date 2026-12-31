@@ -9,6 +9,7 @@ import { richText, type RichText } from '../../core/text/text.ts';
 import type { CommentAuthor, Presentation, SlideComment } from '../model.ts';
 import { slidesIn, type SlideSelection } from './context.ts';
 import { newCommentId } from './slides.ts';
+import { threadsOf } from './threads.ts';
 
 export interface CommentEdit<S> extends Edit<S> { readonly id: string } // of the comment, which may be another one now; '' if there can be none there
 
@@ -82,7 +83,8 @@ function find(document: Presentation, id: string): Found | undefined {
 }
 
 // The comment that began a thread.
-export const threadOf = (all: readonly SlideComment[], { id, parent }: SlideComment): string => (parent !== undefined && all.some((other) => other.id === parent) ? parent : id);
+export const threadOf = (all: readonly SlideComment[], { id, parent }: SlideComment): string =>
+  parent === undefined ? id : threadsOf(all).head.get(parent) ?? id;
 
 // An answer goes to the end of the thread, whichever of its comments it is given to.
 export function replyToComment<S>(document: Presentation, selection: S, to: string, comment: NewComment): CommentEdit<S> {
@@ -112,7 +114,10 @@ function renew(draft: Draft<Presentation>, slide: Path, all: readonly SlideComme
 
 // With its answers, if it is the one they are given to.
 export function removeComment<S>(document: Presentation, selection: S, id: string): Edit<S> {
-  const { slide, all } = found(document, id), draft = new Draft(document), gone = all.flatMap((other, i) => (other.id === id || other.parent === id ? i : []));
+  const { slide, all } = found(document, id), draft = new Draft(document);
+  const replies = Map.groupBy(all, ({ parent }) => parent), removed = new Set([id]);
+  for (const parent of removed) for (const reply of replies.get(parent) ?? []) removed.add(reply.id);
+  const gone = all.flatMap((other, i) => removed.has(other.id) ? i : []);
   if (gone.length === all.length) draft.set([...slide, 'comments'], undefined);
   else for (const index of gone.reverse()) draft.remove([...slide, 'comments'], index);
   return { ops: draft.ops, selection };

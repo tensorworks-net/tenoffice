@@ -102,6 +102,8 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Date, footer, number, headers on notes: on some slides, on all, not on title slides
 - [x] Custom shows
 - [x] Comments: on a slide, a shape, a stretch of text; answers, resolved, deleted with their answers; authors
+- [x] Nested replies follow the original comment, even in reverse order. Repair removes the whole chain if its parent vanished
+  and breaks cycles without losing comments. Each reply chain is followed once.
 - [~] Guides and settings of the show are plain properties, with no commands
 - [-] Zooms, summary slides, recording, cameos
 
@@ -219,6 +221,8 @@ hand to the canvas. The browser draws every 17 ms.
 ## Together
 
 - [x] Two people's random commands and undos come to the same presentation, which `repair` makes valid whatever they did
+- [x] Duplicate slide and shape ids get fresh numbers from a single pass over the ids in use, also when the
+  largest imported number would overflow or has more digits than a JavaScript number can keep.
 - [x] The same slide moved by both, typed on, or deleted while it is moved; a move undone
 - [x] What a stranger sends is refused if it could not be laid out, played or written (`fits.ts`, asked by `editPresentation`). `fits.fuzz.test.ts` and `test/strangers.corpus.ts` damage presentations at random and then paint, play, repair, write (pptx, ppt, odp) and read them; `test/risky.corpus.ts` goes through a table of values that are likely to go wrong (steps too small, counts too large, names that are none)
 - [x] A presentation that lost its last layout, master or theme gets those of a new one

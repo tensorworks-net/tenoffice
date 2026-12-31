@@ -46,6 +46,14 @@ test('slides have ids of their own and a layout that is there', () => {
   expect(blank.layouts[slides[2]!.layout]).toBeDefined();
 });
 
+test('oversized imported numbers and the last available number do not prevent fresh ids', () => {
+  const broken = deck(slide('2147483647', box('2'), box('2'), box('Infinity'), box('9007199254740992'), box('2')),
+    slide('256'), slide('256'), slide('256'));
+  const fixed = mended(broken, 'two slides', 'two slides', 'two shapes', 'two shapes');
+  expect(fixed.slides.map(({ id }) => id)).toEqual(['2147483647', '256', '258', '257']);
+  expect(fixed.slides[0]!.shapes.map(({ id }) => id)).toEqual(['2', '3', 'Infinity', '9007199254740992', '4']);
+});
+
 test('slides that have nothing left to stand on get the layouts of a new presentation', () => {
   const none = { ...deck({ ...slide('256'), layout: 'gone' }), layouts: {} }, [own] = Object.keys(blank.masters);
   const withMaster = mended({ ...none, masters: { m: { ...blank.masters[own!]!, layouts: [] } }, masterOrder: ['m'] }, 'which is not there');
@@ -64,6 +72,8 @@ test('the sections have all slides in their order', () => {
   const { sections } = mended({ ...deck(slide('256'), slide('257'), slide('258')), sections: [{ id: '{A}', name: 'A', slides: ['257', '9'] }, { id: '{B}', name: 'B', slides: ['258'] }] }, 'the sections');
   expect(sections!.map((section) => section.slides)).toEqual([['256', '257'], ['258']]);
   expect([...validate({ ...deck(slide('256')), sections: [] })]).toEqual([]); // none is what it says
+  const comma = mended({ ...deck(slide('a,b')), sections: [{ id: 'one', name: 'A', slides: ['a', 'b'] }] }, 'the sections');
+  expect(comma.sections![0]!.slides).toEqual(['a,b']);
 });
 
 test('a show has only slides that are there', () => {
@@ -105,6 +115,16 @@ test('connectors, animations and comments are for shapes that are there', () => 
   expect(left!.shapes[1]).toMatchObject({ connector: { end: { shape: '3' } } });
   expect(animationsOf({ ...both, slides: [left!] }, ['slides', 0]).map(({ shape }) => shape)).toEqual(['3']);
   expect(left!.comments!.map(({ id }) => id)).toEqual(['a', 'd']);
+});
+
+test('a broken chain of replies goes together, and a loop keeps every comment', () => {
+  const replies = Array.from({ length: 1500 }, (_, i) => comment(String(i + 1), { parent: String(i) })).reverse();
+  const cycle = [comment('a', { parent: 'b' }), comment('b', { parent: 'a' })];
+  const comments = [comment('first'), ...replies, ...cycle, comment('a'), comment('last')];
+  const broken = { ...deck({ ...slide('256'), comments }), commentAuthors: { 1: { name: 'Ann' } } };
+  const fixed = mended(broken, 'two comments', 'answers one', 'answers itself');
+  expect(fixed.slides[0]!.comments).toEqual([comment('first'), comment('a'), cycle[1], comment('last')]);
+  expect(repair(broken)).toHaveLength(3);
 });
 
 test('two who animate a slide at the same time get one sequence with both', () => {

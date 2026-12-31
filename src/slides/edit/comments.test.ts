@@ -65,6 +65,17 @@ test('settling an imported thread keeps replies that precede the original commen
   expect(reply!.parent).toBe(original!.id);
 });
 
+test('nested imported replies follow their original comment, even in reverse order', () => {
+  const items = [{ id: 'c', parent: 'b' }, { id: 'b', parent: 'a' }, { id: 'a' }, { id: 'd' }];
+  const comments = items.map((item) => ({ ...item, author: 'ann', text: richText(item.id) }));
+  const document = { ...blank, commentAuthors: { ann }, slides: [{ ...blank.slides[0]!, comments }] };
+  const reply = after(document, replyToComment(document, here, 'c', { author: ann, text: 'yes', date }));
+  expect(reply.slides[0]!.comments![3]!.parent).toBe('a');
+  expect(after(document, resolveComment(document, here, 'c')).slides[0]!.comments![2]).toMatchObject({ id: 'a', resolved: true });
+  expect(after(document, removeComment(document, here, 'a')).slides[0]!.comments).toEqual([comments[3]]);
+  expect(after(document, removeComment(document, here, 'b')).slides[0]!.comments).toEqual(comments.slice(2));
+});
+
 test('transitions change in part, and another type begins anew', () => {
   const slide = selectSlides(0), pushed = after(blank, setTransition(blank, slide, { type: 'push', options: { dir: 'l' }, duration: 1 }));
   expect(setTransition(pushed, slide, { duration: 2 }).ops).toEqual([{ path: ['slides', 0, 'transition', 'duration'], set: 2 }]);
