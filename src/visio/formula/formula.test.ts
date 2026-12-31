@@ -16,6 +16,11 @@ function worth(formula: string): Value | undefined {
 const near = (formula: string, value: number): void => expect(worth(formula), formula).toBeCloseTo(value, 9);
 
 describe('formulas', () => {
+  test('a master may be identified by a bare GUID inside USE', () => {
+    expect(worth('GUARD(USE({FF422818-0000-0000-8E40-00608CF305B2}))')).toBe(254);
+    expect(isFormula('USE({not-a-guid})')).toBe(false);
+  });
+
   test('FORMAT follows the selected expression and the first operand with units', () => {
     expect(worth('FORMAT(GUARD(IF(0,1FT,0MM+2IN)),"0.0u")')).toBe('50.8mm');
     expect(worth('FORMAT(IFERROR(1/0,2*1CM),"0.0 u")')).toBe('2.0 cm');

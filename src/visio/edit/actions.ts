@@ -99,8 +99,8 @@ export const runAction: Command<[key: string]> = (drawing, selection, key) => {
 };
 
 // An action can address another shape or the page sheet, e.g. an option shared by all racks on the page.
-function changeOf(drawing: VisioDocument, path: Path, scope: Place, { target, value, fromMenu }: Setting) {
-  const view = target.sheet ? scope.sheet(target.sheet) : scope.view;
+function changeOf(drawing: VisioDocument, path: Path, scope: Place, { target: requested, value, fromMenu }: Setting) {
+  const view = requested.sheet ? scope.sheet(requested.sheet) : scope.view, target = view.address(requested);
   let at: Path | undefined = path;
   if (view !== scope.view) {
     const { page } = view;

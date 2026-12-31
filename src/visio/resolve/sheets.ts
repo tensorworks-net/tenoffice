@@ -14,7 +14,7 @@ import { parseFormula, placeOf, type CallNode, type CellNode, type CellPlace, ty
 import { toNumber, unitNamed, type ResultUnit } from '../formula/units.ts';
 import { errorOf, FormulaError, isPoint, numberOf, textOf, unknown, type Value } from '../formula/value.ts';
 import { NO_FORMULA, THEMED, type Cell, type Contents, type Master, type ShapeImage, type Sheet, type StyleSheet, type VisioDocument, type VisioPage, type VisioShape } from '../model.ts';
-import { findCell, hasRow, rowKeys, rowType, sectionNames, type Found, type Levels, type Styles } from './cascade.ts';
+import { addressIn, findCell, hasRow, rowKeys, rowType, sectionNames, type Found, type Levels, type Styles } from './cascade.ts';
 import { drawingColor } from './colors.ts';
 import { isEvent, lookAround, pageReaders, sameSettings } from './formulas.ts';
 import { callAbout, sheetFound } from './shape-functions.ts';
@@ -113,9 +113,12 @@ export class PageSheets {
   named(name: string): SheetView | undefined {
     if (!this.#byName) {
       this.#byName = new Map();
-      for (const view of this.#byId.values()) for (const one of [view.shape?.universalName, view.shape?.name]) if (one !== undefined && !this.#byName.has(one)) this.#byName.set(one, view);
+      for (const key of ['universalName', 'name'] as const) for (const view of this.#byId.values()) {
+        const lower = view.shape?.[key]?.toLowerCase();
+        if (lower !== undefined && !this.#byName.has(lower)) this.#byName.set(lower, view);
+      }
     }
-    return this.#byName.get(name);
+    return this.#byName.get(name.toLowerCase());
   }
 }
 
@@ -319,6 +322,7 @@ export class SheetView {
   string(place: CellPlace | string): string { const value = this.value(place); return value === undefined ? '' : textOf(value); }
 
   find(place: CellPlace) { return findCell(this.levels, this.page.common.styles, place); }
+  address(place: CellPlace): CellPlace { return addressIn(this.levels, this.page.common.styles, place); }
 
   // A dimension stencil may change units without changing the length in inches.
   unit(place: CellPlace): string | undefined {
@@ -354,6 +358,15 @@ export class SheetView {
     const { key } = place, values = this.#values ??= new CellValues(), known = values.get(key);
     if (known !== undefined || values.has(key)) return known;
     const found = this.find(place), plain = found && this.#isLiteral(found) ? found.cell.value : undefined;
+    if (!found && 'kind' in place) {
+      const actual = this.address(place);
+      if (actual !== place) {
+        const value = this.#value(actual);
+        values.set(key, value);
+        (values.units ??= new Map()).set(key, this.unit(actual));
+        return value;
+      }
+    }
     if (!found || typeof plain === 'number') { // most of all cells, and there are hundreds of them in each shape
       values.set(key, plain);
       return plain;
@@ -461,8 +474,10 @@ export function coordinate(value: Value, { section, cell }: CellPlace): Value {
 }
 
 // Names in stored formulas are normally universal. Give those priority when a local name is also in use.
-const named = <T extends { readonly name: string; readonly universalName?: string }>(all: readonly T[], name: string | undefined): T | undefined =>
-  all.find((one) => (one.universalName ?? one.name) === name) ?? all.find((one) => one.name === name);
+function named<T extends { readonly name: string; readonly universalName?: string }>(all: readonly T[], name: string | undefined): T | undefined {
+  const lower = name?.toLowerCase();
+  return all.find((one) => (one.universalName ?? one.name).toLowerCase() === lower) ?? all.find((one) => one.name.toLowerCase() === lower);
+}
 
 // ---- the place of a formula ----
 
@@ -497,7 +512,7 @@ export class Place implements Scope {
       const unit = target.unit(place);
       if (unit && unitNamed(unit)) result.name = unit;
     }
-    return typeof value === 'string' && isLanguage(node.cell) ? languageId(value) ?? value : value;
+    return typeof value === 'string' && /^(?:Doc)?LangID$/i.test(place.cell) ? languageId(value) ?? value : value;
   }
 
   color(index: number): string { return drawingColor(this.view.page.common.drawing, index); }

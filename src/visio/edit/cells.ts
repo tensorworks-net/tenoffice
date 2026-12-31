@@ -31,8 +31,9 @@ const sheetPath = (path: Path): Path => (path.length === 2 ? [...path, 'sheet'] 
 
 // Of the shape or the page at a path. By name nothing is guarded.
 export function setCell<S>(drawing: VisioDocument, selection: S, path: Path, name: string, change: CellChange): Edit<S> {
-  const place = cellNamed(name), view = viewAt(drawing, path);
+  const view = viewAt(drawing, path);
   if (!view) throw new RangeError(`There is nothing at ${path.join('/')}`);
+  const place = view.address(cellNamed(name));
   if (typeof change === 'object' && change) { const problem = formulaProblem(change.formula); if (problem) throw new RangeError(problem); }
   const draft = new Draft(drawing), type = place.section === undefined || place.row === undefined ? undefined : view.rowType(place.section, place.row), unit = view.find(place)?.cell.unit;
   const cell: Cell | undefined = change === null ? undefined : typeof change === 'object' ? { ...(change.unit ?? unit ? { unit: (change.unit ?? unit)! } : {}), formula: change.formula } : plain(change, typeof change === 'number' ? unit : undefined);

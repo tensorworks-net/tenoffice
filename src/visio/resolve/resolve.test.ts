@@ -65,6 +65,28 @@ test('a control row may refer to its own coordinates by name, without masking or
   expect(view.number(placeOf('DynX', 'Control', 'Width'))).toBe(2);
 });
 
+test('references use universal names ahead of translations and accept case differences in sheets, rows and cells', () => {
+  const first = shapeOf('1', { ...PLACED, Width: 7 }, { name: 'Swimlane', universalName: 'Other' });
+  const lane = shapeOf('2', { ...PLACED, Width: 4 }, { name: 'Bahn', universalName: 'SwimLane', sections: {
+    User: { rows: {
+      visRotateLabel: { localName: 'Drehen', cells: cellsOf({ Value: 1 }) },
+      Other: { localName: 'VISROTATELABEL', cells: cellsOf({ Value: 0 }) },
+    } },
+    Connection: { rows: { 3: { name: 'Corner', cells: cellsOf({ X: 9 }) } } },
+  } });
+  const label = shapeOf('3', {
+    TxtWidth: [0, 'IFERROR(IF(SWIMLANE!User.VISROTATELABEL,BAHN!width,0),0)'],
+    Alias: [0, 'Sheet.2!User.drehen.value'],
+    NamedPoint: [0, 'Sheet.2!Connections.cornER.x'],
+    Styled: [0, 'endarrowsize'],
+    Local: [0, 'Pages[pLAn]!Sheet.2!wIdTh'],
+    Missing: [0, 'IFERROR(User.NoSuchRow,99)'],
+  });
+  const doc = drawingOf([first, lane, label]);
+  const view = viewIn({ ...doc, pages: [{ ...doc.pages[0]!, universalName: 'Plan' }] }, '3', true);
+  expect(['TxtWidth', 'Alias', 'NamedPoint', 'Styled', 'Local', 'Missing'].map((key) => view.number(key))).toEqual([4, 1, 9, 2, 4, 99]);
+});
+
 test('formulas work with Windows language numbers and can change the tag on the letters', () => {
   const shape = shapeOf('1', { Number: [0, 'Prop.Date.LangID'], Language: [0, 'Char.LangID[1]'] }, { sections: {
     Property: { rows: { Date: { cells: cellsOf({ LangID: 'en-US' }) } } },

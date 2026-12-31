@@ -82,6 +82,7 @@ const WORDS: Readonly<Record<string, Operator>> = { _EQ_: '=', _NE_: '<>', _LT_:
 const SPACE = /\s*/y, NUMBER = /(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/y, UNIT = /\s*([A-Za-z_]{1,5}(?![\w.!(])|[%"'°])/y;
 const NAME = /[\p{L}\p{M}_][\p{L}\p{M}\p{N}_]*/uy, PART = /\.([\p{L}\p{M}\p{N}_]+)/uy, OPERATOR = /<=|>=|<>|[-^*/+&<>=]/y, INDEX = /\[\s*(\d{1,9})\s*\]/y;
 const ERROR = /#(?:NULL!|DIV\/0!?|VALUE!|REF!|NAME\?|NUM!|N\/A|DIM!)/y;
+const GUID = /\{[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}\}/iy;
 
 class Parser {
   readonly #text: string;
@@ -155,6 +156,11 @@ class Parser {
       return inner;
     }
     if (character === '"') return { kind: 'value', value: this.#quoted('"') };
+    if (character === '{') {
+      const guid = this.#take(GUID)?.[0];
+      if (!guid) throw errorOf('#NAME?');
+      return { kind: 'value', value: guid };
+    }
     if (character === '#') {
       const code = this.#take(ERROR)?.[0];
       if (!code) throw errorOf('#NAME?');

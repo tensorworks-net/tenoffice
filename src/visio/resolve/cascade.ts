@@ -1,8 +1,8 @@
 // Where a cell comes from. What a shape does not say, its master's shape does; what that does not say comes from the
 // styles for lines, fills and text, each style from the one it is based on, and at last from the first of them all.
 import { entryOf } from '../../core/entries.ts';
-import type { CellPlace } from '../formula/parse.ts';
-import { INHERITED, type Cell, type Row, type Section, type Sheet, type StyleSheet } from '../model.ts';
+import { placeOf, type CellPlace } from '../formula/parse.ts';
+import { INHERITED, type Cell, type Cells, type Row, type Section, type Sheet, type StyleSheet } from '../model.ts';
 
 type Kind = 'lineStyle' | 'fillStyle' | 'textStyle';
 
@@ -32,21 +32,88 @@ export type Styles = ReadonlyMap<string, StyleSheet>;
 
 function sectionIn({ sections }: Sheet, name: string): Section | undefined { return entryOf(sections, name); }
 
-const byName = new WeakMap<Section, ReadonlyMap<string, Row>>();
-function rowIn(section: Section, key: string): Row | undefined {
-  const row = entryOf(section.rows, key);
-  if (row) return row;
-  // Those that have numbers may be called by name as well, and those without a name by their number
+// A reference may use a translated name, or all capitals even for a mixed-case
+// universal name. Keep the stored key when editing through one of these aliases.
+const byName = new WeakMap<Section, ReadonlyMap<string, string>>();
+function aliasOf(section: Section, key: string): string | undefined {
   let names = byName.get(section);
   if (!names) {
-    const all = new Map<string, Row>();
-    for (const other of Object.values(section.rows)) if (other.name !== undefined && !all.has(other.name)) all.set(other.name, other);
+    const all = new Map<string, string>();
+    const add = (name: string | undefined, id: string): void => {
+      const lower = name?.toLowerCase();
+      if (lower !== undefined && !all.has(lower)) all.set(lower, id);
+    };
+    const keys = Object.keys(section.rows);
+    for (const id of keys) {
+      if (!/^\d+$/.test(id)) add(id, id);
+      add(entryOf(section.rows, id)!.name, id);
+    }
+    for (const id of keys) add(entryOf(section.rows, id)!.localName, id);
     byName.set(section, names = all);
   }
-  const named = names.get(key);
+  const named = names.get(key.toLowerCase());
   if (named) return named;
-  const number = /^Row_(\d+)$/.exec(key)?.[1];
-  return number === undefined ? undefined : entryOf(section.rows, String(Number(number) - 1));
+  const number = /^Row_(\d+)$/i.exec(key)?.[1], id = number === undefined ? undefined : String(Number(number) - 1);
+  return id !== undefined && entryOf(section.rows, id) ? id : undefined;
+}
+
+function rowIn(section: Section, key: string): Row | undefined {
+  const exact = entryOf(section.rows, key);
+  if (exact) return exact;
+  const id = aliasOf(section, key);
+  return id === undefined ? undefined : entryOf(section.rows, id);
+}
+
+const folded = new WeakMap<Cells, ReadonlyMap<string, string>>();
+function cellKey(cells: Cells, name: string): string | undefined {
+  if (entryOf(cells, name)) return name;
+  let keys = folded.get(cells);
+  if (!keys) {
+    const lower = new Map<string, string>();
+    for (const key of Object.keys(cells)) if (!lower.has(key.toLowerCase())) lower.set(key.toLowerCase(), key);
+    folded.set(cells, keys = lower);
+  }
+  return keys.get(name.toLowerCase());
+}
+
+const styledNames = new WeakMap<Styles, ReadonlyMap<string, string>>();
+function fromStyles(styles: Styles, section: string | undefined, cell: string): string | undefined {
+  let names = styledNames.get(styles);
+  if (!names) {
+    const all = new Map<string, string>();
+    const add = (name: string, cells: Cells): void => {
+      for (const key of Object.keys(cells)) all.set(name + '.' + key.toLowerCase(), key);
+    };
+    for (const sheet of styles.values()) {
+      add('', sheet.cells);
+      for (const [name, one] of Object.entries(sheet.sections)) {
+        if (one.cells) add(name, one.cells);
+        for (const row of Object.values(one.rows)) add(name, row.cells);
+      }
+    }
+    styledNames.set(styles, names = all);
+  }
+  return names.get((section ?? '') + '.' + cell.toLowerCase());
+}
+
+// On a write or when a formula used different capitalization. Frequent reads
+// of Width and other exact names go straight through the sheet's value cache.
+export function addressIn(levels: Levels, styles: Styles, place: CellPlace): CellPlace {
+  const { section: name, row, cell } = place;
+  let key: string | undefined;
+  for (const sheet of levels) {
+    const section = name === undefined ? undefined : sectionIn(sheet, name);
+    if (section?.deleted) break;
+    const id = section && row !== undefined && !entryOf(section.rows, row) ? aliasOf(section, row) : row;
+    const one = section && id !== undefined ? entryOf(section.rows, id) : undefined;
+    if (one) key ??= id;
+    if (one?.deleted) break;
+    const cells = name === undefined ? sheet.cells : row === undefined ? section?.cells : one?.cells;
+    const found = cells && cellKey(cells, cell);
+    if (found !== undefined) return found === cell && key === row ? place : placeOf(found, name, key ?? row);
+  }
+  const found = fromStyles(styles, name, cell) ?? cell;
+  return found === cell && (key === undefined || key === row) ? place : placeOf(found, name, key ?? row);
 }
 
 type Looked = Cell | 'gone' | undefined;
@@ -131,7 +198,7 @@ export function rowKeys(levels: Levels, section: string): string[] {
 // What kind of row it is: LineTo, ArcTo…
 export function rowType(levels: Levels, section: string, key: string): string | undefined {
   for (const sheet of levels) {
-    const one = sectionIn(sheet, section), type = one && entryOf(one.rows, key)?.type;
+    const one = sectionIn(sheet, section), type = one && rowIn(one, key)?.type;
     if (type !== undefined) return type;
   }
   return undefined;

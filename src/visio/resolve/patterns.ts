@@ -12,7 +12,7 @@ export function patternIn(masters: readonly Master[], cell: PatternCell, formula
   let call = parseFormula(formula);
   while (call.kind === 'call' && (call.name === 'GUARD' || call.name === 'THEMEGUARD') && call.arguments[0]) call = call.arguments[0];
   const subject = call.kind === 'call' && call.name === 'USE' ? call.arguments[0] : undefined;
-  const name = subject?.kind === 'value' ? subject.value : /^=?USE\((\{[a-f\d-]{36}\})\)$/i.exec(formula)?.[1];
+  const name = subject?.kind === 'value' ? subject.value : undefined;
   if (typeof name !== 'string' || !name) return undefined;
   let byName = names.get(masters);
   if (!byName) {

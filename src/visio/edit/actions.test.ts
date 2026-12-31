@@ -7,7 +7,7 @@ import type { Cell, Row, VisioDocument } from '../model.ts';
 import { STENCILS } from '../stencils/index.ts';
 import { drawingOf, PLACED, shapeOf, viewIn } from '../testing.ts';
 import { actionsOf, runAction } from './actions.ts';
-import { dataOf } from './cells.ts';
+import { dataOf, setCell } from './cells.ts';
 import { selectShapes, viewAt } from './context.ts';
 import { settled } from './settle.ts';
 import { dropMasters } from './shapes.ts';
@@ -21,6 +21,19 @@ function withRows(rows: Record<string, Record<string, Cell>>): VisioDocument {
   return { ...drawing, pages: [{ ...page!, shapes: [{ ...shape!, sections }] }] };
 }
 const text = (value: string): Cell => ({ value }), formula = (value: string): Cell => ({ formula: value });
+
+test('a menu action and a cell edit find the original mixed-case row and do not create a second one', async () => {
+  const start = withRows({ Close: { Menu: text('Close'), Action: formula('SETF(GETREF(User.OPEN.value),NOT(User.open))') } });
+  const closed = run(start, 'Close'), view = viewAt(closed, at)!;
+  expect(view.rows('User')).toEqual(['Open']);
+  expect(view.number(placeOf('Value', 'User', 'Open'))).toBe(0);
+  const after = done(closed, setCell(closed, picked, at, 'USER.oPen.VALUE', 7));
+  for (const file of [after, await read(await write(after)), await read(await write(after, 'vdx'))]) {
+    const changed = viewAt(file, at)!;
+    expect(changed.rows('User')).toEqual(['Open']);
+    expect(changed.number(placeOf('Value', 'User', 'Open'))).toBe(7);
+  }
+});
 
 test('what a shape offers is in its order, with its marks, and without what only Visio can do', () => {
   const drawing = withRows({
