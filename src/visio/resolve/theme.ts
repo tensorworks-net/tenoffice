@@ -189,14 +189,17 @@ const bevel = (get: (depth: Depth) => number): Ask => effect(({ effects }) => {
 });
 const lightFrom = ['t', 'tr', 'r', 'br', 'b', 'bl', 'l', 'tl'];
 
-// A fill's angle turns the other way round, and is measured in a box that is higher than wide the same
-const gradientAngle = (fill: Fill | undefined): number => (fill?.type === 'gradient' && !fill.path ? ((360 - (fill.angle ?? 0)) % 360) * RADIAN : 0);
+// Visio stores the DrawingML angle in radians, clockwise. Solids and
+// paths have no linear angle and return the default quarter turn.
+const gradientAngle = (fill: Fill | undefined): number => (fill?.type === 'gradient' && !fill.path ? (fill.angle ?? 90) * RADIAN : Math.PI / 2);
 function gradientDirection(fill: Fill | undefined): number {
   if (fill?.type !== 'gradient' || !fill.path) return 0;
-  const { left = 0.5, top = 0.5 } = fill.focus ?? {}, isRound = fill.path === 'circle', across = left < 0.25 ? 0 : left > 0.75 ? 2 : 1, down = top < 0.25 ? 0 : top > 0.75 ? 2 : 1;
   if (fill.path === 'shape') return 13;
-  const round = [[7, 5, 6], [3, 3, 3], [2, 4, 1]], square = [[12, 10, 11], [10, 10, 10], [9, 10, 8]];
-  return (isRound ? round : square)[down]![across]!;
+  const { left = 0.5, top = 0.5 } = fill.focus ?? {}, round = fill.path === 'circle';
+  if (left === 0.5 && top === 0.5) return round ? 3 : 10;
+  if (left !== 0 && left !== 1 || top !== 0 && top !== 1) return 0;
+  if (round) return top === 0 ? 7 - left : 2 - left;
+  return top === 0 ? 12 - left : 9 - left;
 }
 
 const DASHES: Readonly<Record<string, number>> = { solid: 1, dash: 2, dot: 3, sysDot: 10, sysDash: 9, dashDot: 4, lgDash: 16, lgDashDot: 11, lgDashDotDot: 12, sysDashDot: 11, sysDashDotDot: 12 };
@@ -257,7 +260,7 @@ const PROPERTIES: ReadonlyMap<string, Property> = new Map<string, Property>([
   ['FillTransparencyBkgnd', { value: ofFill((fill, theme, color) => { const stop = stopsOf(fill).at(-1); return stop ? 1 - rgbaIn(stop.color, theme, color)[3] : 0; }), cell: 'FillBkgndTrans' }],
   ['FillGradientEnabled', { value: ofFill((fill) => fill.type === 'gradient'), cell: 'FillGradientEnabled' }],
   ['FillGradientDir', { value: ofFill(gradientDirection), cell: 'FillGradientDir' }], ['FillGradientAngle', { value: ofFill(gradientAngle), cell: 'FillGradientAngle' }],
-  ['RotateGradientWithShape', { value: ofFill((fill) => (fill.type === 'gradient' ? fill.rotateWithShape ?? true : true)), cell: 'RotateGradientWithShape' }], ['UseGroupGradient', { value: () => false, cell: 'UseGroupGradient' }],
+  ['RotateGradientWithShape', { value: ofFill((fill, theme) => (fill.type === 'gradient' ? fill.rotateWithShape ?? true : theme.index > 0 && theme.index <= 60)), cell: 'RotateGradientWithShape' }], ['UseGroupGradient', { value: () => false, cell: 'UseGroupGradient' }],
   ...stopProperties('Fill'), ...stopProperties('Line'),
 
   ['ShadowColor', { value: (view) => { const found = shadowFor(view), own = colored(view, 'Shadow'); return found && own && hex(found.shadow ? rgbaIn(found.shadow.color, found.theme, own) : own); }, plain: '#464646' }],

@@ -17,10 +17,12 @@ it('keeps page-aligned linear shading upright inside a turned and flipped group'
   const doc = drawingOf([shapeOf('1', { ...PLACED, Angle: Math.PI / 2, FlipX: 1 }, { type: 'group', shapes: members })]);
   const warnings: string[] = [], back = await read(await write(doc, 'vdx', { onWarning: ({ message }) => warnings.push(message) }));
   expect(warnings).toEqual([]);
-  expect(members.map(({ id }) => viewIn(back, id).number('FillPattern'))).toEqual([30, 27, 25]);
+  // In the first member's coordinates the positive local y axis (down)
+  // points right on the page after the reflection and quarter turn.
+  expect(members.map(({ id }) => viewIn(back, id).number('FillPattern'))).toEqual([28, 27, 25]);
 });
 
-it('uses the line gradient even when the solid line is transparent and keeps opacity in VDX', async () => {
+it('a line gradient on its own turns with the outline even when RotateGradientWithShape is off, and keeps opacity in VDX', async () => {
   const outline = { rows: { 1: { type: 'MoveTo', cells: cellsOf({ X: 0, Y: 0 }) }, 2: { type: 'LineTo', cells: cellsOf({ X: 2, Y: 1 }) } } };
   const rows = { 0: stop(0, '#ff0000'), 1: stop(0.5, '#00ff00', 1), 2: stop(1, '#0000ff') };
   const doc = drawingOf([shapeOf('1', { ...PLACED, Angle: Math.PI / 2, LineColorTrans: 1, LineGradientEnabled: 1, RotateGradientWithShape: 0 }, { sections: { LineGradient: { rows }, Geometry1: outline } })]);
@@ -33,8 +35,9 @@ it('uses the line gradient even when the solid line is transparent and keeps opa
     const paint = painted(one);
     expect(paint?.type).toBe('linear');
     if (paint?.type === 'linear') {
-      expect(paint.from[0]).toBeCloseTo(paint.to[0]);
-      expect(paint.from[1]).toBeLessThan(paint.to[1]);
+      expect(paint.from[0]).toBeCloseTo(-0.36);
+      expect(paint.to[0]).toBeCloseTo(144.36);
+      expect(paint.from[1]).toBeCloseTo(paint.to[1]);
     }
   }
   const warnings: string[] = [], old = await read(await write(doc, 'vdx', { onWarning: ({ message }) => warnings.push(message) }));

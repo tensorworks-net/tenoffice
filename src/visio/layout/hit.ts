@@ -13,7 +13,7 @@ import { outlinesOf } from '../resolve/geometry.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { atCentre, projectionOf, type Projection } from './depth.ts';
 import { environmentFor, type VisioEnvironment } from './environment.ts';
-import { gradientOf } from './fills.ts';
+import { emptyGradient, gradientOf } from './fills.ts';
 import { hiddenLayers, inPaintOrder, matrixOnPage, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { shapeText, textRect } from './paint.ts';
 
@@ -90,10 +90,11 @@ function linesOf(view: SheetView, { scale }: PageSize): Outlines {
   const known = flat.get(view.identity);
   if (known?.scale === scale) return known;
   const inside: Polyline[] = [], hollow: Polyline[] = [], along: Polyline[] = [];
-  const filled = view.is('FillPattern'), lined = view.number('LinePattern', 1) && (view.number('LineColorTrans') < 1 || gradientOf(view, 'Line'));
+  const filled = view.is('FillGradientEnabled') ? gradientOf(view, 'Fill') : view.is('FillPattern');
+  const lined = view.number('LinePattern', 1) && (view.is('LineGradientEnabled') ? gradientOf(view, 'Line') : view.number('LineColorTrans') < 1);
   const halfWidth = Math.max(0, view.number('LineWeight') * 36);
   let bounds = NOWHERE;
-  for (const outline of outlinesOf(view, scale)) {
+  for (const outline of emptyGradient(view) ? [] : outlinesOf(view, scale)) {
     for (const line of flatten(outline.path, 0.25)) {
       // A path without a closing edge casts no fill, even when the shape has one.
       if (outline.filled && line.closed) (filled ? inside : hollow).push(line);

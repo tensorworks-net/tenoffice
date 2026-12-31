@@ -1,5 +1,5 @@
 // How lines are drawn: their patterns, and the forty-five things that may stand at their ends.
-import { distance, pathOf, pointAt, segmentSteps, splitSegment, subpaths, type Point, type Segment, type Subpath } from '../../core/drawing/geometry/path.ts';
+import { distance, outlineBounds, pathOf, pointAt, segmentSteps, splitSegment, subpaths, type Point, type Segment, type Subpath } from '../../core/drawing/geometry/path.ts';
 import { transformPath } from '../../core/drawing/geometry/transform.ts';
 import { solid, type Item, type Matrix, type Paint, type PathCommand, type PathData, type Stroke } from '../../core/paint/scene.ts';
 
@@ -100,6 +100,11 @@ const WHITE: Paint = solid([255, 255, 255, 1]);
 
 // There are only as many templates as there are parts of built-in arrows.
 const templates = new Map<string, PathData>();
+function templateFor(part: string): PathData {
+  let template = templates.get(part);
+  if (!template) templates.set(part, template = read(part.slice(1)));
+  return template;
+}
 
 // Refine a bracket along a Bézier segment. Linear interpolation normally
 // converges in two or three steps. Bisect if a repeated control point or
@@ -186,9 +191,7 @@ function putEnd(items: Item[], stroke: Stroke, shape: End | undefined, custom: C
   else if (shape) {
     const matrix: Matrix = [cos * half, sin * half, -sin * half, cos * half, tip[0], tip[1]];
     for (const part of shape.parts) {
-      let template = templates.get(part);
-      if (!template) templates.set(part, template = read(part.slice(1)));
-      const path = transformPath(template, matrix);
+      const path = transformPath(templateFor(part), matrix);
       if (part[0] === '*') items.push({ type: 'path', path, fill: stroke.paint });
       else {
         const { dash: _, ...outline } = stroke;
@@ -220,7 +223,7 @@ export interface Ends {
 
 // Most connectors have just one straight segment. Its direction, length
 // and both cuts can be found together without splitting any curves.
-function straight(path: PathData, a: Point, b: Point, stroke: Stroke, { begin, beginSize, end, endSize, customBegin, customEnd }: Ends): Item[] {
+function straight(path: PathData, a: Point, b: Point, stroke: Stroke, { begin, beginSize, end, endSize, customBegin, customEnd }: Ends, head: Stroke): Item[] {
   const length = distance(a, b);
   if (length < 1e-6) return [];
   const cos = (b[0] - a[0]) / length, sin = (b[1] - a[1]) / length;
@@ -235,8 +238,8 @@ function straight(path: PathData, a: Point, b: Point, stroke: Stroke, { begin, b
     exposed = [['M', a[0] + cos * from, a[1] + sin * from], ['L', b[0] - cos * to, b[1] - sin * to]];
   }
   const items: Item[] = [{ type: 'path', path: exposed, stroke }];
-  if (first || customBegin) putEnd(items, stroke, first, customBegin, left, a, cos, sin);
-  if (last || customEnd) putEnd(items, stroke, last, customEnd, right, b, -cos, -sin);
+  if (first || customBegin) putEnd(items, head, first, customBegin, left, a, cos, sin);
+  if (last || customEnd) putEnd(items, head, last, customEnd, right, b, -cos, -sin);
   return items;
 }
 
@@ -267,17 +270,17 @@ function detached(path: PathData, piece: Subpath, last: boolean): Subpath | unde
 
 // One pair of heads per geometry section, even if the line has several
 // parts. A section with NoFill can have them even when it closes.
-export function lineWithEnds(path: PathData, stroke: Stroke, ends: Ends): Item[] {
+export function lineWithEnds(path: PathData, stroke: Stroke, ends: Ends, head = stroke): Item[] {
   const { begin, beginSize, end: last, endSize, customBegin, customEnd } = ends;
   if (!ENDS[begin] && !ENDS[last] && !customBegin && !customEnd) return [{ type: 'path', path, stroke }];
-  if (path.length === 2 && path[0]![0] === 'M' && path[1]![0] === 'L') return straight(path, [path[0]![1], path[0]![2]], [path[1]![1], path[1]![2]], stroke, ends);
+  if (path.length === 2 && path[0]![0] === 'M' && path[1]![0] === 'L') return straight(path, [path[0]![1], path[0]![2]], [path[1]![1], path[1]![2]], stroke, ends, head);
   const pieces = subpaths(path).filter(hasLength);
   if (!pieces.length) return [];
   const items: Item[] = [], left: PathCommand[] = [];
   const first = pieces[0]!, final = pieces.at(-1)!;
   const before = detached(path, first, false), after = detached(path, final, true);
-  const start = drawEnd(before ?? first, false, begin, beginSize, stroke, customBegin, items);
-  const finish = drawEnd(after ?? final, true, last, endSize, stroke, customEnd, items);
+  const start = drawEnd(before ?? first, false, begin, beginSize, head, customBegin, items);
+  const finish = drawEnd(after ?? final, true, last, endSize, head, customEnd, items);
   for (const piece of pieces) {
     const from = !before && piece === first ? start : 0, to = !after && piece === final ? finish : piece.segments.length;
     // Where setbacks overlap, Visio paints the full line behind the tips.
@@ -286,5 +289,17 @@ export function lineWithEnds(path: PathData, stroke: Stroke, ends: Ends): Item[]
   return [...(left.length ? [{ type: 'path', path: left, stroke } as const] : []), ...items];
 }
 
-// How far from its end a line is covered, for whoever draws around it.
-export const reachOfEnd = (kind: number, size: number, width: number): number => (ENDS[kind] ? halfHeight(size, width) : 0);
+// The line gradient reaches to the farthest corner of a marker's design
+// box. The curved open head, slant and dot use the boxes of 3, 13 and 41.
+const reaches = new Map<End, number>();
+export function reachOfEnd(kind: number, size: number, width: number): number {
+  const marker = ENDS[kind === 7 ? 3 : kind === 23 ? 13 : kind === 42 ? 41 : kind];
+  if (!marker) return 0;
+  let reach = reaches.get(marker);
+  if (reach === undefined) {
+    const box = outlineBounds(marker.parts.flatMap(templateFor));
+    reach = Math.hypot(Math.max(-box.x, box.x + box.width), Math.max(-box.y, box.y + box.height));
+    reaches.set(marker, reach);
+  }
+  return reach * halfHeight(size, width);
+}

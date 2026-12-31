@@ -2,6 +2,7 @@
 // another that Visio had before it had gradients with stops.
 import { resolveColor, type Color, type Rgba } from '../../core/color.ts';
 import type { Fill, GradientFill, Insets } from '../../core/drawing/model.ts';
+import { entryOf } from '../../core/entries.ts';
 import { placeOf } from '../formula/parse.ts';
 import { colorAt } from '../resolve/colors.ts';
 import type { SheetView } from '../resolve/sheets.ts';
@@ -19,23 +20,44 @@ const SHADINGS: readonly Shading[] = [      // from 25 on, from the first color 
   { path: 'circle', focus: spot(0, 0) }, { path: 'circle', focus: spot(1, 0) }, { path: 'circle', focus: spot(0, 1) }, { path: 'circle', focus: spot(1, 1) }, { path: 'circle', focus: spot(0.5, 0.5) },
 ];
 export const DIRECTIONS: readonly (readonly [path: 'circle' | 'rect', x: number, y: number])[] = [ // from 1 on
-  ['circle', 1, 1], ['circle', 0, 1], ['circle', 0.5, 0.5], ['circle', 0.5, 1], ['circle', 0.5, 0], ['circle', 1, 0], ['circle', 0, 0], ['rect', 1, 1], ['rect', 0, 1], ['rect', 0.5, 0.5], ['rect', 1, 0], ['rect', 0, 0],
+  ['circle', 1, 1], ['circle', 0, 1], ['circle', 0.5, 0.5], ['circle', 0.5, 0], ['circle', 0.5, 1], ['circle', 1, 0], ['circle', 0, 0], ['rect', 1, 1], ['rect', 0, 1], ['rect', 0.5, 0.5], ['rect', 1, 0], ['rect', 0, 0],
 ];
+
+function hasDeletions(view: SheetView, section: string): boolean {
+  return view.levels.some((level) => {
+    const own = entryOf(level.sections, section);
+    return own && (own.deleted || Object.values(own.rows).some((row) => row.deleted));
+  });
+}
+
+// An explicitly emptied gradient section prevents the whole outline
+// from being drawn, including its other paint.
+export function emptyGradient(view: SheetView): boolean {
+  return (view.is('FillGradientEnabled') && hasDeletions(view, 'FillGradient') && !view.rows('FillGradient').length)
+    || (view.is('LineGradientEnabled') && hasDeletions(view, 'LineGradient') && !view.rows('LineGradient').length);
+}
 
 export function gradientOf(view: SheetView, kind: 'Fill' | 'Line'): GradientFill | undefined {
   if (!view.is(`${kind}GradientEnabled`)) return undefined;
-  const section = `${kind}Gradient`, rows = view.rows(section), theirs = rows.length ? undefined : themeStops(view, kind);
+  const section = `${kind}Gradient`, rows = view.rows(section);
+  // With no section Visio takes the stops of the style or theme, falling
+  // back to white. Deleting all but one of the rows turns the paint off.
+  if (rows.length < 2 && hasDeletions(view, section)) return undefined;
+  const theirs = rows.length ? undefined : themeStops(view, kind) ?? [{ at: 0, color: WHITE }];
   const stops = theirs ?? rows.flatMap((row) => { const color = colorAt(view, placeOf('GradientStopColor', section, row), placeOf('GradientStopColorTrans', section, row)); return color ? [{ at: view.number(placeOf('GradientStopPosition', section, row)), color }] : []; });
   if (!stops.length) return undefined;
-  const direction = DIRECTIONS[view.number(`${kind}GradientDir`) - 1], turned = view.is('RotateGradientWithShape');
-  return { type: 'gradient', stops: [...stops].sort((a, b) => a.at - b.at), rotateWithShape: turned, ...(direction ? { path: direction[0], focus: spot(direction[1], direction[2]) } : { angle: ((360 - view.number(`${kind}GradientAngle`) * 180 / Math.PI) % 360 + 360) % 360 }) };
+  const code = view.number(`${kind}GradientDir`), direction = DIRECTIONS[(kind === 'Line' && code === 13 ? 3 : code) - 1];
+  const common = { type: 'gradient', stops: [...stops].sort((a, b) => a.at - b.at), rotateWithShape: view.number('RotateGradientWithShape', 1) !== 0 } as const;
+  if (direction) return { ...common, path: direction[0], focus: spot(direction[1], direction[2]) };
+  if (code === 13) return { ...common, path: 'shape' };
+  const degrees = Math.round(view.number(`${kind}GradientAngle`) * 180 / Math.PI * 1e9) / 1e9;
+  return { ...common, angle: (degrees % 360 + 360) % 360 };
 }
 
 export function fillOf(view: SheetView): Fill | undefined {
+  if (view.is('FillGradientEnabled')) return gradientOf(view, 'Fill');
   const pattern = view.number('FillPattern');
   if (!pattern) return undefined;
-  const gradient = gradientOf(view, 'Fill');
-  if (gradient) return gradient;
   const front = colorAt(view, 'FillForegnd', 'FillForegndTrans') ?? WHITE;
   if (pattern === 1) return { type: 'solid', color: front };
   const back = colorAt(view, 'FillBkgnd', 'FillBkgndTrans') ?? WHITE, hatch = HATCHES[pattern - 2], shading = SHADINGS[pattern - 25];

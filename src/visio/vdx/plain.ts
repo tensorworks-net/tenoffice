@@ -5,7 +5,7 @@ import type { GradientFill } from '../../core/drawing/model.ts';
 import { entryOf, setEntries, setEntry } from '../../core/entries.ts';
 import { placeOf } from '../formula/parse.ts';
 import { cellValue } from '../formula/value.ts';
-import { gradientOf } from '../layout/fills.ts';
+import { emptyGradient, gradientOf } from '../layout/fills.ts';
 import { INHERITED, NO_FORMULA, THEMED, type Cell, type Cells, type Contents, type Row, type Section, type Sheet, type VisioDocument, type VisioShape } from '../model.ts';
 import { matrixOnPage, sizeOf } from '../resolve/pages.ts';
 import { sharedShadow, showsShadow } from '../resolve/shadows.ts';
@@ -61,13 +61,17 @@ function explicit(sheet: Sheet, view: SheetView, approximated?: Set<string>): Pi
     cells['ShapeShdwType'] = { value: 0 };
     cells['ShdwPattern'] = { value: 0 };
   }
-  setEntries(cells, shading(view, approximated));
-  if (view.is('LineGradientEnabled') && view.number('LinePattern', 1)) {
+  const empty = emptyGradient(view);
+  if (empty) {
+    cells['FillPattern'] = { value: 0 };
+    cells['LinePattern'] = { value: 0 };
+  } else setEntries(cells, shading(view, approximated));
+  if (view.is('LineGradientEnabled') && view.number('LinePattern', 1) && !empty) {
     const line = gradientOf(view, 'Line');
     if (line) {
       setEntries(cells, plainLine(line.stops));
       if (line.stops.length > 1) approximated?.add('gradient lines with a single color');
-    }
+    } else cells['LinePattern'] = { value: 0 };
   }
   for (const { section, cells: names } of LETTERS) {
     for (const row of new Set(['0', ...view.rows(section)])) {
@@ -85,25 +89,29 @@ function explicit(sheet: Sheet, view: SheetView, approximated?: Set<string>): Pi
 const WAYS = [25, 28, 27, 30] as const; // right, down, left, up
 function shading(view: SheetView, approximated?: Set<string>): Cells | undefined {
   const pattern = view.number('FillPattern');
-  if (!pattern || (!view.shape && pattern >= 25)) return undefined;
+  if (!view.is('FillGradientEnabled') || (!view.shape && pattern >= 25)) return undefined;
   const fill = gradientOf(view, 'Fill');
-  if (!fill?.stops.length) return undefined;
+  if (!fill?.stops.length) return { FillPattern: { value: 0 } };
   const color = (one: Color) => { const rgba = resolveColor(one); return { value: '#' + toHex(rgba).toLowerCase(), clear: 1 - rgba[3] }; };
   const first = color(fill.stops[0]!.color), last = color(fill.stops.at(-1)!.color);
+  // Classic shadings turn with the shape. Use the transpose of the
+  // orthogonal page transform for both the angle and the focus, including
+  // mirrored groups where undoing the angle alone reverses the colors.
+  const upright = view.shape && fill.rotateWithShape === false && matrixOnPage(view, sizeOf(view.page.common.drawing, view.page.contents));
   let front = first, back = last, number: number, rounded = false;
   if (fill.stops.length === 1) number = 1;
   else if (fill.path) {
-    const { left = 0.5, top = 0.5 } = fill.focus ?? {};
-    rounded = (left === 0.5) !== (top === 0.5);
-    const corner = left === 0.5 || top === 0.5 ? 4 : (left > 0.5 ? 1 : 0) + (top > 0.5 ? 2 : 0);
+    const x = (fill.focus?.left ?? 0.5) - 0.5, y = (fill.focus?.top ?? 0.5) - 0.5;
+    const left = upright ? upright[0] * x + upright[1] * y : x, top = upright ? upright[2] * x + upright[3] * y : y;
+    const middle = Math.abs(left) < 1e-6 || Math.abs(top) < 1e-6;
+    rounded = fill.path === 'shape' || Math.abs(Math.abs(left) - Math.abs(top)) > 1e-6;
+    const corner = middle ? 4 : (left > 0 ? 1 : 0) + (top > 0 ? 2 : 0);
     number = (fill.path === 'circle' ? 36 : 31) + corner;
   } else {
-    // VDX shading always turns with the outline. A page-aligned gradient
-    // therefore needs the inverse angle, including rotations of groups.
     let angle = fill.angle ?? 0;
-    if (view.shape && fill.rotateWithShape === false) {
-      const [x, y] = matrixOnPage(view, sizeOf(view.page.common.drawing, view.page.contents));
-      angle -= Math.atan2(y, x) * 180 / Math.PI;
+    if (upright) {
+      const x = Math.cos(angle * Math.PI / 180), y = Math.sin(angle * Math.PI / 180);
+      angle = Math.atan2(upright[2] * x + upright[3] * y, upright[0] * x + upright[1] * y) * 180 / Math.PI;
     }
     const quarter = Math.round(angle / 90), turn = quarter & 3;
     rounded = Math.abs(angle - quarter * 90) > 1e-6;

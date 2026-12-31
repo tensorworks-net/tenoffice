@@ -49,8 +49,8 @@ function gradientRows({ stops }: GradientFill): Readonly<Record<string, Row>> {
 function gradientCells(cells: Cells, kind: 'Fill' | 'Line', { angle = 0, path, focus, rotateWithShape = true }: GradientFill): void {
   const nearest = path ? DIRECTIONS.map(([way, x, y], i) => ({ i, far: (way === (path === 'circle' ? 'circle' : 'rect') ? 0 : 9) + Math.hypot(x - (focus?.left ?? 0.5), y - (focus?.top ?? 0.5)) })).reduce((best, one) => (one.far < best.far - 1e-6 ? one : best)).i + 1 : 0;
   cells[`${kind}GradientEnabled`] = number(1);
-  cells[`${kind}GradientDir`] = number(nearest);
-  cells[`${kind}GradientAngle`] = plain(((360 - angle) % 360) * Math.PI / 180, 'DEG');
+  cells[`${kind}GradientDir`] = number(path === 'shape' ? 13 : nearest);
+  cells[`${kind}GradientAngle`] = plain(((angle % 360 + 360) % 360) * Math.PI / 180, 'DEG');
   cells['RotateGradientWithShape'] = number(rotateWithShape ? 1 : 0);
 }
 

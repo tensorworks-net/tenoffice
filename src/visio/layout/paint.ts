@@ -3,7 +3,7 @@
 import { resolveColor, type Rgba } from '../../core/color.ts';
 import type { Space } from '../../core/drawing/paint/depth/space.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
-import { fillItem, fillPaint } from '../../core/drawing/paint/fill.ts';
+import { fillItem } from '../../core/drawing/paint/fill.ts';
 import { layoutText, paintText, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { outlineBounds } from '../../core/drawing/geometry/path.ts';
 import { safeLink } from '../../core/links.ts';
@@ -26,7 +26,8 @@ import { placement, type Placement } from '../resolve/transform.ts';
 import { cutToFrame, handOf, hasFrames, hatchingOf, insideOf, isOnBoard, linesOnBoard, sketched, withGap } from './board.ts';
 import { spaceFor } from './depth.ts';
 import { environmentFor, type VisioEnvironment } from './environment.ts';
-import { fillOf, gradientOf, lineColorOf } from './fills.ts';
+import { emptyGradient, fillOf, gradientOf, lineColorOf } from './fills.ts';
+import { gradientFill, lineGradient } from './gradients.ts';
 import { jumpsOn, withJumps, type Jumps } from './jumps.ts';
 import { patternedLine } from './line-patterns.ts';
 import { dashOf, lineWithEnds } from './lines.ts';
@@ -88,7 +89,7 @@ function freshShape(view: SheetView, around: Around): GroupItem | undefined {
   const flips: Around['mirrored'] = [across !== view.is('FlipX'), down !== view.is('FlipY')], mode = view.type === 'group' ? view.number('DisplayMode', 2) : 1;
   const group = view.type === 'group', shadow = !around.suppressShadow && showsShadow(view);
   const space = spaceFor(view, page, around.environment), solid = space?.isSolid ? { space, edges: [] as PathData[] } : undefined;
-  const withText = shadow && !group && !!view.text && !view.is('FillPattern') && view.number('ShapeShdwType') !== 3;
+  const withText = shadow && !group && !!view.text && !fillOf(view) && view.number('ShapeShdwType') !== 3;
   const outline = mode ? body(view, around, linear, shadow && !group && !withText, solid) : [];
   const flat = space && view.is('KeepTextFlat');
   const label = mode && (flat || !space?.isTurnedAway || !space.depth.extrusion) ? text(view, around, flips) : [];
@@ -121,13 +122,13 @@ function linkOf(view: SheetView, bounds: Rect): GroupItem['link'] {
 
 // ---- its outlines ----
 
-export function strokeOf(view: SheetView, environment: DrawingEnvironment, box: Rect, linear: Matrix = IDENTITY): Stroke | undefined {
+function strokeOf(view: SheetView, environment: DrawingEnvironment, outlines: readonly Outline[], linear: Matrix, heads = false): Stroke | undefined {
   const pattern = view.number('LinePattern', 1);
   if (!pattern) return undefined;
-  const gradient = gradientOf(view, 'Line');
-  const paint = (gradient && fillPaint(gradient, box, environment, Math.atan2(linear[1], linear[0]) * 180 / Math.PI)) ?? solid(lineColorOf(view));
-  if (paint.type === 'solid' && !paint.color[3]) return undefined;
   const width = Math.max(0, view.number('LineWeight') * INCH), cap = (['round', 'butt', 'square'] as const)[view.number('LineCap')] ?? 'round', dash = dashOf(pattern, Math.max(width, 0.25), cap);
+  const gradient = gradientOf(view, 'Line');
+  const paint = gradient ? lineGradient(view, gradient, outlines, width, cap, linear, environment, heads) : view.is('LineGradientEnabled') ? undefined : solid(lineColorOf(view));
+  if (!paint || paint.type === 'solid' && !paint.color[3]) return undefined;
   return { paint, width, cap, join: cap === 'round' ? 'round' : 'miter', miterLimit: 2, ...(dash && { dash }) };
 }
 
@@ -174,21 +175,24 @@ function closedParts(outlines: readonly Outline[], clip = false): PathData {
 
 function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, solid?: { space: Space; edges: PathData[] }): Item[] {
   const { page, environment, jumps } = around;
-  const outlines = outlinesOf(view, page.scale), width = view.number('Width') * page.scale, height = view.number('Height') * page.scale, items: Item[] = [];
+  const outlines = emptyGradient(view) ? [] : outlinesOf(view, page.scale), width = view.number('Width') * page.scale, height = view.number('Height') * page.scale, items: Item[] = [];
   const box: Rect = width > 0 && height > 0 ? { x: 0, y: 0, width, height } : outlines.length
     ? outlineBounds(outlines.length === 1 ? outlines[0]!.path : outlines.flatMap(({ path }) => path)) : { x: 0, y: 0, width: 0, height: 0 };
   const hand = handOf(view, box, page.scale, outlines), onBoard = hand && isOnBoard(view);
-  const inside = onBoard ? insideOf(outlines, hand) : view.is('FillPattern') ? closedParts(outlines) : [], hatching = onBoard && inside.length ? hatchingOf(view, inside, hand) : undefined;
+  const inside = onBoard ? insideOf(outlines, hand) : view.is('FillPattern') || view.is('FillGradientEnabled') ? closedParts(outlines) : [], hatching = onBoard && inside.length ? hatchingOf(view, inside, hand) : undefined;
   if (hatching) items.push(...hatching);
   else if (inside.length) {
-    const custom = view.number('FillPattern') === CUSTOM && patternFor(view, 'FillPattern', around, see(view, 'FillBkgnd', 'FillBkgndTrans'));
-    const fill = custom ? patternedFill(page, inside, box, custom, [view.number('LocPinX') * page.scale, height - view.number('LocPinY') * page.scale]) : fillItem(inside, fillOf(view), box, environment, Math.atan2(linear[1], linear[0]) * 180 / Math.PI);
+    const custom = view.number('FillPattern') === CUSTOM && !view.is('FillGradientEnabled') && patternFor(view, 'FillPattern', around, see(view, 'FillBkgnd', 'FillBkgndTrans'));
+    const look = custom ? undefined : fillOf(view);
+    const fill = custom ? patternedFill(page, inside, box, custom, [view.number('LocPinX') * page.scale, height - view.number('LocPinY') * page.scale])
+      : look?.type === 'gradient' ? gradientFill(view, look, inside, outlines, linear, environment)
+      : fillItem(inside, look, box, environment, Math.atan2(linear[1], linear[0]) * 180 / Math.PI);
     if (fill?.type === 'path') items.push({ ...fill, rule: 'evenodd' });
     else if (fill) items.push(fill.type === 'group' ? { ...fill, clipRule: 'evenodd' } : fill);
   }
   items.push(...picture(view, page, outlines, environment));
   const face = items.length;
-  const stroke = strokeOf(view, environment, box, linear);
+  const stroke = strokeOf(view, environment, outlines, linear);
   if (stroke && onBoard) items.push(...linesOnBoard(view, outlines, stroke, hand));
   else if (stroke) {
     const begin = view.number('BeginArrow'), end = view.number('EndArrow'), compound = view.number('CompoundType'), over = jumps.get(view.id);
@@ -196,6 +200,7 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
     const pattern = view.number('LinePattern') === CUSTOM && patternFor(view, 'LinePattern', around, lineColorOf(view));
     const first = begin === CUSTOM && patternFor(view, 'BeginArrow', around, lineColorOf(view));
     const last = end === CUSTOM && patternFor(view, 'EndArrow', around, lineColorOf(view));
+    const head = (begin || end) && view.is('LineGradientEnabled') && view.is('FillGradientEnabled') ? strokeOf(view, environment, outlines, linear, true) ?? stroke : stroke;
     const ends = {
       begin, beginSize, end, endSize,
       ...(first && { customBegin: patternedEnd(first, page, linear, stroke.width, beginSize) }),
@@ -204,7 +209,7 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
     for (const { section, path, lined, filled } of outlines) {
       if (!lined) continue;
       const tips = (begin || end) && (!filled || (path.at(-1)?.[0] !== 'Z' && view.value(placeOf('NoFill', section)) === undefined));
-      const drawn: Item[] = tips ? lineWithEnds(path, stroke, ends) : [{ type: 'path', path, stroke }];
+      const drawn: Item[] = tips ? lineWithEnds(path, stroke, ends, head) : [{ type: 'path', path, stroke }];
       const jumped = over ? withJumps(drawn, stroke, over) : drawn;
       const line = pattern ? patternedLine(jumped, stroke, page, pattern) : sectionLines(jumped, stroke, compound, rounded);
       items.push(...(hand ? sketched(line, hand) : line));
