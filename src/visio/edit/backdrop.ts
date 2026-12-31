@@ -7,7 +7,6 @@ import { newPage, NORMAL_STYLE } from '../blank.ts';
 import { placeOf } from '../formula/parse.ts';
 import type { Cell, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { colorAt, colorCell } from '../resolve/colors.ts';
-import { sizeOf } from '../resolve/pages.ts';
 import { pageSheets } from '../resolve/sheets.ts';
 import { freeName, freshId } from './carry.ts';
 import { newId, nothing, plain, putCell } from './context.ts';
@@ -74,7 +73,11 @@ export function setPageColor<S>(drawing: VisioDocument, selection: S, index: num
 export function fitBackdrop(draft: Draft<VisioDocument>, index: number): void {
   const found = backdropOf(draft.document, index), page = draft.document.pages[index]!;
   if (!found || draft.document.pages.some((other, i) => i !== index && other.behind === found.page.id)) return;
-  const size = sizeOf(draft.document, page), own = sizeOf(draft.document, found.page);
-  if (size.width === own.width && size.height === own.height && size.scale === own.scale) return;
-  for (const name of ['PageWidth', 'PageHeight', 'PageScale', 'DrawingScale', 'DrawingScaleType']) putCell(draft, ['pages', found.index, 'sheet'], placeOf(name), entryOf(page.sheet.cells, name));
+  // A front page can redirect a dimension to its own user row. The background
+  // has no such row, and needs the new value even before the edit has settled.
+  const sheet = pageSheets(draft.document, page, true).sheet;
+  for (const name of ['PageWidth', 'PageHeight', 'PageScale', 'DrawingScale', 'DrawingScaleType']) {
+    const cell = entryOf(page.sheet.cells, name);
+    putCell(draft, ['pages', found.index, 'sheet'], placeOf(name), cell?.formula ? plain(sheet.number(name), cell.unit) : cell);
+  }
 }

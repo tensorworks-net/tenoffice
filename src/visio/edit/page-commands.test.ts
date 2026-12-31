@@ -1,0 +1,66 @@
+import { expect, test } from 'vitest';
+import { applyAll, type Edit } from '../../core/document/op.ts';
+import { newPage } from '../blank.ts';
+import { read, write } from '../files.ts';
+import type { VisioDocument } from '../model.ts';
+import { sizeOf } from '../resolve/pages.ts';
+import { cellsOf, drawingOf, PLACED, shapeOf, viewIn } from '../testing.ts';
+import { cellNamed, fitPage, frameOf, growPage, growsByItself, setPageColor, setPageLook, settled, viewAt } from './index.ts';
+
+const done = (drawing: VisioDocument, change: Edit<unknown>) => applyAll(drawing, settled(drawing, change).ops);
+const sheet = (drawing: VisioDocument) => viewAt(drawing, ['pages', 0])!;
+const width = cellNamed('PageWidth'), target = cellNamed('User.Target');
+function source(formula: string, height?: string): VisioDocument {
+  const page = newPage('0', 'First'), shape = shapeOf('1', {
+    ...PLACED, Width: 3, Height: 2, PinX: 2.5, PinY: 2, LocPinX: 1.5, LocPinY: 1, LineWeight: 0.75 / 72, LinePattern: 1,
+  }, { sections: { User: { rows: { Follow: { cells: cellsOf({ Value: [18, 'ThePage!PageWidth*2'] }) } } } } });
+  return drawingOf([], { pages: [{ ...page, shapes: [shape], sheet: {
+    ...page.sheet, cells: { ...page.sheet.cells, ...cellsOf({ PageWidth: [9, formula], PageHeight: height ? [11, height] : 11, DrawingSizeType: 0 }) },
+    sections: { User: { rows: { Target: { cells: cellsOf({ Value: 9 }) } } } },
+  } }] });
+}
+
+test('fit includes the outline and print margins and redirects a page dimension to its user row', async () => {
+  const before = source('SETATREF(User.Target)'), after = done(before, fitPage(before, undefined, 0));
+  for (const drawing of [after, await read(await write(after)), await read(await write(after, 'vdx'))]) {
+    const page = sheet(drawing), view = viewIn(drawing, '1'), size = sizeOf(drawing, drawing.pages[0]!);
+    expect(page.find(width)?.formula).toBe('SETATREF(User.Target)');
+    expect(page.number(target)).toBeCloseTo(252.75 / 72);
+    expect(view.number(cellNamed('User.Follow'))).toBeCloseTo(505.5 / 72);
+    expect(size.width).toBeCloseTo(252.75);
+    expect(size.height).toBeCloseTo(180.75);
+    expect(frameOf(view, size).x).toBeCloseTo(18.375);
+    expect(frameOf(view, size).y).toBeCloseTo(18.375);
+    expect(page.number('DrawingSizeType')).toBe(1);
+    expect(page.number('DrawingResizeType')).toBe(2);
+    expect(growsByItself(drawing, 0)).toBe(false);
+  }
+});
+
+test('a guarded width stops a paired size assignment but still lets the other dimension fit', () => {
+  const before = source('GUARD(9IN)');
+  expect(setPageLook(before, undefined, 0, { width: 864, height: 504 }).ops).toEqual([]);
+  const fitted = sheet(done(before, fitPage(before, undefined, 0)));
+  expect(fitted.number('PageWidth')).toBe(9);
+  expect(fitted.find(width)?.formula).toBe('GUARD(9IN)');
+  expect(fitted.number('PageHeight')).toBeCloseTo(180.75 / 72);
+  const branch = source('IF(TRUE,GUARD(9IN),3IN)'), changed = sheet(done(branch, setPageLook(branch, undefined, 0, { width: 864, height: 504 })));
+  expect([changed.number('PageWidth'), changed.number('PageHeight'), changed.number('DrawingSizeType')]).toEqual([12, 7, 0]);
+});
+
+test('the constrained page height controls the distance from the top and the background receives resolved dimensions', () => {
+  const initial = source('SETATREF(User.Target)', 'BOUND(11IN,0,FALSE,1IN,12IN)');
+  const start = done(initial, setPageColor(initial, undefined, 0, { rgb: 'F1F1F1' }));
+  const before = frameOf(viewIn(start, '1'), sizeOf(start, start.pages[0]!));
+  const after = done(start, setPageLook(start, undefined, 0, { width: 864, height: 1008 })), paper = sizeOf(after, after.pages[0]!);
+  expect(paper.height).toBeCloseTo(864);
+  expect(paper.width).toBeCloseTo(864);
+  expect(frameOf(viewIn(after, '1'), paper).y).toBeCloseTo(before.y);
+  expect(sizeOf(after, after.pages[1]!)).toEqual(paper);
+  expect(after.pages[1]!.sheet.cells['PageWidth']?.formula).toBeUndefined();
+});
+
+test('a protected page cannot shift shapes by tiles it did not gain', () => {
+  const initial = source('GUARD(9IN)'), first = initial.pages[0]!, drawing = { ...initial, pages: [{ ...first, shapes: [shapeOf('1', { ...PLACED, PinX: -10 })] }] };
+  expect(growPage(drawing, undefined, 0)).toMatchObject({ ops: [], by: [0, 0] });
+});

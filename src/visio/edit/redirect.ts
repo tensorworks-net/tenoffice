@@ -45,7 +45,7 @@ function written({ value, formula, unit }: Cell, place: CellPlace): string {
   const measure = unitNamed(unit), dimension = measure?.dimension;
   if (measure && unit && /^(?:IN|FT|MM|CM|M|PT|RAD|DEG|ED|EH|EM|ES|EW|PER)$/.test(unit)) return `${rounded((value ?? 0) / measure.size)}${unit === 'PER' ? '%' : unit}`;
   if (dimension === 'angle' || place.cell === 'Angle' || place.cell === 'TxtAngle') return `${rounded((value ?? 0) * 180 / Math.PI)}DEG`;
-  if (dimension === 'length' || /^(?:(?:Txt)?(?:Width|Height|Pin[XY]|LocPin[XY])|(?:Begin|End)[XY])$/.test(place.cell) || place.section === 'Control') return `${value ?? 0}IN`;
+  if (dimension === 'length' || /^(?:(?:Txt)?(?:Width|Height|Pin[XY]|LocPin[XY])|Page(?:Width|Height)|(?:Begin|End)[XY])$/.test(place.cell) || place.section === 'Control') return `${value ?? 0}IN`;
   return String(value ?? 0);
 }
 

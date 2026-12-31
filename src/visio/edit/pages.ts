@@ -2,15 +2,16 @@
 import type { Edit } from '../../core/document/op.ts';
 import { around } from '../../core/drawing/edit/arrange.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
+import { boundsOf } from '../../core/drawing/edit/transform.ts';
 import { newPage } from '../blank.ts';
-import { placeOf } from '../formula/parse.ts';
-import { pagesBehind, sizeOf } from '../resolve/pages.ts';
+import { INCH, pagesBehind, sizeOf } from '../resolve/pages.ts';
 import type { VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { pageSheets } from '../resolve/sheets.ts';
 import { moveAll } from './arrange.ts';
 import { fitBackdrop } from './backdrop.ts';
 import { freeName, freshId } from './carry.ts';
-import { nothing, plain, putCell } from './context.ts';
+import { nothing, plain } from './context.ts';
+import { setByHand } from './redirect.ts';
 import { frameOf } from './frames.ts';
 import { dropComments } from './refs.ts';
 
@@ -71,26 +72,50 @@ export interface PageLook {
   readonly keep?: 'top' | 'bottom';        // which edge shapes keep their distance from. Default 'top', for that is where people count from
 }
 
-export function setPageLook<S>(drawing: VisioDocument, selection: S, index: number, { width, height, scale, grows, keep = 'top' }: PageLook): Edit<S> {
-  const page = need(drawing, index), draft = new Draft(drawing), at = ['pages', index], now = sizeOf(drawing, page), next = scale === undefined ? now.scale : 72 / Math.max(1e-6, scale), put = (name: string, value: number, unit?: string): void => putCell(draft, [...at, 'sheet'], placeOf(name), plain(value, unit));
+export function setPageLook<S>(drawing: VisioDocument, selection: S, index: number, look: PageLook): Edit<S> {
+  return sized(drawing, selection, index, look, false);
+}
+
+function sized<S>(drawing: VisioDocument, selection: S, index: number, { width, height, scale, grows, keep = 'top' }: PageLook, fitting: boolean): Edit<S> {
+  const page = need(drawing, index), draft = new Draft(drawing), at = ['pages', index], sheet = pageSheets(drawing, page).sheet;
+  const now = sizeOf(drawing, page), next = scale === undefined ? now.scale : INCH / Math.max(1e-6, scale);
+  const put = (name: string, value: number, unit?: string): boolean => setByHand(draft, [...at, 'sheet'], sheet, name, plain(value, unit));
   if (scale !== undefined && Math.abs(next - now.scale) > 1e-9) { put('PageScale', 1, 'IN'); put('DrawingScale', scale, 'IN'); put('DrawingScaleType', scale === 1 ? 0 : 3); }
-  if (width !== undefined || next !== now.scale) put('PageWidth', Math.max(1, width ?? now.width) / next);
+  // A paired width and height assignment stops at a protected width. Fit to
+  // Drawing instead attempts each axis independently and fixes the page size.
+  if (width !== undefined || next !== now.scale) {
+    if (!put('PageWidth', Math.max(1, width ?? now.width) / next) && !fitting) return nothing(selection);
+  }
   if (height !== undefined || next !== now.scale) put('PageHeight', Math.max(1, height ?? now.height) / next);
-  if (width !== undefined || height !== undefined) put('DrawingSizeType', 3);
-  if (grows !== undefined && grows !== growsByItself(drawing, index)) put('DrawingResizeType', grows ? 1 : 2);
-  const by = keep === 'top' && next === now.scale ? (height ?? now.height) - now.height : 0;
-  if (by) draft.add(moveAll(draft.document, at, [0, -by]).ops);
+  if (fitting) { put('DrawingSizeType', 1); put('DrawingResizeType', 2); }
+  else {
+    if ((width !== undefined || height !== undefined) && sheet.number('DrawingSizeType') === 1) put('DrawingSizeType', 3);
+    if (grows !== undefined && grows !== growsByItself(drawing, index)) put('DrawingResizeType', grows ? 1 : 2);
+  }
+  if (keep === 'top' && next === now.scale && (height !== undefined || width !== undefined)) {
+    const actual = pageSheets(draft.document, draft.document.pages[index]!, true).sheet.number('PageHeight', now.height / next);
+    const by = actual * next - now.height;
+    if (Math.abs(by) > 1e-7) draft.add(moveAll(draft.document, at, [0, -by]).ops);
+  }
   fitBackdrop(draft, index);
   return { ops: draft.ops, selection };
 }
 
-// As large as what is on it, and some room around.
-export function fitPage<S>(drawing: VisioDocument, selection: S, index: number, room = 18): Edit<S> {
-  const page = need(drawing, index), at = ['pages', index], size = sizeOf(drawing, page), { shapes } = pageSheets(drawing, page);
-  if (!shapes.length) return nothing(selection);
-  const box = around(shapes.map((view) => frameOf(view, size))), draft = new Draft(drawing), down = box.height + 2 * room - size.height;
-  draft.add(setPageLook(drawing, selection, index, { width: box.width + 2 * room, height: box.height + 2 * room, keep: 'bottom' }).ops);
-  draft.add(moveAll(draft.document, at, [room - box.x, room - box.y - down]).ops);
+// Fit to Drawing uses the page's four print margins and includes the visible
+// stroke. An explicit room measures from the shape frames as before.
+export function fitPage<S>(drawing: VisioDocument, selection: S, index: number, room?: number): Edit<S> {
+  const page = need(drawing, index), at = ['pages', index], size = sizeOf(drawing, page), { shapes, sheet } = pageSheets(drawing, page);
+  const frames = shapes.filter((view) => view.type !== 'guide').map((view) => {
+    const frame = frameOf(view, size);
+    if (room !== undefined || !view.number('LinePattern') || view.number('LineColorTrans') >= 1) return frame;
+    const { x, y, width, height } = boundsOf(frame), stroke = Math.max(0, view.number('LineWeight')) * INCH;
+    return { x: x - stroke / 2, y: y - stroke / 2, width: width + stroke, height: height + stroke };
+  });
+  if (!frames.length) return nothing(selection);
+  const box = around(frames), draft = new Draft(drawing), margin = (side: string) => room ?? Math.max(0, sheet.number(`Page${side}Margin`, 0.25)) * INCH;
+  const left = margin('Left'), bottom = margin('Bottom'), width = box.width + left + margin('Right'), height = box.height + bottom + margin('Top');
+  draft.add(sized(drawing, selection, index, { width, height, keep: 'bottom' }, true).ops);
+  draft.add(moveAll(draft.document, at, [left - box.x, size.height - box.y - box.height - bottom]).ops);
   return { ops: draft.ops, selection };
 }
 
@@ -121,8 +146,13 @@ export function growPage<S>(drawing: VisioDocument, selection: S, index: number,
   const draft = new Draft(drawing), next = { width: size.width + (left + right) * wide, height: size.height + (above + below) * high };
   if (Math.max(next.width, next.height) > MOST) return none;
   draft.add(setPageLook(drawing, selection, index, { ...next, keep: 'bottom' }).ops);
-  draft.add(moveAll(draft.document, ['pages', index], [left * wide, -below * high]).ops);
-  return { ops: draft.ops, selection, by: [left * wide, above * high] };
+  const sheet = pageSheets(draft.document, draft.document.pages[index]!, true).sheet;
+  const addedX = Math.max(0, sheet.number('PageWidth') * size.scale - size.width), addedY = Math.max(0, sheet.number('PageHeight') * size.scale - size.height);
+  // A guard or bound can leave part of a requested new tile unavailable.
+  if (addedX < 1e-7 && addedY < 1e-7) return none;
+  const dx = Math.min(addedX, left * wide), dy = Math.min(addedY, above * high);
+  draft.add(moveAll(draft.document, ['pages', index], [dx, dy - addedY]).ops);
+  return { ops: draft.ops, selection, by: [dx, dy] };
 }
 
 // The page that lies behind one, or none.
