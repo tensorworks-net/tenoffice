@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { createChart } from '../chart/create.ts';
 import { richText } from '../text/text.ts';
 import type { Group, ObjectFrame } from './model.ts';
-import { shownBy, withEditedCharts } from './object-charts.ts';
+import { forOffice, shownBy, withEditedCharts } from './object-charts.ts';
 
 const chart = createChart('column', { series: [{ name: { values: ['Sold'] }, values: { values: [1, 2, 3] } }], categories: { values: ['a', 'b', 'c'] } });
 const object: ObjectFrame = {
@@ -24,4 +24,21 @@ test('an object whose chart was edited becomes the chart, which gets a workbook 
   const group = (child: ObjectFrame): Group => ({ type: 'group', id: '1', inner: { x: 0, y: 0, width: 1, height: 1 }, children: [child] }), untouched = group(object);
   expect(withEditedCharts(group({ ...object, chart: edited }))).toMatchObject({ children: [expected] });
   expect(withEditedCharts(untouched)).toBe(untouched);
+});
+
+test('nested groups share unchanged drawings and keep Office substitutes separate from edited charts', () => {
+  const group = (children: Group['children']): Group => ({ type: 'group', id: '1', inner: { x: 0, y: 0, width: 1, height: 1 }, children });
+  const control: ObjectFrame = { type: 'object', id: '9', extra: '<draw:control/>', instead: { type: 'shape', id: '10' } };
+  const same = group([object]), nested = group([same, control, { ...object, chart: { ...chart, title: { text: richText('New') } } }]);
+  const root = group([nested]), converted = forOffice(root) as Group, saved = converted.children[0] as Group;
+  expect(saved.children).toMatchObject([same, { type: 'shape', id: '9' }, { type: 'chart' }]);
+  expect(saved.children[0]).toBe(same);
+  expect(forOffice(nested)).toBe(saved);
+  expect(forOffice(saved)).toBe(saved);
+  expect(forOffice(root)).toBe(converted);
+  const onlyEdited = withEditedCharts(nested) as Group;
+  expect(onlyEdited.children[1]).toBe(control);
+  expect(onlyEdited.children[2]).toBe(saved.children[2]);
+  expect(withEditedCharts(group([control]))).toMatchObject({ children: [control] });
+  expect(forOffice({ ...nested, children: [same, control, object] })).toMatchObject({ children: [same, { type: 'shape' }, object] });
 });
