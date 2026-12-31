@@ -9,7 +9,7 @@ import type { CharacterProps, Hyperlink, ParagraphProps, Revision } from '../../
 import { isParagraph, plainText, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { ControlStart, FieldStart, InlineDrawing, MathEmbed, MoveMarker, Note, Ruby, Table, WordEmbed } from '../model.ts';
-import { shortName, withShortName } from '../bookmark-names.ts';
+import { shortName, withShortCode, withShortName } from '../bookmark-names.ts';
 import { drawingsIn, embedsIn } from '../walk.ts';
 import { REVISION_KINDS, writeCharacter } from './character.ts';
 import { restoreRaw, type WriteContext } from './context.ts';
@@ -161,7 +161,7 @@ export class TextWriter {
         const field = embed as FieldStart, item = (part: Part): Item => ({ embed: part, props });
         return [
           item({ type: 'fieldCharacter', kind: 'begin', field }),
-          ...(field.code ? this.#codeOf(field.code) : [...instructionItems(field.instruction, props)]),
+          ...(field.code ? this.#codeOf(withShortCode(field.code)) : [...instructionItems(field.instruction, props)]),
           ...(content[index + 1]?.embed?.type === 'fieldEnd' ? [] : [item({ type: 'fieldCharacter', kind: 'separate' })]),
         ];
       }

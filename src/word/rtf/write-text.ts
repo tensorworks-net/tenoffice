@@ -8,7 +8,7 @@ import { writeDate } from '../doc/values.ts';
 import type {
   BookmarkStart, ClearingBreak, Comment, CommentEnd, CommentStart, FieldStart, InlineDrawing, MathEmbed, MoveMarker, Note, PermissionStart, PositionedTab, Ruby, SectionProps, Separator, Table, TableRow, WordDocument,
 } from '../model.ts';
-import { shortName, withShortName } from '../bookmark-names.ts';
+import { shortName, withShortCode, withShortName } from '../bookmark-names.ts';
 import { sectionOf } from '../model.ts';
 import { labelsOf, resolveNumber, resolveRun, resolveTable, type Label, type Place, type ResolvedParagraph, type ResolvedTable, type TextLabels } from '../resolve/index.ts';
 import { characterChange, completeRun, PARD, paragraphToSay, wholeParagraph } from './absolute.ts';
@@ -237,8 +237,10 @@ export class TextWriter {
   #field(field: FieldStart, props: CharacterProps, here: Here): void {
     const { out } = this, { instruction, code, dirty, locked, form, data } = field, look = this.#difference(props, here);
     out.add(`{\\field${dirty ? '\\flddirty' : ''}${locked ? '\\fldlock' : ''}{\\*\\fldinst`);
-    if (code) this.apart(() => (code.blocks.length > 1 ? this.text(code, { place: here.place, depth: here.depth, end: '' }) : this.#inlines(code, here)));
-    else {
+    if (code) {
+      const made = withShortCode(code);
+      this.apart(() => (made.blocks.length > 1 ? this.text(made, { place: here.place, depth: here.depth, end: '' }) : this.#inlines(made, here)));
+    } else {
       for (const part of splitInstruction(` ${withShortName(instruction)} `)) {
         if (part.type === 'text') out.add(`{${lead(look)}${escapeRtf(part.text)}}`);
         else out.add({ start: '{\\field{\\*\\fldinst', result: '}{\\fldrslt', end: '}}' }[part.type]);

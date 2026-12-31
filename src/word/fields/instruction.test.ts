@@ -37,5 +37,6 @@ test('formulas', () => {
 test('where links lead', () => {
   expect(linkOf('HYPERLINK "https://example.com/a" \\l "b" \\o "Tip"')).toEqual({ url: 'https://example.com/a', anchor: 'b', tooltip: 'Tip' });
   expect(linkOf('HYPERLINK \\l "_Toc1"')).toEqual({ anchor: '_Toc1' });
+  expect(linkOf('HYPERLINK "" \\l "here"')).toEqual({ anchor: 'here' });
   expect(linkOf('PAGE')).toBeUndefined();
 });

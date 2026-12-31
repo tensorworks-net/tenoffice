@@ -12,7 +12,7 @@ import {
   sectionOf, type BookmarkStart, type ClearingBreak, type ControlStart, type FieldStart, type InlineDrawing, type MathEmbed, type Note, type PermissionStart, type Ruby, type SectionProps,
   type Separator, type Table, type WordDocument,
 } from '../model.ts';
-import { withShortName } from '../bookmark-names.ts';
+import { withShortCode, withShortName } from '../bookmark-names.ts';
 import type { Place as Around } from '../resolve/index.ts';
 import { Bytes } from './bytes.ts';
 import { writeCharacter, type RawCharacter } from './character.ts';
@@ -267,7 +267,7 @@ export class TextWriter {
     const story = this.stories[name], look = this.#special(props);
     story.beginField(fieldType(instruction), look, flags);
     if (code) {
-      this.#piece(name, code);
+      this.#piece(name, withShortCode(code));
       return;
     }
     const parts = ` ${withShortName(instruction)} `.split(/([\x13-\x15])/);

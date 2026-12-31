@@ -107,6 +107,8 @@ Time of the processor on a server that was busy with other work, so rather less 
 - [x] Phonetic guides, math (kept as OMML), content parts (ink) with their picture
 - [x] Links to addresses and places, around several runs or paragraphs of a field
 - [x] Bookmarks (also of columns), permissions, smart tags and custom XML
+- [x] Long Writer bookmark names are shortened consistently for DOCX, DOC and RTF. Internal links, formatted buttons, quoted references,
+  sequence targets and the ranges of tables of contents and indexes follow the new names. A link into another file keeps its original target.
 - [x] Files that are put into the text (`w:altChunk`: HTML, MHT, RTF, plain text, Word documents, one within the other) come in where they belong when the
   file is opened, with their styles, lists, pictures, notes and comments, and are ordinary text from then on (`chunks.ts`). `w:matchSrc` says whose styles
   count. Fonts, sizes and spacing are what Word 365 made of each kind; RTF without any size is 12 pt here and the document's in Word. What cannot be

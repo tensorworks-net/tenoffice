@@ -50,16 +50,18 @@ export const quotesStyle = (instruction: string): boolean => /\x13\s*STYLEREF\b/
 export const quotedText = ({ arguments: own }: Instruction): string =>
   own.map((text) => (/^(?:0x[\da-f]{1,4}|\d{1,3})$/i.test(text) ? String.fromCharCode(Number(text)) : text)).join(' ');
 
-function sort(name: string, all: readonly Token[]): Pick<Instruction, 'arguments' | 'switches' | 'inOrder' | 'formats'> {
+function sort(name: string, all: readonly Token[], visit?: (key: number | string, token: Token) => void): Pick<Instruction, 'arguments' | 'switches' | 'inOrder' | 'formats'> {
   const own: string[] = [], switches = new Map<string, string>(), inOrder: [string, string][] = [], formats: string[] = [];
   for (let i = 0; i < all.length; i++) {
     const { text, switch: isSwitch } = all[i]!, letter = text.toLowerCase();
     if (!isSwitch) {
+      visit?.(own.length, all[i]!);
       own.push(text);
       continue;
     }
     const takes = '*#@'.includes(letter) || entryOf(TAKING, name)?.includes(letter), next = all[i + 1];
-    const argument = takes && next && !next.switch ? all[++i]!.text : '';
+    const word = takes && next && !next.switch ? all[++i] : undefined, argument = word?.text ?? '';
+    if (word) visit?.(letter, word);
     if (letter === '*') formats.push(argument);
     else {
       inOrder.push([letter, argument]);
@@ -69,7 +71,8 @@ function sort(name: string, all: readonly Token[]): Pick<Instruction, 'arguments
   return { arguments: own, switches, inOrder, formats };
 }
 
-function tokens(text: string, nested: Nested, comparing: boolean): Token[] {
+type Position = readonly [start: number, end: number];
+function tokens(text: string, nested: Nested, comparing: boolean, positions?: Map<Token, Position>): Token[] {
   const found: Token[] = [];
   for (let at = 0; at < text.length;) {
     const operator = comparing && !found.some((token) => token.operator) ? OPERATOR.exec(text.slice(at, at + 2))?.[1] : undefined;
@@ -82,11 +85,28 @@ function tokens(text: string, nested: Nested, comparing: boolean): Token[] {
       at += 2;
     } else {
       const word = readWord(text, at, nested, comparing);
+      positions?.set(word.token, [at, word.end]);
       found.push(word.token);
       at = word.end;
     }
   }
   return found;
+}
+
+// The argument or switch that names a bookmark in this document. Keep the original spelling and formatting of the rest
+// of the instruction, including quoted prompts and any number of switches before the name.
+const BOOKMARK: Readonly<Record<string, number | string>> = {
+  REF: 0, PAGEREF: 0, NOTEREF: 0, GOTOBUTTON: 0, SEQ: 1, TOC: 'b', INDEX: 'b', TOA: 'b', XE: 'r', TA: 'r', HYPERLINK: 'l',
+};
+export function bookmarkIn(text: string): { readonly name: string; readonly from: number; readonly to: number } | undefined {
+  const [start = '', command = ''] = /^\s*([a-z]+)\b/i.exec(text) ?? [], field = command.toUpperCase(), key = entryOf(BOOKMARK, field);
+  if (key === undefined) return undefined;
+  const rest = text.slice(start.length), positions = new Map<Token, Position>();
+  let found: Token | undefined;
+  const { arguments: [url] } = sort(field, tokens(rest, () => '', false, positions), (arg, token) => { if (arg === key) found ??= token; });
+  if (!found || found.computed || (field === 'HYPERLINK' && url)) return undefined;
+  const [at, end] = positions.get(found)!, quote = Number(found.quoted);
+  return { name: found.text, from: start.length + at + quote, to: start.length + end - quote };
 }
 
 // An operator that nothing is between it and the word before: in 5=5 it is a part of the word, in x="5" it is not.
@@ -159,6 +179,6 @@ function endOfFormula(text: string): number {
 export function linkOf(instruction: string): Hyperlink | undefined {
   const { name, arguments: [url], switches } = parseInstruction(instruction);
   const anchor = switches.get('l'), tooltip = switches.get('o'), target = switches.get('n') !== undefined ? '_blank' : switches.get('t');
-  if (name !== 'HYPERLINK' || !(url ?? anchor)) return undefined;
+  if (name !== 'HYPERLINK' || !(url || anchor)) return undefined;
   return { ...(url && { url }), ...(anchor && { anchor }), ...(tooltip && { tooltip }), ...(target && { target }) };
 }
