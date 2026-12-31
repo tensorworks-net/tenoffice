@@ -215,6 +215,13 @@ test('named numeric formats and pictures apply once to the page number', () => {
   expect(bodiesOf(lay(doc))).toEqual([['10,10 target', '10,20 five and 00/100', '10,30 5th', '10,40 005', '10,50 01', '10,60 1st']]);
 });
 
+test('a page and its bookmark share the section counter while explicit switches use the number', () => {
+  const fields = ['PAGE', 'PAGEREF x', 'PAGE \\* Arabic', 'PAGEREF x \\* Arabic'];
+  const doc = wordDocument([paragraph(bookmark('x')), ...fields.map((code) => paragraph(field(code, '?')))],
+    { section: { pageNumbers: { start: 101, format: 'taiwaneseCountingThousand' } } });
+  expect(bodiesOf(lay(doc))).toEqual([['10,10 target', '10,20 一○一', '10,30 一○一', '10,40 101', '10,50 101']]);
+});
+
 test('a bookmark in a continued footnote takes the page of its reference mark', () => {
   const note = embedded({ type: 'footnote', content: richText([
     ...Array.from({ length: 12 }, () => paragraph('note')),

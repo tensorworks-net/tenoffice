@@ -178,7 +178,11 @@ function gematria(value: number): string {
   if (value >= 10) result += HEBREW[8 + Math.floor(value / 10)]!;
   return result + (value % 10 ? HEBREW[(value % 10) - 1]! : '');
 }
-const hebrewLetters: Format = (value) => (value < 1 ? '' : `\u200f${HEBREW[(value - 1) % 22]}${'ת'.repeat(Math.min(100, Math.floor((value - 1) / 22)))}`);
+const hebrewLetters = (value: number, prefix = false): string => {
+  if (value < 1) return '';
+  const letter = HEBREW[(value - 1) % 22]!, cycles = 'ת'.repeat(Math.min(100, Math.floor((value - 1) / 22)));
+  return '\u200f' + (prefix ? cycles + letter : letter + cycles);
+};
 
 // ---- all of them ----
 
@@ -244,7 +248,7 @@ const FORMATS: Readonly<Record<string, (value: number, language?: string) => str
   russianLower: repeated(RUSSIAN),
   russianUpper: repeated(upper(RUSSIAN)),
   hebrew1: gematria,
-  hebrew2: hebrewLetters,
+  hebrew2: (value) => hebrewLetters(value),
   arabicAlpha: (value) => (value < 1 ? '' : `${repeated(ARABIC_ALPHABET)(value)}\u200c`),
   arabicAbjad: (value) => (value < 1 ? '' : `\u200c${repeated(ARABIC_ABJAD)(value)}`),
   // Word has these two the wrong way around, and so has everybody else by now.
@@ -258,6 +262,20 @@ const FORMATS: Readonly<Record<string, (value: number, language?: string) => str
 };
 const ARABIC_ALPHABET = characters('623 628 62A-63A 641-648 64A');
 const ARABIC_ABJAD = characters('623 628 62C 62F 647 648 632 62D 637 64A 643-646 633 639 641 635 642 631 634 62A 62B 62E 630 636 63A 638');
+
+// The alphabets and digits in Word's page and list counters differ from the
+// corresponding general number formats. Repeated Arabic letters stand apart.
+const WORD_BRANCHES = [...'子丑寅卯辰巳午未申酉戍亥'];
+const WORD_ARABIC = repeated(ARABIC_ALPHABET), WORD_ABJAD = repeated([...ARABIC_ABJAD.slice(0, -2), 'ظ', 'غ']);
+export const COUNTERS: Readonly<Record<string, Format>> = {
+  arabicAlpha: (value) => [...WORD_ARABIC(value)].join('\u200c'),
+  arabicAbjad: (value) => [...WORD_ABJAD(value)].join('\u200c'),
+  hebrew2: (value) => hebrewLetters(value, true),
+  ideographZodiac: listed(WORD_BRANCHES),
+  ideographZodiacTraditional: (value) => value < 1 ? '0' : STEMS[(value - 1) % 10]! + WORD_BRANCHES[(value - 1) % 12]!,
+  ideographLegalTraditional: counting({ digits: '零壹貳參肆伍陸柒捌玖', units: '拾佰仟', myriads: '萬億', zero: true, one: 'always' }),
+  chineseCountingThousand: counting({ digits: CHINESE, units: '十百千', myriads: '万亿', zero: true, one: 'inside' }),
+};
 
 // `custom` is the pattern of the format 'custom': the first numbers of the sequence, '001, 002, 003, ...'.
 export function formatNumber(value: number, format = 'decimal', options: { readonly custom?: string; readonly language?: string } = {}): string {

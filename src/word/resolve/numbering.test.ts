@@ -71,6 +71,13 @@ test('legal numbering leaves the zero of 01', () => {
   expect(numbers([at('a', 0), at('a', 1)], { a: { definition: 'zeros' } })).toEqual(['I.', '1.01']);
 });
 
+test('Word uses list restart limits for placeholders and omits placeholders in a literal bullet', () => {
+  const listDefinitions = { latin: { levels: [level('%1.', { format: 'upperLetter', start: 780 })] },
+    bullet: { levels: [level('•%1', { format: 'bullet' })] } };
+  const lists = { a: { definition: 'latin' }, b: { definition: 'bullet' } };
+  expect(numbers([at('a', 0), at('a', 0), at('b', 0)], lists, { listDefinitions })).toEqual(['Z'.repeat(30) + '.', 'A.', '•']);
+});
+
 test('a paragraph whose mark has been deleted belongs to the next and does not count', () => {
   const deleted = paragraph('x', { list: { id: 'a', level: 0 } }, { deleted: { author: 'Me' } });
   expect(numbers([at('a', 0), deleted, at('a', 0)], { a: { definition: 'legal' } }).filter((_, i) => i !== 1)).toEqual(['1.', '2.']);

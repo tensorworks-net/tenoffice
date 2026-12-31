@@ -8,6 +8,7 @@ import type { TextStyle } from '../../core/text/layout.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
 import type { Note, SectionProps, WordDocument } from '../model.ts';
 import { labelReference } from '../fields/numbers.ts';
+import { pageNumber } from '../resolve/sequences.ts';
 import {
   formatNumber, labelsOf, placeWith, plainLinksOf, resolveParagraph, resolveRun, styleSheet, type Place, type TextLabels,
 } from '../resolve/index.ts';
@@ -143,7 +144,8 @@ export class Source {
 
   // Of the page that begins with this block.
   pageNumber(value: number, { pageNumbers: { format, chapterStyle, chapterSeparator } = {} }: SectionProps, block: number): PageNumber {
-    const text = format ? formatNumber(value, format) : String(value), chapter = chapterStyle ? this.#chapter(chapterStyle, block) : '';
+    const show = this.document.settings.textRules === 'writer' ? formatNumber : pageNumber;
+    const text = format ? show(value, format) : String(value), chapter = chapterStyle ? this.#chapter(chapterStyle, block) : '';
     return { value, text: chapter ? `${chapter}${entryOf(CHAPTER_SEPARATORS, chapterSeparator ?? 'hyphen') ?? '-'}${text}` : text };
   }
 

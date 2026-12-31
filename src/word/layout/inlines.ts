@@ -15,6 +15,7 @@ import type { CharacterProps, Revision, TabStop } from '../../core/text/properti
 import { inlineLength, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
 import { fieldName, linkOf, quotesStyle } from '../fields/instruction.ts';
 import { withoutStyle } from '../resolve/index.ts';
+import { NUMBER_ERROR } from '../resolve/sequences.ts';
 import type { ClearingBreak, FieldStart, FormField, InlineDrawing, Note, WordEmbed } from '../model.ts';
 import { pageField } from './fields.ts';
 import type { PageFacts } from './format.ts';
@@ -90,7 +91,10 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
         if (shown?.replaces) covered++;
         if (shown?.depends && RANK[shown.depends] > RANK[depends]) depends = shown.depends;
         const old = shown?.replaces && !context.fieldCodes ? oldLook(embed, content, place + 1) : undefined;
-        inlines.push(shown?.text ? { embed, style: old ? context.style(old, index).style : style, shows: shown.text, isText: true } : { embed, style });
+        const look = old ? context.style(old, index).style : style;
+        const result = shown?.text === NUMBER_ERROR && ['PAGE', 'PAGEREF'].includes(fieldName(embed.instruction))
+          ? { ...look, bold: true, boldComplex: true } : look;
+        inlines.push(shown?.text ? { embed, style: result, shows: shown.text, isText: true } : { embed, style });
         continue;
       }
       if (embed.type === 'fieldEnd') {

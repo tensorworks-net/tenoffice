@@ -213,6 +213,11 @@ Time of the processor on a server that was busy with other work, so rather less 
 ## Numbers of lists
 
 - [x] All values of ST_NumberFormat, and custom formats
+- [x] Word restarts numbered lists at the end of their alphabet. Page counters can report an error or show
+  nothing at the same value. Checked page numbers, cross-references and list labels against the two
+  `word-page-number-formats` PDFs, including Arabic, Chinese, Hebrew, Hindi, Korean, Russian, Thai and Vietnamese.
+- [~] For Chicago page numbers Word restarts at 121 and reports an error at 1234. The exact cutoff between
+  those cases is unconfirmed. We currently use the alphabetic field limit of 780.
 - [x] Levels, restarts, starts and overrides, legal numbering, lists by style, lists that share a definition
 - [x] Lists that begin again in each section (`w15:restartNumberingAfterBreak`)
 - [x] Paragraphs whose mark is deleted do not count, nor do those that are only the end of a section (five RTF files of Word show it); the numbers go through tables and content controls
