@@ -7,6 +7,7 @@ import { plainText, type RichText } from '../../core/text/text.ts';
 import { read as openDrawing, write } from '../files.ts';
 import type { VisioDocument, VisioField, VisioShape } from '../model.ts';
 import { viewIn } from '../testing.ts';
+import { readContainer } from './container.ts';
 import { read } from './read.ts';
 import { cells, drawingWith, fileOf, holder, list, oldRowsOf, part, record, stream, streamOf, type Node, type TestRecord } from './testing.ts';
 
@@ -59,6 +60,17 @@ describe('pages and shapes', () => {
     expect(plainText(shapesOf(packed)[0]!.text!)).toBe('a text of some length');
   });
 
+  test('the same packed picture in several masters shares storage, even across a different picture', () => {
+    const bytes = Uint8Array.from({ length: 1024 }, (_, i) => (i * i * 17) >> 8), other = bytes.slice();
+    other[512] = 1;
+    const image = (data: Uint8Array): Node => part(0x0c, data, { isPacked: true });
+    const { root, open } = readContainer(streamOf(11, list(0x14, [image(bytes), image(other), image(bytes)])));
+    const [first, second, third] = root.parts.map((one) => open(one)!.data);
+    expect(first).toEqual(bytes);
+    expect(second).toEqual(other);
+    expect(third).toBe(first);
+  });
+
   test('pages in their order, and those that only lie behind others after them', () => {
     const behind = holder(0x15, 0, [holder(0x46, 0, [], head())], (out) => { out.u32(2).zeros(20); }), data = drawing(11, [stream(0x15, behind), stream(0x15, page(11, [])), stream(0x15, page(11, []))], [], [1, 0]);
     expect(read(data).pages.map(({ id, background, behind }) => [id, background, behind])).toEqual([['1', undefined, undefined], ['0', undefined, '2'], ['2', true, undefined]]);
@@ -93,6 +105,15 @@ describe('cells', () => {
   test('formulas beside values, and constants that are none', () => {
     const half = formula((out) => out.u8(0x75).u32(0x60000002).u8(0x20).f64(0.5).u8(0x05)), five = formula((out) => out.u8(IN).f64(5));
     expect(cellsOf(group(11, 0x9b, { LocPinX: [IN, 1], Width: [IN, 5] }, { LocPinX: half, Width: five }))).toMatchObject({ LocPinX: { value: 1, unit: 'IN', formula: 'Width*0.5' }, Width: { value: 5, unit: 'IN' } });
+  });
+
+  test('width and height scales share numbers without confusing dimensions, units or operators', () => {
+    const scale = (id: number, operator = 5, unit = 0x20): Uint8Array => formula((out) => out.u8(0x75).u32(0x60000000 + id).u8(unit).f64(1).u8(operator));
+    const found = cellsOf(group(11, 0x9b, PLACE, {
+      PinX: scale(2), PinY: formula((out) => out.u8(0x75).u32(0x60000003).u8(0x62).u16(1).u8(5)),
+      LocPinX: scale(2, 5, IN), LocPinY: scale(3, 3), Angle: scale(1),
+    }));
+    expect(found).toMatchObject({ PinX: { formula: 'Width*1' }, PinY: { formula: 'Height*1' }, LocPinX: { formula: 'Width*1IN' }, LocPinY: { formula: 'Height+1' }, Angle: { formula: 'PinY*1' } });
   });
 
   test('locks are one or nothing, and colors a number of the list or their own', () => {

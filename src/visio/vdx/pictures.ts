@@ -18,6 +18,7 @@ const ENDINGS: Readonly<Record<string, string>> = { 'image/jpeg': 'jpeg', 'image
 
 export class Pictures {
   readonly media: Record<string, Media> = {};
+  readonly #images = new WeakMap<Uint8Array, string>();
   readonly #known = new Map<string, string[]>();
   #count = 0;
 
@@ -25,7 +26,7 @@ export class Pictures {
   #put(data: Uint8Array, type: string, name: string, more: Partial<Media> = {}): string {
     const key = `${type} ${data.length} ${crc32(data)}`, known = this.#known.get(key);
     if (known) for (const id of known) {
-      const other = this.media[id]!.data;
+      const other = entryOf(this.media, id)!.data;
       let at = 0;
       while (at < data.length && other[at] === data[at]) at++;
       if (at === data.length) return id;
@@ -39,8 +40,13 @@ export class Pictures {
 
   // A picture, whatever kind it is. Undefined if it is none that anybody knows.
   picture(data: Uint8Array): string | undefined {
+    const known = this.#images.get(data);
+    if (known !== undefined) return known;
     const whole = asFile(data), type = sniff(whole)?.type;
-    return type === undefined ? undefined : this.#put(whole, type, 'image');
+    if (type === undefined) return undefined;
+    const id = this.#put(whole, type, 'image');
+    this.#images.set(data, id);
+    return id;
   }
 
   // What stands for an embedded file, and the file itself.

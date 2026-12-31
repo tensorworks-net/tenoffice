@@ -9,11 +9,12 @@ import { FONT_CELLS, LANGUAGE_CELLS } from '../vdx/names.ts';
 import { sectionKey } from '../vsdx/names.ts';
 import type { Chunk } from './chunks.ts';
 import { viewOf } from './container.ts';
-import { constantIn, curveAt, lettersIn, PLAIN_NUMBER, readFormula, unitName, type Names } from './formulas.ts';
+import { constantIn, curveAt, lettersIn, PLAIN_NUMBER, readFormula, unitName, type Names, type ScaleReader } from './formulas.ts';
 import { GEOMETRY_TYPES, type Field, type Layout, type Layouts } from './layouts.ts';
 
 export interface SheetReader {
   readonly names: Names;
+  readonly scale: ScaleReader;
   readonly layouts: Layouts;
   readonly inherits: boolean;              // a cell that is not the sheet's own is one that its master or its style has. A page has neither
   fontOf(number: number): string | undefined;
@@ -44,8 +45,8 @@ function valueAt({ kind, at, bit }: Field, view: DataView, texts: Texts, isOld: 
     if (unit === OBJECT_UNIT) return NOTHING; // which a block has: see objectIn
     if (unit === YES_OR_NO) return { value: view.getInt32(at + 1, true) ? 1 : 0, unit: 'BOOL' };
     if (unit === COLOR_UNIT) return { value: `#${hexAt(view, at + 2)}`, unit: 'COLOR' };
-    const { value } = number(view.getFloat64(at + 1, true)), name = unit === PLAIN_NUMBER ? undefined : unitName(unit);
-    return value === undefined ? NOTHING : withUnit(value as number, name);
+    const value = view.getFloat64(at + 1, true), name = unit === PLAIN_NUMBER ? undefined : unitName(unit);
+    return Number.isFinite(value) ? withUnit(value, name) : NOTHING;
   }
   if (kind === 'n') return number(view.getFloat64(at, true));
   if (kind === 'b') return { value: view.getUint8(at) };
@@ -67,10 +68,11 @@ const withUnit = (value: number, unit: string | undefined): Value =>
   (unit === undefined ? { value } : unit === 'DATE' ? (Math.abs(value) < FARTHEST_DAY ? { value: cellValue(value, unit), unit } : NOTHING) : { value, unit });
 
 // Fonts and languages have numbers here, and names in the model.
-function named(cell: string, { value, unit }: Value, reader: SheetReader): Value {
-  if (typeof value !== 'number') return unit === undefined ? { ...(value !== undefined && { value }) } : { ...(value !== undefined && { value }), unit };
+function named(cell: string, stored: Value, reader: SheetReader): Value {
+  const { value } = stored;
+  if (typeof value !== 'number') return stored;
   const name = FONT_CELLS.has(cell) ? reader.fontOf(value) : LANGUAGE_CELLS.has(cell) ? languageTag(value) : undefined;
-  return { value: name ?? value, ...(unit !== undefined && { unit }) };
+  return name === undefined ? stored : { ...stored, value: name };
 }
 
 // How a field is shown was only said by number at first.
@@ -95,28 +97,31 @@ function objectIn(data: Uint8Array | undefined): Value | undefined {
 
 const FORMULA = 2, OBJECT = 4, BLOCK_HEAD = 6, OLD_BLOCK_HEAD = 4;
 
-// What follows the values of a record, by the number of the cell: the formulas, or the objects that are values.
-function blocksIn(data: Uint8Array, from: number, kind: number, isOld: boolean): ReadonlyMap<number, Uint8Array> {
-  const view = viewOf(data), found = new Map<number, Uint8Array>(), head = isOld ? OLD_BLOCK_HEAD : BLOCK_HEAD;
-  for (let at = from; at + head < data.length;) {
-    const length = isOld ? view.getUint16(at, true) : view.getUint32(at, true);
-    if (length < head || at + length > data.length) break;
-    if (data[at + head - 2] === kind) found.set(data[at + head - 1]!, data.subarray(at + head, at + length));
-    at += length;
-  }
-  return found;
-}
-
 function cellsOf({ data }: Chunk, { fields, mask, blocks }: Layout, texts: Texts, reader: SheetReader): Record<string, Cell> {
-  const cells: Record<string, Cell> = {}, view = viewOf(data), { isOld } = reader.names, formulas = blocksIn(data, blocks, FORMULA, isOld), objects = blocksIn(data, blocks, OBJECT, isOld);
+  const cells: Record<string, Cell> = {};
   if (data.length < mask) return cells;
-  for (const [i, field] of fields.entries()) {
+
+  // The blocks that follow the stored values give formulas and objects, both indexed by cell number.
+  const view = viewOf(data), { isOld } = reader.names, head = isOld ? OLD_BLOCK_HEAD : BLOCK_HEAD;
+  const formulas: (Uint8Array | string)[] = [], objects: Uint8Array[] = [];
+  for (let at = blocks; at + head < data.length;) {
+    const length = isOld ? view.getUint16(at, true) : view.getUint32(at, true), end = at + length;
+    if (length < head || end > data.length) break;
+    const kind = data[at + head - 2], i = data[at + head - 1]!;
+    if (kind === FORMULA) formulas[i] = reader.scale(view, at + head, end) ?? data.subarray(at + head, end);
+    else if (kind === OBJECT) objects[i] = data.subarray(at + head, end);
+    at = end;
+  }
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i];
     if (!field) continue;
-    const tokens = formulas.get(i), constant = tokens && constantIn(tokens, reader.names), isOwn = tokens !== undefined || ((data[mask + (i >> 3)] ?? 0) >> (i & 7) & 1) === 1;
-    const stored = objectIn(objects.get(i)) ?? valueAt(field, view, texts, reader.names.isOld), said = stored.value === undefined && constant ? (typeof constant.value === 'string' ? text(constant.value) : withUnit(constant.value, constant.unit)) : stored;
-    const own = tokens && !constant ? readFormula(tokens, reader.names) : undefined, formula = tokens && !constant ? own : !isOwn && reader.inherits ? INHERITED : undefined;
-    const cell: Cell = { ...named(field.cell, said.value === undefined ? pictureIn(own) : said, reader), ...(formula !== undefined && { formula }) };
-    if (cell.value !== undefined || (formula !== undefined && formula !== INHERITED)) setEntry(cells, field.cell, cell);
+    const block = formulas[i], tokens = typeof block === 'string' ? undefined : block, constant = tokens && constantIn(tokens, reader.names);
+    const isOwn = block !== undefined || ((data[mask + (i >> 3)] ?? 0) >> (i & 7) & 1) === 1;
+    const stored = objectIn(objects[i]) ?? valueAt(field, view, texts, isOld), said = stored.value === undefined && constant ? (typeof constant.value === 'string' ? text(constant.value) : withUnit(constant.value, constant.unit)) : stored;
+    const own = typeof block === 'string' ? block : tokens && !constant ? readFormula(tokens, reader.names) : undefined;
+    const formula = !isOwn && reader.inherits ? INHERITED : own;
+    const value = named(field.cell, said.value === undefined ? pictureIn(own) : said, reader);
+    if (value.value !== undefined || (formula !== undefined && formula !== INHERITED)) setEntry(cells, field.cell, formula === undefined ? value : { ...value, formula });
   }
   return cells;
 }

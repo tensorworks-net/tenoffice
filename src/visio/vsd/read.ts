@@ -14,7 +14,7 @@ import { Pictures } from '../vdx/pictures.ts';
 import { checkCopies } from '../vsdx/copies.ts';
 import { isOld, treeAt, type Chunk } from './chunks.ts';
 import { readContainer, viewOf, type Container, type Part, type Pointer } from './container.ts';
-import type { Names } from './formulas.ts';
+import { scalesFor, type Names } from './formulas.ts';
 import { layoutsFor } from './layouts.ts';
 import { EARLY_NAMES, guidOf, namesIn, readSheet, wordsIn, type NamedRow, type SheetReader } from './records.ts';
 import { readContents, stylesOf, type ShapeReader } from './shapes.ts';
@@ -53,7 +53,7 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
   const regional = isOld(version) && new Set([...fonts.values()].map(({ charset }) => charset).filter((value) => [128, 129, 130, 134, 136].includes(value)));
   const fallback = regional && regional.size === 1 ? [...regional][0]! : 0, names = namesOf(container, list(NAMES), fallback);
   const namesOfList = (part: Part | undefined): ReadonlyMap<number, NamedRow> => namesIn((part?.parts ?? []).flatMap((one) => (one.type === NAME_LIST || (names.isOld && one.type === EARLY_NAMES) ? treeAt(container, one) ?? [] : [])), names);
-  const sheets: SheetReader = { names, layouts: layoutsFor(version), inherits: true, fontOf: (number) => fonts.get(number)?.name, spend: container.spend }, known = new Map<string, ReadonlyMap<string, VisioShape>>();
+  const sheets: SheetReader = { names, layouts: layoutsFor(version), scale: scalesFor(names.isOld), inherits: true, fontOf: (number) => fonts.get(number)?.name, spend: container.spend }, known = new Map<string, ReadonlyMap<string, VisioShape>>();
   const reader: ShapeReader = { sheets, pictures: new Pictures(), masters: known, warn, charsetOf: (font) => fonts.get(font)?.charset || fallback };
 
   const styleTree = treeAt(container, root.parts.find(({ type }) => type === STYLES)), styleNames = namesIn(styleTree?.children ?? [], names);

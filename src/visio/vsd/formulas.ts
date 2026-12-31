@@ -99,6 +99,28 @@ const PLUS = 0x12, MINUS = 0x13, PERCENT = 0x14, TEXT = 0x60, TRUTH = 0x61, WHOL
 const NURBS = 0x8a, POLYLINE = 0x8b, FIXED = new Set([0x7a, 0x80]), COUNTED = new Set([0x7b, 0x81]), JUMPS = new Set([0xa0, 0xa1, 0xa2, 0xa3]), PARENTHESES = 0xe4, MISSING = 0xe5, END = 0xfe;
 const CELL_NUMBERS = 0x60, FUNCTION_NUMBERS = 0x40, LONGEST = 65_536;
 
+// A stencil can have hundreds of thousands of coordinates of the form Width*0.25 or Height*1. Read them
+// straight from the record, sharing the strings for repeated scales within this drawing.
+export type ScaleReader = (view: DataView, at: number, end: number) => string | undefined;
+
+export function scalesFor(isOld: boolean): ScaleReader {
+  const size = isOld ? 2 : 4, width = CELL_NUMBERS * 2 ** (isOld ? 8 : 24) + 2, height = width + 1;
+  const x = new Map<number, string>(), y = new Map<number, string>(), multiply = 0x05;
+  return (view, at, end) => {
+    const count = end - at - size - 4;
+    if ((count !== 8 && count !== 2) || view.getUint8(at) !== CELL || view.getUint8(end - 2) !== multiply || view.getUint8(end - 1) !== END) return undefined;
+    const cell = isOld ? view.getUint16(at + 1, true) : view.getUint32(at + 1, true);
+    if ((cell !== width && cell !== height) || view.getUint8(at + 1 + size) !== (count === 8 ? PLAIN_NUMBER : WHOLE)) return undefined;
+    const value = count === 8 ? view.getFloat64(at + 2 + size, true) : view.getUint16(at + 2 + size, true);
+    if (!Number.isFinite(value)) return undefined;
+    const scales = cell === width ? x : y, known = scales.get(value);
+    if (known !== undefined) return known;
+    const formula = (cell === width ? 'Width*' : 'Height*') + numberText(value);
+    if (scales.size < 8192) scales.set(value, formula);
+    return formula;
+  };
+}
+
 export function readFormula(data: Uint8Array, names: Names): string | undefined {
   if (data.length > LONGEST) return undefined;
   const view = viewOf(data), stack: string[] = [], size = names.isOld ? 2 : 4;
@@ -195,16 +217,16 @@ export function readFormula(data: Uint8Array, names: Names): string | undefined 
 
 // What a formula comes to that is nothing but a number or a text: such cells have a value and no formula.
 export function constantIn(data: Uint8Array, names: Pick<Names, 'isWide'>): { readonly value: number | string; readonly unit?: string } | undefined {
-  const token = data[0], view = viewOf(data), isAlone = (length: number): boolean => data[1 + length] === END;
-  if (token === PLAIN_NUMBER && isAlone(8)) return { value: view.getFloat64(1, true) };
-  if (token === WHOLE && isAlone(2)) return { value: view.getUint16(1, true) };
+  const token = data[0], isAlone = (length: number): boolean => data[1 + length] === END;
+  if (token === PLAIN_NUMBER && isAlone(8)) return { value: viewOf(data).getFloat64(1, true) };
+  if (token === WHOLE && isAlone(2)) return { value: viewOf(data).getUint16(1, true) };
   if (token === TRUTH && isAlone(1)) return { value: data[1]! };
   if (token === TEXT && data.length > 1) {
     const size = names.isWide ? 2 : 1, end = 2 + data[1]! * size;
     return isAlone(end - 1 + size) ? { value: lettersIn(data.subarray(2, end), names.isWide) } : undefined;
   }
   const unit = token === undefined ? undefined : unitName(token);
-  return unit !== undefined && isAlone(8) ? { value: view.getFloat64(1, true), unit } : undefined;
+  return unit !== undefined && isAlone(8) ? { value: viewOf(data).getFloat64(1, true), unit } : undefined;
 }
 
 // The numbers of a curve: for a spline where its knots end, its degree, whether x and y are parts of the size of the shape (0) or lengths

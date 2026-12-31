@@ -2,6 +2,7 @@
 // to parts, and the parts of some kinds hold pointers to more. Nobody has published this format. What is here was found out by
 // comparing drawings with the same ones in Visio's later formats.
 import { DamagedError } from '../../core/error.ts';
+import { crc32 } from '../../core/package/checksum.ts';
 import { Room } from '../../core/package/room.ts';
 
 export interface Pointer {
@@ -21,7 +22,8 @@ export interface Part {
 
 const COMPRESSED = 2, LISTS = 0x10, CHUNKS = 0x80;
 const SIGNATURE = 'Visio (TM) Drawing\r\n', VERSION = 0x1a, FIRST = 0x24, NONE = 0;
-const MOST_PARTS = 65_536;
+const MOST_PARTS = 65_536, PICTURE = 0x0c;
+const EMPTY: List = { parts: [], order: [] };
 
 export interface Container {
   readonly version: number;                // 2–5, 6 (Visio 2000 and 2002) or 11 (2003 to 2010)
@@ -36,15 +38,40 @@ export function readContainer(data: Uint8Array, lose: () => void = () => {}): Co
   if (data.length < FIRST + 20 || [...SIGNATURE].some((letter, i) => data[i] !== letter.charCodeAt(0))) throw new DamagedError('There is no Visio drawing in the file');
   const version = data[VERSION]!, isOld = version < 6, view = viewOf(data), room = new Room(data.length), read = isOld ? readOldPointer : readPointer;
 
+  // Stencils store the same large picture again in every master that uses it. Compare the compressed bytes before
+  // unpacking and still charge the full size of every copy to the drawing.
+  const pictures = new Map<number, { given: Uint8Array; content: Uint8Array }>();
+  let space = 32 * 1024 * 1024;
+  const picture = (given: Uint8Array): Uint8Array => {
+    const key = crc32(given), known = pictures.get(key);
+    if (known && known.given.length === given.length) {
+      let at = 0;
+      while (at < given.length && given[at] === known.given[at]) at++;
+      if (at === given.length) { room.take(known.content.length + 4); return known.content; }
+    }
+    const content = unpack(given, room).subarray(4);
+    if (!known && content.length && space >= content.length + 128) {
+      pictures.set(key, { given, content });
+      space -= content.length + 128;
+    }
+    return content;
+  };
+
   const open = (pointer: Pointer | undefined): Part | undefined => {
     if (!pointer || pointer.type === NONE || !pointer.length) return undefined;
     if (pointer.offset + pointer.length > data.length) { lose(); return undefined; }
     const { type, format, offset, length } = pointer, given = data.subarray(offset, offset + length);
-    const unpacked = format & COMPRESSED ? unpack(given, room) : given, content = format & COMPRESSED && !(format & CHUNKS) ? unpacked.subarray(4) : unpacked;
     room.take(length + 64); // the smallest ones cost something as well
+    const isStream = (format & CHUNKS) !== 0;
+    let content = given;
+    if (format & COMPRESSED) {
+      if (isStream) content = unpack(given, room);
+      else if (type === PICTURE && length >= 512) content = picture(given);
+      else content = unpack(given, room).subarray(4);
+    }
     // Some Visio 3 masters omit the list flag, even for nonempty pointer tables.
-    const list = (format & LISTS || (isOld && type === 0x1e)) && !(format & CHUNKS) ? (isOld ? oldListIn(content, type) : listIn(content)) : { parts: [], order: [] };
-    return { type, data: content, isStream: (format & CHUNKS) !== 0, ...list };
+    const list = (format & LISTS || (isOld && type === 0x1e)) && !isStream ? (isOld ? oldListIn(content, type) : listIn(content)) : EMPTY;
+    return { type, data: content, isStream, parts: list.parts, order: list.order };
   };
   const root = open(read(view, FIRST));
   if (!root) throw new DamagedError('The parts of the drawing cannot be found');
