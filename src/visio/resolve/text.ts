@@ -27,7 +27,8 @@ export function characterProps(view: SheetView, row = '0'): CharacterProps {
   const latin = name('Font'), eastAsian = name('AsianFont'), complex = name('ComplexScriptFont'), language = view.string(at('LangID')), position = view.number(at('Pos'));
   const spacing = view.number(at('Letterspace')) * INCH, scale = view.number(at('FontScale'), 1), small = view.number(at('ComplexScriptSize'), -1), size = Math.max(SMALLEST, view.number(at('Size'), 1 / 6) * INCH);
   return {
-    font: { ...(latin && { latin }), ...(eastAsian && { eastAsian }), ...(complex && { complex }) }, size, bold, italic,
+    // Visio advances by the individual letters, including pairs such as AV and To.
+    font: { ...(latin && { latin }), ...(eastAsian && { eastAsian }), ...(complex && { complex }) }, size, bold, italic, kerning: 0,
     ...(bold !== boldComplex && { boldComplex }), ...(italic !== italicComplex && { italicComplex }),
     ...(small !== -1 && small !== 0 && { sizeComplex: small > 0 ? small * INCH : size * -small }),
     ...(flag(style, UNDERLINE) || view.is(at('DblUnderline')) ? { underline: view.is(at('DblUnderline')) ? 'double' as const : 'single' as const } : {}),

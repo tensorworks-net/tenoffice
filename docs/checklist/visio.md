@@ -60,7 +60,7 @@ Omit `--fetch` for an offline run.
 - [x] A part that breaks off or leads nowhere is left out with a warning
 - [x] A small file that stands for many thousands of shapes by copies of large masters is refused
 - [~] A few cells of vsd files are not found: `Copyright` and `HelpTopic` of some shapes, dates of timelines, some connections
-- [~] Visio 2 and 3, including files outside a compound container and Traditional Chinese labels. Visio 1 and 4 still need samples
+- [~] Visio 2 and 3, including files outside a compound container and Traditional Chinese labels. Visio 4 and 5 preserve master order in the [UML stencils and templates](http://www.phruby.com/stencildownload.html). The 24 samples keep all 383 masters on VDX and VSDX reopen. Visio 1 still needs samples.
 - [-] Writing vsd: vdx and vsdx can say the same
 
 ## Drawings of Excalidraw (`visio/excalidraw`, `visio/board.ts`)
@@ -99,8 +99,8 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Errors as values, `ISERR` and its like; formulas that go round in circles come to an end
 - [~] `./dev light node tools/visio/cells.ts directory` compares freshly evaluated ShapeSheet formulas against saved values.
   With 54 modern controls, 33,049 agree and 92 differ. It lists 530 unresolved calls, 189 cases with no directly comparable
-  value and 482 actions separately. With `--legacy`, the same collection includes 40 more files, with 100,523 agreements and
-  348 differences in all. Agreement includes equivalent palette colors, measurements, points and curves.
+  value and 482 actions separately. With `--legacy`, the same collection includes 40 more files, with 100,564 agreements and
+  307 differences in all. Agreement includes equivalent palette colors, measurements, points and curves.
 - [x] Action results change only on invocation. The shape menu can toggle saved state, choose a list item, or set cells on a shape, another shape or the page with `SETF`, including conditional and compound choices
 - [-] Commands that require external programs, add-ons or Visio itself (`RUNADDON`, `CALLTHIS`, `DOCMD`) are kept but never run
 - [-] Names of functions and cells in other languages: files have the English ones
@@ -120,6 +120,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Each member casts its own shadow independently of the group. The group casts either its geometry or the assembled drawing. Soft edges only affect the group's own geometry. Reflections run down the page even after rotations and flips. Checked against [Visio group effects](https://github.com/christophervr/ooxml/blob/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__/group-effects-native.json) and [shadow measurements](https://github.com/christophervr/ooxml/blob/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__/fills-shadows-native.json).
 - [~] With `DisplayMode` 0 a group effect can hide the members on screen. The printed page shows them without the effect. Layer-hidden content stays hidden in both outputs, even where Visio's PNG reveals it. VDX warns when it extends a group-only shadow to its members or drops inner shadows or blur.
 - [x] Texts: rows for letters, paragraphs and tabs, bullets, margins, turned blocks, fields that say what is so now, a background behind the text
+- [~] `TEXTWIDTH` and `TEXTHEIGHT` measure along and across the writing direction, including the margins and paragraph mark. Mixed fonts and distributed lines can still differ from Visio.
 - [x] Pictures, among them metafiles; what an embedded object shows
 - [x] Named picture clips follow a hidden or visible geometry, including holes, rounding and parts outside the frame. VDX warns and falls back to a rectangular crop. Checked against [35 Visio 16 picture crops](https://github.com/christophervr/ooxml/blob/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__/picture-clipping-native.json).
 - [x] Picture adjustments in stored pixel order, with mirrored borders, brightness and contrast followed by gamma and transparency. Checked against [Visio 16 color patches and filters](https://github.com/christophervr/ooxml/blob/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__/picture-adjust-native.md).

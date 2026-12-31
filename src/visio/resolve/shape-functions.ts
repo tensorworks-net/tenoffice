@@ -120,10 +120,12 @@ function evalText(node: CallNode, place: Place): Value {
 }
 
 function measured(node: CallNode, place: Place): { readonly width: number; readonly height: number } {
+  const source = node.arguments[0];
+  if (source?.kind !== 'cell' || source.key.toLowerCase() !== 'thetext' || node.arguments.length > 2) throw errorOf('#VALUE!');
   const { measure } = place.view.page.common, most = given(node, 1, place);
   if (!measure) throw unknown();
   place.view.uses(place.view.page.sheet);   // letters are as large as they are on any page: how much of the drawing they take goes by its scale
-  return measure(subject(node.arguments[0], place), most === undefined ? undefined : numberOf(most));
+  return measure(subject(source, place), most === undefined ? undefined : numberOf(most));
 }
 
 // 750 asks for the name that is the same in every language.

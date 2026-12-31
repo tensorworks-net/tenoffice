@@ -164,3 +164,17 @@ test('texts are measured with their margins, in one line or in a block', () => {
   expect(narrow.height).toBeGreaterThan(wide.height * 1.5);
   expect(measure(view)).toBe(wide);
 });
+
+test('measuring uses the paragraph mark and line advances before alignment, along the writing direction', () => {
+  const measure = measuring(environment);
+  const size = (txt: string, align: number, direction = 0) => measure(viewIn(drawingOf([shapeOf('1', {
+    TextDirection: direction, LeftMargin: 0, RightMargin: 0, TopMargin: 0, BottomMargin: 0,
+  }, { text: richText(txt), sections: { Paragraph: { rows: { 0: { cells: cellsOf({ HorzAlign: align }) } } } } })]), '1'));
+  expect(size('שלום', 4).width * 72).toBeCloseTo(30.0036, 4);
+  expect(size('a', 4).width * 72).toBeCloseTo(12.0036, 4);
+  expect(size('', 1).width).toBe(0);
+  expect(size('abc\nx', 2).width * 72).toBeCloseTo(24.0036, 4);
+  const vertical = size('abc\nx', 0, 1);
+  expect(vertical.width * 72).toBeCloseTo(24.0036, 4);
+  expect(vertical.height * 72).toBeCloseTo(28.8036, 4);
+});

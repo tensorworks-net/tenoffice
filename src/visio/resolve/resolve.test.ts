@@ -42,6 +42,16 @@ describe('what a shape has from others', () => {
     expect(['Self', 'Member', 'Guide', 'Foreign', 'Page', 'Document', 'Style'].map((key) => target.number(key))).toEqual([71, 72, 77, 78, 70, 79, 74]);
   });
 
+  test('only TheText of the referenced sheet can be measured', () => {
+    const drawing = drawingOf([shapeOf('1', {
+      Good: [0, 'TEXTWIDTH(Sheet.2!TheText)'], GoodHeight: [0, 'TEXTHEIGHT(TheText, 3 IN)'],
+      Other: [0, 'IFERROR(TEXTWIDTH(Sheet.2!Width),17)'], Literal: [0, 'IFERROR(TEXTHEIGHT("a",1 IN),18)'],
+      Extra: [0, 'IFERROR(TEXTWIDTH(TheText,2 IN,3 IN),19)'], Unbounded: [0, 'TEXTHEIGHT(TheText)'],
+    }), shapeOf('2')]);
+    const target = pageSheets(drawing, drawing.pages[0]!, (view, width) => ({ width: Number(view.id), height: width ?? 5 })).get('1')!;
+    expect(['Good', 'GoodHeight', 'Other', 'Literal', 'Extra', 'Unbounded'].map((key) => target.number(key))).toEqual([2, 3, 17, 18, 19, 5]);
+  });
+
   test('validation can inspect a formula error without discarding the last saved value', () => {
     const target = viewIn(drawingOf([shapeOf('1', { Result: [37, 'Sheet.55!Width'] })]), '1', true), cell = placeOf('Result');
     expect(target.read(cell)).toBe(37);
