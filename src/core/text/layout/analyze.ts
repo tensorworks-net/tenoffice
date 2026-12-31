@@ -508,7 +508,8 @@ class Analyzer {
   };
 
   // Letters below each other are as far apart as the letters of East Asia are high, or, if all are stacked, as lines are.
-  private readonly stepOf = ({ font, metrics }: Item): number => {
+  private readonly stepOf = ({ font, metrics, style }: Item): number => {
+    if (this.paragraph.compatibility?.lineHeight === 'visio') return font.size * (style.scale ?? 1);
     if (this.vertical !== 'stacked') return font.size;
     const { ascent, descent } = fontExtent(metrics, this.paragraph.compatibility?.lineHeight);
     return ascent + descent;

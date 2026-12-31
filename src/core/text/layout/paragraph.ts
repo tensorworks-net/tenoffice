@@ -388,7 +388,11 @@ class ParagraphLayouter {
       const length = parts.justified ? limit - from : used, edge = physical(from + shift, from + shift + length);
       left = Math.min(left, edge);
       right = Math.max(right, edge + length);
-      this.widest = Math.max(this.widest, from + Math.max(0, used) + (paragraph.indentEnd ?? 0));
+      // The last spaces of a Visio paragraph count for TEXTWIDTH even
+      // though they hang outside the line when it is aligned.
+      const tail = this.mode === 'visio' && filled.ends === 'paragraph' && filled.placed.at(-1);
+      const advance = tail ? Math.max(used, tail.x + tail.width - from) : used;
+      this.widest = Math.max(this.widest, from + Math.max(0, advance) + (paragraph.indentEnd ?? 0));
     }
     const fragments = (paragraph.rtl ? groups.reverse() : groups).flat();
     for (const stop of paragraph.tabs ?? []) {

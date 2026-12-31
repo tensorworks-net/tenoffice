@@ -52,10 +52,12 @@ export const measuring = (environment: VisioEnvironment): Measure => (view, widt
 function measure(view: SheetView, width: number | undefined, scale: number, environment: VisioEnvironment): Size {
   const { drawing } = view.page.common, body = textBody(view), across = width === undefined ? WIDEST : Math.max(1, width * scale);
   const text = resolvedText(view, view.text ?? EMPTY_TEXT, (field) => fieldText(view, field));
-  // These functions measure along and across the lines, even when the block is turned.
+  // These functions measure along and across the lines, even when the block is
+  // turned. The width still includes the left and right margins in that case.
   const { insetLeft = 0, insetRight = 0, insetTop = 0, insetBottom = 0, direction } = body;
+  const margins = direction ? { insetTop: insetLeft, insetBottom: insetRight, insetLeft: insetTop, insetRight: insetBottom } : undefined;
   const box = direction ? { width: 0, height: across, matrix: IDENTITY } : { width: across, height: 0, matrix: IDENTITY };
-  const { block } = layoutText(text, { ...body, wrap: width !== undefined }, box, { drawing: { type: 'shape', id: view.id }, defaults: {} }, environmentFor(drawing, environment)) ?? {};
+  const { block } = layoutText(text, { ...body, ...margins, wrap: width !== undefined }, box, { drawing: { type: 'shape', id: view.id }, defaults: {} }, environmentFor(drawing, environment)) ?? {};
   let wide = 0;
   for (const { layout } of block?.parts ?? []) {
     // Paragraph width is measured before alignment. A distributed line can be as
@@ -64,6 +66,6 @@ function measure(view: SheetView, width: number | undefined, scale: number, envi
     const end = layout.width ? environment.fonts.width(' ', font, options) * (mark.scale ?? 1) + (mark.spacing ?? 0) + ROOM : 0;
     wide = Math.max(wide, layout.width + end);
   }
-  const tall = (direction ? block?.width : block?.height) ?? 0, along = direction ? insetTop + insetBottom : insetLeft + insetRight, down = direction ? insetLeft + insetRight : insetTop + insetBottom;
-  return { width: (width === undefined ? wide + along : Math.min(across, wide + along)) / scale, height: (tall + down + (tall && ROOM)) / scale };
+  const tall = (direction ? block?.width : block?.height) ?? 0, total = wide + insetLeft + insetRight;
+  return { width: (width === undefined ? total : Math.min(across, total)) / scale, height: (tall + insetTop + insetBottom + (tall && ROOM)) / scale };
 }

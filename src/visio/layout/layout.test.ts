@@ -213,3 +213,12 @@ test('mixed fonts contribute their ascent and descent separately to a row, and o
   expect(height(0)).toBeCloseTo(32.9, 2);
   expect(height(1)).toBeCloseTo(32.0036, 4);
 });
+
+test('vertical measurements include the unturned margins, scaled ideographs and a trailing space', () => {
+  const label = shapeOf('1', { ...PLACED, TextDirection: 1, LeftMargin: 9 / 72, RightMargin: 18 / 72, TopMargin: 27 / 72, BottomMargin: 36 / 72 }, {
+    text: richText('日本 '), sections: { Character: { rows: { 0: { cells: cellsOf({ Font: 'MS Gothic', Size: 18 / 72, FontScale: 0.5 }) } } } },
+  });
+  const size = measuring(environment)(viewIn(drawingOf([label]), '1'));
+  expect(size.width * 72).toBeCloseTo(54.0036, 4);
+  expect(size.height * 72).toBeCloseTo(84.6036, 4);
+});
