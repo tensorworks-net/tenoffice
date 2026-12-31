@@ -18,6 +18,12 @@ const inner = shapeOf('2', cells, { sections });
 const group = (mode: number, shapes: readonly VisioShape[] = [inner]) =>
   shapeOf('1', { ...cells, DisplayMode: mode }, { type: 'group', shapes, sections });
 
+test('lines described by part numbers announce both connected shapes', () => {
+  const drawing = drawingOf([shapeOf('1', cells, { name: 'Start' }), shapeOf('2', cells, { name: 'Finish' }), shapeOf('3', { BeginX: 1, EndX: 2 })]);
+  const page = { ...drawing.pages[0]!, connects: [{ from: '3', fromPart: 9, to: '1' }, { from: '3', fromPart: 12, to: '2' }] };
+  expect(accessPage({ ...drawing, pages: [page] }, page, environment).children?.[2]?.name).toMatch(/Start.*Finish/);
+});
+
 test('the group may cover its members, stand behind them or only show them', () => {
   const hit = (shape: VisioShape) => hitTest(drawingOf([shape]), P, 72, 576, environment);
   expect(hit(group(2))?.shape).toBe('1');

@@ -212,9 +212,14 @@ export function readDrawing(data: Uint8Array, { onWarning }: ReadOptions = {}): 
       if (!binding || !target || target.id === id) continue;
       const spots = spotsOf(element), isStart = end === 'start', place = placeOf(target.element, spots.at(isStart ? 0 : -1)!, spots.at(isStart ? 1 : -2)!, binding.isInside || element.raw['elbowed'] === true || !/^(?:box|ellipse|diamond|image|web|text|frame)$/.test(target.element.kind));
       const own = held.get(id) ?? { cells: {}, rows: {}, ends: [] };
-      let site: string | undefined;
-      if ('site' in place) { const list = sites.get(target.id) ?? []; site = `board${list.push(place.site)}`; sites.set(target.id, list); } else own.rows[`board${name}`] = { cells: { Value: { value: standText(place.stand), unit: 'STR' } } };
-      const said = fastened(id, name as End, { shape: target.id, ...(site !== undefined && { site }) });
+      let site: string | undefined, index = 0;
+      if ('site' in place) {
+        const list = sites.get(target.id) ?? [], existing = built[Number(target.id) - 1]!.built.shape.sections['Connection'];
+        index = Object.keys(existing?.rows ?? {}).length + list.length;
+        site = `board${list.push(place.site)}`;
+        sites.set(target.id, list);
+      } else own.rows[`board${name}`] = { cells: { Value: { value: standText(place.stand), unit: 'STR' } } };
+      const said = fastened(id, name as End, { shape: target.id, ...(site !== undefined && { site }) }, index);
       connects.push(said.connect);
       for (const cell of [`${name}X`, `${name}Y`]) setEntry(own.cells, cell, { ...entryOf(shape.cells, cell), formula: said.formula });
       own.cells[isStart ? 'BegTrigger' : 'EndTrigger'] = said.trigger;

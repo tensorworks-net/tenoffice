@@ -8,6 +8,7 @@ import type { Frame } from '../../core/drawing/model.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { placeOf } from '../formula/parse.ts';
 import type { Cell, Section, VisioDocument, VisioShape } from '../model.ts';
+import { fromCellOf } from '../resolve/connects.ts';
 import { sizeOf } from '../resolve/pages.ts';
 import { isContainer } from '../resolve/relations.ts';
 import { contentsAt, isLocked, pathTo, pickedIn, putCell, selectShapes, viewAt, type Command, type Picked } from './context.ts';
@@ -86,8 +87,10 @@ function replaceOn(draft: Draft<VisioDocument>, page: Path, picked: readonly Pic
   reroute(draft, done.flatMap(({ path, line }) => (line ? [path] : [])));
   // Lines that were held at a point go to the nearest one that there is now
   const after = draft.document, held = new Map(done.flatMap(({ shape, view, path, line }) => (line ? [] : [[shape.id, { view, path }] as const])));
-  for (const { from, fromCell, to } of connects) {
-    const end: End = fromCell?.startsWith('Begin') ? 'Begin' : 'End', other = held.get(to), at = other && pathTo(after, page, from), line = at && viewAt(after, at), was = line && holdOf(line, end);
+  for (const connect of connects) {
+    const { from, to } = connect, cell = fromCellOf(connect);
+    if (cell !== 'BeginX' && cell !== 'EndX') continue;
+    const end: End = cell === 'BeginX' ? 'Begin' : 'End', other = held.get(to), at = other && pathTo(after, page, from), line = at && viewAt(after, at), was = line && holdOf(line, end);
     if (!other || !at || !was?.site || was.shape !== to) continue;
     const place = sitesOf(other.view, size).find(({ key }) => key === was.site)?.at, site = place && nearest(sitesOf(viewAt(after, other.path)!, size), place);
     hold(draft, at, end, { shape: to, ...(site && { site: site.key }) });

@@ -10,6 +10,7 @@ import { boundsOf } from '../../core/drawing/edit/transform.ts';
 import { placeOf } from '../formula/parse.ts';
 import { boardOf, INCH, matrixOnPage, sizeOf, type PageSize } from '../resolve/pages.ts';
 import type { Cell, Connect, Contents, Row, VisioDocument, VisioShape } from '../model.ts';
+import { fromCellOf } from '../resolve/connects.ts';
 import { outlinesOf } from '../resolve/geometry.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { fromPage, toPage } from '../resolve/transform.ts';
@@ -37,30 +38,47 @@ const connectsOf = (contents: Contents, id: string): readonly Connect[] => {
   return known.get(id) ?? [];
 };
 
+function byIndex(view: SheetView, id: string, index: number): string {
+  const key = String(index), target = view.page.get(id);
+  if (!target || target.hasRow('Connection', key)) return key;
+  // Some VDX writers supply only a row name. Keep gaps in numbered
+  // sections, where the index is the row ID and not its sorted position.
+  const name = target.rows('Connection')[index];
+  return name && !/^\d+$/.test(name) ? name : key;
+}
+
 export function holdOf(view: SheetView, end: End): Hold | undefined {
-  const connect = connectsOf(view.page.contents, view.id).find(({ fromCell }) => fromCell === `${end}X`);
+  const connect = connectsOf(view.page.contents, view.id).find((one) => fromCellOf(one) === `${end}X`);
   if (connect) {
-    const site = /^Connections\.(?:X(\d+)|(.+)\.X)$/i.exec(connect.toCell ?? ''), row = site?.[1] !== undefined ? String(Number(site[1]) - 1) : site?.[2];
+    const { to, toCell, toPart } = connect, site = /^Connections\.(?:X(\d+)|(.+)\.X)$/i.exec(toCell ?? '');
+    const index = site?.[1] !== undefined ? Number(site[1]) - 1 : !toCell && toPart !== undefined ? toPart - FIRST_POINT : -1;
+    const row = index >= 0 ? byIndex(view, to, index) : site?.[2];
     return { shape: connect.to, ...(row !== undefined && { site: row }) };
   }
-  const formula = view.find(placeOf(`${end}X`))?.formula ?? '', [, id, number] = /\bSheet\.(\d+)!Connections\.X(\d+)/i.exec(formula) ?? [];
-  return id === undefined ? undefined : { shape: id, site: String(Number(number) - 1) };
+  const formula = view.find(placeOf(`${end}X`))?.formula ?? '';
+  const [, id, number, name] = /\bSheet\.(\d+)!Connections\.(?:X(\d+)\b|([\w.]+)\.X\b)/i.exec(formula) ?? [];
+  return id === undefined ? undefined : { shape: id, site: name ?? byIndex(view, id, Number(number) - 1) };
 }
 
 export type EndPlace = Hold | readonly [x: number, y: number]; // points on the page
 
 // What a line says of an end that holds on to a shape: to other programs, and in its cells.
-export function fastened(id: string, end: End, { shape, site }: Hold): { readonly connect: Connect; readonly formula: string; readonly trigger: Cell } {
+export function fastened(id: string, end: End, { shape, site }: Hold, namedIndex = 0): { readonly connect: Connect; readonly formula: string; readonly trigger: Cell } {
   const number = Number(site), isWhole = site === undefined, name = `Connections.${Number.isInteger(number) ? `X${number + 1}` : `${site}.X`}`, place = `Sheet.${shape}!${name}`, formula = isWhole ? `_WALKGLUE(${TRIGGERS[end]},${TRIGGERS[end === 'Begin' ? 'End' : 'Begin']},WalkPreference)` : `PAR(PNT(${place},${place.replace(/\.X(\d*)$/, '.Y$1')}))`;
   return {
-    connect: { from: id, fromCell: `${end}X`, fromPart: PARTS[end], to: shape, toCell: isWhole ? 'PinX' : name, toPart: isWhole ? WHOLE : FIRST_POINT + (Number.isInteger(number) ? number : 0) },
+    connect: { from: id, fromCell: `${end}X`, fromPart: PARTS[end], to: shape, toCell: isWhole ? 'PinX' : name, toPart: isWhole ? WHOLE : FIRST_POINT + (Number.isInteger(number) ? number : namedIndex) },
     formula, trigger: { value: 2, formula: `_XFTRIGGER(Sheet.${shape}!EventXFMod)` },
   };
 }
 
 // Fastens an end, or lets it go. Where it is then, `follow` says.
-export function hold(draft: Draft<VisioDocument>, path: Path, end: End, to: Hold | undefined): void {
-  const { id } = draft.get<VisioShape>(path)!, list = [...path.slice(0, 2), 'connects'], cell = `${end}X`, connects = draft.get<readonly Connect[]>(list) ?? [], at = connects.findIndex((one) => one.from === id && one.fromCell === cell), said = to && fastened(id, end, to);
+export function hold(draft: Draft<VisioDocument>, path: Path, end: End, to: Hold | undefined, page?: PageSheets): void {
+  const { id } = draft.get<VisioShape>(path)!, list = [...path.slice(0, 2), 'connects'], cell = `${end}X`, connects = draft.get<readonly Connect[]>(list) ?? [];
+  const at = connects.findIndex((one) => one.from === id && fromCellOf(one) === cell);
+  const target = to?.site && !Number.isInteger(Number(to.site)) ? (page ?? viewAt(draft.document, path)?.page)?.get(to.shape) : undefined;
+  const key = target && to?.site && target.address(placeOf('X', 'Connection', to.site)).row;
+  const index = key && target ? (/^\d+$/.test(key) ? Number(key) : Math.max(0, target.rows('Connection').indexOf(key))) : 0;
+  const said = to && fastened(id, end, to, index);
   if (at >= 0) draft.remove(list, at);
   if (said) { if (draft.get(list) === undefined) draft.set(list, [said.connect]); else draft.insert(list, draft.get<readonly Connect[]>(list)!.length, [said.connect]); }
   for (const axis of ['X', 'Y'] as const) {

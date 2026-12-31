@@ -21,6 +21,14 @@ const nth = (...at: readonly number[]) => edit.selectShapes([...PAGE, ...at.flat
 // What of an element is different, but for its version.
 const changed = (before: Given, now: Given): Given => Object.fromEntries(Object.entries(now).filter(([key, value]) => !['version', 'versionNonce', 'updated'].includes(key) && JSON.stringify(before[key]) !== JSON.stringify(value)));
 
+test('fixed arrow ends are numbered after the existing points of a shape', () => {
+  const startBinding = { elementId: 'box', mode: 'inside' };
+  const drawing = open(element('arrow', 'a', { x: 10, y: 15, startBinding }), element('rectangle', 'box'), element('arrow', 'b', { x: 35, y: 5, startBinding }));
+  const page = drawing.pages[0]!, rows = Object.keys(page.shapes[1]!.sections['Connection']!.rows);
+  expect(rows.slice(-2)).toEqual(['board1', 'board2']);
+  expect(page.connects).toMatchObject(['board1', 'board2'].map((name) => ({ toCell: `Connections.${name}.X`, toPart: 100 + rows.indexOf(name) })));
+});
+
 test('everything there is comes back as it was, and can be seen', async () => {
   const data = dataOf(everything()), drawing = await read(data);
   expect(drawing.pages[0]!.board).toEqual({ color: 'FFFFFF' });

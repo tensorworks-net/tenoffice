@@ -51,7 +51,7 @@ export function insertShapes(drawing: VisioDocument, page: Path, shapes: readonl
   const { document } = draft;
   for (const [i, one] of shapes.entries()) {
     const path = [...list, start + i], view = viewAt(document, path)!;
-    if ('from' in one) for (const [end, to] of [['Begin', one.from], ['End', one.to]] as const) { setEnd(draft, path, end, isPlace(to) ? to : middleOf(document, page, to), view); if (!isPlace(to)) hold(draft, path, end, to); }
+    if ('from' in one) for (const [end, to] of [['Begin', one.from], ['End', one.to]] as const) { setEnd(draft, path, end, isPlace(to) ? to : middleOf(document, page, to), view); if (!isPlace(to)) hold(draft, path, end, to, view.page); }
     if (one.look) putLook(draft, path, view, one.look);
     if ('letters' in one && one.letters) for (const [name, cell] of Object.entries(characterCells(one.letters, characterProps(view)))) putCell(draft, path, placeOf(name, 'Character', '0'), cell);
   }

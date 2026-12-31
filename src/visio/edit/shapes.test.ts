@@ -72,6 +72,34 @@ describe('lines that hold on to shapes', () => {
     expect(way(done(made, edit.moveShapes(made, pick(0), [20, 0])), 2)[0]).toEqual([120, 50]);
   });
 
+  test('follow, detach and reconnect when the file specifies part numbers alone', async () => {
+    const page = joined.pages[0]!, [a, b, line] = page.shapes;
+    const top = edit.sitesOf(edit.viewAt(joined, at(0))!, sizeOf(joined, page)).find(({ side }) => side === 'top')!.key;
+    const connects = [{ from: line!.id, fromPart: 9, to: a!.id, toPart: 100 + Number(top) }, { from: line!.id, fromPart: 12, to: b!.id, toPart: 3 }];
+    for (const format of ['vdx', 'vsdx'] as const) {
+      const file = await read(await write({ ...joined, pages: [{ ...page, connects }] }, format));
+      const view = edit.viewAt(file, at(2))!;
+      expect([edit.holdOf(view, 'Begin'), edit.holdOf(view, 'End')]).toEqual([{ shape: a!.id, site: top }, { shape: b!.id }]);
+      const moved = done(file, edit.moveShapes(file, pick(0), [20, 0]));
+      expect(way(moved, 2)[0]).toEqual([120, 50]);
+      const free = done(moved, edit.moveEnd(moved, at(2), 'End', [500, 75]));
+      expect(free.pages[0]!.connects).toEqual(connects.slice(0, 1));
+      const back = done(free, edit.moveEnd(free, at(2), 'Begin', { shape: b!.id }));
+      expect(back.pages[0]!.connects).toMatchObject([{ fromCell: 'BeginX', to: b!.id, toCell: 'PinX' }]);
+    }
+  });
+
+  test('named points agree with the part number and the endpoint formula', () => {
+    const page = two.pages[0]!, [a, b] = page.shapes;
+    const rows = { Left: { cells: { X: { value: 0 }, Y: { value: 0 } } }, Right: { cells: { X: { value: 1 }, Y: { value: 0 } } } };
+    const file = { ...two, pages: [{ ...page, shapes: [{ ...a!, sections: { ...a!.sections, Connection: { rows } } }, b!] }] };
+    const target = { shape: a!.id, site: 'Right' }, made = done(file, edit.connectShapes(file, P, target, [500, 300])), saved = made.pages[0]!;
+    expect(saved.connects).toMatchObject([{ toCell: 'Connections.Right.X', toPart: 101 }]);
+    for (const connects of [[], [{ from: saved.shapes[2]!.id, fromPart: 9, to: a!.id, toPart: 101 }]]) {
+      expect(edit.holdOf(edit.viewAt({ ...made, pages: [{ ...saved, connects }] }, at(2))!, 'Begin')).toEqual(target);
+    }
+  });
+
   test('are led elsewhere by one end', () => {
     const free = done(joined, edit.moveEnd(joined, at(2), 'End', [500, 75]));
     expect([way(free, 2), free.pages[0]!.connects!.length]).toEqual([[[150, 75], [500, 75]], 1]);
