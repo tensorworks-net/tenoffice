@@ -6,6 +6,7 @@ import { entryOf } from '../../core/entries.ts';
 import { safeLink } from '../../core/links.ts';
 import { dateText } from '../formula/dates.ts';
 import { isFormula, parseFormula, placeOf, type CellPlace } from '../formula/parse.ts';
+import { layerColor, layerTransparency, NO_LAYER_COLOR } from '../resolve/layers.ts';
 import { layersOf, lockedLayers, onLockedLayer } from '../resolve/pages.ts';
 import type { Cell, VisioDocument } from '../model.ts';
 import { pageSheets, type SheetView } from '../resolve/sheets.ts';
@@ -138,25 +139,41 @@ export const setShapeLink: Command<[link: ShapeLink | null]> = (drawing, selecti
 
 // ---- layers ----
 
-export interface Layer { readonly id: string; readonly name: string; readonly visible: boolean; readonly print: boolean; readonly locked: boolean; readonly active: boolean; readonly snap: boolean; readonly glue: boolean; readonly color?: string }
-export type LayerChange = Partial<Omit<Layer, 'id' | 'color'>> & { readonly color?: string | null };
-const FLAGS = { visible: 'Visible', print: 'Print', locked: 'Lock', active: 'Active', snap: 'Snap', glue: 'Glue' } as const, ALL_LAYERS = 255; // no color of its own
+export interface Layer { readonly id: string; readonly name: string; readonly visible: boolean; readonly print: boolean; readonly locked: boolean; readonly active: boolean; readonly snap: boolean; readonly glue: boolean; readonly color?: string; readonly transparency?: number }
+// A color is an RGB string, a palette index, or null to restore the shapes' own colors.
+// Transparency is a fraction, from 0 (opaque) to 1 (clear).
+export type LayerChange = Partial<Omit<Layer, 'id' | 'color'>> & { readonly color?: string | number | null };
+const FLAGS = { visible: 'Visible', print: 'Print', locked: 'Lock', active: 'Active', snap: 'Snap', glue: 'Glue' } as const;
 
 export function layersIn(drawing: VisioDocument, page: Path): Layer[] {
   const contents = contentsAt(drawing, page);
   if (!contents) return [];
   const { sheet } = pageSheets(drawing, contents);
   return sheet.rows('Layer').map((id) => {
-    const at = (cell: string): CellPlace => placeOf(cell, 'Layer', id), on = (cell: string, usual: number): boolean => sheet.number(at(cell), usual) !== 0, color = sheet.string(at('Color'));
-    return { id, name: sheet.string(at('Name')), visible: on('Visible', 1), print: on('Print', 1), locked: on('Lock', 0), active: on('Active', 0), snap: on('Snap', 1), glue: on('Glue', 1), ...(color.startsWith('#') && { color }) };
+    const at = (cell: string): CellPlace => placeOf(cell, 'Layer', id), on = (cell: string, usual: number): boolean => sheet.number(at(cell), usual) !== 0, color = layerColor(sheet, id)?.color, transparency = layerTransparency(sheet, id);
+    return { id, name: sheet.string(at('Name')), visible: on('Visible', 1), print: on('Print', 1), locked: on('Lock', 0), active: on('Active', 0), snap: on('Snap', 1), glue: on('Glue', 1), ...(color && { color }), ...(transparency && { transparency }) };
   });
 }
 
-function putLayer(draft: Draft<VisioDocument>, page: Path, id: string, { name, color, ...flags }: LayerChange): void {
-  const put = (cell: string, value: number | string): void => putCell(draft, [...page, 'sheet'], placeOf(cell, 'Layer', id), plain(value));
-  if (name !== undefined) { put('Name', name); put('NameUniv', name); }
-  if (color !== undefined) put('Color', color ?? ALL_LAYERS);
-  for (const [key, cell] of Object.entries(FLAGS)) { const value = flags[key as keyof typeof FLAGS]; if (value !== undefined) put(cell, value ? 1 : 0); }
+function putLayer(draft: Draft<VisioDocument>, page: Path, id: string, { name, color, transparency, ...flags }: LayerChange, view?: SheetView): boolean {
+  const path = [...page, 'sheet'];
+  const put = (cell: string, value: number | string): boolean => {
+    const place = placeOf(cell, 'Layer', id);
+    if (view) return setByHand(draft, path, view, place, plain(value));
+    putCell(draft, path, place, plain(value));
+    return true;
+  };
+  if (name !== undefined && (!put('Name', name) || !put('NameUniv', name))) return false;
+  if (color !== undefined && !put('Color', color ?? NO_LAYER_COLOR)) return false;
+  if (transparency !== undefined) {
+    if (!(transparency >= 0 && transparency <= 1)) throw new RangeError('Layer transparency must be between 0 and 1');
+    if (!put('ColorTrans', transparency)) return false;
+  }
+  for (const [key, cell] of Object.entries(FLAGS)) {
+    const value = flags[key as keyof typeof FLAGS];
+    if (value !== undefined && !put(cell, value ? 1 : 0)) return false;
+  }
+  return true;
 }
 
 export function addLayer<S>(drawing: VisioDocument, selection: S, page: Path, { name, ...more }: LayerChange & { readonly name: string }): Edit<S> & { readonly id: string } {
@@ -167,8 +184,9 @@ export function addLayer<S>(drawing: VisioDocument, selection: S, page: Path, { 
 }
 
 export function setLayer<S>(drawing: VisioDocument, selection: S, page: Path, id: string, change: LayerChange): Edit<S> {
-  const draft = new Draft(drawing);
-  if (layersIn(drawing, page).some((layer) => layer.id === id)) putLayer(draft, page, id, change);
+  const draft = new Draft(drawing), view = viewAt(drawing, page);
+  // Color and transparency form one edit. A guarded cell refuses both.
+  if (!view?.rows('Layer').includes(id) || !putLayer(draft, page, id, change, view)) return nothing(selection);
   return { ops: draft.ops, selection };
 }
 
@@ -187,8 +205,9 @@ export const setShapeLayers: Command<[ids: readonly string[], how?: 'only' | 'ad
   const draft = new Draft(drawing);
   for (const { path, view } of leavesOf(drawing, pickedIn(drawing, selection))) {
     if (onLockedLayer(view) || ids.some((id) => lockedLayers(view.page).has(id))) continue;
-    const own = layersOf(view), next = how === 'only' ? ids : how === 'add' ? [...new Set([...own, ...ids])] : own.filter((one) => !ids.includes(one));
-    if (next.join(';') !== own.join(';')) putCell(draft, path, placeOf('LayerMember'), { value: [...next].sort((a, b) => Number(a) - Number(b)).join(';') });
+    const own = layersOf(view), next = how === 'only' ? [...new Set(ids)] : how === 'add' ? [...new Set([...own, ...ids])] : own.filter((one) => !ids.includes(one));
+    // Order matters because Visio takes the first layer's transparency.
+    if (next.join(';') !== own.join(';')) putCell(draft, path, placeOf('LayerMember'), { value: next.join(';') });
   }
   return { ops: draft.ops, selection };
 };

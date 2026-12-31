@@ -100,7 +100,25 @@ export default async (trying: Trying): Promise<void> => {
   await act('data-panel');
   await act('layers-panel');
   await check('one after the other', ['Layers'], `[...document.querySelectorAll('.to-side')].map((side) => side.getAttribute('aria-label'))`);
+  await page.getByRole('button', { name: 'Add a layer' }).click();
+  await dialog.getByLabel('Name').fill('Revision');
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  const layerMenu = page.getByRole('button', { name: 'More for Revision' });
+  await layerMenu.click();
+  await flyout.getByRole('menuitemcheckbox', { name: 'Snap to shapes' }).click();
+  await layerMenu.click();
+  await flyout.getByRole('menuitemcheckbox', { name: 'Glue to shapes' }).click();
+  await layerMenu.click();
+  await flyout.getByRole('menuitem', { name: 'Layer color' }).click();
+  await dialog.getByText('Original shape colors').click();
+  await flyout.getByRole('menuitemradio', { name: 'Dark red', exact: true }).click();
+  await dialog.getByLabel('Transparency').fill('40');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await check('layer color, transparency and target settings', ['#c00000', 0.4, false, false], `ui.layers.filter(x => x.name === 'Revision').flatMap(x => [x.color.toLowerCase(), x.transparency, x.snap, x.glue])`);
+  await press('Control+z');
+  await check('both layer appearance settings undo together', true, `ui.layers.some(x => x.name === 'Revision' && !x.color && !x.transparency)`);
   await act('layers-panel');
+  await ask('app.open()');
 
   // ---- the libraries ----
   await button('More shapes').click();

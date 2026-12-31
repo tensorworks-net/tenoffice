@@ -45,6 +45,7 @@ function row(ui: ChartUi, layer: Layer, hasShapes: boolean, isOn: boolean): HTML
         const candidates = standingOn(ui.document, [...ui.path]).filter(({ view }) => !view.is('LockSelect') && layersOf(view).includes(id));
         ui.select(selectShapes(...pickedIn(ui.document, { shapes: candidates }).map(({ path }) => path)));
       } },
+      { label: 'Layer color', run: () => colorOfLayer(ui, layer) },
       { label: 'Rename', run: () => rename(ui, layer) },
       { label: 'Delete', run: () => { ui.change((document, selection) => removeLayer(document, selection, ui.path, id)); } },
     ]);
@@ -68,4 +69,19 @@ async function name(ui: ChartUi): Promise<void> {
 async function rename(ui: ChartUi, { id, name: now }: Layer): Promise<void> {
   const given = await ask(ui.kit, 'Rename the layer', { done: 'Rename', fields: { name: { kind: 'text', label: 'Name', value: now } }, check: ({ name: to }) => (to.trim() ? undefined : 'It needs a name') });
   if (given) ui.change((document, selection) => setLayer(document, selection, ui.path, id, { name: given.name.trim() }));
+}
+
+async function colorOfLayer(ui: ChartUi, { id, color, transparency = 0 }: Layer): Promise<void> {
+  const { palette } = ui, percent = Number((transparency * 100).toFixed(6));
+  const given = await ask(ui.kit, 'Layer color', { done: 'Apply', fields: {
+    color: { kind: 'color', label: 'Color', palette, none: 'Original shape colors', value: color ? { rgb: color.slice(1) } : null },
+    transparency: { kind: 'number', label: 'Transparency', unit: '%', min: 0, max: 100, value: percent },
+  } });
+  if (!given) return;
+  const next = given.color && palette.css(given.color), changed = next?.toLowerCase() !== color?.toLowerCase();
+  // Leave an existing palette index, theme or formula intact when only
+  // the transparency has changed.
+  ui.change((document, selection) => setLayer(document, selection, ui.path, id, {
+    ...(changed && { color: next }), ...(given.transparency !== undefined && given.transparency !== percent && { transparency: given.transparency / 100 }),
+  }));
 }

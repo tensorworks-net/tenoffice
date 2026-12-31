@@ -83,6 +83,31 @@ describe('what people keep in shapes', () => {
     }
   });
 
+  test('layer colors retain palette indices and formulas across transparency changes', async () => {
+    const first = done(start, edit.addLayer(start, undefined, P, { name: 'Pipes', color: 4 }));
+    const both = done(first, edit.addLayer(first, undefined, P, { name: 'New', color: '#0000ff', transparency: 0.5 }));
+    const formula = done(both, edit.setCell(both, undefined, P, 'Layers.Color[2]', { formula: 'RGB(0,0,255)' }));
+    const blue = done(formula, edit.setLayer(formula, undefined, P, '0', { transparency: 0.4 }));
+    const changed = done(blue, edit.setLayer(blue, undefined, P, '1', { transparency: 0.1 }));
+    const assigned = done(changed, edit.setShapeLayers(changed, pick(0), ['1', '0', '1']));
+    for (const doc of [assigned, await read(await write(assigned)), await read(await write(assigned, 'vdx'))]) {
+      expect(view(doc).string('LayerMember')).toBe('1;0');
+      const rows = doc.pages[0]!.sheet.sections['Layer']!.rows;
+      expect(rows['0']!.cells['Color']?.value).toBe(4);
+      expect(rows['1']!.cells['Color']?.formula).toBe('RGB(0,0,255)');
+      expect(edit.layersIn(doc, P).map(({ color, transparency }) => [color?.toLowerCase(), transparency])).toEqual([['#0000ff', 0.4], ['#0000ff', 0.1]]);
+    }
+    expect(() => edit.setLayer(assigned, undefined, P, '0', { transparency: Number.NaN })).toThrow(RangeError);
+  });
+
+  test('a guarded layer rejects the complete change and keeps the original cells', () => {
+    const first = done(start, edit.addLayer(start, undefined, P, { name: 'Pipes', color: 4 }));
+    for (const [cell, formula] of [['Color', 'GUARD(RGB(0,0,255))'], ['ColorTrans', 'GUARD(0%)']] as const) {
+      const guarded = done(first, edit.setCell(first, undefined, P, `Layers.${cell}[1]`, { formula }));
+      expect(edit.setLayer(guarded, undefined, P, '0', { color: '#c00000', transparency: 0.4 }).ops).toEqual([]);
+    }
+  });
+
   test('layers, with shapes on several', () => {
     const one = edit.addLayer(start, undefined, P, { name: 'Pipes', color: '#ff0000' }), first = done(start, one), other = edit.addLayer(first, undefined, P, { name: 'Wires', visible: false }), both = done(first, other);
     const made = done(both, edit.setShapeLayers(both, pick(0), [one.id, other.id]));
