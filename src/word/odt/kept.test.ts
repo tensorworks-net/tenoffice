@@ -4,7 +4,7 @@ import type { ObjectFrame, Picture, Shape } from '../../core/drawing/model.ts';
 import { readZip, writeZip } from '../../core/package/zip.ts';
 import { paragraph, plainText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
-import type { InlineDrawing, WordDocument } from '../model.ts';
+import type { InlineDrawing, Ruby, WordDocument } from '../model.ts';
 import { fodt, odt } from './index.ts';
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -27,6 +27,45 @@ test('metadata in RDF is kept if it says something; signatures are left out, and
   expect(await saved({ 'manifest.rdf': about(''), 'Thumbnails/thumbnail.png': 'x' })).toEqual([[], []]);
   expect(await saved({ 'manifest.rdf': about('<rdf:Description rdf:about="mine.rdf"/>'), 'mine.rdf': '<a/>' })).toEqual([['manifest.rdf', 'mine.rdf'], []]);
   expect(await saved({ 'mine.rdf': '<a about="content.xml#p1"/>', 'META-INF/documentsignatures.xml': '<a/>' })).toEqual([['mine.rdf'], [expect.stringContaining('signatures'), expect.stringContaining('RDF')]]);
+});
+
+test('metadata fields show their prefix and suffix, also when nested (OpenOffice TESTMETA.odt)', async () => {
+  const rdf = (descriptions: string): string => `<r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:o="http://docs.oasis-open.org/ns/office/1.2/meta/odf#">${descriptions}</r:RDF>`;
+  const field = (id: string, text: string): string => `<text:meta-field xml:id="${id}">${text}</text:meta-field>`;
+  const file = withParts(await odt.write!(createDocument()), {
+    'content.xml': content(`<office:text><text:p>${field('outer', field('inner', '7'))}<text:meta xml:id="mark">a</text:meta>${field('other', 'b')}</text:p></office:text>`),
+    'manifest.rdf': rdf('<r:Description r:about="content.xml#outer"><o:prefix>&lt; </o:prefix><o:suffix> &gt;</o:suffix></r:Description>'
+      + '<r:Description r:about="content.xml#mark" o:prefix="ignored"/><r:Description r:about="styles.xml#other" o:suffix="ignored"/>'),
+    'metadata/fields.rdf': rdf('<r:Description r:about="../content.xml#inner" o:prefix="(" o:suffix=")"/>'
+      + '<r:Description r:about="https://example.org/content.xml#other" o:prefix="ignored"/>'),
+  });
+  const document = await odt.read!(file);
+  expect(plainText(document.body)).toBe('< (7) >ab');
+  expect(plainText((await odt.read!(await odt.write!(document))).body)).toBe('< (7) >ab');
+});
+
+test('a metadata suffix stands under the final ruby text along with the base', async () => {
+  const ruby = '<text:ruby><text:ruby-base>b</text:ruby-base><text:ruby-text>ruby</text:ruby-text></text:ruby>';
+  const file = withParts(await odt.write!(createDocument()), {
+    'content.xml': content(`<office:text><text:p><text:meta-field xml:id="one">${ruby}</text:meta-field>${ruby}<text:meta-field xml:id="two"/></text:p></office:text>`),
+    'manifest.rdf': '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:odf="http://docs.oasis-open.org/ns/office/1.2/meta/odf#">'
+      + '<rdf:Description rdf:about="content.xml#one" odf:prefix="P" odf:suffix="S"/><rdf:Description rdf:about="content.xml#two" odf:suffix="T"/></rdf:RDF>',
+  });
+  const document = await odt.read!(file);
+  for (const current of [document, await odt.read!(await odt.write!(document))]) {
+    const { content } = current.body.blocks[0] as ReturnType<typeof paragraph>;
+    expect(content.map(({ text, embed }) => text ?? plainText((embed as Ruby).base))).toEqual(['P', 'bS', 'b', 'T']);
+  }
+});
+
+test('unreadable optional RDF leaves the text of a field in place', async () => {
+  const file = withParts(await odt.write!(createDocument()), {
+    'content.xml': content('<office:text><text:p><text:meta-field xml:id="one">safe</text:meta-field></text:p></office:text>'),
+    'manifest.rdf': 'broken metadata',
+  });
+  const said: string[] = [];
+  expect(plainText((await odt.read!(file, { onWarning: ({ message }) => said.push(message) })).body)).toBe('safe');
+  expect(said).toContainEqual(expect.stringContaining('RDF metadata could not be read'));
 });
 
 test('a document in a document keeps those that are in it', async () => {

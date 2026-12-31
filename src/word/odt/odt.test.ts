@@ -22,6 +22,20 @@ const NAMESPACES = ['office', 'table', 'text', 'style', 'draw', 'meta', 'config'
 const flat = (body: string, { automatic = '', styles = '', before = '', masters = '' } = {}): WordDocument | Promise<WordDocument> => fodt.read!(new TextEncoder().encode(`<?xml version="1.0"?><office:document ${NAMESPACES} office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">${before}
   <office:styles>${styles}</office:styles><office:automatic-styles>${automatic}</office:automatic-styles><office:master-styles>${masters}</office:master-styles><office:body><office:text>${body}</office:text></office:body></office:document>`));
 
+test('an index with just a title keeps its field without inventing a blank line (OpenOffice TESTXMLID.odt)', async () => {
+  const index = (body: string): string => '<text:table-of-content text:name="Contents"><text:table-of-content-source/><text:index-body>'
+    + '<text:index-title><text:p>Title</text:p></text:index-title>' + body + '</text:index-body></text:table-of-content>';
+  for (const body of ['', '<text:p/>', '<text:p>Entry</text:p>']) {
+    const document = await flat(index(body) + '<text:p>Next</text:p>');
+    for (const current of [document, await again(document)]) {
+      const [, field, next] = paragraphs(current);
+      expect(embedsIn(field).map(({ type }) => type)).toEqual(['fieldStart', 'fieldEnd']);
+      expect(field!.mark?.hidden === true).toBe(!body);
+      expect(next!.content[0]!.text).toBe('Next');
+    }
+  }
+});
+
 test('formatting of letters and paragraphs', async () => {
   const letters: CharacterProps = { bold: true, italic: true, size: 14, color: { rgb: 'FF0000' }, underline: 'double', caps: 'small', spacing: 1, language: 'de-DE' };
   const lines: ParagraphProps = { align: 'justify', indentStart: 36, indentFirst: -18, spaceBefore: 6, spaceAfter: 12, lineSpacing: { multiple: 1.5 }, keepWithNext: true, keepLines: true };

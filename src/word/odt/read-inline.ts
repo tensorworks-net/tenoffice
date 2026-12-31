@@ -16,6 +16,7 @@ import { toWordDate, type ChangeMark } from './changes.ts';
 import { NO_PROPS, type OdtInput } from './context.ts';
 import { readControl, readDropDown, readFieldMark } from './controls.ts';
 import { readField, sequenceMark } from './fields.ts';
+import { metadataOf } from './metadata.ts';
 import type { TextReader } from './read-text.ts';
 import { PARAGRAPH } from './styles.ts';
 
@@ -69,10 +70,25 @@ const SKIPPED: ReadonlySet<string> = new Set(['text:number', 'office:event-liste
 const raw: Handler = (element, props, reader) => reader.mark({ type: 'raw', xml: serialize(element) } as Embed, props);
 const change = (at: ChangeMark['at']): Handler => ({ attributes }, props, reader) => reader.mark({ type: 'change', at, id: attributes['text:change-id'] ?? '' } as ChangeMark, props);
 
-// Text that metadata in RDF speaks of. It stays, without what is said about it.
+// A metadata field shows the surrounding words from RDF. Keep them as text when the marks fall away.
 const spoken: Handler = (element, props, reader, { input }) => {
   input.warn({ message: 'Marks around text that metadata (RDF) speaks of are left out', where: element.name });
+  const id = element.attributes['xml:id'], words = element.name === 'text:meta-field' && id ? metadataOf(input, id) : undefined;
+  if (words?.prefix) reader.literal(words.prefix, props);
+  const before = reader.content.length;
   reader.read(element, props);
+  if (!words?.suffix) return;
+  // Writer lays the suffix under an annotation that reaches the end of the field (TESTMETA.odt).
+  const last = reader.content.at(-1);
+  if (reader.content.length > before && last?.embed?.type === 'ruby') {
+    const ruby = last.embed as Ruby, [base] = ruby.base.blocks;
+    if (isParagraph(base)) {
+      const changed: Ruby = { ...ruby, base: { blocks: [{ ...base, content: [...base.content, { text: words.suffix, props }] }] } };
+      reader.content[reader.content.length - 1] = { ...last, embed: changed };
+      return;
+    }
+  }
+  reader.literal(words.suffix, props);
 };
 
 const HANDLERS: Readonly<Record<string, Handler>> = {

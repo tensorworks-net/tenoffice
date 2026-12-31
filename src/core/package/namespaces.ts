@@ -140,6 +140,8 @@ export const namespaces: Readonly<Record<string, string>> = {
   v14: MS + 'visio/2010/extension',
 
   // OpenDocument
+  rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
+  odf: 'http://docs.oasis-open.org/ns/office/1.2/meta/odf#',
   office: ODF + 'office:1.0',
   meta: ODF + 'meta:1.0',
   config: ODF + 'config:1.0',

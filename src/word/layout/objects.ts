@@ -22,7 +22,7 @@ export function sizeOfObject(context: Context, embed: WordEmbed, style: TextStyl
     case 'ruby': {
       const { base, above, width: whole, top } = layRuby(context, embed, style), { baseline, height } = base.lines[0]!;
       return { width: whole, ascent: baseline + Math.max(0, -top), descent: Math.max(height, top + above.height) - baseline,
-        ...(base.width > width && inPieces(context, embed, style)) };
+        ...(whole > width && base.width > width && inPieces(context, embed, style)) };
     }
     default: return undefined;
   }
@@ -71,7 +71,7 @@ export interface RubyLayout {
   readonly top: number;                    // and how far below the top of the base: less than 0, if it is above
 }
 
-const rubies = new WeakMap<Ruby, { readonly style: TextStyle; readonly layout: RubyLayout }>();
+const rubies = new WeakMap<Ruby, { readonly style: TextStyle; readonly fonts: Context['fonts']; readonly writer: boolean; readonly layout: RubyLayout }>();
 
 // The look of the text it stands in, with what its own first letters say of their size and font.
 function lookOf({ blocks }: RichText, style: TextStyle): TextStyle {
@@ -87,24 +87,26 @@ function layLine(context: Context, text: string, style: TextStyle, more: Partial
 }
 
 export function layRuby(context: Context, ruby: Ruby, style: TextStyle): RubyLayout {
-  const known = rubies.get(ruby);
-  if (known?.style === style) return known.layout;
-  const line = (text: RichText, size: number, spacing = style.spacing): ParagraphLayout =>
-    layLine(context, lettersOf(text), { ...lookOf(text, style), size, ...(spacing !== undefined && { spacing }) });
-  const keep = (layout: RubyLayout): RubyLayout => { rubies.set(ruby, { style, layout }); return layout; };
+  const known = rubies.get(ruby), writer = context.source.document.settings.textRules === 'writer', { fonts } = context;
+  if (known?.style === style && known.fonts === fonts && known.writer === writer) return known.layout;
+  const keep = (layout: RubyLayout): RubyLayout => { rubies.set(ruby, { style, fonts, writer, layout }); return layout; };
+  const word = lettersOf(ruby.base), small = lettersOf(ruby.text), own = lookOf(ruby.base, style), base = layLine(context, word, own);
+  const size = ruby.size ?? style.size / 2, look = { ...lookOf(ruby.text, style), size };
   if (ruby.position === 'beside') {
-    const size = ruby.size ?? style.size / 2, base = line(ruby.base, lookOf(ruby.base, style).size);
-    const above = layLine(context, [...graphemes(lettersOf(ruby.text))].join('\v'), { ...lookOf(ruby.text, style), size }, { lineSpacing: { exactly: size } });
+    const above = layLine(context, [...graphemes(small)].join('\v'), look, { lineSpacing: { exactly: size } });
     return keep({ base, above, width: base.width + above.width, baseLeft: 0, left: base.width, top: (base.height - above.height) / 2 });
   }
-  const size = ruby.size ?? style.size / 2, base = line(ruby.base, lookOf(ruby.base, style).size), plain = line(ruby.text, size), width = Math.max(base.width, plain.width);
-  const room = width - plain.width, letters = letterCount(plainText(ruby.text)), { align = 'center', raise } = ruby;
+  const plain = layLine(context, small, look), width = Math.max(base.width, plain.width), { raise } = ruby;
+  // Writer aligns the shorter of the two lines, even if it is the base (OpenOffice TESTMETA.odt).
+  const under = base.width < plain.width, align = under && !writer ? 'center' : ruby.align;
+  const room = Math.abs(base.width - plain.width), letters = letterCount(under ? word : small);
   // Spread: with as much room between the letters as there is, or with half of that also before the first and after the last.
-  const gap = room <= 0 ? 0 : align === 'distributeSpace' ? room / letters : align === 'distributeLetter' && letters > 1 ? room / (letters - 1) : 0;
-  const above = gap ? line(ruby.text, size, (style.spacing ?? 0) + gap) : plain;
+  const gap = letters < 2 ? 0 : align === 'distributeSpace' ? room / letters : align === 'distributeLetter' ? room / (letters - 1) : 0;
+  const spread = (text: string, style: TextStyle): ParagraphLayout => layLine(context, text, { ...style, spacing: (style.spacing ?? 0) + gap });
+  const above = gap && !under ? spread(small, look) : plain;
   const left = gap ? (align === 'distributeSpace' ? gap / 2 : 0) : align === 'left' ? 0 : align === 'right' ? room : room / 2;
-  const top = ruby.position === 'below' ? base.height : raise === undefined ? -0.8 * above.height : base.lines[0]!.baseline - raise - above.lines[0]!.baseline;
-  return keep({ base, above, width, baseLeft: (width - base.width) / 2, left, top });
+  const top = ruby.position === 'below' ? base.height : raise === undefined ? -(writer ? 1 : 0.8) * above.height : base.lines[0]!.baseline - raise - above.lines[0]!.baseline;
+  return keep({ base: gap && under ? spread(word, own) : base, above, width, baseLeft: under ? left : 0, left: under ? 0 : left, top });
 }
 
 // A base that is longer than a line, word by word and with the small text over the first of them, as LibreOffice has it. Word

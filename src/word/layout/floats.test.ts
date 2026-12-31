@@ -317,6 +317,20 @@ test('small text stands over the word as its alignment and height say', () => {
   expect(['left', 'right', 'center', 'distributeLetter', 'distributeSpace'].map(letters)).toEqual([[0, 0, 12], [30, 0, 12], [15, 0, 12], [0, 10, 12], [3.75, 7.5, 12]]);
 });
 
+test('Writer aligns the shorter base under long ruby text and leaves room for both lines', () => {
+  const letters = (align: string) => {
+    const ruby = { type: 'ruby', base: richText('ab'), text: richText('longtext'), size: 5, align } as never;
+    const layout = lay(wordDocument([paragraph([embedded(ruby)]), paragraph('next')], { settings: { textRules: 'writer' } }));
+    const texts: { text: string; x: number; spacing?: number }[] = [];
+    const walk = (items: readonly Item[]): void => { for (const item of items) if (item.type === 'group') walk(item.items); else if (item.type === 'text') texts.push(item); };
+    walk(paintPage(layout.context, layout.pages[0]!).scene);
+    const base = texts.find(({ text }) => text === 'ab')!, above = texts.find(({ text }) => text === 'longtext')!;
+    expect(bodiesOf(layout)[0]![1]).toBe('10,25 next');
+    return [base.x - above.x, base.spacing ?? 0];
+  };
+  expect(['left', 'right', 'center', 'distributeLetter', 'distributeSpace'].map(letters)).toEqual([[0, 0], [10, 0], [5, 0], [0, 10], [2.5, 5]]);
+});
+
 test('small text stands below its word or beside it, and the line has room for it', () => {
   const place = (position: string) => {
     const ruby = { type: 'ruby', base: richText('base'), text: richText('ru'), size: 5, position } as never, texts: { text: string; x: number; y: number }[] = [];

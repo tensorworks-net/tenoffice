@@ -24,7 +24,8 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Macros, dialogs, forms, toolbars, event listeners of the document and of shapes, and documents in documents (also those in them) are kept as they are
 - [x] What a package loses when it is saved, looked at in files of all three kinds with `test/losses.corpus.ts`: thumbnails, previews of tables, the layout cache and LibreOffice's pictures of charts
   and formulas, which would be out of date; empty entries of `Configurations2`; `manifest.rdf` where it only names the parts; pictures that nothing names or only a fill that nothing has
-- [~] RDF metadata: `manifest.rdf` and the files that it names are kept; the marks around text that they speak of (`text:meta`) are left out, and that is said
+- [~] RDF metadata files are kept. In Writer the prefix and suffix of `text:meta-field` become ordinary text,
+  including nested fields and a suffix under ruby. The reader warns that the metadata marks themselves are lost.
 - [x] Fonts: `office:font-face-decls` with generic families and pitches; fonts in the file are read and written
 - [x] Damaged files: what can be read is, with a warning. Endless repeats, groups in groups and styles based on each other have limits
 
@@ -69,6 +70,8 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Tracked changes: insertions, deletions with the text back in its place, changes of formatting, by whom and when; documents that do not show them (`ShowRedlineChanges`) are laid out as if all were accepted
 - [~] Changes of formatting do not say what it was before. Rows that were inserted or deleted as a whole are written without a mark
 - [x] Footnotes and endnotes with their settings, comments with ranges, answers and "resolved", bookmarks, reference marks, ruby
+- [x] Ruby alignment and spacing when either line is wider, checked against 20 Writer PDF examples.
+  All 114 visible characters in OpenOffice's `TESTMETA.odt` were within 0.3 pt of LibreOffice 26.8.
 - [x] Fields (§7): page, pages, dates and times with their formats, document properties, author and sender, chapters, file, template, statistics, variables, sequences, references to
   bookmarks, marks, notes and numbers, conditional and hidden text and paragraphs, databases, macros, scripts, placeholders. What Word has no field for keeps its element.
   Fields that the file leaves empty are filled from the document. Style references carry their style name and first/last
@@ -78,6 +81,7 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Styles of Word's that have the name of one of LibreOffice's stay apart; letters that are raised by any share and of any size; tab stops counted from the indent (`TabsRelativeToIndent`); the gap after the number of a note
 - [x] Links in Word's tables of contents are written without the look of links, as Word shows them
 - [x] Indexes (§8): contents, illustrations, tables, objects, alphabetical, user-defined, bibliography, with their marks, sources and templates
+- [x] Indexes with only a title keep the field and take no extra line. An explicit blank entry stays visible (`TESTXMLID.odt`).
 - [~] `text:bibliography-configuration` is not read, only kept
 - [x] Content controls, drop-down fields and the form fields of old Word files; formulas (MathML ↔ OMML) in the line and by themselves
 - [x] Files that Word wrote: their default style is `Normal`, for they have no `Standard` `[w]`

@@ -288,7 +288,8 @@ export class TextReader {
       }
       this.#block(inner, undefined);
     }
-    if (!begun) this.blocks.push(paragraph([{ embed: start, props: {} }, { embed: END, props: {} }]));
+    // A title alone has no line below it. The marks still need a paragraph to hold the updatable field.
+    if (!begun) this.blocks.push(paragraph([{ embed: start, props: {} }, { embed: END, props: {} }], {}, { hidden: true }));
     else if (!this.append(END)) this.blocks.push(paragraph([...this.#takePrefix(), { embed: END, props: {} }]));
     this.blocks.push(CONTROL_END);
   }

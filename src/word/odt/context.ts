@@ -30,6 +30,7 @@ export interface OdtShared {
 
 // Of one of its parts, for content.xml and styles.xml have automatic styles of their own
 export interface OdtInput extends OdfInput {
+  readonly part: 'content.xml' | 'styles.xml';
   readonly look: StyleReader;
   readonly shared: OdtShared;
 }

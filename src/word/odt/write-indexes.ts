@@ -43,6 +43,7 @@ function cut(blocks: readonly Block[], at: number, begin: number, end: number, l
     return { ...block, content: exact ? content : withoutPages(content) };
   });
   const final = body.at(-1) as Paragraph, rest = (blocks[end] as Paragraph).content.slice(last + 1);
+  if (exact && body.length === 1 && final.mark?.hidden && !final.content.length && !rest.length) return { body: [] };
   // The paragraph that Word's field ends in is the one after the index.
   if (!exact && body.length > 1 && !final.content.some(({ text }) => text)) return { body: body.slice(0, -1), after: { ...final, content: [...final.content, ...rest] } };
   return { body: [...body.slice(0, -1), { ...final, content: [...final.content, ...rest] }] };
