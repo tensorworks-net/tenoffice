@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { frameInParent } from '../../src/core/drawing/geometry/transform.ts';
+import type { Drawing } from '../../src/core/drawing/model.ts';
 import type { Scene } from '../../src/core/paint/scene.ts';
 import { plainText } from '../../src/core/text/text.ts';
 import { emu, fromEmu, himetric } from '../../src/core/units.ts';
@@ -106,7 +107,10 @@ export const slideMetrics: readonly Example<Presentation>[] = [
       const group = doc.slides[0]!.shapes[0];
       assert.ok(group?.type === 'group');
       for (const [i, width] of [6592, 6402].entries()) {
-        const frame = frameInParent(group.children[i]!.frame!, group);
+        const child: Drawing = group.children[i]!, frame = frameInParent(child.frame!, group);
+        assert.ok(child.type === 'shape');
+        assert.equal(child.effects?.outerShadow?.preset, 13);
+        assert.equal(child.effects.outerShadow.direction, 225);
         distance(frame.width, width);
         distance(frame.height, 3597);
       }

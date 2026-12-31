@@ -52,7 +52,7 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] Fills: none, solid, gradient, picture, pattern, that of the group, that of the slide's background. A gradient that names no colors has those of the shape's style
 - [x] Lines: width, dashes (preset and custom), caps, joins, compound, alignment, both ends
 - [x] Effects: outer and inner shadow, glow, soft edges, blur, reflection
-- [~] `a:prstShdw`, the twenty shadows of old versions (3 files of the corpus): the plain shadow of its color and distance, and written as that
+- [x] All twenty `a:prstShdw` presets, including projected and double shadows. Their direction stays fixed when the shape turns
 - [x] `a:fillOverlay`, with its five ways of blending
 - [~] `a:effectDag`, a graph of effects (in no file of Office's): those in it that a list could hold are drawn, each by itself, and the graph is written back as long as
   nobody changes them. What feeds one effect to another (`a:blend`, `a:xfrm`, `a:relOff`…) is left out

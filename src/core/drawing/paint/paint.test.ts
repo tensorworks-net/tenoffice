@@ -13,6 +13,7 @@ import { OFFICE_THEME } from '../office-theme.ts';
 import { viewOf } from './depth/camera.ts';
 import { depthOf } from './depth/scene.ts';
 import { paintDrawing } from './drawing.ts';
+import { outerEffects } from './effects.ts';
 import { gradientStops } from './fill.ts';
 import { paintingWith } from './load.ts';
 import { painters } from './testing.ts';
@@ -645,6 +646,38 @@ test('the corners of arrows and stars are never rounded, those of other shapes a
 test('the gradient of a line goes from the outer edge of the line to the other', () => { // measured with lines 1 to 24 points wide
   const fill: Fill = { type: 'gradient', angle: 0, stops: [{ at: 0, color: { rgb: '000000' } }, { at: 1, color: { rgb: 'FFFFFF' } }] };
   expect(paths(paint(shape({ line: { fill, width: 10 } })))[0]!.stroke!.paint).toMatchObject({ from: [-5, 25], to: [105, 25] });
+});
+
+test('the projections of old shadows stay upright, as measured on 80 × 40 pt rectangles in PowerPoint', () => {
+  const box = { x: 60, y: 48, width: 80, height: 40 };
+  for (let preset = 1; preset <= 20; preset++) {
+    const effects = { outerShadow: { preset, color: { rgb: '783215' }, blur: 0, distance: 12, direction: 0 } };
+    expect(outerEffects(effects, box, environment, true)).toEqual([]);
+    const layers = outerEffects(effects, box, environment, false), shadow = layers.at(-1)!;
+    expect(layers.length).toBe([13, 17, 18].includes(preset) ? 2 : 1);
+    if (shadow.type !== 'shadow') throw new Error('expected a shadow');
+    const at = (x: number, y: number) => {
+      const [u, v] = transformPoint(shadow.transform ?? IDENTITY, x + box.x, y + box.y);
+      return [u + shadow.dx - box.x, v + shadow.dy - box.y];
+    };
+    const left = [3, 7, 11, 15].includes(preset), right = [4, 8, 12, 16].includes(preset);
+    const x = left ? -22.64 : right ? 46.64 : preset === 10 ? -8 : 12;
+    const y = [3, 4, 11, 12, 19].includes(preset) ? 20 : [7, 8, 15, 16].includes(preset) ? 60 : preset === 20 ? 80 : preset === 10 ? -10 : 0;
+    expect(at(0, 0), `shadow ${preset}`).toEqual([expect.closeTo(x, 2), y]);
+    expect(at(80, 40)).toEqual(preset === 9 ? [72, 30] : [92, 40]);
+  }
+});
+
+test('a lighter second shadow follows or opposes the first and shares its opacity', () => {
+  const color = { rgb: 'FDAB34', changes: [['alpha', 0.6]] } as const;
+  for (const preset of [13, 17, 18]) {
+    const effects = { outerShadow: { preset, color, blur: 0, distance: 12, direction: 90 } };
+    const group = paint(shape({ fill: red, effects }, { rotation: 90, flipH: true })).find((item) => item.type === 'group' && item.effects?.length);
+    expect(group).toMatchObject({ effects: [
+      { type: 'shadow', dx: expect.closeTo(0), dy: preset === 13 ? 24 : -12, color: [255, 255, 154, 0.6] },
+      { type: 'shadow', dx: expect.closeTo(0), dy: 12, color: [253, 171, 52, 0.6] },
+    ] });
+  }
 });
 
 test('the fills and borders of a table throw one shadow, its texts none', () => {

@@ -316,6 +316,7 @@ export interface Effects {                 // absent parts are not inherited one
 }
 export interface Shadow {
   readonly color: Color;
+  readonly preset?: number;              // outer shadow 1–20 of Office 97–2003, with a placement of its own
   readonly blur: number;
   readonly distance: number;
   readonly direction: number;              // degrees clockwise from the right
@@ -326,7 +327,7 @@ export interface Shadow {
   readonly align?: string;
   readonly rotateWithShape?: boolean;
 }
-export interface Reflection extends Omit<Shadow, 'color'> {
+export interface Reflection extends Omit<Shadow, 'color' | 'preset'> {
   readonly startOpacity: number;
   readonly endOpacity: number;
   readonly startAt: number;

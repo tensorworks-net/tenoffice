@@ -2,6 +2,7 @@
 import { resolveColor, type Rgba } from '../../color.ts';
 import { entryOf } from '../../entries.ts';
 import type { Effects, Reflection, Shadow } from '../model.ts';
+import { expandedShadow, secondShadow } from '../shadow.ts';
 import { multiply, translation, type Effect, type Matrix, type Rect } from '../../paint/scene.ts';
 import type { PaintEnvironment } from './environment.ts';
 import { ANCHORS } from './fill.ts';
@@ -19,9 +20,15 @@ const blurOf = (blur: number): number => soft((blur * 2) / 3);
 export function outerEffects({ outerShadow, reflection }: Effects, box: Rect, environment: PaintEnvironment, turning?: boolean): Effect[] {
   const effects: Effect[] = [], wanted = ({ rotateWithShape = true }: Pick<Shadow, 'rotateWithShape'>): boolean => turning === undefined || rotateWithShape === turning;
   if (reflection && wanted(reflection)) effects.push(reflectionEffect(reflection, box));
-  if (outerShadow && wanted(outerShadow)) {
-    const { dx, dy, transform } = placed(outerShadow, box);
-    effects.push({ type: 'shadow', dx, dy, blur: blurOf(outerShadow.blur), color: resolveColor(outerShadow.color, environment.colors), ...(transform && { transform }) });
+  const shadow = outerShadow && expandedShadow(outerShadow);
+  if (shadow && wanted(shadow)) {
+    const { dx, dy, transform } = placed(shadow, box), blur = blurOf(shadow.blur), color = resolveColor(shadow.color, environment.colors);
+    const second = secondShadow(shadow);
+    if (second) {
+      const [r, g, b, alpha] = color, light = (channel: number) => Math.min(255, channel + 102);
+      effects.push({ type: 'shadow', dx: dx * second, dy: dy * second, blur, color: [light(r), light(g), light(b), alpha] });
+    }
+    effects.push({ type: 'shadow', dx, dy, blur, color, ...(transform && { transform }) });
   }
   return effects;
 }

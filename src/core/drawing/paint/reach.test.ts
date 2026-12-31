@@ -19,6 +19,13 @@ test.each([
   inPixels(drawing).forEach((side, i) => expect(Math.abs(side - word[i]!), `side ${i}: ${side} and ${word[i]}`).toBeLessThanOrEqual(1));
 });
 
+test('both old shadows contribute to the space around an inline shape', () => {
+  const outline = (preset: number) => inPixels(shape(60 * EMU, 30 * EMU, { effects: { outerShadow: { preset, color, blur: 0, distance: 12, direction: 0 } } }));
+  expect(outline(13)).toEqual([0, 0, 33, 0]);
+  expect(outline(17)).toEqual([16, 0, 17, 0]);
+  expect(outline(20)).toEqual([0, 0, 17, 41]);
+});
+
 test('a reflection is below, as high as the part of the shape that it shows', () => {
   const reflection = { blur: 1, distance: 0.4, direction: 90, scaleY: -1, align: 'bl', startAt: 0, endAt: 0.28, startOpacity: 0.38, endOpacity: 0 };
   expect(inPixels(shape(1828800, 1371600, { effects: { reflection } }))).toEqual([2, 0, 3, 44]); // Word: 2, 0, 2, 44

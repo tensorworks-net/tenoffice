@@ -221,10 +221,21 @@ test('skews use the same tangent in the open interval between the two verticals'
   expect(skew(-30, 40)).toContain('kx="-1800000" ky="2400000"');
 });
 
-test('one of the shadows of old versions is a shadow, and not kept beside it', () => {
-  const { read, write } = contexts(), effects = readEffects(element('<x><a:effectLst><a:prstShdw prst="shdw17" dist="12700" dir="2700000"><a:srgbClr val="997A3D"/></a:prstShdw></a:effectLst></x>'), read)!;
-  expect(effects).toEqual({ outerShadow: { color: { rgb: '997A3D' }, blur: 0, distance: 1, direction: 45 } });
-  expect(serialize(writeEffects(effects, write))).toBe('<a:effectLst><a:outerShdw dist="12700" dir="2700000"><a:srgbClr val="997A3D"/></a:outerShdw></a:effectLst>');
+test('all twenty old shadows keep their preset and accept a new offset', () => {
+  const { read, write } = contexts();
+  for (let preset = 1; preset <= 20; preset++) {
+    const list = `<a:effectLst><a:prstShdw prst="shdw${preset}" dist="12700" dir="2700000"><a:srgbClr val="997A3D"/></a:prstShdw></a:effectLst>`;
+    const effects = readEffects(element(`<x>${list}</x>`), read)!;
+    expect(effects).toEqual({ outerShadow: { preset, color: { rgb: '997A3D' }, blur: 0, distance: 1, direction: 45 } });
+    expect(serialize(writeEffects({ outerShadow: { ...effects.outerShadow!, distance: 2 } }, write))).toBe(list.replace('12700', '25400'));
+  }
+});
+
+test('a new blur needs the explicit projection of an old shadow, a malformed preset just the plain shadow', () => {
+  const { read, write } = contexts();
+  const shadow = (preset: string) => readEffects(element(`<x><a:effectLst><a:prstShdw prst="${preset}"><a:srgbClr val="997A3D"/></a:prstShdw></a:effectLst></x>`), read)!.outerShadow!;
+  expect(serialize(writeEffects({ outerShadow: { ...shadow('shdw9'), blur: 1 } }, write))).toContain('<a:outerShdw blurRad="12700" sx="75000" sy="75000" algn="tl" rotWithShape="0">');
+  for (const name of ['shdw0', 'shdw21', 'shdw2.5', 'fake1']) expect(shadow(name).preset).toBeUndefined();
 });
 
 test('a merged cell is said again by those that it covers beside and below it', () => {

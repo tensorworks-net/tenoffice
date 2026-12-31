@@ -5,6 +5,7 @@ import { BLACK, toHex } from '../../color.ts';
 import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
 import type { Effects, Reflection, Shadow } from '../model.ts';
+import { expandedShadow, validPreset } from '../shadow.ts';
 import { readKept } from '../../package/kept.ts';
 import { attribute, child, elements, xml, type XmlElement } from '../../package/xml.ts';
 import type { Blend } from '../../paint/scene.ts';
@@ -52,11 +53,17 @@ function readGraph(graph: XmlElement): Effects {
 
 const readShadow = (element: XmlElement): Shadow => defined<Shadow>({
   color: readColor(element) ?? { rgb: toHex(BLACK) },
+  preset: element.name === 'a:prstShdw' ? readPreset(attribute(element, 'prst')) : undefined,
   blur: length(attribute(element, 'blurRad')) ?? 0,
   distance: length(attribute(element, 'dist')) ?? 0,
   direction: angle(attribute(element, 'dir')) ?? 0,
   ...readPlacement(element),
 });
+
+function readPreset(name: string | undefined): number | undefined {
+  const n = Number(name?.slice(4));
+  return validPreset(n) && name === `shdw${n}` ? n : undefined;
+}
 
 const readPlacement = (element: XmlElement) => ({
   scaleX: fraction(attribute(element, 'sx')),
@@ -88,7 +95,7 @@ export function writeEffects(effects: Effects, context: WriteContext): XmlElemen
     overlay && xml('a:fillOverlay', { blend: Object.keys(BLENDS).find((name) => entryOf(BLENDS, name) === overlay.blend) ?? 'over' }, writeFill(overlay.fill, context)),
     glow && xml('a:glow', { rad: toLength(glow.radius) }, writeColor(glow.color)),
     innerShadow && xml('a:innerShdw', writeOffset(innerShadow), writeColor(innerShadow.color)),
-    outerShadow && xml('a:outerShdw', { ...writeOffset(outerShadow), ...writePlacement(outerShadow) }, writeColor(outerShadow.color)),
+    outerShadow && writeShadow(outerShadow),
     reflection && xml('a:reflection', {
       blurRad: toLength(reflection.blur) || undefined,
       stA: toFraction(reflection.startOpacity), stPos: toFraction(reflection.startAt) || undefined,
@@ -98,6 +105,14 @@ export function writeEffects(effects: Effects, context: WriteContext): XmlElemen
       ...writePlacement(reflection),
     }),
     softEdge && xml('a:softEdge', { rad: toLength(softEdge.radius) })), effects.extra, context);
+}
+
+function writeShadow(shadow: Shadow): XmlElement {
+  const { preset, color } = shadow, offset = writeOffset(shadow);
+  if (validPreset(preset) && !offset.blurRad && Object.values(writePlacement(shadow)).every((value) => value === undefined)) {
+    return xml('a:prstShdw', { prst: `shdw${preset}`, ...offset }, writeColor(color));
+  }
+  return xml('a:outerShdw', { ...offset, ...writePlacement(expandedShadow(shadow)) }, writeColor(color));
 }
 
 const writeOffset = ({ blur, distance, direction }: Shadow) => ({

@@ -46,7 +46,7 @@ export const LINE = objectOf<Line>({}, {
 });
 
 const SHADE = { blur: NUMBER, distance: NUMBER, direction: NUMBER }, SKEW = { scaleX: NUMBER, scaleY: NUMBER, skewX: NUMBER, skewY: NUMBER, align: WORD };
-const SHADOW = objectOf<Shadow>({ color: COLOR, ...SHADE }, SKEW);
+const SHADOW = objectOf<Shadow>({ color: COLOR, ...SHADE }, { ...SKEW, preset: NUMBER });
 const EFFECT = {
   outerShadow: SHADOW, innerShadow: SHADOW, glow: objectOf<Exclude<Effects['glow'], undefined>>({ radius: NUMBER, color: COLOR }, {}), softEdge: objectOf<{ radius: number }>({ radius: NUMBER }, {}),
   blur: objectOf<Exclude<Effects['blur'], undefined>>({ radius: NUMBER }, {}), overlay: objectOf<Exclude<Effects['overlay'], undefined>>({ fill: FILL }, { blend: WORD }), extra: XML,

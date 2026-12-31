@@ -6,6 +6,7 @@ import { inflate, transformRect, union } from '../../paint/bounds.ts';
 import { IDENTITY, multiply, translation, type Rect } from '../../paint/scene.ts';
 import { DEFAULT_LINE_WIDTH, lyingBox, turnedBox, type Reach } from '../geometry/reach.ts';
 import type { Drawing, ShapeLook } from '../model.ts';
+import { expandedShadow, secondShadow } from '../shadow.ts';
 import type { Theme } from '../theme.ts';
 import { placed } from './effects.ts';
 
@@ -29,8 +30,9 @@ export function reachOf(drawing: Drawing, theme: Pick<Theme, 'lines' | 'effects'
   const add = (rect: Rect, by: number): void => { all = union(all, inflate(rect, by + half)); };
   if (glow?.radius) add(box, glow.radius);
   if (outerShadow) {
-    const { dx, dy, transform = IDENTITY } = placed(outerShadow, box);
+    const { dx, dy, transform = IDENTITY } = placed(expandedShadow(outerShadow), box), second = secondShadow(outerShadow);
     add(transformRect(multiply(translation(dx, dy), transform), box), outerShadow.blur);
+    if (second) add(transformRect(translation(dx * second, dy * second), box), outerShadow.blur);
   }
   if (reflection) { // of the part next to the edge it stands on
     const { startAt, endAt, blur } = reflection, { dx, dy, transform = IDENTITY } = placed(reflection, box);
