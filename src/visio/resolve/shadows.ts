@@ -7,7 +7,10 @@ export function showsShadow(view: SheetView): boolean {
   if (!view.is('ShdwPattern')) return false;
   const mode = view.value('ShapeShdwShow');
   if (mode === undefined || Number(mode) === 2) return true;
-  if (Number(mode) === 1 && view.parent) return false;
+  if (Number(mode) === 1) {
+    if (view.parent) return false;
+    if (view.type === 'group' && view.shapes.length) return true;
+  }
   return view.sections().some((section) => /^Geometry\d+$/.test(section));
 }
 

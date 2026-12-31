@@ -9,7 +9,7 @@ import { layoutText, paintText, type TextLayout } from '../../core/drawing/paint
 import { outlineBounds } from '../../core/drawing/geometry/path.ts';
 import { safeLink } from '../../core/links.ts';
 import { transformRect } from '../../core/paint/bounds.ts';
-import { IDENTITY, invertMatrix, multiply, rectPath, solid, translation, type Effect, type GroupItem, type Item, type Matrix, type PathData, type Rect, type Scene, type Stroke } from '../../core/paint/scene.ts';
+import { IDENTITY, multiply, rectPath, solid, translation, type Effect, type GroupItem, type Item, type Matrix, type PathData, type Rect, type Scene, type Stroke } from '../../core/paint/scene.ts';
 import type { RichText } from '../../core/text/text.ts';
 import { placeOf } from '../formula/parse.ts';
 import { formatValue } from '../formula/format.ts';
@@ -31,6 +31,7 @@ import { fillOf, gradientOf, lineColorOf } from './fills.ts';
 import { jumpsOn, withJumps, type Jumps } from './jumps.ts';
 import { patternedLine } from './line-patterns.ts';
 import { dashOf, lineWithEnds } from './lines.ts';
+import { shadowOf } from './shadows.ts';
 import { inked, motifOf, patternedEnd, patternedFill, type Motif } from './patterns.ts';
 
 // What a painted shape is, as the `source` of its item in the scene.
@@ -87,7 +88,8 @@ function freshShape(view: SheetView, around: Around): GroupItem | undefined {
   const flips: Around['mirrored'] = [across !== view.is('FlipX'), down !== view.is('FlipY')], mode = view.type === 'group' ? view.number('DisplayMode', 2) : 1;
   const group = view.type === 'group', shadow = !around.suppressShadow && showsShadow(view);
   const space = spaceFor(view, page, around.environment), solid = space?.isSolid ? { space, edges: [] as PathData[] } : undefined;
-  const outline = mode ? body(view, around, linear, shadow && !group, solid) : [];
+  const withText = shadow && !group && !!view.text && !view.is('FillPattern') && view.number('ShapeShdwType') !== 3;
+  const outline = mode ? body(view, around, linear, shadow && !group && !withText, solid) : [];
   const flat = space && view.is('KeepTextFlat');
   const label = mode && (flat || !space?.isTurnedAway || !space.depth.extrusion) ? text(view, around, flips) : [];
   const own = mode ? [...lineAround(view, around, flips, outline), ...(flat ? [] : label)] : [];
@@ -103,8 +105,11 @@ function freshShape(view: SheetView, around: Around): GroupItem | undefined {
   const bounds = { x: 0, y: 0, width: view.number('Width') * page.scale, height: view.number('Height') * page.scale }, link = linkOf(view, bounds);
   // Apply group effects once to the assembled silhouette, including children
   // when DisplayMode hides the group's own outline.
-  const effects = group || (!outline.length && shadow) ? effectsOf(view, page, linear, bounds, shadow) : undefined;
-  return { type: 'group', transform: matrix, items, source, ...(link && { link }), ...(effects?.length && { effects }) };
+  const effects = group || (!outline.length && shadow) ? effectsOf(view, page, linear, bounds, shadow, items) : undefined;
+  // Unfilled shapes cast the text and the line together, including the
+  // stroke around a label. A filled shape casts only its body.
+  const cast = withText && !effects ? shadowOf(view, page, linear, items) : undefined;
+  return { type: 'group', transform: matrix, items, source, ...(link && { link }), ...(effects?.length ? { effects } : cast && { effects: [cast] }) };
 }
 
 function linkOf(view: SheetView, bounds: Rect): GroupItem['link'] {
@@ -217,7 +222,7 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
       ...space.line(items.slice(face), IDENTITY),
     ];
   }
-  const effects = painted.length && view.type !== 'group' ? effectsOf(view, page, linear, box, shadow) : [];
+  const effects = painted.length && view.type !== 'group' ? effectsOf(view, page, linear, box, shadow, painted) : [];
   return effects.length ? [{ type: 'group', items: painted, effects }] : painted;
 }
 
@@ -238,19 +243,10 @@ function picture(view: SheetView, { scale }: PageSize, outlines: readonly Outlin
 
 const see = (view: SheetView, color: string, clear: string): Rgba => resolveColor(colorAt(view, color, clear) ?? { rgb: '000000' });
 
-function effectsOf(view: SheetView, { scale }: PageSize, linear: Matrix, box: Rect, shadow: boolean): Effect[] {
+function effectsOf(view: SheetView, page: PageSize, linear: Matrix, box: Rect, shadow: boolean, items: Scene): Effect[] {
   const effects: Effect[] = [], glow = view.number('GlowSize') * INCH, soft = view.number('SoftEdgesSize') * INCH, reflected = view.number('ReflectionSize');
-  if (shadow) {
-    const kind = view.number('ShapeShdwType'), sheet = kind ? view : view.page.sheet, [x, y, turn, size, unit] = kind ? ['ShapeShdwOffsetX', 'ShapeShdwOffsetY', 'ShapeShdwObliqueAngle', 'ShapeShdwScaleFactor', INCH] as const : ['ShdwOffsetX', 'ShdwOffsetY', 'ShdwObliqueAngle', 'ShdwScaleFactor', scale] as const;
-    // It falls to the same side of the page however the shape is turned
-    const [a, b, c, d] = invertMatrix(linear), right = sheet.number(x) * unit, below = -sheet.number(y) * unit, dx = a * right + c * below, dy = b * right + d * below, color = see(view, 'ShdwForegnd', 'ShdwForegndTrans'), blur = view.number('ShapeShdwBlur') * INCH;
-    const isOblique = kind ? kind === 2 : sheet.number('ShdwType') === 2, larger = sheet.number(size, 1) || 1, skew = isOblique ? Math.tan(sheet.number(turn)) : 0;
-    if (kind === 3) effects.push({ type: 'innerShadow', dx, dy, blur, color });
-    else {
-      const x0 = box.x + box.width / 2, y0 = isOblique ? box.y + box.height : box.y + box.height / 2, stretch: Matrix = [larger, 0, -skew, larger, 0, 0];
-      effects.push({ type: 'shadow', dx, dy, blur, color, ...((larger !== 1 || skew) && { transform: multiply(translation(x0, y0), multiply(stretch, translation(-x0, -y0))) }) });
-    }
-  }
+  const cast = shadow && shadowOf(view, page, linear, items);
+  if (cast) effects.push(cast);
   if (glow > 0) effects.push({ type: 'glow', radius: glow, color: see(view, 'GlowColor', 'GlowColorTrans') });
   if (soft > 0) effects.push({ type: 'softEdge', radius: soft });
   if (reflected > 0) {

@@ -1,13 +1,15 @@
 import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
-import type { Effect, Scene } from '../../core/paint/scene.ts';
+import { multiply, rotation, transformPoint, type Effect, type Matrix, type Scene } from '../../core/paint/scene.ts';
 import { richText } from '../../core/text/text.ts';
 import { selectShapes, setLook } from '../edit/index.ts';
 import { read, write } from '../files.ts';
 import type { VisioDocument, VisioShape } from '../model.ts';
-import { drawingOf, PLACED, rowsOf, shapeOf } from '../testing.ts';
+import { sizeOf } from '../resolve/pages.ts';
+import { drawingOf, PLACED, rowsOf, shapeOf, viewIn } from '../testing.ts';
 import { paintPage } from './paint.ts';
+import { shadowOf } from './shadows.ts';
 
 const environment = { fonts: fixedFonts() };
 const sections = { Geometry1: rowsOf(['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: 1, Y: 1 }], ['LineTo', { X: 2, Y: 0 }], ['LineTo', { X: 0, Y: 0 }]) };
@@ -18,6 +20,38 @@ const group = (mode: number, child: VisioShape, outline = true) => shapeOf('1', 
 });
 const effects = (scene: Scene): Effect[] => scene.flatMap((item) => item.type === 'group' ? [...(item.effects ?? []), ...effects(item.items)] : []);
 const shadows = (doc: VisioDocument) => effects(paintPage(doc, doc.pages[0]!, environment)).filter((e) => e.type === 'shadow' || e.type === 'innerShadow');
+
+test('outer shadows stop at twice the size, disappear at zero and convert blur to a scene radius', () => {
+  const scaled = (scale: number) => drawingOf([shapeOf('1', { ...settings, ShapeShdwScaleFactor: scale, ShapeShdwBlur: 0.25 }, { sections })]);
+  expect(shadows(scaled(0))).toEqual([]);
+  expect(shadows(scaled(3))).toEqual(shadows(scaled(2)));
+  expect(shadows(scaled(1))).toMatchObject([{ type: 'shadow', blur: 12 }]);
+});
+
+test('oblique shadows keep the foot of the painted line fixed and can project below it', async () => {
+  const angle = 2 * Math.PI / 3;
+  const before = drawingOf([shapeOf('1', { ...settings, ShapeShdwType: 2, ShapeShdwObliqueAngle: angle, ShapeShdwScaleFactor: 0.5 }, { sections })]);
+  for (const doc of [before, await read(await write(before)), await read(await write(before, 'vdx'))]) {
+    const view = viewIn(doc, '1'), page = sizeOf(doc, doc.pages[0]!);
+    const line: Scene = [{ type: 'path', path: [['M', 0, 0], ['L', 0, 60]], stroke: { width: 4, paint: { type: 'solid', color: [0, 0, 0, 1] } } }];
+    for (const turn of [rotation(0), rotation(90), rotation(-30)]) {
+      const result = shadowOf(view, page, turn, line);
+      if (result?.type !== 'shadow' || !result.transform) throw new Error('Expected an oblique projection');
+      const project: Matrix = multiply(turn, result.transform);
+      const base = Math.max(0, transformPoint(turn, 0, 60)[1]) + 2;
+      const [x, y] = transformPoint(project, 0, 0);
+      expect(x).toBeCloseTo(0.5 * Math.sin(angle) * base, 7);
+      expect(y).toBeCloseTo(1.25 * base, 7);
+    }
+  }
+});
+
+test('a top-level group can cast its members together without geometry of its own', async () => {
+  const child = member(1), drawing = drawingOf([group(1, child, false)]);
+  for (const doc of [drawing, await read(await write(drawing)), await read(await write(drawing, 'vdx'))]) {
+    expect(shadows(doc).map((effect) => effect.dx)).toEqual([9]);
+  }
+});
 
 test('sharing one shadow, hiding a member shadow and showing both survive a save', async () => {
   const child = member(0);
