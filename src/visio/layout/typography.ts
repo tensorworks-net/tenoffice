@@ -77,7 +77,9 @@ export function character(style: TextStyle, { script, overline }: CharacterProps
   if (!style.shift || (script !== 'super' && script !== 'sub')) return style;
   const { latin } = style.font, face = faceOf(latin, style);
   const usual = !face || face.family === 2 || /^(?:Calibri|Cambria)$/i.test(latin);
-  const scale = usual ? 2 / 3 : script === 'super' ? face.superscript : face.subscript;
+  // The standard scale is stored to three decimal places. Six 30 pt
+  // ideographs in superscript measure 120.06 pt before the final mark.
+  const scale = usual ? 0.667 : script === 'super' ? face.superscript : face.subscript;
   const raise = script === 'super' ? (usual ? 0.3 : face.up) : -(usual ? 0.14 : face.down);
   return scale > 0 ? { ...style, shift: { scale, raise: style.size * raise } } : style;
 }

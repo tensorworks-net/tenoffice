@@ -55,6 +55,7 @@ export async function checkPositions(data: Uint8Array, expected: Positions, coun
     for (const [index, page] of drawing.pages.entries()) {
       const [name, sample] = controls[index]!, size = sizeOf(drawing, page);
       const view = pageSheets(drawing, page, measure).shapes[0]!;
+      checkSize(name, pageSheets(original, original.pages[index]!).shapes[0]!, view, size.scale);
       const { block, matrix } = shapeText(view, size, environmentFor(drawing, environment))!;
       const height = measure(view, view.number('TxtWidth', view.number('Width'))).height * size.scale;
       assert.ok(Math.abs(height - sample.height) < 0.02, `${name} height ${height} vs ${sample.height}`);
@@ -79,7 +80,7 @@ export async function checkPositions(data: Uint8Array, expected: Positions, coun
     }
   }
   assert.equal(positions, count * 3);
-  console.log({ labels: original.pages.length, positions });
+  console.log({ labels: original.pages.length, positions, measurements: original.pages.length * 6 });
 }
 
 // Compare the origins in the painted scene, down to the quarter turns
@@ -150,13 +151,16 @@ function checkRules(scene: Scene, name: string, expected: Span[], vertical: bool
 type Rules = Record<string, [number, number, number, number][]>;
 export async function checkDecorations(data: Uint8Array, expected: Rules, centers: boolean): Promise<void> {
   const original = await read(data), environment = { fonts: officeFonts() }, controls = Object.entries(expected);
+  const measure = measuring(environment);
   let decorations = 0;
   for (const drawing of [original, await read(await write(original)), await read(await write(original, 'vdx'))]) {
     assert.equal(drawing.pages.length, controls.length);
     const paint = environmentFor(drawing, environment);
     for (const [index, page] of drawing.pages.entries()) {
-      const [name, rules] = controls[index]!, view = pageSheets(drawing, page).shapes[0]!, body = textBody(view);
-      const layout = shapeText(view, sizeOf(drawing, page), paint, undefined, [false, false])!;
+      const [name, rules] = controls[index]!, view = pageSheets(drawing, page, measure).shapes[0]!, body = textBody(view);
+      const size = sizeOf(drawing, page);
+      checkSize(name, pageSheets(original, original.pages[index]!).shapes[0]!, view, size.scale);
+      const layout = shapeText(view, size, paint, undefined, [false, false])!;
       const vertical = body.direction === 'eastAsian';
       const wanted = rules.map(([x, y, length, weight]): Span => vertical ? [y, x, length, weight]
         : [x, centers ? y : y + weight / 2, length, weight]);
@@ -164,7 +168,7 @@ export async function checkDecorations(data: Uint8Array, expected: Rules, center
     }
   }
   assert.equal(decorations, (centers ? 33 : 127) * 3);
-  console.log({ decorations });
+  console.log({ decorations, measurements: controls.length * 6 });
 }
 
 type Columns = Record<string, { letters: Position[]; lines?: [number, number, number][] }>;

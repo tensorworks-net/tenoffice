@@ -168,6 +168,16 @@ test('texts are measured with their margins, in one line or in a block', () => {
   expect(measure(view)).toBe(wide);
 });
 
+test('the standard script scale applies to both letters and the final mark when measuring', () => {
+  for (const script of ['sub', 'super'] as const) {
+    const props = { font: { latin: 'Calibri' }, size: 30, script };
+    const text = richText([paragraph([run('Hxg', props)], {}, props)]);
+    const shape = shapeOf('1', { ...PLACED, LeftMargin: 0, RightMargin: 0 }, { text });
+    const view = viewIn(drawingOf([shape]), '1');
+    expect(measuring(environment)(view).width * 72).toBeCloseTo(4 * 20.01 / 2 + 0.0036, 4);
+  }
+});
+
 test('overlines can be added and cleared without disturbing double rules or marking the final blanks', async () => {
   const drawing = drawingOf([shapeOf('1', { ...PLACED, VerticalAlign: 0, LeftMargin: 0, TopMargin: 0 }, { text: richText('Hxg  ') })]);
   const selection = selectShapes(['pages', 0, 'shapes', 0]);
