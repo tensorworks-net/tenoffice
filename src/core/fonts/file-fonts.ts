@@ -81,8 +81,17 @@ interface Chosen {
   readonly ratio: number;                          // to the widths of that one, where a character's is not known
   readonly words: WordWidths;
   readonly shown: Map<string, Shown>;              // what shows letters, of those that were looked for
+  ascii?: boolean;                                // covers all printable ASCII in the first part
 }
 const MOST_LETTERS = 20_000;
+
+const SIMPLE = /^[\x20-\x7e]+$/;
+function coversAscii(file: FaceFile): boolean {
+  for (let code = 32; code <= 126; code++) if (!file.glyph(code)) return false;
+  return true;
+}
+const simple = (chosen: Chosen, text: string): boolean =>
+  chosen.ascii !== false && SIMPLE.test(text) && (chosen.ascii ??= coversAscii(chosen.file));
 
 type Shown = Pick<Part, 'source' | 'face'>;
 
@@ -151,7 +160,8 @@ class FontFiles implements FileFonts {
     const direct = widthOf(text), known = direct === undefined && letters && hasLetters(text) ? letters() : undefined;
     const width = direct ?? (known ? widthWith(known, text, (part) => widthOf(part) ?? this.measure(part, font, options) * ratio) : undefined);
     if (width === undefined) return this.measure(text, font, options) * ratio;
-    for (const { face, from, to } of this.split(text, font, chosen)) face.needed?.(text.slice(from, to));
+    if (simple(chosen, text)) chosen.file.needed?.(text);
+    else for (const { face, from, to } of this.split(text, font, chosen)) face.needed?.(text.slice(from, to));
     return width;
   });
 
@@ -298,6 +308,7 @@ class FontFiles implements FileFonts {
   // The parts of a text that one font can show: the chosen one wherever it has the characters.
   private split(text: string, font: Font, chosen: Chosen): Part[] {
     const { source, file } = chosen;
+    if (simple(chosen, text)) return [{ source, face: file, from: 0, to: text.length }];
     let whole = true;
     for (let i = 0; whole && i < text.length; i++) {
       const code = text.charCodeAt(i);

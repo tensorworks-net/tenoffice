@@ -48,6 +48,21 @@ describe('a font file', () => {
     expect(fileFonts([parts]).written('ế', tiny)).toBe('ế');              // nor does it have the parts
   });
 
+  test('plain text goes to the font as a whole only if that has all of ASCII', () => {
+    const tiny = { family: 'Tiny', size: 10 }, lacking = (codes: string) => Object.assign(font(), { glyph: (code: number) => (codes.includes(String.fromCodePoint(code)) ? 0 : 1), needed: vi.fn() });
+    const runs = (first: FontFile, text: string) => {
+      const other = Object.assign(readFonts(tinyFont({ family: 'Other' }))[0]!, { glyph: () => 1 });
+      return fileFonts([first, other], { fallbacks: ['Other'] }).shape(text, tiny).map(({ face }) => (face === first ? 'own' : 'other'));
+    };
+    expect(runs(lacking(''), 'A~V')).toEqual(['own']);
+    expect(runs(lacking('~'), 'A~V')).toEqual(['own', 'other', 'own']);
+    expect(runs(lacking('д'), 'AдV')).toEqual(['own', 'other', 'own']);
+    // The one that is asked for its letters is told of them, though the width is Office's.
+    const stand = Object.assign(readFonts(tinyFont({ family: 'Liberation Sans' }))[0]!, { glyph: () => 1, needed: vi.fn() });
+    expect(fileFonts([stand]).width('Plain text', { family: 'Verdana', size: 10 })).toBeGreaterThan(0);
+    expect(stand.needed.mock.calls).toEqual([['Plain text']]);
+  });
+
   test('what a font joins is found once, however often others come beside it', () => {
     const one = font(), shape = vi.spyOn(one, 'shape'), tiny = { family: 'Tiny', size: 10 }, features = ['-liga'];
     expect(fileFonts([one]).written('Afi', tiny, { features })).toBe('Af\u200ci');
