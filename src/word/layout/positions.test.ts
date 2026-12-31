@@ -282,6 +282,18 @@ test('columns of linked boxes have their own hit areas and follow one another in
   }
 });
 
+test('the caret crosses columns in a table cell before entering the next row', () => {
+  const content = [{ type: 'controlStart', block: true, kind: 'richText', columns: { count: 2, gap: 10 } } as never,
+    ...['aa', 'bb', 'cc', 'dd'].map((text) => paragraph(text)), { type: 'controlEnd', block: true } as never];
+  const layout = lay(wordDocument([table([90], [content], ['ee']), paragraph('end')]));
+  const path = ['body', 0, 'rows', 0, 'cells', 0, 'content'], below = ['body', 0, 'rows', 1, 'cells', 0, 'content'];
+  expect(positionAt(layout, 0, 65, 13)).toMatchObject({ path, offset: 8 });
+  expect(caret(layout, { path, offset: 5 })).toMatchObject({ x: 15, y: 20 });
+  expect(moveLine(layout, { path, offset: 5 }, 1)).toMatchObject({ path, offset: 8 });
+  expect(moveLine(layout, { path, offset: 8 }, -1)).toMatchObject({ path, offset: 5 });
+  expect(moveLine(layout, { path, offset: 11 }, 1)).toMatchObject({ path: below });
+});
+
 test('a paragraph in two linked vertical boxes starts on the left in both', () => {
   const path = ['body', 0, 'drawing', 'text'];
   const blocks = [0, 1].map((part) => {

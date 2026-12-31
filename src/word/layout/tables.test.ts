@@ -32,6 +32,26 @@ test('cells stand side by side, rows are as high as their highest cell', () => {
     '50,20 three four', '10,30 b', '50,30 c', '10,40 end']]);
 });
 
+const inColumns = (...blocks: Block[]): Block[] => [
+  { type: 'controlStart', block: true, kind: 'richText', columns: { count: 2, gap: 10 } } as never,
+  ...blocks, { type: 'controlEnd', block: true } as never,
+];
+
+test('a section inside a table cell balances columns and sets the height of its row (tdf#118058)', () => {
+  const content = inColumns(paragraph('one'), paragraph('two\vthree\vfour'));
+  expect(places([table([90], [[content], ['below']]), end])).toEqual([
+    ['10,10 one', '60,10 two', '60,20 three', '60,30 four', '10,40 below', '10,50 end'],
+  ]);
+});
+
+test('a section of a cell continues on the next page after both columns fill', () => {
+  const content = inColumns(...Array.from({ length: 24 }, (_, i) => paragraph(String(i + 1))));
+  const pages = places([table([90], [[content]]), end]);
+  expect(pages.map((page) => page.length)).toEqual([20, 5]);
+  expect(pages[0]?.[10]).toBe('60,10 11');
+  expect(pages[1]).toEqual(['10,10 21', '10,20 22', '60,10 23', '60,20 24', '10,30 end']);
+});
+
 test('tables have space above and below them if they say so, which goes together with that of paragraphs', () => {
   const blocks = [paragraph('a', { spaceAfter: 5 }), table([50], [['b']], { spaceBefore: 8, spaceAfter: 6 }), paragraph('c', { spaceBefore: 2 })];
   const topsWith = (compatibility: Record<string, boolean>): number[] => layBlocks(blocks, { settings: { defaultTabSize: 36, compatibility } }).pages[0]!.bands[0]!.columns[0]!.blocks.map(({ y }) => y);

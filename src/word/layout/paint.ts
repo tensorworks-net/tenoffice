@@ -72,6 +72,7 @@ class Painter implements DrawingPainter {
 
   // A text by itself, with all that floats in it.
   story(story: StoryFragment): Scene {
+    if (story.columns) return story.columns.flatMap((column) => this.story({ ...column, x: story.x + column.x, y: story.y + column.y }));
     return [...this.#floats(story, true), ...this.#text(story), ...this.#floats(story, false)];
   }
 

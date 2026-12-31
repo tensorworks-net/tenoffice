@@ -32,6 +32,7 @@ export const lay = (document: WordDocument, options: Partial<WordLayoutOptions> 
 // The lines of a story with where they are on the page: '10,20 text'. Tables and floats are gone into.
 export function linesOf(story: StoryFragment, x = 0, y = 0): string[] {
   const left = x + story.x, top = y + story.y, found: string[] = [];
+  if (story.columns) return story.columns.flatMap((column) => linesOf(column, left, top));
   for (const block of story.blocks) {
     if (block.type === 'paragraph') {
       const { lines } = block.layout, start = lines[block.first]!.top;

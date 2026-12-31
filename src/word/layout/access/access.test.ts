@@ -103,6 +103,17 @@ test('a multi-column text box is read once in column order, with offsets in the 
   expect(trailTo(page, { path: ['body', 0, 'drawing', 'text'], offset: 5 })!.at(-1)).toMatchObject({ role: 'text', text: 'two' });
 });
 
+test('a section in a table cell has one accessible cell with a group for each column', () => {
+  const content = richText([{ type: 'controlStart', block: true, kind: 'richText', columns: { count: 2, gap: 10 } } as never,
+    paragraph('one'), paragraph('two'), { type: 'controlEnd', block: true } as never]);
+  const block = { type: 'table', block: true, columns: [90], props: { layout: 'fixed' },
+    rows: [{ props: {}, cells: [{ props: {}, content }] }] } as unknown as Block;
+  const page = read([block, paragraph('after')]), cell = only(page, 'cell');
+  expect(textIn(cell)).toBe('one\ntwo');
+  expect(cell.children).toHaveLength(2);
+  expect(trailTo(page, { path: ['body', 0, 'rows', 0, 'cells', 0, 'content'], offset: 6 })!.at(-1)).toMatchObject({ text: 'two' });
+});
+
 test('links, and only what is in them', () => {
   const link = only(read([paragraph([run('see '), run('this', { link: { url: 'https://example.com' } }), run('.')])]), 'link');
   expect([link.url, textIn(link)]).toEqual(['https://example.com', 'this']);

@@ -20,7 +20,7 @@ import { lettersOf } from '../../../core/text/edit/letters.ts';
 import type { Pair } from '../../../core/text/edit/markers.ts';
 import { blockStarts, plainText } from '../../../core/text/text.ts';
 import type { Ruby, WordEmbed } from '../../model.ts';
-import { cellsOf, drawingsOf, frameArea, rootsOf, shapeAreas, type DrawingArea, type TextArea } from '../areas.ts';
+import { cellColumns, cellsOf, drawingsOf, frameArea, rootsOf, shapeAreas, type DrawingArea, type TextArea } from '../areas.ts';
 import type { Story } from '../format.ts';
 import { headsOf } from '../heads.ts';
 import { tickOf } from '../inlines.ts';
@@ -102,6 +102,8 @@ class Reader {
 
   // `story`: of a text that may go on from another page or column.
   #text(area: TextArea, story?: Story): AccessNode[] {
+    if (area.fragment.columns) return [...cellColumns(area)].map((column) =>
+      this.#area('group', column, area.matrix, { children: this.#text(column, story) }, []));
     const { fragment } = area, { text, from, blocks, floats } = fragment, { context } = this.#layout, starts = blockStarts(text), nodes: ListedNode[] = [];
     const first = starts[from.block] ?? 0, last = starts[from.block + blocks.length] ?? Infinity, pairs = pairsOf(text).filter(({ start, end }) => start <= last && end >= first);
     // Things stand after the paragraph they are anchored in, whichever side of it they are on.

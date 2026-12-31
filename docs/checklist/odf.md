@@ -130,6 +130,7 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Linked text frames (`draw:chain-next-name`) share their text in link order, including links across pages in OpenOffice's trifold brochure and within groups (`tdf73499`). A final frame with a minimum height can grow to fit the rest.
 - [x] Writer inherits and applies `fo:widows` and `fo:orphans` separately at each break. The trifold brochure retains all 1,981 words when saved and reopened in LibreOffice.
 - [x] Writer text frames fill their columns in order, grow past their minimum height and carry a section in columns across linked frames. Nested equal columns in `tdf156725` and the 49 numbered paragraphs of `linked_frames_section_bug.odt` match Writer.
+- [x] A section covering a table cell balances text across columns as in `tdf118058`. Its columns split across pages and support caret movement, hit testing and selection.
 - [~] Unequal columns of the frame itself use equal widths. Within a frame, only a section around the whole text is laid out in columns.
 - [~] Whether a drawing is anchored to a paragraph or to a character in it is not known afterwards. Rotated and nonrectangular Word shapes keep their outlines instead of becoming linked frames.
 - [~] Image maps are kept, but a click does not follow them. Contours (`draw:contour-polygon`, 3 files of 2,578) are kept: text goes around the outline of the shape itself, not around that of the file

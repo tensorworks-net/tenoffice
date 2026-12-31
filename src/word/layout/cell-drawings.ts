@@ -8,6 +8,10 @@ import type { FloatFragment, RowFragment, StoryFragment } from './types.ts';
 
 // The text of a cell, and where the room for it begins and how high it is, in the coordinates of the text.
 export function withCellHeight(text: StoryFragment, top: number, height: number): StoryFragment {
+  if (text.columns) {
+    const columns = changed(text.columns, (column) => withCellHeight(column, top, height));
+    return columns === text.columns ? text : { ...text, columns };
+  }
   const cell = { x: 0, y: top, width: text.width, height };
   const at: Surroundings = { page: cell, margin: cell, column: cell, paragraph: cell };
   const floats = changed(text.floats, (float) => {
@@ -40,6 +44,10 @@ export function withDrawingsOnPage(rows: readonly RowFragment[], x: number, y: n
 
 function inText(text: StoryFragment, x: number, y: number, page: Surroundings): StoryFragment {
   const left = x + text.x, top = y + text.y;
+  if (text.columns) {
+    const columns = changed(text.columns, (column) => inText(column, left, top, page));
+    return columns === text.columns ? text : { ...text, columns };
+  }
   const floats = changed(text.floats, (float) => (float.content && float.turn ? float : float.content ? within(float, left, top, page) : placed(float, left, top, page)));
   const blocks = changed(text.blocks, (block) => {
     if (block.type !== 'table') return block;

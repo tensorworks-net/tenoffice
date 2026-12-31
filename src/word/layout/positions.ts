@@ -9,7 +9,7 @@ import { invertMatrix, multiply, transformPoint, translation, type Matrix, type 
 import { caretAt, endOf, lineAt, offsetAt, selectionRects as rectsOf, type Line, type ParagraphLayout } from '../../core/text/layout.ts';
 import { blockStarts, locate } from '../../core/text/text.ts';
 import type { Note } from '../model.ts';
-import { areasOf, areasWith, cellsOf, rootsOf, tablesOf, type TextArea } from './areas.ts';
+import { areasOf, areasWith, cellColumns, cellsOf, rootsOf, tablesOf, type TextArea } from './areas.ts';
 import type { WordLayout } from './layout.ts';
 import type { LinkedBox } from './linked.ts';
 import type { Cursor, LaidPage, ParagraphFragment, StoryFragment } from './types.ts';
@@ -87,7 +87,8 @@ function positionIn(layout: WordLayout, area: TextArea, x: number, y: number): P
   if (!block || block.type === 'empty') return { path, offset: blockStarts(fragment.text)[Math.min(fragment.from.block, fragment.text.blocks.length - 1)]!, side: 1 };
   if (block.type === 'table') {
     const table = [...tablesOf(area)].find((entry) => entry.table === block)!, [pageX, pageY] = transformPoint(area.matrix, x, y);
-    const cell = nearest([...cellsOf(table, area)], pageX, pageY);
+    const whole = nearest([...cellsOf(table, area)], pageX, pageY);
+    const cell = whole?.fragment.columns ? nearest([...cellColumns(whole)], pageX, pageY) : whole;
     return cell && positionIn(layout, cell, ...toArea(cell, pageX, pageY));
   }
   const { lines } = block.layout, first = lines[block.first]!, last = lines[block.last - 1]!;
@@ -277,7 +278,11 @@ export function moveLine(layout: WordLayout, position: TextPosition, direction: 
   const found = find(layout, position, side, page), from = found && caret(layout, position, side, found.page.index);
   if (!found || !from) return undefined;
   let area = found.area;
-  while (area.parent && area.kind === 'cell') area = area.parent; // cells are left for the row below; shapes and frames are not
+  // Leave a cell for the row below, unless its text carries on in another column.
+  while (area.parent && area.kind === 'cell') {
+    if (area.column !== undefined && area.parent.fragment.columns?.[area.column + direction]) break;
+    area = area.parent;
+  }
   const goal = toArea(area, x ?? from.x, from.y), [, top] = toArea(area, from.x, from.y), here = found;
   const before = area.fragment.fromLeft ? area.fragment.height - top - from.height : top;
   let y = direction > 0 ? before + from.height + 1 : before - 1;
@@ -308,6 +313,10 @@ function isAhead(from: Found, to: Found, direction: -1 | 1): boolean {
 function beyond(layout: WordLayout, { area, page }: AreaOnPage, direction: -1 | 1): AreaOnPage | undefined {
   const { part, column } = area;
   if (column !== undefined) {
+    if (area.kind === 'cell' && area.parent) {
+      const next = [...cellColumns(area.parent)][column + direction];
+      return next && { area: next, page };
+    }
     const sibling = [...areasWith(layout.context, page, area.path)].find((one) => one.part === part && one.column === column + direction);
     if (sibling) return { area: sibling, page };
   }

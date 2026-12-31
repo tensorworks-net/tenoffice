@@ -80,7 +80,10 @@ export function* rootsOf(context: Context, page: LaidPage): Generator<TextArea> 
 
 // The texts right inside another: its cells, frames, and those of its shapes.
 function* childrenOf(context: Context, page: LaidPage, area: TextArea): Generator<TextArea> {
-  for (const table of tablesOf(area)) yield* cellsOf(table, area);
+  for (const table of tablesOf(area)) for (const cell of cellsOf(table, area)) {
+    if (cell.fragment.columns) yield* cellColumns(cell);
+    else yield cell;
+  }
   for (const float of area.fragment.floats) if (float.content) yield frameArea(float, float.content, area);
   for (const place of drawingsOf(context, page, area)) yield* shapeAreas(context, page, place);
 }
@@ -151,6 +154,18 @@ export function* cellsOf({ table, path, matrix }: TableArea, parent: TextArea): 
         box: { x: -content.x, y: -content.y, width: turn ? height : width, height: turn ? width : height },
       };
     }
+  }
+}
+
+// A section in a table cell has its own columns. The cell itself owns the outer margins and the room below the text.
+export function* cellColumns(cell: TextArea): Generator<TextArea> {
+  const { matrix, box, fragment: { columns = [] } } = cell;
+  for (const [column, fragment] of columns.entries()) {
+    const before = columns[column - 1], after = columns[column + 1];
+    const start = before ? (before.x + before.width + fragment.x) / 2 : box.x;
+    const end = after ? (fragment.x + fragment.width + after.x) / 2 : box.x + box.width;
+    yield { kind: 'cell', parent: cell, path: cell.path, column, fragment, matrix: multiply(matrix, translation(fragment.x, fragment.y)),
+      box: { x: start - fragment.x, y: box.y - fragment.y, width: end - start, height: box.height } };
   }
 }
 

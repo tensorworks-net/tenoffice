@@ -14,7 +14,8 @@ import type { ParagraphProps } from '../../core/text/properties.ts';
 import { embedded, isParagraph, paragraph, plainText, richText, type RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, OlderSpacing, Separator, WordDocument, WordEmbed } from '../model.ts';
 import { firstLine } from './breaks.ts';
-import { layStory, type Flowed } from './flow.ts';
+import type { Flowed } from './flow.ts';
+import { layCell } from './shape-columns.ts';
 import type { Extents, PageFacts, RowFormat, Story, TableFormat } from './format.ts';
 import { isOlder, isOn } from '../resolve/index.ts';
 import type { Formatter } from './formatter.ts';
@@ -29,7 +30,7 @@ export interface Memory {
   readonly lines: WeakMap<LayoutParagraph, { readonly width: number; readonly from: number; readonly vertical: Vertical;
     readonly layout: ParagraphLayout }[]>;
   readonly widths: WeakMap<LayoutParagraph, ContentWidth>;
-  readonly cells: WeakMap<Story, { readonly width: number; readonly vertical: Vertical; readonly flowed: Flowed }>;
+  readonly cells: WeakMap<Story, { readonly width: number; readonly vertical: Vertical; readonly isCell: boolean; readonly flowed: Flowed }>;
   readonly rows: WeakMap<RowFormat, MeasuredRow>;
   readonly tables: WeakMap<TableFormat, { readonly available: number; readonly measured: MeasuredTable }>;
 }
@@ -153,10 +154,10 @@ export class Context {
   // All of a text that stands on its own and is as high as it needs: a cell, a note, the text of a shape.
   cell(story: Story, width: number, facts: PageFacts, vertical?: Vertical, isCell = false): Flowed {
     const known = this.memory.cells.get(story);
-    if (known?.width === width && known.vertical === vertical && !story.dynamic()) return known.flowed;
-    const flowed = layStory({ context: this, facts, x: 0, y: 0, width, height: Infinity, spaceAbove: true, isCell, holdsFloats: true,
+    if (known?.width === width && known.vertical === vertical && known.isCell === isCell && !story.dynamic()) return known.flowed;
+    const flowed = layCell({ context: this, facts, x: 0, y: 0, width, height: Infinity, spaceAbove: true, isCell, holdsFloats: true,
       ...(vertical && { vertical }) }, story);
-    this.memory.cells.set(story, { width, vertical, flowed });
+    this.memory.cells.set(story, { width, vertical, isCell, flowed });
     return flowed;
   }
 

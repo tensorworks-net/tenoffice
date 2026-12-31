@@ -1,12 +1,12 @@
-// Columns across a text frame. Writer can put a section with columns in the frame itself, also in one of a chain.
+// Columns across a frame. Writer can put a section with columns in a frame, a chain of frames, or a table cell.
 import type { Shape } from '../../core/drawing/model.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
 import type { ControlStart, SectionProps } from '../model.ts';
 import type { Context, Vertical } from './context.ts';
-import { layStory } from './flow.ts';
+import { layStory, type Flowed, type Room } from './flow.ts';
 import type { PageFacts, Story } from './format.ts';
 import { levelled } from './note-columns.ts';
-import { columnBoxes } from './sections.ts';
+import { columnBoxes, type ColumnBox } from './sections.ts';
 import type { Cursor, StoryFragment } from './types.ts';
 
 export interface BoxText {
@@ -53,29 +53,47 @@ export function acrossColumns(context: Context, shape: Shape, story: Story, fact
   if (previous && previous.shape === shape && previous.along === along && previous.across === across) return previous.text;
   const outer = columnBoxes({ rtl, columns: { count: Math.min(columns, 45), gap: Math.max(columnGap, 0) } }, { x: 0, width: along });
   const boxes = inner ? outer.flatMap((box) => columnBoxes({ rtl, columns: inner }, box)) : outer;
+  const room: Room = { context, facts, x: 0, y: 0, width: along, height: Math.max(1, across),
+    spaceAbove: !start?.block && !start?.offset, holdsFloats: true, ...(vertical && { vertical }) };
+  // A frame fills to its given height. A growing frame uses the least extra height with which all its columns fit.
+  const grows = last && shape.body?.fit?.type === 'shape';
+  const least = inner ? 0 : !grows ? undefined : context.document.settings.textRules === 'writer' ? room.height : 0;
+  const { flows, height, next } = fillColumns(room, story, boxes, start, last, least);
+  const text = { fragments: flows.map(({ fragment }) => fragment), height, ...(next && { next }) };
+  if (!start && !story.dynamic()) known.set(story, { shape, along, across, text });
+  return text;
+}
+
+export function layCell(room: Room, story: Story, start?: Cursor): Flowed {
+  const columns = room.isCell && around(story.text);
+  if (!columns) return layStory(room, story, start);
+  const boxes = columnBoxes({ columns }, room);
+  const { flows, height } = fillColumns(room, story, boxes, start, false, 0), last = flows.at(-1)!;
+  const bottom = Math.max(...flows.map((flow) => flow.bottom));
+  return { ...last, bottom, hanging: bottom - Math.max(...flows.map((flow) => flow.bottom - flow.hanging)),
+    fragment: { text: story.text, from: start ?? { block: 0 }, x: 0, y: 0, width: room.width, height,
+      blocks: [], floats: [], columns: flows.map(({ fragment }) => fragment) } };
+}
+
+function fillColumns(room: Room, story: Story, boxes: readonly ColumnBox[], start: Cursor | undefined, last: boolean, least: number | undefined) {
   const fill = (height: number, spill = false) => {
-    const fragments: StoryFragment[] = [];
+    const flows: Flowed[] = [];
     let next: Cursor | undefined = start ?? { block: 0 }, forced = false, longest = 0, total = 0;
     for (const [i, { x, width }] of boxes.entries()) {
       if (!next) break;
       // Even where the last column clips it, keep the rest of the story reachable by the caret.
       const open = spill && i === boxes.length - 1;
-      const flow = layStory({ context, facts, x, y: 0, width, height: open ? Infinity : height,
-        breaks: !open, spaceAbove: !i && !next.block && !next.offset, holdsFloats: true, ...(vertical && { vertical }) }, story, next);
-      fragments.push(flow.fragment);
+      const flow = layStory({ ...room, x, width, height: open ? Infinity : height,
+        breaks: !open, ...(i && { spaceAbove: false, spaceTaken: 0 }) }, story, next);
+      flows.push(flow);
       next = flow.next;
       forced ||= flow.stop === 'column' || flow.stop === 'page';
       longest = Math.max(longest, flow.fragment.height);
       total += flow.fragment.height;
     }
-    return { fragments, height: longest, total, forced, ...(next && { next }) };
+    return { flows, height: longest, total, forced, ...(next && { next }) };
   };
-  const available = Math.max(1, across), first = fill(available, last);
-  // A frame fills to its given height. A section balances when it ends. A growing frame uses the least
-  // extra height with which all its columns fit.
-  const grows = last && shape.body?.fit?.type === 'shape', least = inner || context.document.settings.textRules !== 'writer' ? 0 : available;
-  const balance = !first.next && !first.forced && (inner || (grows && first.height > available));
-  const text = balance ? levelled(first, Math.max(least, first.total / boxes.length / 2), first.height, fill, (one) => one.height)! : first;
-  if (!start && !story.dynamic()) known.set(story, { shape, along, across, text });
-  return text;
+  const first = fill(room.height, last);
+  if (first.next || first.forced || least === undefined || first.height <= least || boxes.length === 1) return first;
+  return levelled(first, Math.max(least, first.total / boxes.length / 2), first.height, fill, (one) => one.height)!;
 }
