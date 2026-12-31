@@ -1,18 +1,30 @@
 import { expect, test } from 'vitest';
+import { applyAll } from '../core/document/op.ts';
 import type { Shape } from '../core/drawing/model.ts';
 import { isParagraph, richText } from '../core/text/text.ts';
+import { selectSlides } from './edit/context.ts';
+import { addSlide } from './edit/slides.ts';
 import { createPresentation, DEFAULT_THEME, PRESENTATION_FORMATS, read, write, type Presentation, type PresentationFormat } from './index.ts';
+import { frameOf, sheetOf } from './resolve/index.ts';
 
 const blank = createPresentation(), title = { ...blank.slides[0]!.shapes[0]!, text: richText('Hello') } as Shape;
 const presentation: Presentation = { ...blank, slides: [{ ...blank.slides[0]!, shapes: [title] }] };
 const said = ({ slides }: Presentation): string => slides.flatMap(({ shapes }) => shapes).map((shape) => (shape.type === 'shape' ? shape.text?.blocks ?? [] : [])
   .filter(isParagraph).map(({ content }) => content.map(({ text }) => text).join('')).join()).join();
 
-// OpenDocument has no writer yet. Whoever adds it takes the three out of here.
-const ONLY_READ: ReadonlySet<PresentationFormat> = new Set(['odp', 'otp', 'fodp']);
-
-test.each(PRESENTATION_FORMATS.filter((format) => !ONLY_READ.has(format)))('what is written as %s is known by its content', async (format: PresentationFormat) => {
+test.each(PRESENTATION_FORMATS)('what is written as %s is known by its content', async (format: PresentationFormat) => {
   expect(said(await read(await write(presentation, format)))).toBe('Hello');
+});
+
+test.each(['pptx', 'ppt', 'odp', 'fodp'] as const)('slides added after reopening a %s keep the master title rotation (OpenOffice, Debian #582147)', async (format) => {
+  const frame = { x: 160, y: 180, width: 500, height: 100, rotation: 34 };
+  const original = createPresentation({ design: { title: { frame } }, slides: [{ layout: 'Title and Content', title: 'Rotated title' }] });
+  const opened = await read(await write(original, format));
+  const deck = applyAll(opened, addSlide(opened, selectSlides(0), { layout: opened.slides[0]!.layout }).ops);
+  expect(deck.slides.map((slide) => {
+    const title = slide.shapes.find(({ placeholder }) => placeholder?.type === 'title')!;
+    return frameOf(title, sheetOf(deck, slide))?.rotation;
+  })).toEqual([34, 34]);
 });
 
 test('a file with a password is opened with it alone', async () => {

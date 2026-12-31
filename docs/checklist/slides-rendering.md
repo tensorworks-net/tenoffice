@@ -17,6 +17,8 @@ extractor sees only one word. TenOffice keeps all three searchable. Both rotated
 of PowerPoint's positions at 96 dpi.
 
 - [x] Placeholders find those of the layout by index, titles, dates, footers and numbers by kind, and those of the master by kind
+- [x] A rotated title on the master carries over to slides added after saving and reopening PPT, PPTX, ODP and FODP
+  ([OpenOffice, Debian #582147](https://bugs.debian.org/582147)). LibreOffice 26.8 also draws the same 34° title in all four exports.
 - [x] The placeholder of the layout is the first with the same index, whatever its kind, and none is 0, as in PowerPoint 2021 (30 pairs measured). It matters for files of
   LibreOffice, in whose layouts title and text both have none
 - [x] One that says neither kind nor index takes after the title; content whose layout has no place for it takes after nothing there
