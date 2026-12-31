@@ -17,6 +17,7 @@ import { findCell } from '../resolve/cascade.ts';
 import { colorAt, drawingColor } from '../resolve/colors.ts';
 import { outlinesOf, type Outline } from '../resolve/geometry.ts';
 import { boardOf, fieldText, heightOf, hiddenLayers, INCH, isHidden, matrixFrom, matrixOf, matrixOnPage, pagesBehind, sizeOf, type PageSize } from '../resolve/pages.ts';
+import { CUSTOM, patternIn, type PatternCell } from '../resolve/patterns.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { resolvedText, textBody } from '../resolve/text.ts';
 import { placement, type Placement } from '../resolve/transform.ts';
@@ -25,6 +26,7 @@ import { environmentFor, type VisioEnvironment } from './environment.ts';
 import { fillOf, gradientOf, lineColorOf } from './fills.ts';
 import { jumpsOn, withJumps, type Jumps } from './jumps.ts';
 import { dashOf, lineWithEnds } from './lines.ts';
+import { inked, motifOf, patternedFill, type Motif } from './patterns.ts';
 
 // What a painted shape is, as the `source` of its item in the scene.
 export interface ShapeSource {
@@ -44,6 +46,7 @@ interface Around {
   readonly front: VisioPage | undefined;   // for a page behind another: the one that is looked at
   readonly turned: Matrix;                 // of all groups around it, without where they are
   readonly mirrored: readonly [across: boolean, down: boolean];
+  readonly pattern?: true;
   readonly deep: number;
   readonly jumps: ReadonlyMap<string, Jumps>; // of lines over others, by their ids
 }
@@ -65,9 +68,9 @@ function paintShape(view: SheetView, around: Around): GroupItem | undefined {
   const key = !view.parent && !view.shapes.length
     ? [environment, page.scale, page.height, layers, printing, front, board, view.shape, around.jumps.get(view.id)?.key]
     : [environment, page.scale, heightOf(view.parent, page), layers, printing, front, board, ...turned.slice(0, 4), across, down, view.shape, ...identities(view.shapes), ...(around.jumps.size ? jumpKeys(view, around.jumps) : [])];
-  if (known && isSame(known.key, key)) return known.item;
+  if (!around.pattern && known && isSame(known.key, key)) return known.item;
   const item = isHidden(view, hidden) || view.type === 'guide' || (printing && view.is('NonPrinting')) || deep > DEEPEST ? undefined : freshShape(view, around);
-  paintings.set(view.identity, { key, item });
+  if (!around.pattern) paintings.set(view.identity, { key, item });
   return item;
 }
 
@@ -98,19 +101,41 @@ export function strokeOf(view: SheetView, environment: DrawingEnvironment, box: 
   return { paint: (gradient && fillPaint(gradient, box, environment)) ?? solid(color), width, cap, join: view.number('Rounding') > 0 || cap === 'round' ? 'round' : 'miter', ...(dash && { dash }) };
 }
 
+// A master is painted once per document, environment and print mode. Its shapes do not
+// themselves use more patterns, so broken or circular masters cannot recurse.
+const motifs = [new WeakMap<PageSheets, WeakMap<DrawingEnvironment, Motif | null>>(), new WeakMap<PageSheets, WeakMap<DrawingEnvironment, Motif | null>>()] as const;
+function patternFor(view: SheetView, name: PatternCell, around: Around, color: Rgba): Motif | undefined {
+  if (around.pattern) return undefined;
+  const formula = view.find(placeOf(name))?.formula, master = formula && patternIn(around.drawing.masters, name, formula);
+  if (!master) return undefined;
+  const { drawing, environment, printing } = around, sheets = pageSheets(drawing, master), cache = motifs[printing ? 1 : 0];
+  let painted = cache.get(sheets);
+  if (!painted) cache.set(sheets, painted = new WeakMap());
+  let pattern = painted.get(environment);
+  if (pattern === undefined) {
+    const page = sizeOf(drawing, master), hidden = hiddenOn(sheets, printing);
+    const context: Around = { drawing, page, environment, hidden, printing, front: undefined, turned: IDENTITY, mirrored: [false, false], deep: 0, pattern: true, jumps: new Map() };
+    const items = sheets.shapes.flatMap((shape) => paintShape(shape, context) ?? []);
+    painted.set(environment, pattern = motifOf(sheets, page, items) ?? null);
+  }
+  return pattern ? inked(pattern, color) : undefined;
+}
+
 const COMPOUNDS = [undefined, 'double', 'thickThin', 'thinThick', 'triple'] as const;
 
 // Only what is closed is filled. Outlines that lie in one another make holes.
 const closedParts = (path: PathData): PathData => { const parts: PathData[number][] = []; let from = 0; for (const [i, command] of path.entries()) { if (command[0] === 'M') from = i; if (command[0] === 'Z') parts.push(...path.slice(from, i + 1)); } return parts; };
 
-function body(view: SheetView, { page, environment, jumps }: Around, linear: Matrix): Item[] {
+function body(view: SheetView, around: Around, linear: Matrix): Item[] {
+  const { page, environment, jumps } = around;
   const outlines = outlinesOf(view, page.scale), width = view.number('Width') * page.scale, height = view.number('Height') * page.scale, items: Item[] = [];
   const all = outlines.flatMap(({ path }) => path), box: Rect = width > 0 && height > 0 ? { x: 0, y: 0, width, height } : all.length ? outlineBounds(all) : { x: 0, y: 0, width: 0, height: 0 };
   const hand = handOf(view, box, page.scale, outlines.some(({ path }) => path.some(([kind]) => kind === 'C'))), onBoard = hand && isOnBoard(view);
   const inside = onBoard ? insideOf(outlines, hand) : outlines.filter(({ filled }) => filled).flatMap(({ path }) => closedParts(path)), hatching = onBoard && inside.length ? hatchingOf(view, inside, hand) : undefined;
   if (hatching) items.push(...hatching);
   else if (inside.length) {
-    const fill = fillItem(inside, fillOf(view), box, environment, Math.atan2(linear[1], linear[0]) * 180 / Math.PI);
+    const custom = view.number('FillPattern') === CUSTOM && patternFor(view, 'FillPattern', around, see(view, 'FillBkgnd', 'FillBkgndTrans'));
+    const fill = custom ? patternedFill(page, inside, box, custom) : fillItem(inside, fillOf(view), box, environment, Math.atan2(linear[1], linear[0]) * 180 / Math.PI);
     if (fill?.type === 'path') items.push({ ...fill, rule: 'evenodd' });
     else if (fill) items.push(fill.type === 'group' ? { ...fill, clipRule: 'evenodd' } : fill);
   }

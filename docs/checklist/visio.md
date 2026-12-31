@@ -84,7 +84,8 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [ ] Bevels and turning in three dimensions. They are kept
 - [x] Lines that jump over others where they cross: arcs, gaps and corners, by what the page and the line say. Curved lines do not jump
 - [x] Header and footer in the margins of every page of a PDF and in print, with their codes for pages, names and dates
-- [ ] Patterns, line ends and fills that somebody made as a master (`USE("…")`): the plain ones are shown
+- [x] Custom fills from a master (`USE("…")`), tiled, centered or stretched to the outline, with the drawing scale and pattern color
+- [ ] Custom lines and line ends made from masters
 - [ ] Data graphics are shown as the shapes that they are, and do not follow the data
 
 ## Editing (`visio/edit`)
