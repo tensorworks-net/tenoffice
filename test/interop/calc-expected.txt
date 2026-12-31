@@ -169,6 +169,7 @@ mathematical/fods/floor.xcl.fods
 mathematical/fods/gcd.fods
 mathematical/fods/int.fods
 mathematical/fods/iso.ceiling.fods
+mathematical/fods/lcm.fods
 mathematical/fods/ln.fods
 mathematical/fods/log.fods
 mathematical/fods/log10.fods
@@ -203,6 +204,7 @@ spreadsheet/fods/choose.fods
 spreadsheet/fods/choosecols.fods
 spreadsheet/fods/chooserows.fods
 spreadsheet/fods/column.fods
+spreadsheet/fods/columns.fods
 spreadsheet/fods/drop.fods
 spreadsheet/fods/expand.fods
 spreadsheet/fods/filter.fods
@@ -244,6 +246,7 @@ statistical/fods/confidence.norm.fods
 statistical/fods/confidence.t.fods
 statistical/fods/correl.fods
 statistical/fods/counta.fods
+statistical/fods/countblank.fods
 statistical/fods/countif.fods
 statistical/fods/countif2.fods
 statistical/fods/countifs.fods
@@ -295,6 +298,9 @@ statistical/fods/pearson.fods
 statistical/fods/percentile.exc.fods
 statistical/fods/percentile.fods
 statistical/fods/percentile.inc.fods
+statistical/fods/percentrank.exc.fods
+statistical/fods/percentrank.fods
+statistical/fods/percentrank.inc.fods
 statistical/fods/permut.fods
 statistical/fods/permutationa.fods
 statistical/fods/phi.fods

@@ -221,6 +221,12 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   DCOUNT and DCOUNTA distinguish omitted arguments from references to empty cells
 - [x] In arrays, AVERAGEA counts text as zero while MINA, MAXA, STDEVA, STDEVPA, VARA and VARPA skip it.
   These functions all count text in cell ranges as zero
+- [x] Calc's GCD and LCM use zero for an omitted factor. Cell ranges ignore text and blanks,
+  while a single cell can supply a numeric string. ROWS and COLUMNS add multiple arguments.
+  COUNTBLANK counts each reference in a union, including overlaps. [Tests](../../src/sheets/ods/ods.test.ts)
+- [x] Calc's [PERCENTRANK](https://wiki.openoffice.org/wiki/Documentation/How_Tos/Calc%3A_PERCENTRANK_function)
+  and its INC and EXC variants round to significant digits. Converted formulas keep the point and precision
+  editable in Excel, whose native function truncates decimal places. [Tests](../../src/sheets/ods/ods.test.ts)
 - [x] GCD, LCM and MULTINOMIAL report conversion errors before numeric bounds. SERIESSUM checks zero bases
   at each power present. PDURATION takes the two logs separately and uses Excel's rounded growth factor
 - [x] [EASTERSUNDAY](https://help.libreoffice.org/latest/en-US/text/scalc/01/func_eastersunday.html) follows Calc's Gregorian range of 1583 through 9956, including negative serials before 1900. The two-digit year boundary is 29/30. Out-of-range years give `#VALUE!`

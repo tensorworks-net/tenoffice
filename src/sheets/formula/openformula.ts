@@ -11,6 +11,7 @@ import { areaName, parseArea, parseRange, prefixName, rangeName, sameName, type 
 import type { Node, TableNode } from './ast.ts';
 import { spacedTime } from './input.ts';
 import { calcAddresses, indirectAddress } from './odf-address.ts';
+import { calcRanges } from './odf-ranges.ts';
 import { calcWidths } from './odf-widths.ts';
 import { FormulaError, parseTokens, tryParse } from './parse.ts';
 import { constantText, print, printChain } from './print.ts';
@@ -86,7 +87,7 @@ export function fromOpenFormula(source: string, nameOf?: (name: string) => strin
     if (type !== 'name' || !nameOf || tokens[i - 1]?.text === ':' || tokens[i + 1]?.text === ':') return text;
     return nameOf(text);
   }).join('');
-  return calcWidths(calcAddresses(formula));
+  return calcWidths(calcRanges(calcAddresses(formula)));
 }
 
 // Some old functions have other arguments in the standard. Those that are not the usual ones make them Excel's newer functions.

@@ -80,7 +80,7 @@ export const sheetHistory: readonly Example<Workbook>[] = [
   rows('mathematical', 'asinh', 2012, 'ASINH returns an error when squaring 1.4E154 overflows', 13, num),
   rows('mathematical', 'atan2', 1928, 'ATAN2 returns a division error at the origin', 11, { error: '#DIV/0!' }),
   rows('mathematical', 'int', 2009, 'INT corrects the small shortfall from dividing 6 × 15.54 minus 77.7 by 15.54', 5, 1),
-  rows('mathematical', 'lcm', 2742, 'LCM ignores a trailing omitted argument', 38, 6),
+  nativeRows('mathematical', 'lcm', 2742, 'Calc uses zero for the omitted last factor and Excel ignores it', 38, [['6,', 0, 6]]),
   rows('mathematical', 'roundup', 1944, 'ROUNDUP retains the excess above 0.06 in 8.06 minus 8', 14, 0.07, 2, 2, 8.23456789014),
   nativeRows('text', 'asc', 1896, 'Calc maps the horizontal bar to ｰ and Excel keeps ―', 47, [['M8', 'ｰ', '―']]),
   rows('text', 'textjoin', 1287, 'TEXTJOIN includes zero from a formula referring to an empty cell', 13, 'A-0-C'),

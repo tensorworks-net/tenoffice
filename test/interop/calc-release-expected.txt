@@ -248,6 +248,7 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/floor.xcl.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/gcd.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/int.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/iso.ceiling.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/lcm.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/ln.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/log.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/log10.fods
@@ -279,6 +280,7 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/address.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/areas.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/choose.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/column.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/columns.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/hlookup.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/indirect.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/lookup.fods
@@ -303,6 +305,7 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/confidence.norm.f
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/confidence.t.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/correl.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/counta.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/countblank.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/countif.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/countifs.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/covar.fods
@@ -353,6 +356,9 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/pearson.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/percentile.exc.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/percentile.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/percentile.inc.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/percentrank.exc.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/percentrank.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/percentrank.inc.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/permut.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/permutationa.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/phi.fods

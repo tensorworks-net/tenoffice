@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { originalFactors } from './odf-ranges.ts';
 import { fromOpenFormula, parseOpenFormula, toOpenFormula } from './openformula.ts';
 import { parse } from './parse.ts';
 import { sheetOf } from './testing.ts';
@@ -211,4 +212,25 @@ test('omitted array entries keep their positions without becoming search keys or
     'SUM(1;IF(1;;2);3)&"{;;}"': 'SUM(1,IF(1,,2),3)&"{;;}"',
   };
   for (const [source, expected] of Object.entries(cases)) expect(fromOpenFormula('of:=' + source)).toBe(expected);
+});
+
+test('Calc can count several references and repeated cells in a union', () => {
+  const cases = {
+    'ROWS()+COLUMNS()': 'N(0)+N(0)',
+    'COLUMNS([.A1:.D4];[.B1:.B4])': 'SUM(COLUMNS(A1:D4),COLUMNS(B1:B4))',
+    'ROWS({1;2};{2|3})': 'SUM(ROWS({1,2}),ROWS({2;3}))',
+    'COUNTBLANK(([.A1:.D4]~[.A1:.D4]))': 'SUM(COUNTBLANK(A1:D4),COUNTBLANK(A1:D4))',
+    'COUNTIF(([.A1:.A2]~[.B1:.B2]);[.C1])': 'SUM(COUNTIF(A1:A2,C1),COUNTIF(B1:B2,C1))',
+    'SUMIF(([.A1:.A2]~[.B1:.B2]);2)': 'SUM(SUMIF(A1:A2,2),SUMIF(B1:B2,2))',
+    'SUMIF(([.A1:.A2]~[.B1:.B2]);2;[.A1:.B2])': 'SUMIF((A1:A2,B1:B2),2,A1:B2)',
+    'GCD(;6)+LCM(6;)': 'GCD(0,6)+LCM(6,0)',
+    'LCM([.A1])': 'LCM(--A1)',
+  };
+  for (const [open, plain] of Object.entries(cases)) expect(fromOpenFormula('of:=' + open)).toBe(plain);
+  expect(fromOpenFormula('msoxl:=LCM(6,)')).toBe('LCM(6,)');
+  const translated = fromOpenFormula('of:=LCM(([.A1]~[.B1:.B3]))');
+  expect(originalFactors(translated)).toBe('LCM(A1:A1,B1:B3)');
+  const edited = fromOpenFormula('of:=GCD([.B1:.C3])').replace('_twFactor*1', '_twFactor*2');
+  expect(edited).toContain('_twFactor*2');
+  expect(originalFactors(edited)).toBe(edited);
 });

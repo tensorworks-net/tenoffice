@@ -16,8 +16,10 @@ import { styleFormat } from '../format.ts';
 import { runsOf } from '../xlsx/strings.ts';
 import { originalCharacters } from './characters.ts';
 import { originalCurrency } from './currency.ts';
+import { originalFactors } from '../formula/odf-ranges.ts';
 import { forecastNames } from '../formula/forecast-names.ts';
 import { originalDatabase } from './database-criteria.ts';
+import { originalRanks } from './percent-rank.ts';
 import { originalMeasures } from './units.ts';
 import { toOpenFormula, type FormulaPlace } from './formulas.ts';
 import { hrefOf } from './links.ts';
@@ -88,7 +90,8 @@ export class CellWriter {
     const { formula, array } = cell, value = cell.picture && formula === undefined ? undefined : cell.value, link = isTyped(cell) ? this.#linkAt(row, column) : undefined, script = isTyped(cell) ? this.#scriptOf(cell.format) : undefined, table = this.#dataTable(cell, row, column);
     let attributes = '', content = '';
     if (formula !== undefined || table) {
-      const source = formula && forecastNames(originalDatabase(originalMeasures(originalCurrency(originalCharacters(formula)))), false);
+      const original = formula && originalMeasures(originalCurrency(originalCharacters(formula)));
+      const source = original && forecastNames(originalFactors(originalRanks(originalDatabase(original))), false);
       const text = table ?? toOpenFormula(source!, { ...this.#place, row, column });
       this.#target.seeFormula?.(text, value !== undefined);
       attributes += ` table:formula="${escapeAttribute(text)}"`;

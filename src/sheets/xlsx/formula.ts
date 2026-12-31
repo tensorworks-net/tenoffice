@@ -172,6 +172,8 @@ export function writeFormula(formula: string, { table, tables, binary }: Formula
 // unless the enclosing expression is entered as an array. Calc uses the whole
 // range, even when the single result has no matrix span in the ODS.
 export function needsArrayEntry(formula: string): boolean {
+  // The text and blank checks in a translated GCD/LCM visit every cell.
+  if (formula.includes('LET(_twFactor,')) return true;
   if (!/^\s*(SUMPRODUCT|TEXTJOIN|CONCAT)\s*\(/i.test(formula) || !/\b(IF(ERROR|NA)?|TRANSPOSE)\s*\(/i.test(formula)) return false;
   const tokens = tokenize(formula.trim());
   if (closing(tokens, 1) !== tokens.length - 1) return false;

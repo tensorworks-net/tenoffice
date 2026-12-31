@@ -172,7 +172,7 @@ use B3 of the first sheet to summarize checks in the workbook. The release run c
 results in memory and recalculates all 1,169 workbooks on import and after each save. The JSON report records the
 actual B3 values at each stage and counts workbooks returning TRUE or 1 throughout. A lost B3 formula,
 failed calculation run or change from success to failure on save blocks a release.
-[361 current workbooks](../test/interop/calc-expected.txt) and [428 older versions](../test/interop/calc-release-expected.txt)
+[367 current workbooks](../test/interop/calc-expected.txt) and [434 older versions](../test/interop/calc-release-expected.txt)
 have established agreement and must pass from the first read. The aggregate count includes two versions of
 `fake_test_file.fods`, which compare blank cells. Both are outside the required set.
 
@@ -208,8 +208,8 @@ with Calc, including on initial import. This diagnostic intentionally reports di
 regular expressions, dates before 1900 or conventions that differ from Excel. The aggregate only covers the cells
 the author's formula references. A passing B3 cannot establish that every calculation agrees.
 
-The latest run returned TRUE throughout on 791 workbooks. For the other 378 the first result was FALSE
-in 258, `#NUM!` in 52, `#VALUE!` in 28, `#N/A` in 16, `#NAME?` in 11, `#REF!` in 6,
+The latest run returned TRUE throughout on 803 workbooks. For the other 366 the first result was FALSE
+in 252, `#NUM!` in 52, `#VALUE!` in 22, `#N/A` in 16, `#NAME?` in 11, `#REF!` in 6,
 `#DIV/0!` in 6 and `#CALC!` in 1.
 The workbook-level JSON includes the result for every stage. Review these differences against Excel before
 changing formula behavior.

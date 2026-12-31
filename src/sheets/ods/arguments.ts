@@ -10,6 +10,7 @@ import { isDateFormat, readNumber } from '../formula/input.ts';
 import { calcDates, DATE_INPUT, differentDate } from '../formula/odf-dates.ts';
 import { tryParse } from '../formula/parse.ts';
 import { constantText, print } from '../formula/print.ts';
+import { calcRanks, PERCENT_RANK } from './percent-rank.ts';
 import { calcCharacters, CHARACTERS } from './characters.ts';
 import { calcDatabase, DATABASE } from './database-criteria.ts';
 import { calcCount, countInput, type SearchSettings } from './criteria.ts';
@@ -20,7 +21,7 @@ import { calcMeasures, MEASURE } from './units.ts';
 const DATE_PARTS = /\b(?:YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)\s*\(/i;
 
 export const usesTypedInputs = (formula: string): boolean => DATE_PARTS.test(formula) || LOOKUP_KEY.test(formula) || DATE_INPUT.test(formula) || BLANK_TEST.test(formula) || countInput(formula)
-  || DATABASE.test(formula) || CHARACTERS.test(formula) || CURRENCY.test(formula) || MEASURE.test(formula);
+  || PERCENT_RANK.test(formula) || DATABASE.test(formula) || CHARACTERS.test(formula) || CURRENCY.test(formula) || MEASURE.test(formula);
 
 export function withTypedInputs(book: Workbook, settings: SearchSettings): Workbook {
   const date1904 = book.calculation.date1904 === true, first = date1904 ? 0 : 61;
@@ -46,6 +47,7 @@ export function withTypedInputs(book: Workbook, settings: SearchSettings): Workb
     if (sheet === undefined) return formula;
     const counts = countInput(formula, settings.partial || settings.emptyArrays.size > 0);
     if (!counts && !usesTypedInputs(formula)) return formula;
+    if (PERCENT_RANK.test(formula)) formula = calcRanks(formula);
     if (row !== undefined && settings.regex && !settings.partial && DATABASE.test(formula)) formula = calcDatabase(formula, book.sheets[sheet]!.grid);
     if (row !== undefined && CHARACTERS.test(formula)) formula = calcCharacters(formula, book.sheets[sheet]!.grid);
     if (row !== undefined && MEASURE.test(formula)) formula = calcMeasures(formula, book.sheets[sheet]!.grid);

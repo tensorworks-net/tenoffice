@@ -11,6 +11,7 @@ import { GridBuilder } from '../grid.ts';
 import type { Cell, RowInfo, Sheet, Workbook } from '../model.ts';
 import { xlsx } from '../xlsx/index.ts';
 import { fods, ods } from './index.ts';
+import { calcRanks, originalRanks } from './percent-rank.ts';
 import { calcMeasures, originalMeasures } from './units.ts';
 import { dateText } from './values.ts';
 
@@ -1010,4 +1011,43 @@ test('Calc forecasts keep their model through XLSX while Excel gets an editable 
   }))));
   expect(edited.sheets[0]!.grid.cell(0, 0)?.formula).toBe('FORECAST.ETS(7,{2,4,7,8,11},{1,2,3,4,5})');
   expect(edited.sheets[0]!.grid.cell(0, 1)?.formula).toContain('FORECAST.ETS.STAT.ADD(');
+});
+
+test('Calc factors, overlaps and omitted arguments survive ODS and XLSX', async () => {
+  await checkCounts([2, 6, null, '99', 'abc', '=TRUE()', '=FALSE()'], [
+    '=LCM([.A1:.A5])', '=GCD([.A1:.A5])', '=LCM([.A3])', '=LCM([.A3:.A3])', '=GCD([.A4])',
+    '=GCD([.A1:.A6])', '=LCM([.A1:.A7])', '=LCM(6;)', '=GCD(;6)', '=LCM(([.A1]~[.A3]))',
+    '=COUNTBLANK(([.A1:.A4]~[.A3:.A5]))', '=ROWS([.A1:.A3];[.A1:.A7])', '=COLUMNS({1;2;3};{4;5})',
+    '=COUNTIF(([.A1:.A2]~[.A2:.A3]);6)', '=SUMIF(([.A1:.A2]~[.A2:.A3]);6)',
+  ], [6, 2, 0, 1, 99, 1, 0, 0, 6, 2, 2, 10, 5, 2, 12]);
+});
+
+test('Calc rounds ranks to significant digits and preserves the requested precision on edits', async () => {
+  const digits = ['PERCENTRANK', 'COM.MICROSOFT.PERCENTRANK.INC', 'COM.MICROSOFT.PERCENTRANK.EXC'];
+  const formulas = [
+    ...digits.map((name) => `${name}({0;1};[.A1];[.B1])`), 'PERCENTRANK({0;1};0.00125;2)',
+    'PERCENTRANK({0;1};NA())', 'PERCENTRANK({0;1};2)', 'PERCENTRANK({0;1};0;0)', 'PERCENTRANK({0};0)', 'PERCENTRANK({0;1};0;2)',
+  ];
+  const table = '<table:table-row><table:table-cell office:value-type="float" office:value="0.125"/><table:table-cell office:value-type="float" office:value="2"/>'
+    + formulas.map((formula) => `<table:table-cell table:formula="of:=${formula}"/>`).join('') + '</table:table-row>';
+  const book = await read({ table });
+  const xml = new TextDecoder().decode(await fods.write!(book));
+  expect(xml).toContain('PERCENTRANK({0;1};[.A1];[.B1])');
+  expect(xml).not.toContain('_twPoint');
+  for (const copy of [book, await again(book), await xlsx.read!(await xlsx.write!(book))]) {
+    const calc = new Calculation(copy, { all: true });
+    await calc.finish();
+    expect(formulas.map((_, i) => calc.value(0, 0, i + 2))).toEqual([
+      0.13, 0.13, 0.38, 0.0013, { error: '#N/A' }, { error: '#VALUE!' }, { error: '#VALUE!' }, 1, 0,
+    ]);
+    const sheet = copy.sheets[0]!;
+    const grid = sheet.grid.edited({ cells: [[0, 0, { value: 0.375 }], [0, 1, { value: 1 }], [1, 0, { formula: 'PERCENTRANK({0,1},0.375,2)' }]] });
+    const edited = new Calculation({ ...copy, sheets: [{ ...sheet, grid }] }, { all: true });
+    await edited.finish();
+    expect([edited.value(0, 0, 2), edited.value(0, 1, 0)]).toEqual([0.4, 0.37]);
+  }
+  const nested = 'PERCENTRANK(A1:A5,PERCENTRANK({0,1},B2),2)';
+  const changed = calcRanks(nested).replaceAll('_twDigits-1', '_twDigits-2');
+  expect(originalRanks(calcRanks(nested))).toBe(nested);
+  expect(originalRanks(changed)).toBe(changed);
 });
