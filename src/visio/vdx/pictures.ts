@@ -9,6 +9,9 @@ import { sniff } from '../../core/image/sniff.ts';
 import { bytes, concat } from '../../core/package/bytes.ts';
 import { crc32 } from '../../core/package/checksum.ts';
 import { isCfb, readCfb, readStream, writeCfb, type CfbStorage } from '../../core/package/cfb.ts';
+import { PACKAGES } from '../../core/package/embedded.ts';
+import { sniffZip } from '../../core/package/kinds.ts';
+import { isZip } from '../../core/package/zip.ts';
 import { DocumentError } from '../../core/error.ts';
 import type { ShapeImage } from '../model.ts';
 
@@ -19,7 +22,7 @@ const ENDINGS: Readonly<Record<string, string>> = { 'image/jpeg': 'jpeg', 'image
 export class Pictures {
   readonly media: Record<string, Media>;
   readonly #objects = new WeakMap<Uint8Array, Map<boolean, string>>();
-  readonly #previews = new WeakMap<Uint8Array, Map<number, string | undefined>>();
+  readonly #previews = new WeakMap<Uint8Array, { root?: CfbStorage; views: Map<number, string | undefined> }>();
   readonly #images = new WeakMap<Uint8Array, string>();
   readonly #known = new Map<string, string[]>();
   #count = 0;
@@ -35,7 +38,7 @@ export class Pictures {
       while (at < data.length && other[at] === data[at]) at++;
       if (at === data.length) return id;
     }
-    const ending = type === OLE ? 'bin' : entryOf(ENDINGS, type) ?? 'bin';
+    const ending = type === OLE ? 'bin' : entryOf(ENDINGS, type) ?? PACKAGES.find(([, known]) => known === type)?.[3] ?? 'bin';
     let id: string;
     do { id = `${name}${++this.#count}.${ending}`; } while (Object.hasOwn(this.media, id));
     setEntry(this.media, id, { type, data, ...more });
@@ -58,10 +61,11 @@ export class Pictures {
   // In a package, many shapes can share a single embedded file with no separate preview part.
   preview(data: Uint8Array, attributes: Attributes): string | undefined {
     const aspect = aspectOf(attributes);
-    let views = this.#previews.get(data);
-    if (!views) this.#previews.set(data, views = new Map());
+    let stored = this.#previews.get(data);
+    if (!stored) this.#previews.set(data, stored = { root: storageOf(data), views: new Map() });
+    const { root, views } = stored;
     if (views.has(aspect)) return views.get(aspect);
-    const shown = previewOf(data, attributes), media = shown && this.picture(shown);
+    const shown = root && previewOf(root, aspect), media = shown && this.picture(shown);
     views.set(aspect, media);
     return media;
   }
@@ -73,7 +77,9 @@ export class Pictures {
     if (!ids) this.#objects.set(data, ids = new Map());
     let object = ids.get(control);
     if (object === undefined) {
-      object = this.#put(data, control ? CONTROL : OLE, control ? 'activeX' : 'oleObject', media === undefined ? {} : { relationships: [{ id: 'rId1', type: 'image', target: media }] });
+      const file = control ? undefined : packageOf(data, this.#previews.get(data)?.root, media !== undefined);
+      object = this.#put(file?.data ?? data, control ? CONTROL : file?.type ?? OLE, control ? 'activeX' : file ? 'package' : 'oleObject',
+        media === undefined ? {} : { relationships: [{ id: 'rId1', type: 'image', target: media }] });
       ids.set(control, object);
     }
     return { ...(media !== undefined && { media }), object };
@@ -105,10 +111,36 @@ type Attributes = NonNullable<ShapeImage['attributes']>;
 export const aspectOf = ({ ShowAsIcon }: Attributes): number => ShowAsIcon === '1' || ShowAsIcon === 'true' ? 4 : 1;
 const presentations = (root: CfbStorage): string[] => [...root.entries.keys()].filter((one) => /^\x02OlePres\d{3}$/i.test(one)).sort();
 
-function previewOf(data: Uint8Array, attributes: Attributes): Uint8Array | undefined {
-  if (!isCfb(data)) return undefined;
+function storageOf(data: Uint8Array): CfbStorage | undefined {
+  try { return isCfb(data) ? readCfb(data) : undefined; }
+  catch (error) {
+    if (error instanceof DocumentError || error instanceof RangeError) return undefined;
+    throw error;
+  }
+}
+
+// Extract a packaged document only when the wrapper contains nothing else to preserve.
+// Some writers put the ZIP itself in ForeignData, in which case no preview can be stored with it.
+function packageOf(data: Uint8Array, root: CfbStorage | undefined, preview: boolean): Media | undefined {
   try {
-    return previewIn(readCfb(data), aspectOf(attributes));
+    if (!root) {
+      if (!isZip(data)) return undefined;
+      const format = sniffZip(data)?.format, type = PACKAGES.find(([, , , extension]) => format === extension)?.[1];
+      return type ? { type, data } : undefined;
+    }
+    if (root.entries.size !== (preview ? 2 : 1) || !root.entries.has('Package')) return undefined;
+    const type = PACKAGES.find(([, , clsid]) => clsid === root.clsid)?.[1];
+    const content = type && readStream(root, 'Package');
+    return type && content && isZip(content) ? { type, data: content } : undefined;
+  } catch (error) {
+    if (error instanceof DocumentError || error instanceof RangeError) return undefined;
+    throw error;
+  }
+}
+
+function previewOf(root: CfbStorage, aspect: number): Uint8Array | undefined {
+  try {
+    return previewIn(root, aspect);
   } catch (error) {
     if (error instanceof DocumentError || error instanceof RangeError) return undefined;
     throw error;
@@ -168,24 +200,29 @@ function presentationOf(picture: Uint8Array): Presentation | undefined {
 
 // A separate picture in a VSDX must travel inside the object in a VDX. Keep every existing stream, including
 // other presentations, and leave the original compound file untouched if it already carries the right picture.
-export function withPreview(data: Uint8Array, picture: Uint8Array | undefined, attributes: Attributes): Uint8Array {
-  if (!picture || !isCfb(data)) return data;
+export function withPreview({ data, type }: Media, picture: Uint8Array | undefined, attributes: Attributes): Uint8Array {
+  // An OOXML object in a VSDX is a ZIP part. In a VDX it occupies the Package stream beside the presentation.
+  const packaged = isZip(data), clsid = packaged ? PACKAGES.find(([, known]) => known === type)?.[2] : undefined;
+  const original = (): Uint8Array => packaged ? writeCfb({ clsid, entries: [['Package', data]] }) : data;
+  if (!picture || (!packaged && !isCfb(data))) return original();
   try {
     const presentation = presentationOf(picture);
-    if (!presentation) return data;
+    if (!presentation) return original();
     const { format, content, width, height } = presentation;
-    const root = readCfb(data), aspect = aspectOf(attributes), current = previewIn(root, aspect), expected = format === BITMAP ? content : picture;
+    const root = packaged ? undefined : readCfb(data), aspect = aspectOf(attributes), current = root && previewIn(root, aspect), expected = format === BITMAP ? content : picture;
     if (current && current.length === expected.length && current.every((byte, index) => byte === expected[index])) return data;
-    const names = presentations(root), next = names.length ? Number(names.at(-1)!.slice(-3)) + 1 : 0;
+    const names = root ? presentations(root) : [], next = names.length ? Number(names.at(-1)!.slice(-3)) + 1 : 0;
     if (next > 999 || names.length >= 999) return data;
     const clipboard = typeof format === 'number' ? bytes('u4', 0xffffffff, format)
       : concat([bytes('u4', format.length + 1), new TextEncoder().encode(format + '\0')]);
     const header = bytes('u4', 4, aspect, 0xffffffff, 2, 0, Math.round(width), Math.round(height), content.length);
     const name = `\x02OlePres${String(next).padStart(3, '0')}`;
     const body = format === METAFILE ? [clipboard, header, content, new Uint8Array(18)] : [clipboard, header, content]; // [MS-OLEDS] Reserved2
-    return writeCfb({ ...root, entries: [...root.entries, [name, concat(body)]] });
+    const stream = concat(body);
+    return root ? writeCfb({ ...root, entries: [...root.entries, [name, stream]] })
+      : writeCfb({ clsid, entries: [['Package', data], [name, stream]] });
   } catch (error) {
-    if (error instanceof DocumentError || error instanceof RangeError) return data;
+    if (error instanceof DocumentError || error instanceof RangeError) return original();
     throw error;
   }
 }

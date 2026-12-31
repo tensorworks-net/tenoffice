@@ -5,6 +5,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import { fromBase64 } from '../../core/base64.ts';
 import { child, decodeXml, elements, parseXml, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isCfb } from '../../core/package/cfb.ts';
+import { isZip } from '../../core/package/zip.ts';
 import { withDocumentLanguage } from '../languages.ts';
 import type { Contents, DrawingSettings, Master, ShapeImage, StyleSheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { isTrue } from '../vsdx/cells.ts';
@@ -52,7 +53,7 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
     let file = encoded.get(text);
     if (file === undefined) {
       const bytes = fromBase64(text);
-      file = isCfb(bytes) ? bytes : pictures.picture(bytes);
+      file = isCfb(bytes) || (attributes['ForeignType'] === 'Object' && isZip(bytes)) ? bytes : pictures.picture(bytes);
       if (file === undefined) { warn({ message: 'A picture could not be read' }); return own; }
       encoded.set(text, file);
     }
