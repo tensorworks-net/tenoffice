@@ -70,10 +70,12 @@ export function pointBeside(document: Presentation, { focus: { path } }: TextSel
 }
 
 // The cell after the one with the caret in it, row by row, or the one before. Undefined: there is none.
-export function cellBeside(document: Presentation, { focus }: TextSelection, by: 1 | -1): TextSelection | undefined {
+export function cellBeside(document: Presentation, { focus }: TextSelection, direction: 1 | -1 | 'left' | 'right'): TextSelection | undefined {
   const owner = ownerOf(document, focus.path);
   if (owner?.drawing.type !== 'table' || !owner.cell) return undefined;
-  const { rows, columns } = owner.drawing.table, width = columns.length;
+  const { rows, columns, rtl } = owner.drawing.table, width = columns.length;
+  // Tab follows the order in the file. Arrow keys follow the columns on the slide.
+  const by = typeof direction === 'number' ? direction : (direction === 'right') !== !!rtl ? 1 : -1;
   for (let at = owner.cell.row * width + owner.cell.column + by; at >= 0 && at < rows.length * width; at += by) {
     const path = cellPath(owner.path, Math.floor(at / width), at % width);
     if (get(document, path) && !get(document, [...path, 'merged'])) return caret([...path, 'text'], 0);

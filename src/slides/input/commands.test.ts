@@ -346,6 +346,24 @@ describe('tables', () => {
     expect(merged.desk.pointer.cursor(merged.document, merged.selection, [200, 120])).toBe('text');
   });
 
+  test('in a right-to-left table the first column is on the right for selection, arrows and resizing', () => {
+    const table = grid(2, 3), columns = table.table.columns.map((column, i) => ({ ...column, width: [70, 130, 100][i]! }));
+    const me = at(on({ ...table, table: { ...table.table, columns, rtl: true } }));
+    me.click([365, 120]);
+    expect(me.selected).toBe('0[0,0]: 0');
+    me.press({ does: 'move', to: 'left', extend: false });
+    expect(me.selected).toBe('0[0,1]: 0');
+    me.press({ does: 'move', to: 'right', extend: false });
+    expect(me.selected).toBe('0[0,0]: 0');
+    me.press({ does: 'tab', back: false });
+    expect(me.selected).toBe('0[0,1]: 0');
+    me.drag([[365, 120], [365, 160]]);
+    expect(isText(me.selection) && selectedRects(me.desk.view(me.document)!, me.selection)).toMatchObject([{ rects: [{ x: 330, width: 70 }] }]);
+    expect(me.desk.pointer.cursor(me.document, me.selection, [330, 120])).toBe('col-resize');
+    me.drag([[330, 120], [310, 120]]);
+    expect((me.document.slides[0]!.shapes[0] as TableFrame).table.columns.map(({ width }) => width)).toEqual([90, 110, 100]);
+  });
+
   test('it is taken by its edge, and a command for cells is done to all of it', () => {
     const me = at(on(grid(2, 2)));
     me.drag([[100, 105], [120, 105]]);

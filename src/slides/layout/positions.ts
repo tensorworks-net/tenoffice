@@ -82,7 +82,9 @@ export function tableEdges(sheet: Sheet, path: Path, environment: SlideEnvironme
   const place = placeAt(sheet, path), frame = place && placeOf(place, sheet);
   if (place?.drawing.type !== 'table' || !frame) return undefined;
   const { columns, rows } = tableLayout(place.drawing, environmentOf(place.drawing, sheet, environment));
-  return { columns: columns.map((at) => frame.x + at), rows: rows.map((at) => frame.y + at) };
+  // The first column of a right-to-left table starts at its right edge.
+  const width = columns.at(-1) ?? 0, rtl = place.drawing.table.rtl;
+  return { columns: columns.map((at) => frame.x + (rtl ? width - at : at)), rows: rows.map((at) => frame.y + at) };
 }
 
 // ---- text ----

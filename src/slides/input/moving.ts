@@ -45,11 +45,13 @@ export function moveTo(view: SlideView, selection: TextSelection, { to, reach, e
       const isAhead = (to === 'right') !== (caretAt(sheet, laid(view, focus), environment)?.rtl ?? false);
       if (reach === 'end') return go(edges?.[isAhead ? 'end' : 'start']);
       const next = move(document, areCells(selection) ? select(focus.path, focus.offset) : selection, reach ? 'word' : 'letter', isAhead ? 1 : -1, extend);
-      const isStuck = next.focus.offset === focus.offset && (extend || isCaret(selection)), by = isAhead ? 1 : -1, beside = isStuck ? cellBeside(document, selection, by) : undefined;
+      const isStuck = next.focus.offset === focus.offset && (extend || isCaret(selection)), by = isAhead ? 1 : -1;
+      const beside = isStuck ? cellBeside(document, selection, to) : undefined;
       const point = isStuck && !extend ? pointBeside(document, selection, by) : undefined;
       if (point) return go(point);
       if (!beside) return { selection: extend ? { anchor: selection.anchor, focus: next.focus } : next };
-      return go(isAhead ? beside.focus : selectAll(document, beside).focus);
+      const entersAtStart = (to === 'right') !== (caretAt(sheet, laid(view, beside.focus), environment)?.rtl ?? false);
+      return go(entersAtStart ? beside.focus : selectAll(document, beside).focus);
     }
     case 'home': case 'end': return go(reach ? end(to === 'end') : edges?.[to === 'end' ? 'end' : 'start']);
     case 'up': case 'down': {
@@ -88,8 +90,8 @@ export function selectedRects(view: SlideView, selection: TextSelection): { read
   if (areCells(selection)) {
     const cells = cellsOf(document, selection), block = cells && blockOf(document, cells), edges = cells && tableEdges(sheet, cells.anchor.path.slice(0, -5), environment);
     if (!block || !edges) return [];
-    const [left, right] = [edges.columns[block.left]!, edges.columns[block.right + 1]!], [top, bottom] = [edges.rows[block.top]!, edges.rows[block.bottom + 1]!];
-    return [{ rects: [{ x: left, y: top, width: right - left, height: bottom - top }], matrix: IDENTITY }];
+    const [from, to] = [edges.columns[block.left]!, edges.columns[block.right + 1]!], [top, bottom] = [edges.rows[block.top]!, edges.rows[block.bottom + 1]!];
+    return [{ rects: [{ x: Math.min(from, to), y: top, width: Math.abs(to - from), height: bottom - top }], matrix: IDENTITY }];
   }
   if (isCaret(selection)) return [];
   const inside = inEquation(view, selection);
