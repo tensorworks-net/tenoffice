@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { toBase64 } from '../../core/base64.ts';
+import { fromBase64, toBase64 } from '../../core/base64.ts';
 import type { Warning } from '../../core/document/document.ts';
 import { DocumentError } from '../../core/error.ts';
+import { encodeJpeg } from '../../core/image/jpeg-writer.ts';
 import { encodePng } from '../../core/image/png.ts';
 import { bytesOf } from '../../core/ole/biff/bytes.ts';
 import { Package } from '../../core/package/opc.ts';
@@ -185,6 +186,8 @@ describe('pictures', () => {
       const content = readStream(root, control ? '\x02OlePres000' : '\x02OlePres001')!;
       expect([...new Uint32Array(content.buffer, content.byteOffset, 10)]).toEqual([0xffffffff, 14, 4, control ? 1 : 4, 0xffffffff, 2, 0, 2540, 1270, emf.length]);
       expect((await again(after)).media[shown.object!]!.data).toEqual(object.data);
+      const replaced = await again({ ...after, media: { ...after.media, [shown.media!]: { type: 'image/png', data: PNG } } });
+      expect(replaced.media[replaced.pages[0]!.shapes[0]!.image!.media!]!.data).toEqual(PNG);
       const archive = Package.read(await writeAny(after, 'vsdx'));
       expect(archive.related('/visio/pages/page1.xml', control ? 'activeXControlBinary' : 'oleObject')).toContain(shown.object);
     }
@@ -204,6 +207,38 @@ describe('pictures', () => {
       expect(new DataView(stream.buffer, stream.byteOffset).getUint32(4, true)).toBe(format);
       expect(stream.length).toBe(40 + size + (format === 3 ? 18 : 0));
       expect((await again(converted)).media[shown.object!]!.data).toEqual(data);
+    }
+  });
+
+  test('registered picture formats use their clipboard name and pixel dimensions', async () => {
+    const jpeg = encodeJpeg({ width: 2, height: 1, data: new Uint8Array(8).fill(255) });
+    const gif = fromBase64('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==');
+    const object = writeCfb({ entries: [['Data', PNG]] });
+    for (const [type, picture, name, width] of [['image/png', PNG, 'PNG', 1], ['image/jpeg', jpeg, 'JFIF', 2], ['image/gif', gif, 'GIF', 1]] as const) {
+      const image = { object: 'object.bin', media: 'preview' };
+      const drawing = drawingOf([shapeOf('1', PLACED, { type: 'picture', image })], { media: {
+        'object.bin': { type: 'application/msword', data: object }, preview: { type, data: picture },
+      } });
+      const converted = await again(await read(await writeAny(drawing, 'vsdx'))), shown = converted.pages[0]!.shapes[0]!.image!;
+      expect(converted.media[shown.media!]!.data).toEqual(picture);
+      const data = converted.media[shown.object!]!.data, stream = readStream(readCfb(data), '\x02OlePres000')!;
+      const view = new DataView(stream.buffer, stream.byteOffset), start = 5 + name.length;
+      expect(view.getUint32(0, true)).toBe(name.length + 1);
+      expect(text(stream.subarray(4, start))).toBe(name + '\0');
+      expect([20, 24, 28].map((at) => view.getUint32(start + at, true))).toEqual([width, 1, picture.length]);
+      expect(stream.subarray(start + 32)).toEqual(picture);
+      expect((await again(converted)).media[shown.object!]!.data).toEqual(data);
+    }
+  });
+
+  test('a registered clipboard name must agree with its picture and be properly terminated', async () => {
+    for (const [name, good] of [['image/png\0', true], ['GIF\0', false], ['PNG', false]] as const) {
+      const stream = bytesOf((out) => out.u32(name.length).bytes(new TextEncoder().encode(name))
+        .u32(8).zeros(4).u32(1).zeros(12).u32(1).u32(1).u32(PNG.length).bytes(PNG));
+      const object = writeCfb({ entries: [['\x02OlePres000', stream]] });
+      const drawing = await read(file(page(foreign(object, "ForeignType='Object'")))), image = drawing.pages[0]!.shapes[0]!.image!;
+      expect(Boolean(image.media)).toBe(good);
+      expect(drawing.media[image.object!]!.data).toEqual(object);
     }
   });
 

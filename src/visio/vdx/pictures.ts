@@ -85,6 +85,14 @@ export const withoutFileHeader = (data: Uint8Array): Uint8Array => data.subarray
 // ---- what an embedded object looks like ([MS-OLEDS] 2.3.4) ----
 
 const METAFILE = 3, BITMAP = 8, ENHANCED = 14;
+const REGISTERED = new Map([['image/png', 'PNG'], ['image/jpeg', 'JFIF'], ['image/gif', 'GIF']]);
+
+// The clipboard format can be a number or a counted, NUL-terminated ANSI name (MS-OLEDS 2.3.1).
+function matches(name: string, content: Uint8Array): boolean {
+  const info = sniff(content);
+  if (!info || !REGISTERED.has(info.type) || !info.width || !info.height) return false;
+  return name === REGISTERED.get(info.type) || name === info.type.toUpperCase() || (name === 'JPEG' && info.type === 'image/jpeg');
+}
 
 type Attributes = NonNullable<ShapeImage['attributes']>;
 const aspectOf = ({ ShowAsIcon }: Attributes): number => ShowAsIcon === '1' || ShowAsIcon === 'true' ? 4 : 1;
@@ -107,23 +115,28 @@ export function previewIn(root: CfbStorage, aspect = 1): Uint8Array | undefined 
     const data = readStream(root, name);
     if (!data || data.length < 40) continue;
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength), u32 = (at: number): number => view.getUint32(at, true);
-    const marker = u32(0), format = u32(4), at = 8 + u32(8); // skip the device it was made for
-    if ((marker !== 0xffffffff && marker !== 0xfffffffe) || at < 12 || at + 28 > data.length) continue;
+    const marker = u32(0), named = marker !== 0xffffffff && marker !== 0xfffffffe;
+    const device = named ? 4 + marker : 8;
+    if (device + 32 > data.length || (named && (marker < 2 || marker > 0x201 || data[device - 1] !== 0))) continue;
+    const format = named ? String.fromCharCode(...data.subarray(4, device - 1)).toUpperCase() : u32(4);
+    const at = device + u32(device); // skip the device it was made for
+    if (at < device + 4 || at + 28 > data.length) continue;
     const content = data.subarray(at + 28, at + 28 + u32(at + 24)), enhanced = format === ENHANCED && isEmf(content);
-    const rank = (u32(at) === aspect ? 2 : 0) + Number(enhanced);
+    // Newer views of that aspect replace earlier ones. Prefer a vector if the requested aspect is absent.
+    const rank = u32(at) === aspect ? 2 : Number(enhanced);
     if (rank <= score) continue;
-    if (enhanced) best = content;
+    if (enhanced || (typeof format === 'string' && matches(format, content))) best = content;
     else if (format === BITMAP && isDib(content) && content.length >= content[0]!) best = content;
     // Some Excel objects say EMF but wrap the EMF in WMF comment records. The WMF reader plays the embedded EMF.
     else if ((format === METAFILE || format === ENHANCED) && isWmf(content)) best = asMetafile(content, u32(at + 16), u32(at + 20));
     else continue;
     score = rank;
-    if (score === 3) break;
+    if (score === 2) break;
   }
   return best;
 }
 
-interface Presentation { readonly format: number; readonly content: Uint8Array; readonly width: number; readonly height: number }
+interface Presentation { readonly format: number | string; readonly content: Uint8Array; readonly width: number; readonly height: number }
 
 // OLE presentation streams store metafile extents in hundredths of a millimeter and bitmaps without their file header.
 function presentationOf(picture: Uint8Array): Presentation | undefined {
@@ -137,7 +150,11 @@ function presentationOf(picture: Uint8Array): Presentation | undefined {
     if (isWmf(content)) return { format: METAFILE, content, width: width * metric, height: height * metric };
   }
   const content = isBmp(picture) ? withoutFileHeader(picture) : picture;
-  if (!isDib(content)) return undefined;
+  if (!isDib(content)) {
+    const info = sniff(picture), format = info && REGISTERED.get(info.type);
+    if (!info || !format || !info.width || !info.height) return undefined;
+    return { format, content: picture, width: info.width, height: info.height };
+  }
   const { width, height, dpi = [96, 96] } = readDibHeader(content);
   return { format: BITMAP, content, width: width * 2540 / dpi[0], height: Math.abs(height) * 2540 / dpi[1] };
 }
@@ -154,9 +171,11 @@ export function withPreview(data: Uint8Array, picture: Uint8Array | undefined, a
     if (current && current.length === expected.length && current.every((byte, index) => byte === expected[index])) return data;
     const names = presentations(root), next = names.length ? Number(names.at(-1)!.slice(-3)) + 1 : 0;
     if (next > 999 || names.length >= 999) return data;
-    const header = bytes('u4', 0xffffffff, format, 4, aspect, 0xffffffff, 2, 0, Math.round(width), Math.round(height), content.length);
+    const clipboard = typeof format === 'number' ? bytes('u4', 0xffffffff, format)
+      : concat([bytes('u4', format.length + 1), new TextEncoder().encode(format + '\0')]);
+    const header = bytes('u4', 4, aspect, 0xffffffff, 2, 0, Math.round(width), Math.round(height), content.length);
     const name = `\x02OlePres${String(next).padStart(3, '0')}`;
-    const body = format === METAFILE ? [header, content, new Uint8Array(18)] : [header, content]; // [MS-OLEDS] Reserved2
+    const body = format === METAFILE ? [clipboard, header, content, new Uint8Array(18)] : [clipboard, header, content]; // [MS-OLEDS] Reserved2
     return writeCfb({ ...root, entries: [...root.entries, [name, concat(body)]] });
   } catch (error) {
     if (error instanceof DocumentError || error instanceof RangeError) return data;
