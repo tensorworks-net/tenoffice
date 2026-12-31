@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { embedded, paragraph, richText, run, type Block } from '../../core/text/text.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import type { Note, RowProps, Table } from '../model.ts';
+import { paintPage } from './paint.ts';
 import { bodiesOf, lay, linesOf, SECTION, wordDocument, type Parts } from './testing.ts';
 
 const note = (content: string, type: Note['type'] = 'footnote'): Note =>
@@ -308,4 +309,13 @@ test('the first and continued separator at the end of the document each take a s
   expect(result('15', 'sectionEnd').slice(0, 2)).toEqual([55, 20]);
   expect(result('12', 'sectionEnd')[0]).toBe(61);
   expect(result('15', 'documentEnd')).toEqual([10, 10]);
+});
+
+test('the paragraph tags of endnote rules are stable across edits and a fresh layout', () => {
+  const line = richText([paragraph([embedded({ type: 'separator' } as never)])]);
+  const original = wordDocument([withNote('ref', note(lines(15), 'endnote'))], { noteSeparators: { endnote: { first: line, continued: line } } });
+  const changed = { ...original, body: richText([paragraph('added'), ...original.body.blocks]) };
+  const updated = lay(original).update(changed).finish(), fresh = lay(changed);
+  expect(updated.pages).toHaveLength(2);
+  expect(updated.pages.map((page) => paintPage(updated.context, page))).toEqual(fresh.pages.map((page) => paintPage(fresh.context, page)));
 });
