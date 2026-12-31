@@ -17,6 +17,10 @@ compared; what was written is opened by LibreOffice. `test/xls.fuzz.ts --formats
 
 ## Parts (2.1.7)
 
+- [x] [BrtWbProp](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xlsb/4d7ffab6-6ba7-4825-94f8-a5eb3fedbd22)
+  preserves the Excel bit positions for link updates, privacy, backup, pictures and refresh. Both the compact and documented
+  forms of BrtWorkBookPr15 keep chart tracking settings. BrtCalcFeature retains the source calculation features.
+
 - [x] Workbook: sheets, windows, names, calculation, protection (both kinds of hash), pivot caches, custom views, functions' groups, smart tags' types
 - [x] Worksheets, chart sheets, dialog sheets, macro sheets
 - [x] Shared strings with rich and phonetic text

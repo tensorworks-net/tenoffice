@@ -20,6 +20,16 @@ const side = (start: string, size: string): Field => custom(
   },
 );
 const LOCKS = flags(2, 'lockStructure', 'lockWindows', 'lockRevision');
+const TRACKING = flags(1, 'chartTrackingRefBase');
+// Excel 16 writes just the byte of flags. The published BrtWorkBookPr15
+// record and files from earlier writers have a four-byte FRTBlank first.
+const TRACKING_RECORD: Field = custom(
+  (reader, to, book) => {
+    if (reader.left >= 5) reader.skip(4);
+    TRACKING.read(reader, to, book);
+  },
+  (out, from, book) => TRACKING.write(out.u32(0), from, book),
+);
 
 const SHEET_ID: Field = custom(
   (reader, to) => { setAttribute(to, 'sheetId', String(readSheetId(reader))); },
@@ -44,7 +54,7 @@ export const WORKBOOK: readonly Shape[] = [
   }),
   one(548, 'x:fileSharing', [yes('u16', 'readOnlyRecommended'), hex16('reservationPassword'), nullable('userName')]),
   one(153, 'x:workbookPr', [
-    flags(4, 'date1904', '-showBorderUnselectedTables', 'filterPrivacy', 'promptedSolutions', '+showInkAnnotation', 'backupFile',
+    flags(4, 'date1904', 1, '-showBorderUnselectedTables', 'filterPrivacy', 'promptedSolutions', '+showInkAnnotation', 'backupFile',
       '-saveExternalLinkValues',
       [2, 'updateLinks', ['userSet', 'never', 'always']], 'hidePivotFieldList', 'publishItems', 'checkCompatibility',
       [2, 'showObjects', SHOWN_OBJECTS],
@@ -97,7 +107,7 @@ export const WORKBOOK: readonly Shape[] = [
   one(1117, 'x14:workbookPr', [skip(4), flags(1, 'discardImageEditData'), u32('defaultImageDpi', { usual: 220 }), skip(4)], {
     uri: EXTENSION.settings14,
   }),
-  one(2091, 'x15:workbookPr', [skip(4), flags(1, 'chartTrackingRefBase')], { uri: EXTENSION.settings15 }),
+  one(2091, 'x15:workbookPr', [TRACKING_RECORD], { uri: EXTENSION.settings15, version: SINCE_2013 }),
   many(1113, 1114, 'x14:pivotCaches', [], { uri: EXTENSION.slicerPivots }),
   many(1133, 1134, 'x:pivotCache', [header({ rel: 'r:id' }), u32('cacheId')], { inside: 'x14:pivotCaches' }),
   many(1070, 1071, 'x14:slicerCaches', [], { uri: EXTENSION.slicers }),
@@ -108,4 +118,6 @@ export const WORKBOOK: readonly Shape[] = [
   many(2085, 2086, 'x15:timelineCacheRef', [header({ rel: 'r:id' })]),
   many(2075, RECORD.FRTEnd, 'x15:slicerCaches', [], { uri: EXTENSION.tableSlicers, version: SINCE_2013 }),
   one(2076, 'x14:slicerCache', [header({ rel: 'r:id' })], { inside: 'x15:slicerCaches' }),
+  many(5095, 5096, 'xcalcf:calcFeatures', [], { uri: '{B58B0392-4F1F-4190-BB64-5DF3571DCE5F}', version: 0x1100 }),
+  one(5097, 'xcalcf:feature', [skip(4), text('name')], { inside: 'xcalcf:calcFeatures' }),
 ];

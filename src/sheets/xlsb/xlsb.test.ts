@@ -44,6 +44,46 @@ const recordsOf = (file: Uint8Array, part: string): number[] => {
   return found;
 };
 
+test('BrtWbProp keeps reserved bits clear and reads workbook settings at their Excel offsets', async () => {
+  const part = '/xl/workbook.bin';
+  const settings = (file: Package): Records => {
+    const records = new Records(file.data(part)!);
+    while (records.move()) if (records.type === 153) return records;
+    throw new Error('Missing BrtWbProp');
+  };
+  const file = Package.read(await xlsb.write!(book(() => {}), strict));
+  const input = settings(file);
+  // Excel 16.0 build 20326 sets fShowInkAnnotation and fAutoCompressPictures.
+  expect(input.reader().u32()).toBe(0x10020);
+  const flags = 1 | 4 | 8 | 16 | 64 | 128 | 0x200 | 0x400 | 0x800 | 0x1000 | 0x4000 | 0x8000 | 0x40000;
+  input.view.setUint32(input.at, flags, true);
+  file.set(part, file.type(part), input.data);
+  const loaded = await xlsb.read!(file.write(), strict);
+  expect(loaded.calculation.date1904).toBe(true);
+  for (const name of ['showBorderUnselectedTables', 'showInkAnnotation', 'saveExternalLinkValues', 'autoCompressPictures'])
+    expect(loaded.extra).toContain(name + '="0"');
+  for (const name of ['filterPrivacy', 'promptedSolutions', 'backupFile', 'hidePivotFieldList', 'publishItems', 'checkCompatibility', 'showPivotChartFilter', 'refreshAllConnections'])
+    expect(loaded.extra).toContain(name + '="1"');
+  expect(loaded.extra).toContain('updateLinks="always"');
+  expect(loaded.extra).toContain('showObjects="none"');
+  const output = settings(Package.read(await xlsb.write!(loaded, strict)));
+  expect(output.reader().u32()).toBe(flags);
+});
+
+test('the short and full BrtWorkBookPr15 records both keep the chart tracking option', async () => {
+  const part = '/xl/workbook.bin', extra = '<x:workbook><x:extLst><x:ext uri="{140A7094-0E35-4892-8432-C4D2E57EDEB5}">'
+    + '<x15:workbookPr chartTrackingRefBase="1"/></x:ext></x:extLst></x:workbook>';
+  const file = Package.read(await xlsb.write!(book(() => {}, {}, { extra }), strict));
+  const records = new Records(file.data(part)!), compact = new RecordWriter();
+  while (records.move()) {
+    const data = records.data.subarray(records.at, records.end);
+    compact.record(records.type, (out) => out.bytes(records.type === 2091 ? data.subarray(-1) : data));
+  }
+  expect((await xlsb.read!(file.write(), strict)).extra).toContain('chartTrackingRefBase="1"');
+  file.set(part, file.type(part), compact.out.copy());
+  expect((await xlsb.read!(file.write(), strict)).extra).toContain('chartTrackingRefBase="1"');
+});
+
 test('values of every kind, and how rows and columns are', async () => {
   const values = [1, 80.5, 1 / 3, -7, 1e300, 'text', 'žluťoučký', '', true, false, { error: '#N/A' }, 'text'] as const;
   await expectSame(book((grid) => {
