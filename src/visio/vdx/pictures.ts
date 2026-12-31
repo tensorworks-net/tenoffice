@@ -18,6 +18,7 @@ const ENDINGS: Readonly<Record<string, string>> = { 'image/jpeg': 'jpeg', 'image
 
 export class Pictures {
   readonly media: Record<string, Media>;
+  readonly #objects = new WeakMap<Uint8Array, Map<boolean, string>>();
   readonly #previews = new WeakMap<Uint8Array, Map<number, string | undefined>>();
   readonly #images = new WeakMap<Uint8Array, string>();
   readonly #known = new Map<string, string[]>();
@@ -68,7 +69,13 @@ export class Pictures {
   // What stands for an embedded file, and the file itself.
   object(data: Uint8Array, attributes: ShapeImage['attributes'] = {}): Pick<ShapeImage, 'media' | 'object'> {
     const control = (Number(attributes['ObjectType']) & 0x400) !== 0, media = this.preview(data, attributes);
-    const object = this.#put(data, control ? CONTROL : OLE, control ? 'activeX' : 'oleObject', media === undefined ? {} : { relationships: [{ id: 'rId1', type: 'image', target: media }] });
+    let ids = this.#objects.get(data);
+    if (!ids) this.#objects.set(data, ids = new Map());
+    let object = ids.get(control);
+    if (object === undefined) {
+      object = this.#put(data, control ? CONTROL : OLE, control ? 'activeX' : 'oleObject', media === undefined ? {} : { relationships: [{ id: 'rId1', type: 'image', target: media }] });
+      ids.set(control, object);
+    }
     return { ...(media !== undefined && { media }), object };
   }
 }
@@ -95,7 +102,7 @@ function matches(name: string, content: Uint8Array): boolean {
 }
 
 type Attributes = NonNullable<ShapeImage['attributes']>;
-const aspectOf = ({ ShowAsIcon }: Attributes): number => ShowAsIcon === '1' || ShowAsIcon === 'true' ? 4 : 1;
+export const aspectOf = ({ ShowAsIcon }: Attributes): number => ShowAsIcon === '1' || ShowAsIcon === 'true' ? 4 : 1;
 const presentations = (root: CfbStorage): string[] => [...root.entries.keys()].filter((one) => /^\x02OlePres\d{3}$/i.test(one)).sort();
 
 function previewOf(data: Uint8Array, attributes: Attributes): Uint8Array | undefined {

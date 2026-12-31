@@ -3,6 +3,7 @@
 import type { DocumentProperties, Media, WriteOptions } from '../../core/document/document.ts';
 import { toBase64 } from '../../core/base64.ts';
 import { entryOf } from '../../core/entries.ts';
+import { isBmp } from '../../core/image/dib-header.ts';
 import { sniff } from '../../core/image/sniff.ts';
 import { child, elements, isElement, parseXml, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
 import { withDocumentLanguage } from '../languages.ts';
@@ -16,7 +17,7 @@ import { previewPicture } from '../vsdx/thumbnail.ts';
 import { writeGroups, writeSections, type SheetWriter } from './cells.ts';
 import { projectOf } from './macros.ts';
 import { isShared, PROPERTIES } from './names.ts';
-import { CONTROL, metafileData, withoutFileHeader, withPreview } from './pictures.ts';
+import { aspectOf, CONTROL, metafileData, withoutFileHeader, withPreview } from './pictures.ts';
 import { plainer } from './plain.ts';
 import { writeText } from './text.ts';
 
@@ -36,7 +37,7 @@ export function write(given: VisioDocument, { onWarning }: WriteOptions = {}): U
     ...own, ...attributesOf(one), LineStyle: one.lineStyle, FillStyle: one.fillStyle, TextStyle: one.textStyle,
   }, writeGroups(one.cells, writer), writeSections(one.sections, writer), kept(one.extra), more);
 
-  const encoded = new Map<Media, string>();
+  const encoded: Encoded = { pictures: new Map(), objects: new Map() };
   const shapeOf = (shape: VisioShape): XmlElement => {
     const { id, name, universalName, uniqueId, master, masterShape, deleted, text, image, shapes } = shape, picture = image && pictureOf(shape, media, encoded, warn);
     return sheetOf('vdx:Shape', shape, {
@@ -99,23 +100,34 @@ function writeProperties(properties: DocumentProperties, more: XmlElement | unde
 
 const COMPRESSIONS: Readonly<Record<string, string>> = { 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/gif': 'GIF', 'image/tiff': 'TIFF', 'image/bmp': 'DIB' };
 
-function pictureOf({ image = {} }: VisioShape, media: Readonly<Record<string, Media>>, encoded: Map<Media, string>, warn: (message: string) => void): XmlElement | undefined {
+// VDX repeats the data on every shape. An object can have different pictures and show either its contents or its icon.
+interface Encoded {
+  readonly pictures: Map<Media, { readonly attributes: Readonly<Record<string, string>>; readonly text: string }>;
+  readonly objects: Map<Media, Map<string, string>>;
+}
+
+function pictureOf({ image = {} }: VisioShape, media: Readonly<Record<string, Media>>, encoded: Encoded, warn: (message: string) => void): XmlElement | undefined {
   const { ForeignType: _, CompressionType: __, ...attributes } = image.attributes ?? {}, object = image.object === undefined ? undefined : entryOf(media, image.object);
   const id = displayedPicture(media, image.media), picture = id === undefined ? undefined : entryOf(media, id);
-  if (object) return xml('vdx:ForeignData', { ForeignType: 'Object', ...(object.type === CONTROL && { ObjectType: '33792' }), ...attributes }, toBase64(withPreview(object.data, picture?.data, attributes)));
+  if (object) {
+    let copies = encoded.objects.get(object);
+    if (!copies) encoded.objects.set(object, copies = new Map());
+    const key = picture ? `${aspectOf(attributes)}:${id}` : '';
+    let text = copies.get(key);
+    if (text === undefined) copies.set(key, text = toBase64(withPreview(object.data, picture?.data, attributes)));
+    return xml('vdx:ForeignData', { ForeignType: 'Object', ...(object.type === CONTROL && { ObjectType: '33792' }), ...attributes }, text);
+  }
   if (!picture) return undefined;
-  // VDX repeats the data on every shape. Share its text in memory, but keep the attributes of each instance.
-  const element = (own: Readonly<Record<string, string>>, data: Uint8Array): XmlElement => {
-    let text = encoded.get(picture);
-    if (text === undefined) encoded.set(picture, text = toBase64(data));
-    return xml('vdx:ForeignData', { ...own, ...attributes }, text);
-  };
-  const type = sniff(picture.data)?.type ?? picture.type, compression = entryOf(COMPRESSIONS, type);
-  if (type === 'image/x-emf') return element({ ForeignType: 'EnhMetaFile' }, picture.data);
-  if (type === 'image/x-wmf') return element({ ForeignType: 'MetaFile' }, metafileData(picture.data));
-  if (compression) return element({ ForeignType: 'Bitmap', CompressionType: compression }, compression === 'DIB' ? withoutFileHeader(picture.data) : picture.data);
-  warn(`Visio had no pictures of the type ${type} before 2013: one is left out`);
-  return undefined;
+  let saved = encoded.pictures.get(picture);
+  if (!saved) {
+    const { data } = picture, type = sniff(data)?.type ?? picture.type, compression = entryOf(COMPRESSIONS, type);
+    if (type === 'image/x-emf') saved = { attributes: { ForeignType: 'EnhMetaFile' }, text: toBase64(data) };
+    else if (type === 'image/x-wmf') saved = { attributes: { ForeignType: 'MetaFile' }, text: toBase64(metafileData(data)) };
+    else if (compression) saved = { attributes: { ForeignType: 'Bitmap', CompressionType: compression }, text: toBase64(compression === 'DIB' && isBmp(data) ? withoutFileHeader(data) : data) };
+    else { warn(`Visio had no pictures of the type ${type} before 2013: one is left out`); return undefined; }
+    encoded.pictures.set(picture, saved);
+  }
+  return xml('vdx:ForeignData', { ...saved.attributes, ...attributes }, saved.text);
 }
 
 // ---- comments ----

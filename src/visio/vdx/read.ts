@@ -45,18 +45,17 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
     };
   };
   // Stencils repeat the full base64 text of large pictures. OLE objects can show a different preview on each shape.
-  const encoded = new Map<string, string>();
+  const encoded = new Map<string, string | Uint8Array>();
   const readImage = (element: XmlElement): ShapeImage => {
     const { attributes } = element, own = Object.keys(attributes).length ? { attributes } : {}, text = textContent(element);
-    let media = encoded.get(text);
-    if (media === undefined) {
+    let file = encoded.get(text);
+    if (file === undefined) {
       const bytes = fromBase64(text);
-      if (isCfb(bytes)) return { ...pictures.object(bytes, attributes), ...own };
-      media = pictures.picture(bytes);
-      if (media === undefined) { warn({ message: 'A picture could not be read' }); return own; }
-      encoded.set(text, media);
+      file = isCfb(bytes) ? bytes : pictures.picture(bytes);
+      if (file === undefined) { warn({ message: 'A picture could not be read' }); return own; }
+      encoded.set(text, file);
     }
-    return { media, ...own };
+    return typeof file === 'string' ? { media: file, ...own } : { ...pictures.object(file, attributes), ...own };
   };
 
   const readContents = (element: XmlElement, id: string, names: ReadonlySet<string>): Contents => {

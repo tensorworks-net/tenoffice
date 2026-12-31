@@ -117,6 +117,13 @@ describe('pictures', () => {
     expect(written).toContain(`CompressionType="PNG">${toBase64(PNG)}<`);
   });
 
+  test('an embedded DIB that already lacks the file header keeps all of its pixels', async () => {
+    const drawing = drawingOf([shapeOf('1', PLACED, { type: 'picture', image: { media: 'image.bmp' } })], {
+      media: { 'image.bmp': { type: 'image/bmp', data: dib } },
+    });
+    expect(text(await write(drawing))).toContain(`CompressionType="DIB">${toBase64(dib)}<`);
+  });
+
   test('sharing picture data on save keeps the attributes of each shape', async () => {
     const input = ['1', '0', '1'].map((icon) => foreign(PNG, `ForeignType='Bitmap' ShowAsIcon='${icon}'`)).join('');
     const after = await again(await read(file(page(input))));
@@ -166,6 +173,28 @@ describe('pictures', () => {
       expect([first!, icon!, third!].map(({ media }) => doc.media[media!]!.type)).toEqual(['image/x-wmf', 'image/bmp', 'image/x-wmf']);
       expect(first!.object).toBe(third!.object);
       expect(doc.media[icon!.object!]!.data).toEqual(object);
+    }
+  });
+
+  test('sharing object bytes keeps each preview, aspect and control type separate', async () => {
+    const data = writeCfb({ entries: [['Data', PNG]] });
+    const images = ['red', 'red', 'blue', 'red', 'red'].map((media, i) => ({ object: 'document', media, attributes: {
+      ShowAsIcon: i === 1 ? 'true' : '0', ObjectType: i === 3 ? '33792' : '1', ExtentX: String(500 + i),
+    } }));
+    const drawing = drawingOf(images.map((image, i) => shapeOf(String(i + 1), PLACED, { type: 'picture', image })), { media: {
+      document: { type: 'application/msword', data }, red: { type: 'image/png', data: PNG },
+      blue: { type: 'image/png', data: encodePng({ width: 1, height: 1, data: Uint8Array.of(0, 0, 255, 255) }) },
+    } });
+    const after = await again(drawing);
+    const copies = after.pages[0]!.shapes.map(({ image }) => image!);
+    expect(new Set(copies.map(({ object }) => object)).size).toBe(4);
+    for (const [i, image] of copies.entries()) {
+      const object = after.media[image.object!]!, medium = drawing.media[images[i]!.media]!;
+      expect(object.type.endsWith('activeX')).toBe(i === 3);
+      expect(after.media[image.media!]!.data).toEqual(medium.data);
+      expect(image.attributes?.['ExtentX']).toBe(String(500 + i));
+      const shown = readStream(readCfb(object.data), '\x02OlePres000')!;
+      expect(new DataView(shown.buffer, shown.byteOffset).getUint32(12, true)).toBe(i === 1 ? 4 : 1);
     }
   });
 
