@@ -7,6 +7,7 @@ import { placeOf } from '../formula/parse.ts';
 import type { Cell, Cells, Connect, DrawingComment, Section, Sheet, VisioDocument, VisioShape } from '../model.ts';
 import { relationsFormula, relationsIn, type Relations } from '../resolve/relations.ts';
 import { contentsAt, placeIn, putCell } from './context.ts';
+import { dropTargets } from './parts.ts';
 import { changeRecordsetLinks } from './recordsets.ts';
 
 // Leave strings, bracketed names and references qualified by another page, master or style alone.
@@ -82,7 +83,9 @@ export function letGo(draft: Draft<VisioDocument>, page: Path, gone: ReadonlySet
   if (!contents) return;
   if (page[0] === 'pages') {
     dropComments(draft, (one) => one.page === contents.id && one.shape !== undefined && gone.has(one.shape));
-    changeRecordsetLinks(draft, { remove: (id, shape) => id === contents.id && gone.has(shape) });
+    const removed = (id: string, shape?: string): boolean => id === contents.id && shape !== undefined && gone.has(shape);
+    changeRecordsetLinks(draft, { remove: removed });
+    dropTargets(draft, removed);
   }
   const { connects = [] } = contents, isGone = ({ from, to }: Connect): boolean => gone.has(from) || gone.has(to);
   for (let i = connects.length - 1; i >= 0; i--) if (isGone(connects[i]!)) draft.remove([...page, 'connects'], i);

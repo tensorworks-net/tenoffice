@@ -4,8 +4,7 @@
 import type { Edit, Path } from '../../core/document/op.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
-import { DocumentError } from '../../core/error.ts';
-import { child, elements, isElement, parseXml, writeXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { child, elements, isElement, writeXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { currencyOf, currencyText, storedCurrency } from '../formula/currency.ts';
 import { daysOf } from '../formula/dates.ts';
 import { placeOf } from '../formula/parse.ts';
@@ -13,8 +12,9 @@ import { cellValue } from '../formula/value.ts';
 import type { Cell, VisioDocument } from '../model.ts';
 import type { SheetView } from '../resolve/sheets.ts';
 import { ROW_ID, rowsIn } from '../vsdx/ado.ts';
-import { DOCUMENT_PART, typeOf } from '../vsdx/names.ts';
+import { typeOf } from '../vsdx/names.ts';
 import { nothing, pathTo, plain, viewAt } from './context.ts';
+import { indexesOf, parsePart, setIndex } from './parts.ts';
 import { setByHand } from './redirect.ts';
 
 export interface RecordsetColumn {
@@ -90,34 +90,17 @@ function saved(part: string, index: Index, root: XmlElement): Saved | undefined 
   return { index, part, root, data, rows, fields, links, id, name: name ?? id, all: overwrite === '1' || overwrite === 'true' };
 }
 
-function parse(bytes: Uint8Array): XmlElement | undefined {
-  try { return parseXml(bytes); }
-  catch (error) { if (!(error instanceof DocumentError)) throw error; return undefined; }
-}
-
-// Keep just the mappings handy. The much larger saved rows are only loaded
-// when they are needed, never when a page or shape is copied or removed.
-const indexes = new WeakMap<Uint8Array, XmlElement | null>();
-function indexOf(bytes: Uint8Array): XmlElement | undefined {
-  let index = indexes.get(bytes);
-  if (index === undefined) indexes.set(bytes, index = parse(bytes) ?? null);
-  return index ?? undefined;
-}
-
 function* stored({ kept }: VisioDocument, id?: string): Generator<Saved> {
   if (!kept) return;
-  for (const [path, list] of Object.entries(kept.parts)) {
-    if (list.from?.source !== DOCUMENT_PART || list.from.type !== 'recordsets') continue;
+  for (const { path, root: doc, file: list } of indexesOf(kept, 'recordsets')) {
     const targets = new Map(list.relationships?.filter((link) => !link.external && link.type === 'recordset').map((link) => [link.id, link.target]));
-    const doc = indexOf(list.data);
-    if (!doc) continue;
     for (const set of elements(doc, 'vis:DataRecordSet')) {
       if (id !== undefined && set.attributes['ID'] !== id) continue;
       const rel = child(set, 'vis:Rel')?.attributes['r:id'], part = rel && targets.get(rel);
       if (!part) continue;
       const file = entryOf(kept.parts, part);
       if (file?.type !== typeOf('recordset')) continue;
-      const root = parse(file.data), one = root && saved(part, { path, list: doc, set }, root);
+      const root = parsePart(file.data), one = root && saved(part, { path, list: doc, set }, root);
       if (one) yield one;
     }
   }
@@ -159,14 +142,9 @@ function mapped(set: XmlElement, change: LinkChange): XmlElement {
 }
 
 export function changeRecordsetLinks(draft: Draft<VisioDocument>, change: LinkChange): void {
-  const kept = draft.get<VisioDocument['kept']>(['kept']);
-  if (!kept) return;
-  for (const [path, file] of Object.entries(kept.parts)) {
-    if (file.from?.source !== DOCUMENT_PART || file.from.type !== 'recordsets') continue;
-    const index = indexOf(file.data);
-    if (!index) continue;
+  for (const { path, root: index } of indexesOf(draft.get(['kept']), 'recordsets')) {
     const children = index.children.map((node) => isElement(node) && node.name === 'vis:DataRecordSet' ? mapped(node, change) : node);
-    if (children.some((one, i) => one !== index.children[i])) draft.set(['kept', 'parts', path, 'data'], new TextEncoder().encode(writeXml({ ...index, children })));
+    if (children.some((one, i) => one !== index.children[i])) setIndex(draft, path, { ...index, children });
   }
 }
 
@@ -256,7 +234,7 @@ function updateKeys(draft: Draft<VisioDocument>, saved: Saved, edited: ReadonlyM
   });
   if (!changed) return;
   const updated = { ...list, children: list.children.map((one) => one === set ? { ...set, children: keys } : one) };
-  draft.set(['kept', 'parts', path, 'data'], new TextEncoder().encode(writeXml(updated)));
+  setIndex(draft, path, updated);
 }
 
 /**

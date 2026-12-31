@@ -16,6 +16,7 @@ import { setByHand } from './redirect.ts';
 import { frameOf } from './frames.ts';
 import { dropComments } from './refs.ts';
 import { pageReferences } from './page-refs.ts';
+import { dropTargets } from './parts.ts';
 import { changeRecordsetLinks } from './recordsets.ts';
 
 const MOST = 72 * 1000;                    // points: larger than any paper, and something is wrong with where a shape is
@@ -58,6 +59,8 @@ export function deletePages<S>(drawing: VisioDocument, selection: S, indexes: re
   changeRecordsetLinks(draft, { remove: (page) => ids.has(page) });
   const top = drawing.settings?.topPage;
   if (top !== undefined && ids.has(top)) draft.set(['settings', 'topPage'], undefined);
+  const remaining = draft.document.pages, front = remaining.find((page) => page.id === top) ?? remaining.find((page) => !page.background);
+  dropTargets(draft, (page) => ids.has(page), front?.id);
   return { ops: draft.ops, selection };
 }
 
