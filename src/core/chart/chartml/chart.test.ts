@@ -275,6 +275,20 @@ test('labels are not said to be where Excel does not know them, for it takes the
   expect([placed('bar', 'outsideEnd', 'clustered'), placed('line', 'top')]).toEqual(['dLblPos val="outEnd" dLblPos val="outEnd"', 'dLblPos val="t" dLblPos val="t"']);
 });
 
+test('Excel 3D pies keep plot, series and slice label positions, while 3D columns have none', () => {
+  const labels = (position: string) => `<c:dLbls><c:dLbl><c:idx val="0"/><c:dLblPos val="outEnd"/></c:dLbl>`
+    + `<c:dLbl><c:idx val="1"/><c:dLblPos val="inEnd"/></c:dLbl><c:dLblPos val="${position}"/></c:dLbls>`;
+  const plot = (kind: string) => chartOf(`<c:plotArea><c:${kind}><c:ser><c:idx val="0"/><c:order val="0"/>`
+    + `<c:explosion val="10"/>${labels('ctr')}<c:val>${numbers('Sheet1!$B$2:$B$3', 1, 2)}</c:val></c:ser>`
+    + `${labels('bestFit')}</c:${kind}></c:plotArea>`);
+  const pie = written({ chart: plot('pie3DChart'), media: {} }).chart;
+  expect(pie.plots[0]).toMatchObject({ type: 'pie', threeD: true, labels: { position: 'bestFit' } });
+  expect(pie.series[0]?.labels).toMatchObject({
+    position: 'center', points: { 0: { position: 'outsideEnd' }, 1: { position: 'insideEnd' } },
+  });
+  expect(written({ chart: plot('bar3DChart'), media: {} }).xml).not.toContain('dLblPos');
+});
+
 test('stock charts keep their high-low lines and series after insertion or deletion as in Excel 2021', () => {
   const chart = chartOf(bars());
   const plots: Plot[] = [{ id: 'prices', type: 'stock', axes: chart.plots[0]!.axes, highLowLines: {} }];

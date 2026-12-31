@@ -7,7 +7,10 @@ const POSITIONS: Readonly<Partial<Record<PlotType, readonly LabelPosition[]>>> =
   stock: ['bottom', 'center', 'left', 'right', 'top'], radar: ['outsideEnd'], histogram: ['center', 'insideBase', 'insideEnd', 'outsideEnd'], boxWhisker: ['bottom', 'center', 'left', 'right', 'top'],
 };
 // Office takes a file for damaged that says of a label that it is where labels of this kind cannot be.
-export const canStand = ({ type, grouping, threeD }: Partial<Plot>, position: LabelPosition): boolean => !threeD && (POSITIONS[type!] ?? []).includes(position) && !(position === 'outsideEnd' && type === 'bar' && grouping !== undefined && grouping !== 'clustered');
+// A 3D pie, including one with exploded slices, has the same positions as a flat pie.
+export const canStand = ({ type, grouping, threeD }: Partial<Plot>, position: LabelPosition): boolean =>
+  (!threeD || type === 'pie') && (POSITIONS[type!] ?? []).includes(position)
+  && !(position === 'outsideEnd' && type === 'bar' && grouping !== undefined && grouping !== 'clustered');
 
 // The labels without the places that they cannot have: they are where they usually are.
 export function placeable(labels: DataLabels, plot: Partial<Plot>): DataLabels {
