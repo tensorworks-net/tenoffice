@@ -30,6 +30,7 @@ interface Segment {
 // Where a line goes: the stretches it takes up there, and what stands before its text.
 interface Place {
   readonly segments: readonly Segment[];
+  readonly box: Box;
   readonly top: number;
   readonly next: Cursor;
   readonly label: readonly Placement[];
@@ -112,7 +113,7 @@ class ParagraphLayouter {
     let top = 0, start = options.from ?? 0, ends: Line['ends'];
     do {
       const first = start === opening, found = this.findPlace(cursor, top, first);
-      const line = this.place(found.segments, found.top, first, found.label);
+      const line = this.place(found);
       this.lines.push(line);
       top = line.top + line.height;
       cursor = found.next;
@@ -126,7 +127,7 @@ class ParagraphLayouter {
   private findPlace(cursor: Cursor, top: number, first: boolean): Place {
     const { options, paragraph, filler } = this, wraps = paragraph.wrap !== false;
     const region = wraps ? options.region : undefined, width = wraps ? options.width : NO_LIMIT;
-    let height = this.expectedHeight(cursor), tries = 0;
+    let height = region ? this.expectedHeight(cursor) : 0, tries = 0;
     for (;;) {
       const free = region ? region((options.top ?? 0) + top, height) : undefined;
       const spans = free ? (paragraph.rtl ? free.spans.map(({ x, width }) => ({ x: options.width - x - width, width })).reverse()
@@ -158,7 +159,7 @@ class ParagraphLayouter {
       if (!segments.length && !ended) { top = next!; continue; }
       const box = this.boxOf(segments, label, first);
       if (region && box.height > height + TOLERANCE && tries++ < 4) { height = box.height; continue; }
-      return { segments, top, next: at, label };
+      return { segments, top, next: at, label, box };
     }
   }
 
@@ -346,10 +347,9 @@ class ParagraphLayouter {
 
   // ---- a line ----
 
-  private place(segments: readonly Segment[], top: number, first: boolean, label: readonly Placement[]): Line {
+  private place({ segments, top, label, box }: Place): Line {
     const { paragraph, analysis, options } = this;
-    const box = this.boxOf(segments, label, first);
-    const placedAll = segments.flatMap(({ filled }) => filled.placed);
+    const placedAll = segments.length === 1 ? segments[0]!.filled.placed : segments.flatMap(({ filled }) => filled.placed);
     const { ends } = segments.at(-1)!.filled;
     const last = placedAll.at(-1)?.piece;
     const start = placedAll[0]?.piece.start ?? this.lines.at(-1)?.end ?? options.from ?? 0, end = last?.end ?? start;
@@ -398,7 +398,7 @@ class ParagraphLayouter {
       const advance = parts.justified && this.mode === 'visio' ? length : tail ? Math.max(used, tail.x + tail.width - from) : used;
       this.widest = Math.max(this.widest, from + Math.max(0, advance) + (paragraph.indentEnd ?? 0));
     }
-    const fragments = (paragraph.rtl ? groups.reverse() : groups).flat();
+    const fragments = groups.length === 1 ? groups[0]! : (paragraph.rtl ? groups.reverse() : groups).flat();
     for (const stop of paragraph.tabs ?? []) {
       if (stop.align === 'bar') fragments.push(at(barAt(paragraph, start), physical(stop.at, stop.at)));
     }
