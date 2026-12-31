@@ -7,6 +7,7 @@ import { sniff } from '../../core/image/sniff.ts';
 import { child, elements, isElement, parseXml, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Contents, DrawingComment, DrawingSettings, Master, Section, Sheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { drawingColor } from '../resolve/colors.ts';
+import { initialsOf } from '../vsdx/comments.ts';
 import { SETTINGS, SHAPE_TYPES } from '../vsdx/names.ts';
 import { writeConnect } from '../vsdx/shared.ts';
 import { writeGroups, writeSections, type SheetWriter } from './cells.ts';
@@ -110,19 +111,28 @@ function pictureOf({ image = {} }: VisioShape, media: Readonly<Record<string, Me
 function withComments(drawing: VisioDocument): VisioDocument {
   const { comments = [], sheet = { cells: {}, sections: {} } } = drawing;
   if (!comments.length) return drawing;
-  const people = [...new Map(comments.map(({ author, initials }) => [author, initials ?? author.split(/\s+/).map((word) => word[0] ?? '').join('')]))], number = (author: string): number => people.findIndex(([name]) => name === author) + 1;
-  const reviewers: Section = { rows: Object.fromEntries(people.map(([name, initials], i) => [String(i), { cells: {
-    Name: { value: name, unit: 'STR' }, Initials: { value: initials, unit: 'STR' }, Color: { value: i % COLORS }, ReviewerID: { value: i + 1 }, CurrentIndex: { value: comments.filter(({ author }) => author === name).length },
+  const people = new Map<string, { name: string; initials: string; id: number; count: number }>();
+  const byPage = new Map<string, { comment: DrawingComment; reviewer: number; index: number }[]>();
+  for (const comment of comments) {
+    const { author: name, initials = initialsOf(name), page } = comment, key = JSON.stringify([name, initials]);
+    let person = people.get(key), list = byPage.get(page);
+    if (!person) people.set(key, person = { name, initials, id: people.size + 1, count: 0 });
+    if (!list) byPage.set(page, list = []);
+    list.push({ comment, reviewer: person.id, index: ++person.count });
+  }
+  const reviewers: Section = { rows: Object.fromEntries([...people.values()].map(({ name, initials, id, count }, i) => [String(i), { cells: {
+    Name: { value: name, unit: 'STR' }, Initials: { value: initials, unit: 'STR' }, Color: { value: i % COLORS }, ReviewerID: { value: id }, CurrentIndex: { value: count },
   } }])) };
-  const counts = new Map<string, number>(), sectionFor = (page: VisioPage): Section | undefined => {
-    const own = comments.filter((one) => one.page === page.id);
-    return own.length ? { rows: Object.fromEntries(own.map((one, i) => {
-      const index = (counts.get(one.author) ?? 0) + 1, [x, y] = placeOfComment(one, page);
-      counts.set(one.author, index);
+  const sectionFor = (page: VisioPage): Section | undefined => {
+    const own = byPage.get(page.id);
+    if (!own) return undefined;
+    const positions = new Map(page.shapes.map(({ id, cells }) => [id, cells]));
+    return { rows: Object.fromEntries(own.map(({ comment, reviewer, index }, i) => {
+      const [x, y] = placeOfComment(comment, page.sheet, positions);
       return [String(i), { cells: {
-        X: { value: x }, Y: { value: y }, ReviewerID: { value: number(one.author) }, MarkerIndex: { value: index }, ...(one.date && { Date: { value: timeOf(one.date), unit: 'DATE' } }), Comment: { value: one.text, unit: 'STR' }, LangID: { value: 'en-US' },
+        X: { value: x }, Y: { value: y }, ReviewerID: { value: reviewer }, MarkerIndex: { value: index }, ...(comment.date && { Date: { value: timeOf(comment.date), unit: 'DATE' } }), Comment: { value: comment.text, unit: 'STR' }, LangID: { value: 'en-US' },
       } }];
-    })) } : undefined;
+    })) };
   };
   return {
     ...drawing, sheet: { ...sheet, sections: { ...sheet.sections, Reviewer: reviewers } },
@@ -130,10 +140,10 @@ function withComments(drawing: VisioDocument): VisioDocument {
   };
 }
 
-function placeOfComment({ shape, extra }: DrawingComment, { shapes, sheet }: VisioPage): readonly [number, number] {
+function placeOfComment({ shape, extra }: DrawingComment, sheet: Sheet, positions: ReadonlyMap<string, Sheet['cells']>): readonly [number, number] {
   const said = extra?.startsWith('<vdx:Annotation') ? parseXml(extra) : undefined, known = (name: string): number => Number(child(said, `vdx:${name}`)?.children[0] ?? Number.NaN);
   if (Number.isFinite(known('X')) && Number.isFinite(known('Y'))) return [known('X'), known('Y')];
-  const about = shapes.find(({ id }) => id === shape)?.cells, at = (cells: Sheet['cells'] | undefined, name: string): number => Number(entryOf(cells, name)?.value ?? 0);
+  const about = shape === undefined ? undefined : positions.get(shape), at = (cells: Sheet['cells'] | undefined, name: string): number => Number(entryOf(cells, name)?.value ?? 0);
   return about ? [at(about, 'PinX'), at(about, 'PinY')] : [0.25, at(sheet.cells, 'PageHeight') - 0.25];
 }
 

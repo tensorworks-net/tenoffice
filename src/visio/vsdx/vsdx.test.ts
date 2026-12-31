@@ -27,6 +27,15 @@ describe('files', () => {
     expect((await again({ ...drawing, masters: masterOf(many.slice(0, 20)) })).pages[0]!.shapes).toHaveLength(300);
   });
 
+  test('comment threads survive replies before their parent, ignoring cycles and cross-page links', async () => {
+    const drawing = createDrawing({ pages: [{}, {}] });
+    const comments = ['2', '3', undefined, '5', '4', '3'].map((parent, i) => ({
+      id: String(i + 1), page: i === 5 ? '1' : '0', author: 'A', text: 'Note', ...(parent && { parent }),
+    }));
+    const after = await again({ ...drawing, comments });
+    expect(after.comments!.map(({ parent }) => parent)).toEqual(['3', '3', undefined, undefined, undefined, undefined]);
+  });
+
   test('everything in a sheet comes back as it was', async () => {
     const shape = shapeOf('7', { ...PLACED, Height: [1, 'Width*0.5'], Comment: 'a "b" <c>', LineWeight: 0.01 }, {
       name: 'Pumpe', universalName: 'Pump', sections: {

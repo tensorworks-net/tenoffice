@@ -147,6 +147,14 @@ describe('writing', () => {
     expect(warnings).toEqual(['Visio had no glows before 2013: they are left out']);
   });
 
+  test('reviewers sharing a name keep their own initials and comment locations', async () => {
+    const blank = drawingOf([shapeOf('1', { PinX: 2, PinY: 7 }), shapeOf('2', { PinX: 3, PinY: 6 })]);
+    const comments = ['AL', 'AJL', 'AL'].map((initials, i) => ({ id: String(i + 1), page: blank.pages[0]!.id, shape: String(i % 2 + 1), author: 'Alex Lee', initials, text: 'Check' }));
+    const after = await again({ ...blank, comments });
+    expect(after.comments!.map(({ initials }) => initials)).toEqual(['AL', 'AJL', 'AL']);
+    expect(after.comments![1]!.extra).toContain('<vdx:X>3</vdx:X><vdx:Y>6</vdx:Y>');
+  });
+
   test('comments, glue and pages behind others', async () => {
     const blank = drawingOf([shapeOf('1'), shapeOf('2')]), [first] = blank.pages, connects = [{ from: '2', fromCell: 'BeginX', fromPart: 9, to: '1', toCell: 'PinX', toPart: 3 }];
     const drawing: VisioDocument = { ...blank, pages: [{ ...first!, id: '0', behind: '5', connects }, { ...first!, id: '5', name: 'Behind', background: true, shapes: [] }], comments: [{ id: '1', page: '0', shape: '1', author: 'Ada Lovelace', text: 'Yes' }] };

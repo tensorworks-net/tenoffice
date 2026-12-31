@@ -15,18 +15,39 @@ const LARGEST = 0xffffffff;
 export function readComments(root: XmlElement | undefined, keep: (element: XmlElement) => string): DrawingComment[] {
   const people = new Map(elements(child(root, 'vis:AuthorList'), 'vis:AuthorEntry').map((element) => [element.attributes['ID'], element]));
   const entries = elements(child(root, 'vis:CommentList'), 'vis:CommentEntry').filter(({ attributes }) => attributes['PageID'] !== undefined);
-  const claim = numbers(entries.map(({ attributes }) => attributes['CommentID']), 1), ids = entries.map(({ attributes }) => claim(attributes['CommentID'])), firsts = new Map<string, string>(), all: DrawingComment[] = [];
+  const claim = numbers(entries.map(({ attributes }) => attributes['CommentID']), 1), ids = entries.map(({ attributes }) => claim(attributes['CommentID']));
+  const firsts = new Map<string, string>(), all: DrawingComment[] = [], links = new Map<string, string>(), pages = new Map<string, string>();
   for (const [i, entry] of entries.entries()) {
     const { attributes } = entry, { AuthorID, PageID: page = '', ShapeID: shape, Date: date, EditDate: edited, Done: done } = attributes, id = ids[i]!, person = people.get(AuthorID), { Name: author = '', Initials: initials, ResolutionID: account } = person?.attributes ?? {};
-    const said = attributes[ANSWERS], about = shape === undefined ? undefined : `${page} ${shape}`, first = said === undefined ? about && firsts.get(about) : said === '0' ? undefined : all.find((one) => one.id === said && one.page === page)?.id;
+    const said = attributes[ANSWERS], about = shape === undefined ? undefined : `${page} ${shape}`, first = said === undefined ? about && firsts.get(about) : said === '0' ? undefined : said;
+    pages.set(id, page);
+    if (first !== undefined) links.set(id, first);
     if (about !== undefined && !firsts.has(about)) firsts.set(about, id);
-    const above = all.find((one) => one.id === first), parent = above?.parent ?? above?.id;
     all.push({
-      id, page, ...(shape !== undefined && { shape }), author, ...(initials && { initials }), ...(date && { date }), ...(edited && edited !== date && { edited }), text: textContent(entry).replace(/\r\n?/g, '\n'), ...(parent !== undefined && { parent }), ...(isTrue(done) && { done: true }),
+      id, page, ...(shape !== undefined && { shape }), author, ...(initials && { initials }), ...(date && { date }), ...(edited && edited !== date && { edited }), text: textContent(entry).replace(/\r\n?/g, '\n'), ...(isTrue(done) && { done: true }),
       ...(account !== undefined && { extra: keep(xml('vis:AuthorEntry', { ResolutionID: account })) }),
     });
   }
-  return all;
+  // Replies can precede the original comment. Follow each chain once, without allowing a cycle or a link to a different page.
+  const roots = new Map<string, string>();
+  return all.map((comment) => {
+    if (!links.has(comment.id)) return comment;
+    const path = new Set<string>();
+    let root = comment.id;
+    while (links.has(root) && !roots.has(root)) {
+      path.add(root);
+      const next = links.get(root)!;
+      if (pages.get(next) !== comment.page) break;
+      if (path.has(next)) {
+        for (const id of path) roots.set(id, id);
+        return comment;
+      }
+      root = next;
+    }
+    root = roots.get(root) ?? root;
+    for (const id of path) roots.set(id, root);
+    return root === comment.id ? comment : { ...comment, parent: root };
+  });
 }
 
 // `kept` reads what a comment keeps about who made it.
