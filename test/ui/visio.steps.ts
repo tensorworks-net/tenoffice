@@ -93,6 +93,19 @@ export default async (trying: Trying): Promise<void> => {
   await check('join the two lines at their common end', [1, 5], `[${rows}, Object.keys(app.shapes()[0].sections.Geometry1.rows).length]`);
   await press('Control+z');
   await check('undo the join', 2, rows);
+  await ask('app.open()');
+  await click([600, 96]);
+  await act('merge');
+  await flyout.getByRole('menuitem', { name: 'Lines beside the outline…' }).click();
+  await dialog.getByLabel('Distance').fill('0.1');
+  await press('Enter');
+  await check('a line on either side of the outline', [10, 2], `[${rows}, ui.picked.length]`);
+  await press('Control+a');
+  await act('merge');
+  await flyout.getByRole('menuitem', { name: 'Cut where lines meet' }).click();
+  await check('cut where they meet', true, `${rows} > 10`);
+  await press('Control+z', 'Control+z');
+  await check('undo both', 8, rows);
 
   // ---- boxes that hold others, and what is known of a shape ----
   await ask('app.open()');

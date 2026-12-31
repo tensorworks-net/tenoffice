@@ -2,7 +2,7 @@
 // they cut each other. Curves stay curves, and pieces that are next to each other have the same points between them.
 import type { PathCommand, PathData } from '../../../paint/scene.ts';
 import { areaOf, distance, isInside, subpaths, type Point, type Segment } from '../../geometry/path.ts';
-import { arrange, TooMuch, type Edge, type Outline, type OutlineCurve, type Stretch } from './arrange.ts';
+import { arrange, TooMuch, type Outline, type OutlineCurve, type Stretch } from './arrange.ts';
 import { isLine, straightened, stretch } from './curves.ts';
 
 export type Merging = 'union' | 'combine' | 'fragment' | 'intersect' | 'subtract';
@@ -56,7 +56,7 @@ function merged(areas: readonly (readonly PathData[])[], how: Merging, fill: Out
   return pieces.map((loops) => ({ loops, at: corner(loops) })).sort((a, b) => a.at[1] - b.at[1] || a.at[0] - b.at[0]).map(({ loops }) => loops.flatMap((loop) => pathOf(loop, points, curves)));
 }
 
-function closedSegments(path: PathData): Segment[] {
+export function closedSegments(path: PathData): Segment[] {
   return subpaths(path).flatMap(({ segments, closed }): Segment[] => {
     const start = segments[0]![0]!, end = segments.at(-1)!.at(-1)!, all = closed || distance(start, end) < 1e-9 ? segments : [...segments, [end, start]];
     return all.map(straightened).filter((segment) => !isLine(segment) || distance(segment[0]!, segment[1]!) > 0);
@@ -65,25 +65,25 @@ function closedSegments(path: PathData): Segment[] {
 
 // ---- around an area ----
 
-interface Step {
+export interface Step {
   readonly from: number;
   readonly to: number;
   readonly stretches: readonly Stretch[];
 }
 
-interface Loop {
+export interface Loop {
   readonly steps: readonly Step[];
   readonly places: readonly Point[];
   readonly area: number;                   // negative for a hole
 }
 
-const stepOf = ({ from, to, stretches }: Omit<Edge<unknown>, 'left' | 'right'>, forwards: boolean): Step =>
+export const stepOf = ({ from, to, stretches }: Step, forwards = true): Step =>
   (forwards ? { from, to, stretches } : { from: to, to: from, stretches: stretches.map(({ curve, from: start, to: end }) => ({ curve, from: end, to: start })) });
 
 const THIN = 0.01;                         // a loop is left out if its area is less than this times its length: rounding made it
 
 // The loops around what is inside, which is to their right: clockwise, and holes the other way.
-function loopsOf(all: readonly Step[], points: readonly Point[]): Loop[] {
+export function loopsOf(all: readonly Step[], points: readonly Point[], thin = THIN): Loop[] {
   const leaving = new Map<number, Step[]>();
   for (const step of all) {
     const others = leaving.get(step.from);
@@ -95,7 +95,7 @@ function loopsOf(all: readonly Step[], points: readonly Point[]): Loop[] {
   const next = (step: Step): Step => {
     const ways = leaving.get(step.to)!;
     if (ways.length === 1) return ways[0]!;
-    const back = angle(step) + Math.PI, turns = ways.map((way) => (back - angle(way) + 2 * Math.PI) % (2 * Math.PI));
+    const back = angle(step) + Math.PI, turns = ways.map((way) => (way.to === step.from ? 7 : (back - angle(way) + 2 * Math.PI) % (2 * Math.PI))); // back only if there is no other
     return ways[turns.indexOf(Math.min(...turns))]!;
   };
   const loops: Loop[] = [], seen = new Set<Step>();
@@ -107,13 +107,13 @@ function loopsOf(all: readonly Step[], points: readonly Point[]): Loop[] {
     }
     if (!steps.length) continue;
     const places = steps.map(({ from }) => points[from]!), length = places.reduce((sum, place, i) => sum + distance(place, places.at(i - 1)!), 0), area = areaOf(places);
-    if (Math.abs(area) > THIN * length) loops.push({ steps, places, area });
+    if (Math.abs(area) > thin * length) loops.push({ steps, places, area });
   }
   return loops;
 }
 
 // Each outer loop with the holes in it.
-function separated(loops: readonly Loop[]): Loop[][] {
+export function separated(loops: readonly Loop[]): Loop[][] {
   const outer = loops.filter(({ area }) => area > 0).sort((a, b) => a.area - b.area).map((loop) => [loop]);
   for (const hole of loops.filter(({ area }) => area < 0)) {
     const [a, b] = [hole.places[0]!, hole.places[1]!], middle: Point = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -149,7 +149,8 @@ function runsOf(steps: readonly Step[]): Run[] {
 
 const STRAIGHT = 0.002;
 
-function pathOf({ steps }: Loop, points: readonly Point[], curves: readonly OutlineCurve[]): PathCommand[] {
+// The lines and curves along some steps, as few as there can be.
+export function segmentsAlong(steps: readonly Step[], points: readonly Point[], curves: readonly OutlineCurve[]): Segment[] {
   const pieces = runsOf(steps).map(({ from, to, along }): Segment => {
     const a = points[from]!, b = points[to]!, { segment } = curves[along.curve]!;
     if (isLine(segment)) return [a, b];
@@ -158,19 +159,30 @@ function pathOf({ steps }: Loop, points: readonly Point[], curves: readonly Outl
     const by = ([x, y]: Point, share: number): Point => [x + (a[0] - start[0]) * (1 - share) + (b[0] - end[0]) * share, y + (a[1] - start[1]) * (1 - share) + (b[1] - end[1]) * share];
     return part.map((point, i) => (i === 0 ? a : i === part.length - 1 ? b : by(point, i / (part.length - 1))));
   });
-  // Lines that go on in the same direction are one line.
-  const isStraight = (one: Segment, other: Segment): boolean => {
-    if (!isLine(one) || !isLine(other)) return false;
-    const [a, b, c] = [one[0]!, one[1]!, other[1]!], [dx, dy] = [c[0] - a[0], c[1] - a[1]], length = Math.hypot(dx, dy), along = (b[0] - a[0]) * dx + (b[1] - a[1]) * dy;
-    return length > 0 && along > 0 && along < length * length && Math.abs((b[0] - a[0]) * dy - (b[1] - a[1]) * dx) <= STRAIGHT * length;
-  };
   const lines: Segment[] = [];
   for (const piece of pieces) {
     const last = lines.at(-1);
     if (last && isStraight(last, piece)) lines[lines.length - 1] = [last[0]!, piece[1]!];
     else lines.push(piece);
   }
+  return lines;
+}
+
+// A closed outline that begins in the middle of a line begins at its corner instead.
+export function startAtCorner(lines: Segment[]): void {
   if (lines.length > 3 && isStraight(lines.at(-1)!, lines[0]!)) lines[0] = [lines.pop()![0]!, lines[0]![1]!];
+}
+
+// Lines that go on in the same direction are one line.
+function isStraight(one: Segment, other: Segment): boolean {
+  if (!isLine(one) || !isLine(other)) return false;
+  const [a, b, c] = [one[0]!, one[1]!, other[1]!], [dx, dy] = [c[0] - a[0], c[1] - a[1]], length = Math.hypot(dx, dy), along = (b[0] - a[0]) * dx + (b[1] - a[1]) * dy;
+  return length > 0 && along > 0 && along < length * length && Math.abs((b[0] - a[0]) * dy - (b[1] - a[1]) * dx) <= STRAIGHT * length;
+}
+
+export function pathOf({ steps }: Pick<Loop, 'steps'>, points: readonly Point[], curves: readonly OutlineCurve[]): PathCommand[] {
+  const lines = segmentsAlong(steps, points, curves);
+  startAtCorner(lines);
   // From the topmost corner on. Closing the path draws the last line.
   const corners = lines.map(([start]) => start!), top = corners.reduce((best, [x, y], i) => (y < corners[best]![1] || (y === corners[best]![1] && x < corners[best]![0]) ? i : best), 0);
   const all = [...lines.slice(top), ...lines.slice(0, top)], open = isLine(all.at(-1)!) ? all.slice(0, -1) : all;

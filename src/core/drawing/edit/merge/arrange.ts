@@ -15,7 +15,7 @@ export interface OutlineCurve {
 
 export interface Outline {
   readonly area: number;                   // an area is where any of its outlines goes around
-  readonly rule: 'nonzero' | 'evenodd';
+  readonly rule: 'nonzero' | 'evenodd' | 'backwards'; // the last: only where it goes around counterclockwise, as one sees it
 }
 
 // A stretch of a curve, from one place on it to another.
@@ -38,15 +38,18 @@ export interface Arrangement<T> {
   readonly edges: readonly Edge<T>[];
 }
 
-const TOGETHER = 1 / 256;                  // of a point
+const TOGETHER = 1 / 256;                  // of a point, unless another is asked for. The next two get finer with it
 const ON_CURVE = 0.02;                     // two curves this near to each other all along are meant to be the same
 const STEP = 0.01;                         // how far the steps are from the curve at most
 const FINEST = 14, BITS = 24;              // the grid's: 2^-14 of a point, unless the drawing is too large for that
 
-interface Piece extends Stretch {
-  readonly a: number;
+// A part of a curve between two points where something meets it, or just a step along it.
+export interface CurvePiece extends Stretch {
+  readonly a: number;                      // points
   readonly b: number;
   readonly outline: number;
+}
+interface Piece extends CurvePiece {
   readonly isNew: boolean;
 }
 
@@ -55,9 +58,20 @@ const MOST_CURVES = 20_000, MOST_PIECES = 250_000, MOST_PAIRS = 40_000_000;
 export class TooMuch extends Error {}
 
 // `read` is asked what to make of the areas that a place is in. Throws `TooMuch` rather than go on for minutes.
-export function arrange<T>(curves: readonly OutlineCurve[], outlines: readonly Outline[], read: (inside: ReadonlySet<number>) => T): Arrangement<T> {
+export function arrange<T>(curves: readonly OutlineCurve[], outlines: readonly Outline[], read: (inside: ReadonlySet<number>) => T, together?: number): Arrangement<T> {
+  const { points, pieces } = cut(curves, together);
+  return { points: points.exact, edges: surrounded(joined(pieces).filter(({ times }) => times.size), points, outlines, read) };
+}
+
+// The curves alone, cut where they meet: each in its own order and direction, those that lie on each other as often as they are there.
+export function cutCurves(curves: readonly OutlineCurve[], together?: number): { readonly points: readonly Point[]; readonly pieces: readonly CurvePiece[] } {
+  const { points, pieces } = cut(curves, together);
+  return { points: points.exact, pieces };
+}
+
+function cut(curves: readonly OutlineCurve[], together = TOGETHER): { points: Points; pieces: Piece[] } {
   if (curves.length > MOST_CURVES) throw new TooMuch();
-  const points = new Points(curves), spent = { pairs: 0 };
+  const points = new Points(curves, together), spent = { pairs: 0 };
   let pieces = polylines(curves, points);
   for (let round = 0; round < 40; round++) {
     if (pieces.length > MOST_PIECES) throw new TooMuch();
@@ -68,7 +82,7 @@ export function arrange<T>(curves: readonly OutlineCurve[], outlines: readonly O
       return own ? divided(piece, own) : [piece.isNew ? { ...piece, isNew: false } : piece];
     });
   }
-  return { points: points.exact, edges: surrounded(joined(pieces), points, outlines, read) };
+  return { points, pieces };
 }
 
 // ---- points ----
@@ -77,15 +91,20 @@ class Points {
   readonly exact: Point[] = [];
   readonly x: number[] = [];               // on the grid
   readonly y: number[] = [];
-  readonly near: number;                   // TOGETHER, on the grid
+  readonly near: number;                   // on the grid
+  readonly onCurve: number;
+  readonly step: number;
   readonly #scale: number;
   readonly #cells = new Map<number, number[]>();
 
-  constructor(curves: readonly OutlineCurve[]) {
+  constructor(curves: readonly OutlineCurve[], together: number) {
+    const fine = Math.min(1, together / TOGETHER);
+    this.onCurve = ON_CURVE * fine;
+    this.step = STEP * fine;
     let most = 1;
     for (const { segment } of curves) for (const [x, y] of segment) most = Math.max(most, Math.abs(x), Math.abs(y));
     this.#scale = 2 ** Math.min(FINEST, BITS - Math.ceil(Math.log2(most)));
-    this.near = Math.max(2, TOGETHER * this.#scale);
+    this.near = Math.max(2, together * this.#scale);
   }
 
   // The number of the point here, which is one that was there before if it is near enough.
@@ -136,7 +155,7 @@ interface Step {
 // where that begins and ends, and the later one takes the steps of the earlier one.
 function polylines(curves: readonly OutlineCurve[], points: Points): Piece[] {
   const ends = curves.map(({ segment }): [number, number] => [points.at(segment[0]!), points.at(segment.at(-1)!)]), bent = curves.flatMap(({ segment }, i) => (isLine(segment) ? [] : [i]));
-  const boxes = curves.map(({ segment }) => boxOf(segment, ON_CURVE)), corners = [...new Set(ends.flat())].sort((a, b) => points.exact[a]![0] - points.exact[b]![0]);
+  const boxes = curves.map(({ segment }) => boxOf(segment, points.onCurve)), corners = [...new Set(ends.flat())].sort((a, b) => points.exact[a]![0] - points.exact[b]![0]);
   const steps: Step[][] = curves.map((_, i) => [{ t: 0, point: ends[i]![0] }, { t: 1, point: ends[i]![1] }]);
   for (const i of bent) {
     const { segment } = curves[i]!, box = boxes[i]!, cuts: Step[] = [];
@@ -144,7 +163,7 @@ function polylines(curves: readonly OutlineCurve[], points: Points): Piece[] {
       const point = corners[k]!, place = points.exact[point]!;
       if (point === ends[i]![0] || point === ends[i]![1] || !isIn(box, place)) continue;
       const { t, away } = nearest(segment, place);
-      if (away <= ON_CURVE && t > 0 && t < 1) cuts.push({ t, point });
+      if (away <= points.onCurve && t > 0 && t < 1) cuts.push({ t, point });
     }
     cuts.sort((a, b) => a.t - b.t);
     const all = [steps[i]![0]!, ...cuts, steps[i]![1]!], earlier = bent.filter((j) => j < i && overlap(boxes[j]!, box));
@@ -173,12 +192,12 @@ function between(own: number, from: Step, to: Step, earlier: readonly number[], 
   const part = stretch(curves[own]!.segment, from.t, to.t), samples = [0.25, 0.5, 0.75].map((share) => pointAt(part, share)), at = (share: number): number => from.t + (to.t - from.t) * share;
   for (const other of earlier) {
     const there = steps[other]!, start = there.findIndex(({ point }) => point === from.point), end = there.findIndex(({ point }) => point === to.point);
-    if (start < 0 || end < 0 || start === end || samples.some((sample) => nearest(curves[other]!.segment, sample).away > ON_CURVE)) continue;
+    if (start < 0 || end < 0 || start === end || samples.some((sample) => nearest(curves[other]!.segment, sample).away > points.onCurve)) continue;
     // It may go through both and be elsewhere in between, in a loop that comes back.
     const taken = start < end ? there.slice(start + 1, end) : there.slice(end + 1, start).reverse(), places = taken.map(({ point }) => nearest(part, points.exact[point]!));
-    if (places.every(({ t, away }, i) => away <= ON_CURVE && (!i || t >= places[i - 1]!.t))) return taken.map(({ point }, i) => ({ t: at(places[i]!.t), point }));
+    if (places.every(({ t, away }, i) => away <= points.onCurve && (!i || t >= places[i - 1]!.t))) return taken.map(({ point }, i) => ({ t: at(places[i]!.t), point }));
   }
-  const places = flattenSegment(part, STEP).slice(0, -1);
+  const places = flattenSegment(part, points.step).slice(0, -1);
   return places.map((place, i) => ({ t: at((i + 1) / (places.length + 1)), point: points.at(place) }));
 }
 
@@ -199,7 +218,7 @@ function divided(piece: Piece, cuts: Cut[]): Piece[] {
 
 // Which edges have to be cut and where, because another crosses them or ends on them.
 function cutsOf(pieces: readonly Piece[], curves: readonly OutlineCurve[], points: Points, spent: { pairs: number }): Map<number, Cut[]> {
-  const { x, y, near } = points, cuts = new Map<number, Cut[]>();
+  const { x, y, near, step } = points, cuts = new Map<number, Cut[]>();
   const cut = (piece: number, point: number, share: number): void => {
     const known = cuts.get(piece);
     if (!known) cuts.set(piece, [{ point, share }]);
@@ -224,8 +243,8 @@ function cutsOf(pieces: readonly Piece[], curves: readonly OutlineCurve[], point
     if (a === 0 || b === 0 || c === 0 || d === 0 || a > 0 === b > 0 || c > 0 === d > 0) return;
     const onP = a / (a - b), onQ = c / (c - d), from = points.exact[p.a]!, to = points.exact[p.b]!;
     const guess: Point = [from[0] + (to[0] - from[0]) * onP, from[1] + (to[1] - from[1]) * onP];
-    const exact = crossing(curves[p.curve]!.segment, p.from + (p.to - p.from) * onP, curves[q.curve]!.segment, q.from + (q.to - q.from) * onQ, 5 * STEP);
-    const point = points.at(exact && distance(exact, guess) < 2 * STEP ? exact : guess);
+    const exact = crossing(curves[p.curve]!.segment, p.from + (p.to - p.from) * onP, curves[q.curve]!.segment, q.from + (q.to - q.from) * onQ, 5 * step);
+    const point = points.at(exact && distance(exact, guess) < 2 * step ? exact : guess);
     if (point !== p.a && point !== p.b) cut(i, point, onP);
     if (point !== q.a && point !== q.b) cut(j, point, onQ);
   };
@@ -256,7 +275,7 @@ interface Joined {
   readonly times: Map<number, number>;     // how often outlines go along here, less how often they go back
 }
 
-// Edges between the same points are one. Where an outline goes there and back again there is none.
+// Edges between the same points are one. Where an outline goes there and back again nothing is left of its `times`.
 function joined(pieces: readonly Piece[]): Joined[] {
   const edges = new Map<number, Joined>();
   for (const { a, b, curve, from, to, outline } of pieces) {
@@ -268,8 +287,12 @@ function joined(pieces: readonly Piece[]): Joined[] {
     else edge.times.delete(outline);
     edge.stretches.push(forwards ? { curve, from, to } : { curve, from: to, to: from });
   }
-  return [...edges.values()].filter(({ times }) => times.size);
+  return [...edges.values()];
 }
+
+const COUNTS: Readonly<Record<Outline['rule'], (times: number) => boolean>> = {
+  nonzero: (times) => times !== 0, evenodd: (times) => (times & 1) === 1, backwards: (times) => times > 0,
+};
 
 // The areas that a place is in, while it is found out what goes around it.
 class Around {
@@ -287,8 +310,8 @@ class Around {
       const old = this.#times.get(outline) ?? 0, now = old + sign * more;
       this.#times.set(outline, now);
       const { area, rule } = this.#outlines[outline]!;
-      const was = rule === 'evenodd' ? old & 1 : old, is = rule === 'evenodd' ? now & 1 : now;
-      if (!was === !is) continue;
+      const is = COUNTS[rule](now);
+      if (COUNTS[rule](old) === is) continue;
       const within = (this.#within.get(area) ?? 0) + (is ? 1 : -1);
       this.#within.set(area, within);
       if (within) this.inside.add(area);

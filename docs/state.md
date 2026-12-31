@@ -20,7 +20,7 @@ Word documents, spreadsheets, presentations and drawings are read, laid out, dra
 as many pages, shapes and masters; 698 public drawings of Excalidraw come back unchanged. Nothing has been opened in Visio itself, for there is none here: whether it takes our themes and
 our stencils is not known. Visio's own stencils are not in here and may not be: the libraries are ours.
 What Visio saved in its own drawings is compared with ours by `test/visio.native.ts`: formulas, connectors and their jumps, data graphics, the place of letters and lines in turned,
-mixed and vertical text, and 25 drawings for each of Union, Combine, Intersect, Subtract and Join. All that it compares agrees but five connector angles of exactly 45 degrees, where Visio's
+mixed and vertical text, and 25 drawings for each of Union, Combine, Intersect, Subtract, Join, Fragment, Trim and Offset. All that it compares agrees but five connector angles of exactly 45 degrees, where Visio's
 own answer goes either way.
 
 **Against Office 2021 itself**, whose PDFs of real documents are on server1 (`tools/compare/run.ts <word|sheets|slides> --office`, 0 to 100, 2026-12-27)
@@ -160,8 +160,7 @@ The release suite checks that result against generated Excel 2021 examples.
   See [OfficeArt](checklist/office-art.md).
 - **PowerPoint, East Asian text**. With 20 more font families 88 of 9,600 line breaks differ, all of them in DFKai-SB. That font
   was missing where PowerPoint was measured, so its own widths are not known. The other 19 families agree.
-- **Visio**. Trim and Offset are missing, and Fragment differs in 6 of 25 recorded drawings, those with holes, unfilled outlines
-  and open lines. Saved as VDX, 34 of 284 drawings differed in fills and effects at the last count; as VSDX none did. The text of one master in
+- **Visio**. Saved as VDX, 34 of 284 drawings differed in fills and effects at the last count; as VSDX none did. The text of one master in
   an old VSD is 1.8 pt off. See [Visio](checklist/visio.md).
 - **Formula results**. Of 60,000 additional generated formulas, 56,983 matched Excel 2021, 3,719 fell into
   the comparison tool's known categories and 298 still differed outside those categories. Of those 298,

@@ -1,5 +1,5 @@
 // What is said of a shape by number or by name: where it stands and how large it is, and where a click on it leads.
-import { frameOf, isLine, placeShapes, setShapeLink } from '../../../visio/edit/index.ts';
+import { frameOf, isLine, offsetShapes, placeShapes, setShapeLink } from '../../../visio/edit/index.ts';
 import { around } from '../../../core/drawing/edit/arrange.ts';
 import { sizeOfPage } from '../../../visio/input/index.ts';
 import { defaultLink } from '../../../visio/resolve/links.ts';
@@ -24,6 +24,15 @@ export async function placeByNumber(ui: ChartUi): Promise<void> {
     ...(x !== undefined && x !== box.x && { x }), ...(y !== undefined && y !== box.y && { y }), ...(width !== undefined && width !== first.width && { width }), ...(height !== undefined && height !== first.height && { height }),
     ...(rotation !== undefined && Math.abs(rotation - (isOne ? first.rotation ?? 0 : NaN)) !== 0 && { rotation }),
   }));
+}
+
+export async function linesBeside(ui: ChartUi): Promise<void> {
+  const given = await ask(ui.kit, 'Lines beside the outline', { fields: { by: { kind: 'number', label: 'Distance', unit: 'length', value: 18, min: 0.1 } } });
+  if (!given?.by) return;
+  let isTooMuch = false;
+  ui.shapes((document, selection) => { const { tooMuch = false, ...made } = offsetShapes(document, selection, given.by!); isTooMuch = tooMuch; return made; });
+  if (isTooMuch) ui.kit.say('These shapes are too intricate for that');
+  ui.focus();
 }
 
 export async function linkShape(ui: ChartUi): Promise<void> {
