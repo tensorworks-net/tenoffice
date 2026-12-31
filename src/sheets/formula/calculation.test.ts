@@ -95,6 +95,19 @@ test('formulas of before arrays spilled take the value of their row or column', 
   expect(bench.range('D1', 'D4')).toEqual([[10], [20], [30], ['#N/A']]);
 });
 
+test('omitted items in a defined array are zero on import, without changing quoted text or ragged arrays', async () => {
+  const bench = await Bench.of({ Sheet1: {
+    A1: { formula: 'Holes', array: 'A1:C2' }, A3: '=BadSize', A4: '=Optional', A5: '=INDEX(Explicit,1,2)',
+  } }, { names: [
+    { name: 'Holes', formula: '{ ,"in,,quotes",3;4,, }' },
+    { name: 'BadSize', formula: '{1,,3;4,5}' },
+    { name: 'Optional', formula: 'IF(TRUE,,99)' },
+    { name: 'Explicit', formula: '{1,#N/A,3}' },
+  ] });
+  expect(bench.range('A1', 'C2')).toEqual([[0, 'in,,quotes', 3], [4, 0, 0]]);
+  expect(bench.range('A3', 'A5')).toEqual([['#NAME?'], [0], ['#N/A']]);
+});
+
 test('ROW and COLUMN without arguments enumerate the cells of a fixed array formula', async () => {
   const bench = await Bench.of({ Sheet1: {
     F9: { formula: 'COLUMN()', array: 'F9:H11' },

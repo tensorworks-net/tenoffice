@@ -15,6 +15,7 @@ import {
 import type { RichText } from '../../core/text/text.ts';
 import type { DefinedName, PivotTable, Sheet, Workbook } from '../model.ts';
 import { resolveFormat, styleFormat } from '../format.ts';
+import { namedArray } from '../formula/readable.ts';
 import { areaName, areaOf, parseRange } from '../refs.ts';
 import { writeRows, type CellSource } from './cells.ts';
 import { BAGS, writeBags } from './checkboxes.ts';
@@ -22,7 +23,7 @@ import { withPeople, writePeople } from './comments.ts';
 import { mergeExtra, parseExtra, sorted, writeExtensions } from './extra.ts';
 import { writeExternal } from './externals.ts';
 import { escape, escapeInline, writeFields } from './fields.ts';
-import { namedArray, tableNames, writeReadable } from './formula.ts';
+import { tableNames, writeReadable } from './formula.ts';
 import { withDynamic } from './metadata.ts';
 import { picturesInCells } from './read.ts';
 import { RICH_PARTS, RichValues } from './rich-values.ts';
@@ -456,7 +457,7 @@ export function writeNames(workbook: Workbook, macros: boolean, onUnreadable: (f
         xml(
           'x:definedName',
           { ...writeFields(name, NAME), localSheetId, ...(macro && !extra && { xlm: true }) },
-          escape(writeReadable(namedArray(formula), { tables, onUnreadable, macros })),
+          escape(writeReadable(namedArray(formula, '#N/A'), { tables, onUnreadable, macros })),
         ),
         extra,
       ),

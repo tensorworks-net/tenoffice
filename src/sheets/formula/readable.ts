@@ -106,6 +106,23 @@ export function isReadable(formula: string, macros = false): boolean {
   try { return fits(parse(formula), 0, macros); } catch { return false; }
 }
 
+// Calc evaluates a missing item in a defined array as zero, but writes #N/A because
+// Excel rejects holes. Leave other malformed formulas to readable().
+export function namedArray(formula: string, missing: '0' | '#N/A'): string {
+  if (!/^\s*\{/.test(formula) || !/[{,;]\s*[,;]|[,;]\s*\}/.test(formula)) return formula;
+  const tokens = tokenize(formula), end = tokens.findIndex(({ type }) => type === '}');
+  if (end < 0 || tokens.slice(end + 1).some(({ type }) => type !== 'space')) return formula;
+  let empty = false, result = '';
+  for (const { type, text } of tokens) {
+    if (type !== 'space') {
+      if (empty && (type === ',' || type === ';' || type === '}')) result += missing;
+      empty = type === '{' || type === ',' || type === ';';
+    }
+    result += text;
+  }
+  return result !== formula && isReadable(result) ? result : formula;
+}
+
 // An incomplete expression or literal in a required range position prevents
 // Excel from importing a SpreadsheetML formula. Be conservative with syntax
 // that our parser does not know, since dropping the formula loses user data.

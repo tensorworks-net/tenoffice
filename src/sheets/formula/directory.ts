@@ -4,6 +4,7 @@ import { areaName, areaOf, parseCell, parseRange, sameName, type SheetPrefix } f
 import type { Node } from './ast.ts';
 import { LostValues, SheetValues } from './cells.ts';
 import { tryParse } from './parse.ts';
+import { namedArray } from './readable.ts';
 import { type Area, contains } from './values.ts';
 
 export interface FoundTable { readonly sheet: number; readonly table: SheetTable; readonly area: Area }
@@ -90,7 +91,7 @@ export class Directory {
     }
     if (!definition) return undefined;
     let node = this.#parsed.get(definition);
-    if (!node) this.#parsed.set(definition, (node = tryParse(definition.formula) ?? { type: 'error', value: '#NAME?' }));
+    if (!node) this.#parsed.set(definition, (node = tryParse(namedArray(definition.formula, '0')) ?? { type: 'error', value: '#NAME?' }));
     return { definition, node };
   }
 

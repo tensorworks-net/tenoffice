@@ -90,6 +90,8 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 
 ## Compiling (`compile.ts`, `programs.ts`, `operators.ts`, `call.ts`, `signature.ts`, `key.ts`)
 
+- [x] Omitted items in a defined array calculate as zero on import. Excel rejects omitted items, so XLSX writes
+  an explicit `#N/A` like Calc. [tdf#170201](../../test/interop/sheets.ts) checks the values on both reads.
 - [x] Functions declare what they take. That decides about conversion, single values and arrays, counts of arguments and what is calculated only if it is needed
 - [x] Implicit intersection in formulas of before arrays spilled, array formulas, formulas that spill
 - [x] Formulas filled down share one program, and so do cells that all have the same text

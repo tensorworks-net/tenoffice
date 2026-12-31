@@ -329,9 +329,11 @@ export const sheets: readonly Example<Workbook>[] = [
   calc('tdf112567.xlsx', exported(2, 1332), 'A single print title name covers both the first column and row', (book) => {
     assert.deepEqual(book.names.map(({ name, formula }) => [name, formula]), [['_xlnm.Print_Titles', 'Munka1!$A:$A,Munka1!$1:$1']]);
   }),
-  calc('tdf170201.xlsx', exported(2, 1306), 'An empty array item in a defined name becomes #N/A on save', (book, stage) => {
+  calc('tdf170201.xlsx', exported(2, 1306), 'An empty array item in a defined name becomes #N/A on save', async (book, stage) => {
     const array = book.names.find((entry) => entry.name === 'empty_array');
     assert.equal(array?.formula, stage === 'read' ? '{1,,3}' : '{1,#N/A,3}');
+    const calc = await recalculate(book);
+    assert.deepEqual([0, 1, 2].map((column) => calc.value(0, 0, column)), [1, stage === 'read' ? 0 : { error: '#N/A' }, 3]);
   }),
   calc('tdf121715.xlsx', exported(4, 493), 'The first page has a separate header and footer', (book) => {
     const parts = book.sheets[0]!.page?.headerFooter;

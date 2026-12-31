@@ -5,7 +5,7 @@ import { entryOf } from '../../core/entries.ts';
 import { FIRST_OF_2007, FIRST_TOOLPAK, functionByName } from '../biff/functions.ts';
 import { isKnownFunction } from '../formula/functions/index.ts';
 import { calcAddresses } from '../formula/odf-address.ts';
-import { isReadable, original, readable } from '../formula/readable.ts';
+import { original, readable } from '../formula/readable.ts';
 import { tokenize, type Token } from '../formula/tokens.ts';
 import type { Workbook } from '../model.ts';
 import { parseArea } from '../refs.ts';
@@ -85,23 +85,6 @@ export function readFormula(source: string): string {
     out[end] = (isOne ? '' : ')') + (spills ? '#' : group ? ')' : '');
   });
   return out.join('');
-}
-
-// Excel rejects a defined name containing a hole in an array constant. Calc
-// writes #N/A for that item. Leave other malformed formulas to readable().
-export function namedArray(formula: string): string {
-  if (!/^\s*\{/.test(formula) || !/[{,;]\s*[,;]|[,;]\s*\}/.test(formula)) return formula;
-  const tokens = tokenize(formula), end = tokens.findIndex(({ type }) => type === '}');
-  if (end < 0 || tokens.slice(end + 1).some(({ type }) => type !== 'space')) return formula;
-  let empty = false, result = '';
-  for (const { type, text } of tokens) {
-    if (type !== 'space') {
-      if (empty && (type === ',' || type === ';' || type === '}')) result += '#N/A';
-      empty = type === '{' || type === ',' || type === ';';
-    }
-    result += text;
-  }
-  return result !== formula && isReadable(result) ? result : formula;
 }
 
 // The same for one that Excel may not be able to read, which would keep it from opening the file: `onUnreadable` hears of it.
