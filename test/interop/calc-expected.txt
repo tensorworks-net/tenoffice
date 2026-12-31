@@ -36,10 +36,12 @@ date_time/fods/second.fods
 date_time/fods/time.fods
 date_time/fods/timevalue.fods
 date_time/fods/weekday.fods
+date_time/fods/weeks.fods
 date_time/fods/weeksinyear.fods
 date_time/fods/workday.fods
 date_time/fods/workday.intl.fods
 date_time/fods/year.fods
+date_time/fods/years.fods
 dynamic_array/xlsx/UnionSpillIntersectionOperatorTest.xlsx
 financial/fods/amordegrc.fods
 financial/fods/coupdaybs.fods

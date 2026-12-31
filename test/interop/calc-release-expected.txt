@@ -70,6 +70,7 @@ libreoffice-7.1.8.1/sc/qa/unit/data/functions/mathematical/fods/round.fods
 libreoffice-7.1.8.1/sc/qa/unit/data/functions/mathematical/fods/sum.fods
 libreoffice-7.1.8.1/sc/qa/unit/data/functions/spreadsheet/fods/vlookup2.fods
 libreoffice-7.1.8.1/sc/qa/unit/data/functions/statistical/fods/rsq.fods
+libreoffice-7.2.7.2/sc/qa/unit/data/functions/date_time/fods/weeks.fods
 libreoffice-7.2.7.2/sc/qa/unit/data/functions/text/fods/textjoin.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/addin/fods/dec2bin.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/addin/fods/delta.fods
@@ -109,10 +110,12 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/second.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/time.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/timevalue.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/weekday.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/weeks.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/weeksinyear.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/workday.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/workday.intl.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/year.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/years.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/financial/fods/amordegrc.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/financial/fods/coupdaybs.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/financial/fods/coupdays.fods

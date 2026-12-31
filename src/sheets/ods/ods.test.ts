@@ -10,6 +10,7 @@ import { GridBuilder } from '../grid.ts';
 import type { Cell, RowInfo, Sheet, Workbook } from '../model.ts';
 import { xlsx } from '../xlsx/index.ts';
 import { fods, ods } from './index.ts';
+import { dateText } from './values.ts';
 
 const NAMESPACES = ['office', 'table', 'text', 'style', 'draw', 'form', 'script', 'config', 'meta'].map((name) => `xmlns:${name}="urn:oasis:names:tc:opendocument:xmlns:${name === 'draw' ? 'drawing' : name}:1.0"`).join(' ')
   + ' xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0"'
@@ -724,5 +725,19 @@ test('Calc lookup keys follow the type of a logical row or column, leaving mixed
       'MATCH(0,B1:B2,0)', 'MATCH(0,C1:C2,0)', 'MATCH(0,A1:A2)',
       'MATCH(0,OFFSET(A1,0,1,2,1),0)', 'HLOOKUP(FALSE(),A4:B5,2,FALSE())',
     ]);
+  }
+});
+
+test('signed OpenDocument dates have no year zero (tdf#145587)', async () => {
+  const dates = ['-0004-12-31', '-0003-01-01', '-0001-02-29', '-0001-12-29', '-0001-12-31T12:00:00', '0001-01-01'];
+  const values = [-694690, -694689, -693900, -693596, -693593.5, -693593];
+  const table = '<table:table-row>' + dates.map((d) => `<table:table-cell office:value-type="date" office:date-value="${d}"/>`).join('') + '</table:table-row>';
+  for (const date1904 of [false, true]) {
+    const before = date1904 ? '<table:calculation-settings><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>' : '';
+    const book = await read({ before, table });
+    const expected = values.map((value) => value - (date1904 ? 1462 : 0));
+    for (const document of [book, await again(book), await xlsx.read!(await xlsx.write!(book))])
+      expect(cells(document.sheets[0]).map(([, , cell]) => cell.value)).toEqual(expected);
+    expect(expected.map((serial) => dateText(serial, date1904))).toEqual(dates);
   }
 });

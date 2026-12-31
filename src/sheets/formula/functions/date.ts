@@ -1,8 +1,8 @@
 // Dates and times.
 import type { CellError } from '../../model.ts';
-import { calcDate, calcTimeOf, daysInMonth, fromSerial, isLeap, LAST_DATE, now, offsetOf, timeOf, toSerial, weekday } from '../dates.ts';
+import { calcDate, calcTimeOf, type DateParts, daysInMonth, fromSerial, isLeap, LAST_DATE, now, offsetOf, timeOf, toSerial, weekday } from '../dates.ts';
 import { isDateFormat, readNumber } from '../input.ts';
-import { any, type At, dereference, eachValue, type Functions, fnAt, floored, integer, logical, number, omittable, optional, type Param, raw, scalar, text, toolPak } from '../signature.ts';
+import { any, type At, dereference, eachValue, type Functions, fnAt, floored, integer, logical, number, omittable, optional, type Param, present, raw, scalar, text, toolPak } from '../signature.ts';
 import { toNumber } from '../coerce.ts';
 import { isError, Matrix, NA, NUM, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { days360, isBasis, yearFraction } from './daycount.ts';
@@ -177,22 +177,39 @@ function dateDifference(from: number, to: number, unit: string, date1904: boolea
   }
 }
 
+// The Calc date add-in truncates to whole days and counts continuously through 1900.
+// Its ordinal day 0 and 1 are December 30 and 31 of year 0. Earlier ordinals are invalid.
+function addInDate(serial: number, date1904: boolean): DateParts | undefined {
+  const days = serial + offsetOf(date1904);
+  if (days < -693594) return undefined;
+  const date = fromSerial(days - offsetOf(true) - (days <= -693593 ? 1 : 0), true);
+  return Number.isFinite(date.year) ? date : undefined;
+}
+
+const dayArgument = present(integer);
+const calendarPart = (part: (date: DateParts) => number) => fnAt([dayArgument], ({ book }, serial) => {
+  const date = addInDate(serial, book.date1904);
+  return date ? part(date) : VALUE;
+});
+
 // By whole periods (0), or by how many ends of weeks, months or years lie between (1), as LibreOffice counts.
 const calendar = (from: number, to: number, type: number, date1904: boolean, unit: 'week' | 'month' | 'year'): number | CellError => {
   if (type !== 0 && type !== 1) return VALUE;
   if (unit === 'week') {
-    if (type === 0) return Math.trunc((Math.floor(to) - Math.floor(from)) / 7);
-    const monday = (day: number): number => Math.floor(day) - ((weekday(day, date1904) + 6) % 7);
+    if (type === 0) return Math.trunc((to - from) / 7) || 0;
+    const monday = (day: number): number => day - ((weekday(day, date1904) + 6) % 7);
     return (monday(to) - monday(from)) / 7;
   }
-  const a = fromSerial(from, date1904), b = fromSerial(to, date1904);
+  const a = addInDate(from, date1904), b = addInDate(to, date1904);
+  if (!a || !b) return VALUE;
   let months = (b.year - a.year) * 12 + b.month - a.month;
   if (type === 1) return unit === 'month' ? months : b.year - a.year;
   if (from <= to && b.day < a.day) months--;
   if (from > to && b.day > a.day) months++;
-  return unit === 'month' ? months : Math.trunc(months / 12);
+  return unit === 'month' ? months : Math.trunc(months / 12) || 0;
 };
-const between = (unit: 'week' | 'month' | 'year') => fnAt([number, number, integer], (at, from, to, type) => calendar(from, to, type, at.book.date1904, unit));
+const between = (unit: 'week' | 'month' | 'year') =>
+  fnAt([dayArgument, dayArgument, present(integer)], (at, from, to, type) => calendar(from, to, type, at.book.date1904, unit));
 
 function easter(year: number): readonly [month: number, day: number] {
   const a = year % 19, b = Math.floor(year / 100), c = year % 100;
@@ -254,13 +271,10 @@ export const functions: Functions = {
   WEEKS: between('week'),
   MONTHS: between('month'),
   YEARS: between('year'),
-  DAYSINMONTH: fnAt([number], (at, serial) => {
-    const { year, month } = fromSerial(serial, at.book.date1904);
-    return daysInMonth(year, month);
-  }),
-  DAYSINYEAR: fnAt([number], (at, serial) => (isLeap(fromSerial(serial, at.book.date1904).year) ? 366 : 365)),
-  WEEKSINYEAR: fnAt([number], (at, serial) => isoWeek(toSerial(fromSerial(serial, at.book.date1904).year, 12, 28, at.book.date1904), at.book.date1904)),
-  ISLEAPYEAR: fnAt([number], (at, serial) => (isLeap(fromSerial(serial, at.book.date1904).year) ? 1 : 0)),
+  DAYSINMONTH: calendarPart(({ year, month }) => daysInMonth(year, month)),
+  DAYSINYEAR: calendarPart(({ year }) => isLeap(year) ? 366 : 365),
+  WEEKSINYEAR: calendarPart(({ year }) => isoWeek(toSerial(year, 12, 28, true), true)),
+  ISLEAPYEAR: calendarPart(({ year }) => isLeap(year) ? 1 : 0),
   EASTERSUNDAY: fnAt([integer], (at, year) => {
     if (year < 0 || (year >= 100 && year < 1583) || year > 9956) return VALUE;
     const full = year < 100 ? year + (year < 30 ? 2000 : 1900) : year;

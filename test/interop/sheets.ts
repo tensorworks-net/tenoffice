@@ -89,6 +89,19 @@ export const sheets: readonly Example<Workbook>[] = [
     },
   },
   {
+    file: folder + 'functions/date_time/fods/weeks.fods', issue: 'tdf#145578 and tdf#145587', office: true,
+    source: qa + 'data/functions/date_time/fods/weeks.fods#L926',
+    title: 'WEEKS counts Monday boundaries in both directions, including the turn from 1 BC to AD 1',
+    async check(book) {
+      const calculation = await recalculate(book);
+      assert.deepEqual(calculation.value(1, 4, 0), { error: '#VALUE!' });
+      // The cached A12 and A14 predate the fix. Column B contains the corrected expectations.
+      const rows = [12, 14, 19, 20, 21, 22, 23, 24, 28, 30];
+      assert.deepEqual(rows.map((row) => calculation.value(1, row - 1, 0)), [1, -1, 3, 4, 0, -1, 0, 1, 1, 1]);
+      assert.equal(calculation.value(0, 2, 1), true);
+    },
+  },
+  {
     file: folder + 'functions/text/fods/jis.fods', issue: 'AOO#78727 and tdf#103550', office: true,
     source: qa + 'data/functions/text/fods/jis.fods#L1654',
     title: 'JIS widens the hyphen and keeps a separate voicing mark on vowels',

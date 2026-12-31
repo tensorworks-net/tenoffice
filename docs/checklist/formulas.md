@@ -46,6 +46,8 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 
 - [x] From it and to it: `of:=SUM([.A1:.B2])`, `[$Sheet1.A1]`, `~` and `!`, inline arrays, functions with other names, `oooc:`, `msoxl:`, workbooks by address
 - [x] Table references, which it does not have, are written as the places they are now
+- [x] OpenDocument dates go from 1 BC to AD 1 without year zero. Calc calendar add-ins count complete
+  periods or crossed boundaries and truncate fractional days. [WEEKS](../../test/interop/sheets.ts) includes tdf#145587.
 - [x] Calc DATE uses 1930 through 2029 for two-digit years. Its Gregorian calendar begins on
   October 15, 1582. DATEVALUE and VALUE also accept Julian date text through October 4.
   [The DATE workbook](../../test/interop/sheets-history.ts) keeps the original Excel answers as separate controls.

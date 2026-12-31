@@ -182,3 +182,17 @@ test('Calc uses the fractional day for negative times and rounds seconds without
   expect(await results(cases, {}, { dialect: 'opendocument' })).toEqual(cases);
   await check({ 'HOUR(-3.14159)': '#NUM!', 'HOUR("10:59:59.6")': 11, 'MINUTE("10:59:59.6")': 0 });
 });
+
+test('Calc calendar add-ins truncate negative fractions and count through 1900 without a leap day', async () => {
+  await check({
+    'WEEKS(-29.7,61,0)': 12, 'WEEKS(-10.7,-376.7,1)': -52, 'WEEKS(0,2,0.8)': 0,
+    'WEEKS(41944,41973,)': '#VALUE!', 'WEEKS(,2,1)': '#VALUE!', 'MONTHS(1,,0)': '#VALUE!', 'YEARS(1,2,)': '#VALUE!',
+    'WEEKS(-693593,-693596,1)': -1, 'WEEKS(-693596,-693593,0)': 0,
+    'MONTHS(1,2,1)': 1, 'YEARS(1,2,1)': 1, 'MONTHS(32,60,0)': 0, 'MONTHS(32,61,0)': 1,
+    'DAYSINMONTH(32)': 31, 'DAYSINMONTH(60)': 28, 'DAYSINYEAR(1)': 365, 'ISLEAPYEAR(60)': 0,
+    'DAYSINMONTH(-693595)': '#VALUE!', 'DAYSINYEAR(-693593)': 366, 'WEEKSINYEAR(-115870)': 52,
+    'MONTHS(-693594,31,0)': 22789, 'MONTHS(-693593,31,0)': 22788, 'YEARS(-693595,2,0)': '#VALUE!',
+  });
+  const cases = { 'WEEKS(-1462,-1460,1)': 1, 'YEARS(-1461,-1460,1)': 1, 'DAYSINMONTH(-1402)': 28, 'ISLEAPYEAR(0)': 1 };
+  expect(await results(cases, {}, { calculation: { date1904: true } })).toEqual(cases);
+});

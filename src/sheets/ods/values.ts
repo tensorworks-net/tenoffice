@@ -14,7 +14,9 @@ export function dateNumber(text: string | undefined, date1904 = false): number |
   const match = DATE.exec(text ?? '');
   if (!match) return undefined;
   const [year, month, day, hour, minute, second] = match.slice(1).map((part) => Number(part?.replace(',', '.') ?? 0)) as [number, number, number, number, number, number];
-  const days = new Date(0).setUTCFullYear(year, month - 1, day) / MS + (date1904 ? EPOCH_1904 : EPOCH);
+  // OpenDocument dates go straight from -0001 to 0001. JavaScript's year 0 is 1 BC.
+  if (!year) return 0;
+  const days = new Date(0).setUTCFullYear(year < 0 ? year + 1 : year, month - 1, day) / MS + (date1904 ? EPOCH_1904 : EPOCH);
   return Number.isFinite(days) ? days + (hour * 3600 + minute * 60 + second) / 86_400 : undefined;
 }
 
@@ -23,7 +25,8 @@ export function dateText(value: number, date1904 = false): string | undefined {
   if (seconds >= 86_400) [days, seconds] = [days + 1, 0];
   const date = new Date((days - (date1904 ? EPOCH_1904 : EPOCH)) * MS);
   if (Number.isNaN(date.getTime())) return undefined;
-  const year = date.getUTCFullYear(), two = (part: number): string => String(part).padStart(2, '0');
+  const astronomical = date.getUTCFullYear(), year = astronomical <= 0 ? astronomical - 1 : astronomical;
+  const two = (part: number): string => String(part).padStart(2, '0');
   const shown = `${year < 0 ? '-' : ''}${String(Math.abs(year)).padStart(4, '0')}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())}`;
   if (!seconds) return shown;
   const rest = round(seconds % 60, 6);
