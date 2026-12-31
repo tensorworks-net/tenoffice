@@ -1,6 +1,7 @@
 // The sets used by Check Diagram. A glue records one end touching another
 // shape. A connection relates the two shapes at opposite ends of a line.
 import { parseFormula, placeOf } from '../formula/parse.ts';
+import { fromCellOf } from '../resolve/connects.ts';
 import { layersOf } from '../resolve/pages.ts';
 import { calloutsOf, itemsOf, membersOf, RELATION, relationsOf, structureOf } from '../resolve/relations.ts';
 import type { PageSheets, SheetView } from '../resolve/sheets.ts';
@@ -76,8 +77,8 @@ class Links {
       add(this.#glues, subject, kind + (incoming ? 1 : 2), other);
     };
     const ends = new Map<SheetView, { begin?: SheetView; end?: SheetView }>();
-    for (const { from, fromCell, to } of page.contents.connects ?? []) {
-      const line = page.get(from), other = page.get(to);
+    for (const connect of page.contents.connects ?? []) {
+      const line = page.get(connect.from), other = page.get(connect.to), fromCell = fromCellOf(connect);
       if (!line || !other || line === other || !fromCell) continue;
       if (/^Pin[XY]$/i.test(fromCell)) { glue(line, other, false); glue(other, line, true); continue; }
       if (!/^(Begin|End)[XY]$/i.test(fromCell)) continue;

@@ -148,3 +148,18 @@ test('an unavailable predicate encountered on a later target invalidates earlier
   expect(checked.issues.map(({ rule }) => rule)).toEqual(['2']);
   expect(validationIn(applyAll(doc, checked.ops))?.issues.map(({ rule, shape }) => [rule, shape])).toEqual([['1', '2'], ['2', '1']]);
 });
+
+test('Lucidchart connectors identified by part number participate in validation', async () => {
+  const drawing = diagram([
+    ['ID()=1', 'AGGCOUNT(CONNECTEDSHAPES(2))=1'],
+    ['ID()=2', 'AGGCOUNT(GLUEDSHAPES(1))=1'],
+    ['ID()=3', 'AGGCOUNT(GLUEDSHAPES(3))=2'],
+  ]);
+  const connects = [{ from: '3', fromPart: 9, to: '1', toPart: 101 }, { from: '3', fromPart: 12, to: '2', toPart: 100 }];
+  for (const doc of await copies({ ...drawing, pages: [{ ...drawing.pages[0]!, connects }] })) {
+    const result = checkDiagram(doc);
+    expect(result.checked).toBe(15);
+    expect(result.issues).toEqual([]);
+    expect(result.skipped).toEqual([]);
+  }
+});
