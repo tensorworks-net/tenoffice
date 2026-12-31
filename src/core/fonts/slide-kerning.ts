@@ -43,6 +43,8 @@ export function readSlideKerning(data: string): SlideAdjustment {
 }
 
 export function slideKerning(name: string, style: number): SlideAdjustment {
-  const styles = entryOf(SLIDE_KERNING, name)?.split('/');
+  const data = entryOf(SLIDE_KERNING, name);
+  if (data?.startsWith('=')) return slideKerning(data.slice(1), style);
+  const styles = data?.split('/');
   return styles ? readSlideKerning(styles[style] || styles[style & 1] || styles[style & 2] || styles[0]!) : none;
 }

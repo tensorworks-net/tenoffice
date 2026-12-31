@@ -158,8 +158,8 @@ The release suite checks that result against generated Excel 2021 examples.
   In 29 controls with ordinary text, the maximum position error fell from 25.7 pt to 0.1 pt.
   PowerPoint 2021 opened, saved and reopened all 118 [generated decks](../tools/office/slides.ts).
   See [OfficeArt](checklist/office-art.md).
-- **PowerPoint, East Asian text**. With 20 more font families 810 of 9,600 line breaks differ, half of them in Yu Gothic UI and
-  Meiryo UI. The widths that PowerPoint gives their letters have to be put in.
+- **PowerPoint, East Asian text**. With 20 more font families 88 of 9,600 line breaks differ, all of them in DFKai-SB. That font
+  was missing where PowerPoint was measured, so its own widths are not known. The other 19 families agree.
 - **Visio**. Trim and Offset are missing, and Fragment differs in 6 of 25 recorded drawings, those with holes, unfilled outlines
   and open lines. Saved as VDX, 34 of 284 drawings differed in fills and effects at the last count; as VSDX none did. The text of one master in
   an old VSD is 1.8 pt off. See [Visio](checklist/visio.md).

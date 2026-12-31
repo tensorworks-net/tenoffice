@@ -6,6 +6,9 @@ export const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234
 
 // PowerPoint uses the original kern table in these faces. Some of the newer GPOS pairs differ.
 export const SLIDE_FAMILIES = ['aptos', 'aptos display', 'aptos narrow', 'arial', 'calibri', 'calibri light', 'cambria', 'segoe ui', 'tahoma', 'times new roman', 'trebuchet ms', 'verdana'];
+// East Asian faces of which that table is known too, often to be missing: there PowerPoint kerns nothing.
+export const SLIDE_KERNED = [...SLIDE_FAMILIES, 'dengxian', 'dotum', 'gungsuh', 'malgun gothic', 'meiryo ui', 'microsoft jhenghei', 'microsoft jhenghei ui',
+  'microsoft yahei', 'microsoft yahei ui', 'yu gothic', 'yu gothic light', 'yu gothic ui'];
 export const SLIDE_SYMBOLS = '¥¢¤₩₹₽₫₺₦⁄‰±÷−¦¬µ¶¿¡ÆŒØÐðĲĳŊŋẞŁłœĐđÞþªº†‡ƒ\u2010\u037e\ufd3e\ufd3f';
 
 // PowerPoint positions glyphs on eighths of a point, with 25 smaller divisions (1/200 pt) for each kern adjustment.
@@ -15,8 +18,9 @@ export const roundKern = (steps: number): number => steps < 0 ? -Math.round(-ste
 
 const range = (first: number, last: number): string => Array.from({ length: last - first + 1 }, (_, i) => String.fromCharCode(first + i)).join('');
 
-// MS PMincho has proportional punctuation, kana and East Asian forms of Western letters.
-export const minchoCharacters = (): string => WIDTH_CHARACTERS + range(0x3000, 0x301f) + range(0x3041, 0x3096) + range(0x309b, 0x30ff) + range(0xff01, 0xff5e) + range(0xff61, 0xff9f);
+// MS PMincho, Meiryo UI and Yu Gothic UI have proportional punctuation, kana and East Asian forms of Western letters.
+export const kanaCharacters = (): string => range(0x3000, 0x301f) + range(0x3041, 0x3096) + range(0x309b, 0x30ff) + range(0xff01, 0xff5e) + range(0xff61, 0xff9f);
+export const minchoCharacters = (): string => WIDTH_CHARACTERS + kanaCharacters();
 
 // MS PGothic and MS UI Gothic differ in the two syllabaries. They agree on signs, Western letters and half-width kana.
 export function gothicCharacters(kana: boolean): string {

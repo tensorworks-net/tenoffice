@@ -167,6 +167,27 @@ describe('measures of the fonts of Office', () => {
     expect(units('Gulim', 'A1가', true)).toEqual([1298, 1156, 2009]);
     expect(units('Batang', 'A1가', true)).toEqual([1480, 1198, 2009]);
   });
+  test('the kana of Meiryo UI and Yu Gothic UI are narrower than their square, the Chinese characters are not', () => {
+    const units = (family: string, bold = false) => [...'A1がー。ｶ日'].map((letter) => officeFont({ family, bold })!.width(letter)! * 2048);
+    expect(units('Meiryo UI')).toEqual([1388, 1272, 1672, 1672, 1360, 1024, 2048]);
+    expect(units('Yu Gothic UI', true)).toEqual([1375, 824, 1755, 1350, 1360, 1024, 2048]);
+    expect(officeFont({ family: 'Microsoft JhengHei UI' })!.width('Aが')).toBe((1419 + 2048) / 2048);
+  });
+  test('PowerPoint makes bold faces: wider where all letters fill a square or half of one, narrower elsewhere', () => {
+    const points = (family: string, chars: string) => [...chars].map((letter) => officeFont({ family, bold: true })!.width(letter, [], 144)! * 18);
+    for (const family of ['MS Gothic', 'MS Mincho', 'SimSun', 'NSimSun', 'SimHei', 'FangSong', 'KaiTi']) expect(points(family, 'A日ｶ')).toEqual([9.125, 18.125, 9.125]);
+    expect(points('Dotum', 'A1日ー')).toEqual([11.75, 10.25, 17.625, 18.125]);  // the long vowel is borrowed from MS Gothic
+    expect(points('Gungsuh', 'A1日ｶ')).toEqual([12.125, 10.25, 17.625, 9.125]);
+    expect(points('Yu Gothic Light', 'A1日ｶ')).toEqual([10.75, 9.5, 17.625, 8.875]);
+    expect(officeFont({ family: 'SimSun', bold: true })!.width('A日')).toBe(1.5); // not in Word and Excel
+  });
+  test('PowerPoint kerns the East Asian faces by the old table alone, which most of them lack', () => {
+    const closer = (family: string) => { const face = officeFont({ family })!, width = (text: string) => face.width(text, [], 2048)!; return Math.round((width('A') + width('V') - width('AV')) * 2048); };
+    expect(closer('Yu Gothic')).toBe(0);
+    expect(closer('DengXian')).toBe(0);
+    expect(closer('Microsoft YaHei UI')).toBe(closer('Malgun Gothic'));
+    expect(closer('Malgun Gothic')).toBeGreaterThan(0);
+  });
   test('PowerPoint makes a narrower bold Calibri Light, and Segoe UI has separate italic advances', () => {
     const bold = officeFont({ family: 'Calibri Light', bold: true })!;
     const italic = officeFont({ family: 'Calibri Light', bold: true, italic: true })!;

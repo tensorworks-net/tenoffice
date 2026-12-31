@@ -5,7 +5,7 @@ import { entryOf } from '../entries.ts';
 import type { Font } from '../paint/scene.ts';
 import type { FontFile } from './font-file.ts';
 import { extra } from './extras.ts';
-import { baseLetter, DIGITS, gothicCharacters, minchoCharacters, SLIDE_FAMILIES, SLIDE_SYMBOLS, WIDTH_CHARACTERS } from './office-characters.ts';
+import { baseLetter, DIGITS, gothicCharacters, kanaCharacters, minchoCharacters, SLIDE_FAMILIES, SLIDE_KERNED, SLIDE_SYMBOLS, WIDTH_CHARACTERS } from './office-characters.ts';
 import { OFFICE_DATA } from './office-data.ts';
 import { OFFICE_ADVANCES, OFFICE_SYMBOLS } from './office-advances-data.ts';
 import { GOTHIC_SIGNS, PG_KANA, UI_KANA } from './office-gothic-data.ts';
@@ -119,9 +119,34 @@ function fixedJapanese(text: string): number | undefined {
 // for proportional Mincho and the Chinese and Korean faces whose Latin letters differ.
 const SAME_SQUARE: Readonly<Record<string, string>> = {
   simhei: 'simsun', fangsong: 'simsun', kaiti: 'simsun', 'ms pmincho': 'ms mincho', batang: 'simsun', gulim: 'simsun',
-  dotum: 'simsun', gungsuh: 'simsun', pmingliu: 'mingliu', 'dfkai-sb': 'simsun',
+  pmingliu: 'mingliu', 'dfkai-sb': 'simsun',
 };
-const OWN_WIDTHS = new Set(['dotum', 'gungsuh', 'dfkai-sb']);
+const OWN_WIDTHS = new Set(['dfkai-sb']);
+
+// Where a family has no bold face PowerPoint makes one: 8/2048 of an em wider for the letters that all fill a square or half
+// of one, and narrower for the others. Measured with 412 characters at 256 pt, and within 1/1000 of an em.
+type Bolder = (width: number, char: string) => number;
+const wider: Bolder = (width) => width + 8 / 2048;
+const narrower: Bolder = (width) => width * 0.9805 + 1 / 2048;
+// The Korean faces borrow these from MS Gothic.
+const NOT_KOREAN = /[〄々〆〇〒〘-〟ゔ-ゖ゛-゠ヷ-ヿ｡-ﾟ]/;
+const korean: Bolder = (width, char) => NOT_KOREAN.test(char) ? wider(width, char) : width * 0.9805 + 2 / 2048;
+const MADE_BOLD: Readonly<Record<string, Bolder>> = {
+  'ms gothic': wider, 'ms mincho': wider, simsun: wider, nsimsun: wider, simhei: wider, fangsong: wider, kaiti: wider,
+  dotum: korean, gungsuh: korean, 'yu gothic light': narrower,
+};
+function madeBold(font: OfficeFont, change: Bolder): OfficeFont {
+  return { ...font, width(text, features, steps) {
+    if (!steps) return font.width(text, features);
+    let sum = 0;
+    for (const char of text) {
+      const one = font.width(char, features);
+      if (one === undefined) return undefined;
+      sum += Math.round(change(one, char) * steps);
+    }
+    return sum / steps;
+  } };
+}
 
 // Horizontal measures and letter heights from the font descriptors in Word's PDF of word-mixed-heights.docx.
 // Its line heights agree with word-unicode2.docx G5, G7, G12, G15 and G16. Use the full tables when available.
@@ -175,16 +200,21 @@ const dataOf = (name: string): string | undefined => {
 };
 
 function read(name: string, style: number): OfficeFont | undefined {
+  const font = readFace(name, style), change = (style & 1) === 1 ? entryOf(MADE_BOLD, name) : undefined;
+  return font && change ? madeBold(font, change) : font;
+}
+
+function readFace(name: string, style: number): OfficeFont | undefined {
   const measured = entryOf(OFFICE_ADVANCES, name)?.split('/');
   if (!measured && Object.hasOwn(SAME_SQUARE, name)) {
-    const like = read(entryOf(SAME_SQUARE, name)!, 0);
+    const like = readFace(entryOf(SAME_SQUARE, name)!, 0);
     return like && OWN_WIDTHS.has(name) ? { ...like, width: hangulWidth, average: undefined } : like;
   }
   const styles = dataOf(name)?.split('/');
   if (!styles) return undefined;
   // A style the font does not have is made of the nearest one, without changing its widths.
   const part = [style, style & 1, style & 2, 0].map((i) => styles[i]).find(Boolean)!;
-  const [heights, widths = ''] = part.split('|'), gothic = name === 'ms ui gothic' || name === 'ms pgothic';
+  const [heights, widths = '', kana = ''] = part.split('|'), gothic = name === 'ms ui gothic' || name === 'ms pgothic';
   const mincho = name === 'ms pmincho', bold = (style & 1) === 1;
   const advances = measured?.[style] || measured?.[style & 1] || measured?.[0];
   // PowerPoint synthesizes a narrower bold face for Calibri Light. Even metrically equivalent
@@ -194,17 +224,18 @@ function read(name: string, style: number): OfficeFont | undefined {
   const codes = gothic ? readWidths(GOTHIC_SIGNS, 1 / 2048, gothicCharacters(false))
     : readWidths(forSlides ? widths : advances || widths, 1 / 2048, mincho ? minchoCharacters() : WIDTH_CHARACTERS);
   if (gothic) for (const [letter, width] of readWidths(name === 'ms ui gothic' ? UI_KANA : PG_KANA, 1 / 2048, gothicCharacters(true))) codes.set(letter, width);
+  for (const [letter, width] of readWidths(kana, 1 / 2048, kana && kanaCharacters())) codes.set(letter, width);
   const values = (heights || styles[0]!.split('|')[0]!).split(' '), eastAsian = values[8] === 'E';
-  const square = gothic || mincho ? HAN : SQUARE, fixed = FIXED_JAPANESE.has(name), korean = name === 'malgun gothic';
+  const square = gothic || mincho || kana ? HAN : SQUARE, fixed = FIXED_JAPANESE.has(name), korean = name === 'malgun gothic';
   const borrows = BORROWS_GOTHIC.has(name), cells = eastAsian || borrows;
   // PowerPoint's bold Japanese and Korean faces have their own advances even for full-width letters.
   const narrow = bold && name === 'yu mincho', koreanBold = bold && (name === 'batang' || name === 'gulim');
   const synthetic = bold && (gothic || mincho || borrows);
   const squareWidth = narrow ? 2009 / 2048 : koreanBold ? 2010 / 2048 : synthetic ? 2056 / 2048 : 1;
-  const halfWidth = narrow ? 1005 / 2048 : synthetic || (bold && (korean || name === 'gulim')) ? 1032 / 2048 : 0.5;
+  const halfWidth = narrow ? 1005 / 2048 : synthetic || (bold && (korean || name === 'gulim' || name === 'dengxian')) ? 1032 / 2048 : 0.5;
   if (bold && (gothic || mincho)) for (const [letter, width] of codes) if (width) codes.set(letter, width + 1 / 256);
   if (korean) for (const [pair, width] of KOREAN_BRACKETS) for (const bracket of pair) codes.set(bracket, width / 2048);
-  const slidePairs = SLIDE_FAMILIES.includes(name);
+  const slidePairs = SLIDE_KERNED.includes(name);
   let slideCodes: Map<string, number> | undefined, signs: Map<string, number> | undefined;
   let ascii: Float64Array | undefined, slideAscii: Float64Array | undefined;
   let adjust: SlideAdjustment | undefined, closer: Closer | undefined;
