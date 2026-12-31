@@ -295,3 +295,17 @@ test('the space below the text stays above endnotes, and what the paragraph of t
   expect([at('12', 0, { spaceBefore: 5 })[0], at('15', 0, { spaceBefore: 5 })[0]]).toEqual(['10,35 i x', '10,30 i x']);
   expect(at('15', 0, { spaceAfter: 5, lineSpacing: { multiple: 2 } })[0]).toEqual('10,45 i x');
 });
+
+test('the first and continued separator at the end of the document each take a single line', () => {
+  const rule = (lineSpacing: ParagraphProps['lineSpacing']) =>
+    richText([paragraph([embedded({ type: 'separator' } as never)], { spaceBefore: 6, spaceAfter: 0, ...(lineSpacing && { lineSpacing }) })]);
+  const first = rule({ exactly: 55 }), continued = rule({ multiple: 2 });
+  const result = (mode: string, position: 'sectionEnd' | 'documentEnd') => {
+    const parts = { noteSeparators: { endnote: { first, continued } }, settings: { compatibility: { compatibilityMode: mode }, endnotes: { position } } };
+    return lay(wordDocument([withNote('ref', note(lines(15), 'endnote'))], parts)).pages.map(({ separators }) => separators[0]?.height);
+  };
+  expect(result('15', 'documentEnd')).toEqual([10, 10]);
+  expect(result('15', 'sectionEnd').slice(0, 2)).toEqual([55, 20]);
+  expect(result('12', 'sectionEnd')[0]).toBe(61);
+  expect(result('15', 'documentEnd')).toEqual([10, 10]);
+});

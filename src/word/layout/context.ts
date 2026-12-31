@@ -194,12 +194,17 @@ export class Context {
     return shapeSize(this, drawing, facts, this.pageless ? (room > 0 ? room : SMALL) : Infinity);
   }
 
+  // First and continuation lines depend on this document's compatibility mode and endnote placement.
+  readonly #endnoteLines: [RichText?, RichText?] = [];
+
   // What stands between the text and the notes: a line, unless the document has something of its own there. Above endnotes
   // Word shows no more of that than the line, as high as one of the document's text in a paragraph like that one (word-continued-endnotes3.docx to 5,
   // and 20 documents asked of Word 2021), without the space above it since Word 2013.
   separator(type: 'footnote' | 'endnote', continued: boolean, width: number, facts: PageFacts): StoryFragment {
     const own = this.document.noteSeparators?.[type]?.[continued ? 'continued' : 'first'];
-    const text = own && type === 'endnote' && this.document.settings.textRules !== 'writer' ? onlyLine(own, continued, this.spacesNotes) : own;
+    const { settings } = this.document;
+    const text = own && type === 'endnote' && settings.textRules !== 'writer'
+      ? (this.#endnoteLines[continued ? 1 : 0] ??= onlyLine(own, continued, this.spacesNotes, settings.endnotes?.position !== 'sectionEnd')) : own;
     return this.cell(this.source.story(text ?? (continued ? CONTINUED : SEPARATOR)), width, facts).fragment;
   }
 
@@ -214,11 +219,11 @@ const lineOnly = (continued: boolean) => [embedded({ type: 'separator', ...(cont
 const separator = (continued: boolean): RichText => richText([paragraph(lineOnly(continued), { spaceBefore: 0, spaceAfter: 0, lineSpacing: { multiple: 1 } })]);
 const SEPARATOR = separator(false), CONTINUED = separator(true);
 
-const lines = new WeakMap<RichText, RichText>();
-function onlyLine(own: RichText, continued: boolean, addsAbove: boolean): RichText {
-  const [first] = own.blocks, known = lines.get(own);
-  if (known || !isParagraph(first!) || !first.content.some(({ embed }) => embed?.type === 'separator')) return known ?? own;
-  const line = richText([{ ...first, content: lineOnly(continued), props: { ...first.props, ...(!addsAbove && { spaceBefore: 0 }) } }]);
-  lines.set(own, line);
-  return line;
+function onlyLine(own: RichText, continued: boolean, addsAbove: boolean, atEnd: boolean): RichText {
+  const [first] = own.blocks;
+  if (!isParagraph(first) || !first.content.some(({ embed }) => embed?.type === 'separator')) return own;
+  // At the end of the document the rule takes one natural line even when its paragraph
+  // asks for 55 points or double spacing (word-continued-endnotes5, word-watertight-endnotes2).
+  return richText([{ ...first, content: lineOnly(continued), props: { ...first.props, ...(!addsAbove && { spaceBefore: 0 }),
+    ...(atEnd && !addsAbove && { lineSpacing: { multiple: 1 } }) } }]);
 }
