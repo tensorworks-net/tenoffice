@@ -77,8 +77,14 @@ function tableOf(
     used = sheet.grid.used,
     beside = [...pictures.keys(), ...(sheet.comments ?? []).map(({ cell }) => cell)], // also at cells with nothing in them
     all = bounds([...(used ? [used] : []), ...around, ...beside.flatMap((cell) => parseRange(cell) ?? [])]);
+  // A colgroup can extend past the last occupied cell. Keep the widths there
+  // without adding a blank cell in every row or widening a clipboard range.
+  let lastWidth = -1;
+  if (wanted === undefined && !isClip && (all || workbook.sheets.length === 1))
+    for (const [start, count, info] of sheet.grid.columns())
+      if (!info.hidden && info.width !== undefined) lastWidth = start + count - 1;
   // Without a range the table begins at A1, or what formulas say of cells would be wrong when read again.
-  const fromStart = all && { ...all, top: 0, left: 0 };
+  const fromStart = all ? { ...all, top: 0, left: 0 } : lastWidth < 0 ? undefined : { top: 0, left: 0, bottom: 0, right: 0 };
   const area = said && all ? (intersection(said, all) ?? said) : (said ?? fromStart);
   if (!area) return undefined;
   const columns = shown(area.left, area.right, (at) => sheet.grid.column(at)?.hidden),
@@ -150,11 +156,13 @@ function tableOf(
 
   const widths = widthsIn(workbook), usual = widths.usual(sheet.defaults);
   const pixelsOf = (width: number | undefined): number => Math.round(fromPixels(width === undefined ? usual : widths.toPoints(width)));
+  const declared = lastWidth <= area.right ? columns
+    : columns.concat(shown(area.right + 1, lastWidth, (at) => sheet.grid.column(at)?.hidden));
   const definitions: XmlNode[] = [];
-  for (let start = 0; start < columns.length;) {
-    const width = pixelsOf(sheet.grid.column(columns[start]!)?.width);
+  for (let start = 0; start < declared.length;) {
+    const width = pixelsOf(sheet.grid.column(declared[start]!)?.width);
     let end = start + 1;
-    while (end < columns.length && end - start < MOST_SPAN && pixelsOf(sheet.grid.column(columns[end]!)?.width) === width) end++;
+    while (end < declared.length && end - start < MOST_SPAN && pixelsOf(sheet.grid.column(declared[end]!)?.width) === width) end++;
     definitions.push(html('col', { style: `width:${width}px`, ...(end > start + 1 && { span: String(end - start) }) }));
     start = end;
   }

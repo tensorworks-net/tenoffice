@@ -367,6 +367,22 @@ test('a cell with nothing in it can have a link', () => {
   expect(sheetOf(writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [['a', null, 'b']], links }] }))).links).toEqual(links);
 });
 
+test('widths beyond the last cell survive in a colgroup without extra cells or a wider clipboard', () => {
+  const columns: GridData['columns'] = [[1, 1, { width: 13 }], [16_383, 1, { width: 24 }]];
+  const doc = (empty: boolean) => createWorkbook({ sheets: [{
+    name: 'S', grid: gridOf({ columns, cells: empty ? [] : [[0, 0, { value: 'only one' }]] }),
+  }] });
+  for (const empty of [true, false]) {
+    const page = writeHtml(doc(empty)), copy = readHtml(page);
+    expect(page.match(/<td\b/g)).toHaveLength(1);
+    expect(page.length).toBeLessThan(2048);
+    expect(copy.sheets[0]!.grid.column(16_383)?.width).toBe(24);
+    expect(sheetOf(writeHtml(copy)).grid.column(1)?.width).toBe(13);
+  }
+  for (const options of [{ range: 'A1' }, { isClip: true }])
+    expect(sheetOf(writeHtml(doc(false), options)).grid.column(1)).toBeUndefined();
+});
+
 test('a cell far to the right does not push the rows below it out of the page', () => {
   const warnings: string[] = [], cells = { A1: 'a', XFD1: 'far', A200: 'b', B200: 'c' };
   const written = writeHtml(createWorkbook({ sheets: [{ name: 'S', cells }] }), { onWarning: ({ message }) => warnings.push(message) });
