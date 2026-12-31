@@ -20,7 +20,7 @@ it('keeps the inherited timeline label for an unsaved field while allowing an ex
 
 it('keeps the dimensions and display units of tdf#126292 and tdf#163170 fields across conversions', async () => {
   const field: VisioField = { type: 'field', field: '0', text: 'old' };
-  const shapes = [{ unit: 'FT^2', value: 14400 }, { unit: 'CM^2', value: (1 / 2.54) ** 2 }, { unit: 'IN^3', value: 0.125 }]
+  const shapes = [{ unit: 'FT^2', value: 14400 }, { unit: 'CM^2', value: (1 / 2.54) ** 2 }, { unit: 'IN^3', value: 0.125 }, { unit: 'M^2', value: (100 / 2.54) ** 2 }]
     .map((Value, i) => shapeOf(String(i + 1), {}, { text: richText([paragraph([embedded(field)])]), sections: {
       Field: { rows: { 0: { cells: { Value, Format: { value: 'esc(1)', formula: 'FIELDPICTURE(1)' } } } } },
     } }));
@@ -29,8 +29,8 @@ it('keeps the dimensions and display units of tdf#126292 and tdf#163170 fields a
     const bytes = await write(original, format), from = format === 'vdx' ? bytes : readZip(bytes).get('visio/pages/page1.xml')!.read();
     const source = new TextDecoder().decode(from);
     expect(source).toContain('MULTIDIM');
-    for (const value of ['100FT^2', '1CM^2', '0.125IN^3']) expect(source).toContain(value);
+    for (const value of ['100FT^2', '1CM^2', '0.125IN^3', '1M^2']) expect(source).toContain(value);
     const back = await read(bytes);
-    expect(shapes.map(({ id }) => fieldText(viewIn(back, id), field, undefined, true))).toEqual(['100 ft.^2', '1 cm^2', '0.125 in.^3']);
+    expect(shapes.map(({ id }) => fieldText(viewIn(back, id), field, undefined, true))).toEqual(['100 ft.^2', '1 cm^2', '0.125 in.^3', '1 m^2']);
   }
 });

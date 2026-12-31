@@ -285,9 +285,20 @@ test('units of areas, from XML and binary files', () => {
   near('3 ft^3', 5184);
   near('144FT^-2', 1);
   expect(toNumber('2.5e1 cm^2')).toBeCloseTo(25 / 2.54 ** 2);
+  expect(toNumber('2.5 ft.^2')).toBe(360);
+  expect(toNumber('2 1/2 sq. ft.')).toBe(360);
+  expect(toNumber('2.50 square feet')).toBe(360);
+  expect(toNumber('2.5 sq ft')).toBe(360);
+  expect(toNumber('1 m²')).toBeCloseTo((100 / 2.54) ** 2, 8);
+  expect(toNumber('2 sq. deg.')).toBeUndefined();
+  expect(toNumber('2 sq. ft. elsewhere')).toBeUndefined();
+  for (const unit of ['M', 'P', 'D', 'C']) expect(unitInFile(`${unit}^2`)).toBe('MULTIDIM');
   expect(toNumber('1.5FT^999')).toBeUndefined();
   expect(worth('FORMAT(3FT^2,"0 u")')).toBe('3 ft.^2');
   expect(formatValue(288, '<,SQ. FT.>0.0 u')).toBe('2.0 ft.^2');
+  expect(worth('FORMATEX(22152,"0 uu","sq in","sq ft")')).toBe('154 sq. ft.');
+  expect(worth('FORMATEX(9,"0.0 uu","sq m","sq m")')).toBe('9.0 sq. m.');
+  expect(worth('FORMAT(3FT^2,"0 UU")')).toBe('3 SQ. FT.');
 });
 
 test('values as fields show them', () => {

@@ -33,6 +33,23 @@ it('keeps square units after a dependent dimension is edited and the drawing is 
   }
 });
 
+it('reads the rounded floor area from its displayed label as in tdf#163170', async () => {
+  const space = shapeOf('1', {}, { sections: {
+    User: { rows: {
+      Area: { cells: cellsOf({ Value: 144 }) },
+      Label: { cells: cellsOf({ Value: ['1 sq. ft.', 'FORMATEX(User.Area,"0 uu","sq in","sq ft")'] }) },
+    } },
+    Property: { rows: { Area: { cells: { Value: { value: 144, unit: 'FT^2', formula: 'GUARD(IF(STRSAME(User.Label,""),0,User.Label)*1)' } } } } },
+  } });
+  const before = drawingOf([space]), after = done(before, setCell(before, undefined, ['pages', 0, 'shapes', 0], 'User.Area', 22152));
+  for (const doc of [after, await read(await write(after, 'vdx')), await read(await write(after, 'vsdx'))]) {
+    const view = sheets(doc).get('1')!, area = cellNamed('Prop.Area');
+    expect(view.string(cellNamed('User.Label'))).toBe('154 sq. ft.');
+    expect(view.read(area, false)).toBe(22176);
+    expect(view.find(area)?.cell).toMatchObject({ value: 22176, unit: 'FT^2' });
+  }
+});
+
 it('changes fonts selected by name and preserves the result in both Visio XML formats', async () => {
   const first = shapeOf('1', { ...PLACED, Other: [9, 'FONTTOID("Arial")'] }, { sections: {
     User: { rows: { Face: { cells: cellsOf({ Value: 'Calibri' }) } } },

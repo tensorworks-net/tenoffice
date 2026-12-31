@@ -43,7 +43,7 @@ export function unitNamed(name = ''): Unit | undefined {
 
 // MS-VSDX 2.5.4.29 PtgNumMultiDim. In XML the value includes the unit,
 // e.g. V="100FT^2" U="MULTIDIM" represents 14,400 square inches.
-const BASES = new Set('DEG DA RAD DATE ED EH EM ES EW CM DL FT IN KM MM MI NM YD DP DE DT PT'.split(' '));
+const BASES = new Set('DEG DA RAD DATE ED EH EM ES EW CM DL FT IN KM MM M MI NM YD DP DE C D DT P PT'.split(' '));
 const MULTIDIM = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)\s*([A-Za-z]{1,4}\^-?\d{1,3})$/;
 function poweredUnit(name: string): Unit | undefined {
   return BASES.has(name.slice(0, name.indexOf('^'))) ? unitNamed(name) : undefined;
@@ -81,7 +81,12 @@ const OTHERS: Readonly<Record<string, string>> = {
 export function unitOf(name: string): Unit | undefined {
   const upper = name.trim().toUpperCase();
   if (upper.includes('^')) return unitNamed(upper.replace('.^', '^'));
-  if (upper.startsWith('SQ ') || upper.startsWith('SQ. ')) return unitNamed(`${upper.slice(upper.indexOf(' ') + 1).replace(/\.$/, '')}^2`);
+  if (upper.startsWith('SQ') || upper.endsWith('²')) {
+    const [, word, symbol] = /^(?:SQ(?:\.|UARE)?\s+([A-Z]+)\.?|([A-Z]+)²)$/.exec(upper) ?? [], base = word ?? symbol;
+    if (!base) return undefined;
+    const name = entryOf(OTHERS, base) ?? base;
+    return entryOf(UNITS, name)?.dimension === 'length' ? unitNamed(`${name}^2`) : undefined;
+  }
   return entryOf(UNITS, upper) ?? entryOf(UNITS, entryOf(OTHERS, upper) ?? '');
 }
 
@@ -91,8 +96,8 @@ export const unitName = (unit: Unit): string => unit.powered ?? names.get(unit)!
 // Callers asking only for the number need not carry its display unit through a calculation.
 export interface ResultUnit { name?: string | undefined }
 
-const NUMBER = /^([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)\s*([^\s\d]{0,12})$/;
-const FRACTION = /^([-+]?)(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)\s*([^\s\d]{0,12})$/;
+const NUMBER = /^([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?)\s*((?:sq(?:\.|uare)?\s+)?[^\s\d]{0,12})$/i;
+const FRACTION = /^([-+]?)(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)\s*((?:sq(?:\.|uare)?\s+)?[^\s\d]{0,12})$/i;
 const FEET = /^([-+]?)(\d+(?:\.\d*)?)\s*(?:ft\.?|feet|foot|')/i;
 
 function measurement(text: string, inches = false, result?: ResultUnit): number | undefined {
@@ -111,7 +116,7 @@ function measurement(text: string, inches = false, result?: ResultUnit): number 
 export function toNumber(text: string, result?: ResultUnit): number | undefined {
   const clean = text.trim();
   if (clean.includes('^')) {
-    const dimensional = multiDimensional(clean);
+    const dimensional = multiDimensional(clean.replace('.^', '^'));
     if (result && dimensional) result.name = dimensional.unit;
     return dimensional?.value;
   }

@@ -36,7 +36,13 @@ function label(short: string, marks: string, locale: string, code?: string): str
     const name = currency(locale, marks.length, code);
     return upper ? name : name.toLocaleLowerCase(locale);
   }
-  const name = marks.length === 2 ? entryOf(LONG, short) ?? short : short;
+  let name = short;
+  if (marks.length === 2) {
+    // Visio's space shapes use the long label in the displayed area,
+    // then read the rounded label back into their numeric shape data.
+    const square = /^(in|ft|yd|mi|nm|mm|cm|m|km)\.?\^2$/.exec(short);
+    name = square ? `sq. ${square[1]}.` : entryOf(LONG, short) ?? short;
+  }
   return upper ? name.toUpperCase() : name;
 }
 
