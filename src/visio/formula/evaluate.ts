@@ -104,7 +104,14 @@ function call(node: CallNode, scope: Scope): Value {
       const chosen = booleanOf(evaluate(first, scope)) ? second : third;
       return chosen ? evaluate(chosen, scope) : 0;
     }
-    case 'IFERROR': return errorIn(first, scope) ? (second ? evaluate(second, scope) : 0) : first ? evaluate(first, scope) : 0;
+    case 'IFERROR':
+      // Probing for the error first would evaluate a successful branch twice at every nesting level.
+      try {
+        return first ? evaluate(first, scope) : 0;
+      } catch (error) {
+        if (!(error instanceof FormulaError && error.code)) throw error;
+        return second ? evaluate(second, scope) : 0;
+      }
     case 'ISERROR': return errorIn(first, scope) !== undefined;
     case 'ISERR': return ![undefined, '#N/A'].includes(errorIn(first, scope));
     case 'ISERRNA': return errorIn(first, scope) === '#N/A';

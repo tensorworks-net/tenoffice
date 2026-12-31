@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { drawingOf, PLACED, shapeOf, viewIn } from '../testing.ts';
+import { evaluate } from './evaluate.ts';
 import { formatValue } from './format.ts';
 import { isFormula, parseFormula, placeOf } from './parse.ts';
 import { toNumber, unitInFile, unitNamed, unitOf } from './units.ts';
@@ -51,6 +52,16 @@ describe('formulas', () => {
     near('IFERROR(1/0,7)', 7);
     expect(worth('ISERROR(1/0)')).toBe(true);
     expect(worth('AND(TRUE,Width=2,NOT(Height=2))')).toBe(true);
+  });
+
+  test('nested IFERROR reads its successful branch once and the alternative only on an error', () => {
+    const seen: string[] = [], formula = 'IFERROR('.repeat(24) + 'Width' + ',Height)'.repeat(24);
+    const scope = { cell: ({ cell }: { cell: string }) => { seen.push(cell); return 3; }, color: () => '', call: () => undefined };
+    expect(evaluate(parseFormula(formula), scope)).toBe(3);
+    expect(seen).toEqual(['Width']);
+    expect(evaluate(parseFormula('IFERROR(1/0,Height)'), scope)).toBe(3);
+    expect(seen).toEqual(['Width', 'Height']);
+    expect(worth('IFERROR(MISSINGFUNCTION(),42)')).toBe(-1);
   });
 
   test('numbers', () => {
