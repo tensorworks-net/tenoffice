@@ -11,6 +11,7 @@ import type { RichText } from '../../core/text/text.ts';
 import type { Comment, FontInfo, InlineDrawing, ListLevel, NoteSeparator, SectionProps, Settings, WordDocument } from '../model.ts';
 import { strictIfSame } from '../resolve/strict.ts';
 import { MAIN } from '../docx/parts.ts';
+import { storedSources } from '../docx/sources.ts';
 import { readThemeFiles } from '../rtf/theme.ts';
 import { marksOf, readBookmarks, readComments, readFields, readNotes, readPermissions, storyStarts, type PartOf } from './anchored.ts';
 import { AutoNumbers } from './auto-numbers.ts';
@@ -117,6 +118,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
   const associated = Object.fromEntries(readStrings(part('associated'), codepage, codepage === undefined).texts.flatMap((value, i) => (value && ASSOCIATED[i] ? [[ASSOCIATED[i], value]] : [])));
   const macros = file && findStorage(file, MACROS);
   const kept = file ? readCustomXml(file, MAIN, options.onWarning) : {};
+  const sources = storedSources(kept);
   if (macros) setEntry(kept, MACROS, { type: VBA, data: writeCfb(macros) });
   if (colorMap) settings.colorMap = colorMap;
   const styles = numbers?.withLists(sheet.styles) ?? sheet.styles;
@@ -125,7 +127,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
     kind: 'word', body, section: sections.at(-1)!.props, headers, styles, defaults: sheet.defaults, listDefinitions, lists, comments, settings: strictIfSame(settings, styles), theme: theme ?? OFFICE_THEME,
     ...(fonts.length && { fonts: Object.fromEntries(fonts.filter(({ name }) => name).map(({ name, info: known }): [string, FontInfo] => { const embedded = files.get(name); return [name, embedded ? { ...known, embedded } : known]; })) }),
     ...(noteSeparators && { noteSeparators }), media: drawings.pictures.media, properties: { ...associated, ...dates, ...properties },
-    ...drawings.background(), ...(Object.keys(kept).length && { kept: { format: 'doc', parts: kept } }),
+    ...drawings.background(), ...(Object.keys(kept).length && { kept: { format: 'doc', parts: kept } }), ...(sources && { bibliography: sources.bibliography }),
   };
 }
 

@@ -346,6 +346,26 @@ it('writes the pictures of lists', () => {
   expect(document.media[made!.picture!]!.data).toEqual(PIXEL);
   expect(inlines(document)).toMatchObject([{ text: 'a' }]);
 });
+it('uses and updates the bibliography in the binary data store without replacing unrelated items or issuing another ID', async () => {
+  const source = { type: 'Book', tag: 'example', title: 'A book', year: '1986', extra: '<x/>' } as const;
+  const other = new TextEncoder().encode('<other/>');
+  const first = read(write({ ...createDocument('Sample'), bibliography: { style: 'APA', sources: [source] },
+    kept: { format: 'docx', parts: { '/customXml/item1.xml': { type: 'application/xml', data: other,
+      from: { source: '/word/document.xml', id: 'rPrivate', type: 'customXml' } } } } }));
+  expect(first.bibliography).toEqual({ style: 'APA', sources: [source] });
+  const updated = { style: 'IEEE', sources: [{ ...source, title: 'Changed' }] } as const;
+  const edited = { ...first, bibliography: updated }, same = read(write(edited)), modern = await docx.read!(await docx.write!(edited));
+  for (const document of [same, modern, read(write(modern))]) {
+    expect(document.bibliography).toEqual(updated);
+    expect(Object.values(document.kept!.parts).map(({ data }) => data)).toContainEqual(other);
+  }
+  for (const [name, part] of Object.entries(first.kept!.parts)) {
+    if (part.type.endsWith('.customXmlProperties+xml')) expect(same.kept!.parts[name]?.data).toEqual(part.data);
+  }
+  const { bibliography, ...without } = first;
+  expect(read(write(without)).bibliography).toBeUndefined();
+  expect((await docx.read!(await docx.write!(without))).bibliography).toBeUndefined();
+});
 it('keeps macros, also those of .docm', () => {
   const project = writeCfb({ entries: [['PROJECT', new Uint8Array([7])]] }), { kept } = trip(['a'], { kept: { format: 'docx', parts: { 'word/vbaProject.bin': { type: VBA, data: project } } } });
   expect(readStream(readCfb(kept!.parts[MACROS]!.data), 'PROJECT')).toEqual(new Uint8Array([7]));

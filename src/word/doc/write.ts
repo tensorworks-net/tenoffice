@@ -14,6 +14,7 @@ import type { Spacing } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, ListLevel, NoteSeparator, SectionProps, Settings, WordDocument } from '../model.ts';
 import { themeFont } from '../resolve/character.ts';
+import { withStoredSources } from '../docx/sources.ts';
 import { withPlainLevels } from '../resolve/levels.ts';
 import { definitionOf, styleSheet } from '../resolve/styles.ts';
 import { colorMapData, themeData } from '../rtf/theme.ts';
@@ -212,7 +213,7 @@ export function write(given: WordDocument, isTemplate = false, { password, onWar
   stream.set(fib.take());
 
   const macros = Object.values(document.kept?.parts ?? {}).find(({ type }) => type === VBA);
-  const store = writeCustomXml(document.kept);
+  const store = writeCustomXml({ format: 'doc', parts: withStoredSources(document) });
   if (store.length && lock) onWarning?.({ message: 'Custom XML cannot be encrypted in this format: it can be read without the password' });
   if (macros && lock) onWarning?.({ message: 'Macros cannot be encrypted in this format: they can be read without the password' });
   const plain = { main: stream, table: table.take(), data: data.take() }, streams = lock ? lockStreams(plain, lock) : plain;

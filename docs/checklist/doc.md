@@ -23,6 +23,8 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Custom XML data and properties in `MsoDataStore` (2.1.5) travel between DOC and DOCX. The writer warns
   that a password on the binary document leaves this storage readable. Checks on 435 DOC files found the same
   bytes in every complete item and properties stream after both saves. Empty streams in `ofz18414-1.doc` were skipped.
+- [x] Bibliography sources in the same store populate the citation model. Editing a source keeps its store ID.
+  Removing the bibliography leaves unrelated items in place.
 - [-] Toolbars, menus and keys that were changed (Tcg), AutoText (the glossary document of a template), saved undo, versions in one file, routing slips, selection,
   revision save ids: neither read nor kept
 - [-] The state of the spelling and grammar checkers, layout caches (PLCs of heights, of pages)

@@ -21,7 +21,7 @@ import { writeNumbering } from './numbering.ts';
 import { addPart, isFixedPart, MAIN, PARTS, setPart, STORY_TYPES, type PartKind } from './parts.ts';
 import { writeSection } from './section.ts';
 import { writeSettings } from './settings.ts';
-import { writeSources } from './sources.ts';
+import { withStoredSources, writeSources } from './sources.ts';
 import { writeStyles } from './styles.ts';
 import { TextWriter } from './write-text.ts';
 
@@ -73,12 +73,12 @@ export function writePackage(given: WordDocument, { type, macros, diagram, onWar
     if (usable(part, document)) return true;
     onWarning?.({ message: 'A damaged optional Word part was left out', where: name });
     return false;
-  })) : document.kept?.format === 'doc' ? customXmlParts(document.kept.parts) : {};
+  })) : document.kept?.format === 'doc' ? customXmlParts(withStoredSources(document)) : {};
   const kept = separateKeptParts(parts, isFixedPart);
   const context = writeContext(file, MAIN, document, kept.place, { charts, ...(diagram && { diagram }) });
   file.relate('', 'officeDocument', MAIN);
   writeKeptParts(kept.parts, file, context.place, (source) => source === MAIN ? MAIN : context.place(source));
-  if (document.bibliography) writeSources(document.bibliography, file);
+  if (document.bibliography && document.kept?.format !== 'doc') writeSources(document.bibliography, file);
 
   // The text first, for that is what the other parts are about. Notes are taken in as they are met.
   const notes: Record<Note['type'], Note[]> = { footnote: [], endnote: [] }, comments = commentNumbers(document), placed = new Set<string>(), bookmarks = new Set<string>(), { noteSeparators } = document;
