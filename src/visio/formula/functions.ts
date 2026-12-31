@@ -186,6 +186,7 @@ export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
   REPT: (given) => { const one = text(given, 0), times = Math.max(0, integer(given, 1)); if (one.length * times > LONGEST) throw errorOf('#VALUE!'); return one.repeat(times); },
   CHAR: (given) => { const code = integer(given, 0); if (code < 1 || code > 255) throw errorOf('#VALUE!'); return String.fromCharCode(code); },
   UNICHAR: (given) => { const code = integer(given, 0); if (code < 1 || code > 0xffff) throw errorOf('#VALUE!'); return String.fromCharCode(code); },
+  LISTSEP: () => new Intl.NumberFormat().format(1.5).includes(',') ? ';' : ',',
   STRSAME: (given) => same(text(given, 0), text(given, 1), truth(given, 2, false)),
   STRSAMEEX: (given) => same(text(given, 0), text(given, 1), (integer(given, 3, 0) & 1) === 1),
   FIND: (given) => {

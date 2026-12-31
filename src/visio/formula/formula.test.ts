@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { richText } from '../../core/text/text.ts';
 import { drawingOf, PLACED, shapeOf, viewIn } from '../testing.ts';
 import { evaluate } from './evaluate.ts';
 import { formatValue } from './format.ts';
@@ -93,6 +94,19 @@ describe('formulas', () => {
     near('_ELLIPSE_ECC(0,1,1,1,1E9,1,0)', 1e9);
     near('_ELLIPSE_ECC(0,2,1,1,0,1,0)', 1);
     expect(worth('ISERR(_ELLIPSE_THETA(0,1,1,1,0,0))')).toBe(true);
+  });
+
+  test('EVALTEXT evaluates measurements, empty text and text-driven controls without running actions', () => {
+    const first = shapeOf('1', {
+      Angle: [-1, 'EVALTEXT(TheText)*1deg'], Feet: [-1, 'EVALTEXT(Sheet.2!TheText)'], Empty: [-1, 'EVALTEXT(Sheet.3!TheText)'],
+      Loop: [-1, 'IFERROR(EVALTEXT(Sheet.4!TheText),42)'], Invalid: [-1, 'IFERROR(EVALTEXT(Sheet.5!TheText),6)'],
+      Action: [-1, 'EVALTEXT(Sheet.6!TheText)'],
+    }, { text: richText('90') });
+    const more = ['4 ft + 0.5 ft', '', 'EVALTEXT(Sheet.4!TheText)', '1/0', 'RUNADDON("Example")'].map((text, i) => shapeOf(String(i + 2), PLACED, { text: richText(text) }));
+    const view = viewIn(drawingOf([first, ...more]), '1', true);
+    expect(view.number('Angle')).toBeCloseTo(Math.PI / 2);
+    expect(['Feet', 'Empty', 'Loop', 'Invalid', 'Action'].map((cell) => view.number(cell))).toEqual([54, 0, 42, 6, -1]);
+    expect(worth('LISTSEP()')).toBe(new Intl.NumberFormat().format(1.5).includes(',') ? ';' : ',');
   });
 
   test('texts', () => {

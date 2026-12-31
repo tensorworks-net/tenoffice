@@ -2,8 +2,8 @@
 import { plainText } from '../../core/text/text.ts';
 import { daysOf } from '../formula/dates.ts';
 import { evaluate } from '../formula/evaluate.ts';
-import type { CallNode, Node } from '../formula/parse.ts';
-import { errorOf, integerOf, isPoint, numberOf, textOf, unknown, type Point, type Value } from '../formula/value.ts';
+import { parseFormula, type CallNode, type Node } from '../formula/parse.ts';
+import { errorOf, FormulaError, integerOf, isPoint, numberOf, textOf, unknown, type Point, type Value } from '../formula/value.ts';
 import type { StyleSheet, VisioField, VisioPage } from '../model.ts';
 import { pageCount } from './preview.ts';
 import { hasCategory, RELATION, relationsOf } from './relations.ts';
@@ -69,6 +69,35 @@ function shapeText(node: CallNode, place: Place): string {
   return text;
 }
 
+// EVALTEXT uses the same side-effect-free evaluator as a cell. A label may lead back to
+// itself or to a label already evaluated in this expression, including through another shape.
+const expressions = new WeakMap<Place, Map<SheetView, Value | FormulaError>>();
+let evaluating = 0;
+function evalText(node: CallNode, place: Place): Value {
+  const argument = node.arguments[0];
+  if (argument?.kind !== 'cell' || argument.cell.toLowerCase() !== 'thetext' || evaluating >= 32) throw errorOf('#VALUE!');
+  const view = subject(argument, place);
+  let cache = expressions.get(place);
+  if (!cache) expressions.set(place, cache = new Map());
+  const known = cache.get(view);
+  if (known instanceof FormulaError) throw known;
+  if (known !== undefined) return known;
+  const text = textIn(view).trim();
+  if (!text) return 0;
+  cache.set(view, errorOf('#REF!'));
+  evaluating++;
+  try {
+    const value = evaluate(parseFormula(text), place);
+    cache.set(view, value);
+    return value;
+  } catch (error) {
+    if (error instanceof FormulaError) cache.set(view, error);
+    throw error;
+  } finally {
+    evaluating--;
+  }
+}
+
 function measured(node: CallNode, place: Place): { readonly width: number; readonly height: number } {
   const { measure } = place.view.page.common, most = given(node, 1, place);
   if (!measure) throw unknown();
@@ -131,7 +160,7 @@ const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
   ['ANGLETOLOC', (node, place) => angleBetween(node, place, (view) => view)],
   ['ANGLETOPAR', (node, place) => angleBetween(node, place, (view) => view.parent)],
 
-  ['SHAPETEXT', shapeText],
+  ['SHAPETEXT', shapeText], ['EVALTEXT', evalText],
   ['TEXTWIDTH', (node, place) => measured(node, place).width],
   ['TEXTHEIGHT', (node, place) => measured(node, place).height],
   ['NAME', (node, place) => {
