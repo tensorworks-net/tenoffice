@@ -43,7 +43,7 @@ const CELLS: Table = {
     + 'Comment:s12 IsDropSource:f16.0 NoLiveDynamics:f16.1 LocalizeMerge:f16.2 -5 Calendar:b17 LangID:w18 ShapeKeywords:s20 DropOnPageScale:n24'],
   0xa7: [5, 6, 'LayerMember:s0'],
   0xb7: [77, 79, 'XRulerDensity:b0 YRulerDensity:b1 -2 XRulerOrigin:d20 YRulerOrigin:d29 XGridDensity:b38 YGridDensity:b39 XGridSpacing:d40 YGridSpacing:d49 XGridOrigin:d58 YGridOrigin:d67'],
-  0xbc: [39, 43, 'OutputFormat:b0 LockPreview:b1 -1 AddMarkup ViewMarkup -4 PreviewQuality PreviewScope -8 DocLangID'],
+  0xbc: [39, 43, 'OutputFormat:b0 LockPreview:b1 -1 AddMarkup ViewMarkup -4 PreviewQuality PreviewScope -8 DocLangID:w5'],
   0xbd: [41, 45, 'Gamma:n0 Contrast:p8 Brightness:p10 Sharpen:p12 Blur:p14 Denoise:p16 Transparency'],
   0xbe: [21, 25, 'SelectMode:b0 DisplayMode:b1 IsDropTarget:f2.0 IsSnapTarget:f2.1 IsTextEditTarget:f2.2 DontMoveChildren:f2.3'],
   0xbf: [32, 38, 'ShapePermeableX:f0.0 ShapePermeableY:f0.1 ShapePermeablePlace:f0.2 -5 ShapeFixedCode:b1 ShapePlowCode:b2 ShapeRouteStyle:b3 ShapePlaceStyle:b4 ConFixedCode:b5 ConLineJumpCode:b6 ConLineJumpStyle:b7 -1 '
@@ -63,7 +63,7 @@ const ROWS: Table = {
   0x8a: [19, 20, POINT], 0x8b: [19, 20, POINT], 0x8c: [28, 29, `${POINT} A:d18`], 0x8d: [37, 38, `${POINT} A:d18 B:d27`], 0x8f: [55, 56, SIX], 0x90: [55, 56, SIX],
   0xa5: [45, 46, `${POINT} A:n18 B:n26 C:n34 D:w42`], 0xa6: [27, 28, `${POINT} A:n18`], 0xc1: [28, 29, `${POINT} A`], 0xc3: [60, 61, `${POINT} A:n18 B:n26 C:n34 D:n42 E`],
   0x94: [80, 88, 'Font:w4 Color:c6 Style:b11 Case:b12 Pos:b13 FontScale:p14 -1 Size:d17 DblUnderline:f26.0 Overline:f26.1 Strikethru:f26.2 Highlight -1 DoubleStrikethrough:f26.4 RTLText UseVertical Letterspace:d51 ColorTrans:t10 -33 '
-    + 'AsianFont ComplexScriptFont LocalizeFont ComplexScriptSize:d42 -2 LangID:w69'],
+    + 'AsianFont:w37 ComplexScriptFont:w39 LocalizeFont ComplexScriptSize:d42 -2 LangID:w69'],
   0x95: [119, 123, 'IndFirst:d4 IndLeft:d13 IndRight:d22 SpLine:d31 SpBefore:d40 SpAfter:d49 HorzAlign:b58 Bullet:b59 BulletStr:s60 BulletFont LocalizeBulletFont BulletFontSize:d67 TextPosAfterBullet:d76 Flags'],
   0x99: [45, 48, `${POINT} DirX:d18 DirY:d27 Type:b36 AutoGen:b37 -1 Prompt:s38`], 0xb9: [45, 48, `${POINT} DirX:d18 DirY:d27 Type:b36 AutoGen:b37 -1 Prompt:s38`], 0x9e: [55, 56, SIX],
   0xa1: [52, 54, 'Value:d7 EditMode Format:d17 Type:b26 UICat:b28 UICod:b29 UIFmt:b30 Calendar -2 ObjectKind'],

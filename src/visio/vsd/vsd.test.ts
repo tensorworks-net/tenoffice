@@ -201,6 +201,24 @@ describe('text', () => {
     expect(result['1']!.cells).toMatchObject({ UICod: { value: -1 }, UIFmt: { value: -2 } });
   });
 
+  test('document locale and script-specific font selections use their own fields', async () => {
+    const language = new Uint8Array(43), character = new Uint8Array(88);
+    language.set([0x07, 0x04], 5);
+    language[41] = 8;
+    character[37] = 1;
+    character[39] = 2;
+    character[86] = 0x18;
+    const font = (name: string): Node => part(0xd7, (out) => out.zeros(4).utf16(name + '\0'));
+    const fonts = list(0xd8, [undefined, font('MS Mincho'), font('Tahoma')]);
+    const document = stream(0x31, holder(0x31, 0, [holder(0x4f, 0, [holder(0x68, 0, [record(0xbc, 0, language)])])]));
+    const run = holder(0x69, 0, [record(0x94, 0, character)]);
+    const file = read(drawing(11, [stream(0x15, page(11, [shape(1, [run])]))], [document, fonts]));
+    for (const doc of [file, await openDrawing(await write(file))]) {
+      expect(doc.sheet!.cells['DocLangID']!.value).toBe('de-DE');
+      expect(doc.pages[0]!.shapes[0]!.sections['Character']!.rows['0']!.cells).toMatchObject({ AsianFont: { value: 'MS Mincho' }, ComplexScriptFont: { value: 'Tahoma' } });
+    }
+  });
+
   test('each field uses the language of its own character run', () => {
     const rows = holder(0x69, 0, [run(11, 2, 2, { LangID: 1031 }), run(11, 5, 0, { LangID: 1033 })], undefined, [2, 5]);
     const data = cells(11, 0xa1, { Value: [0x41, 45353], Format: [0xe8, -1] }, { Format: formula((out) => out.u8(0x62).u16(200).u8(0x7a).u32(0x400000c2)) });
