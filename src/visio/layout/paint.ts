@@ -201,9 +201,11 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
       ...(first && { customBegin: patternedEnd(first, page, linear, stroke.width, beginSize) }),
       ...(last && { customEnd: patternedEnd(last, page, linear, stroke.width, endSize) }),
     };
-    for (const { path, lined } of outlines) {
+    for (const { section, path, lined, filled } of outlines) {
       if (!lined) continue;
-      const drawn = lineWithEnds(path, stroke, ends), jumped = over ? withJumps(drawn, stroke, over) : drawn;
+      const tips = (begin || end) && (!filled || (path.at(-1)?.[0] !== 'Z' && view.value(placeOf('NoFill', section)) === undefined));
+      const drawn: Item[] = tips ? lineWithEnds(path, stroke, ends) : [{ type: 'path', path, stroke }];
+      const jumped = over ? withJumps(drawn, stroke, over) : drawn;
       const line = pattern ? patternedLine(jumped, stroke, page, pattern) : sectionLines(jumped, stroke, compound, rounded);
       items.push(...(hand ? sketched(line, hand) : line));
     }

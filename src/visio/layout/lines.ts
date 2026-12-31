@@ -1,5 +1,5 @@
 // How lines are drawn: their patterns, and the forty-five things that may stand at their ends.
-import { distance, pathOf, pointAt, segmentSteps, splitSegment, subpaths, type Point, type Subpath } from '../../core/drawing/geometry/path.ts';
+import { distance, pathOf, pointAt, segmentSteps, splitSegment, subpaths, type Point, type Segment, type Subpath } from '../../core/drawing/geometry/path.ts';
 import { transformPath } from '../../core/drawing/geometry/transform.ts';
 import { solid, type Item, type Matrix, type Paint, type PathCommand, type PathData, type Stroke } from '../../core/paint/scene.ts';
 
@@ -46,34 +46,47 @@ export function closedStroke(path: PathData, stroke: Stroke, rounded: boolean): 
 // is 'O', the middle and the radius. `back` is where the line itself begins.
 interface End { readonly parts: readonly string[]; readonly back: number }
 
-const TRIANGLE = 'M0 0L1.8 -1L1.8 1Z', LONG = 'M0 0L2.5 -1L2.5 1Z', SHORT = 'M0 0L0.8 -1L0.8 1Z', NOTCHED = 'M0 0L2 -1L1.5 0L2 1Z', FULL = 'M0 0L1.8 -1Q2.3 0 1.8 1Z', CURVED = 'M0 0Q1.3 -0.2 2 -1L1.4 0L2 1Q1.3 0.2 0 0Z';
-const OPEN = '-M1.8 -1L0 0L1.8 1', FOOT = '-M0 -1L1.8 0L0 1', bar = (x: number): string => `-M${x} -1L${x} 1`;
+const SHORT = 'M0 0L1 -1L1 1Z', TRIANGLE = 'M0 0L2 -1L2 1Z', LONG = 'M0 0L3 -1L3 1Z';
+const NOTCHED = 'M0 0L2 -1C1.667 -0.37 1.667 0.37 2 1Z', FULL = 'M0 0L2 -1C2.333 -0.37 2.333 0.37 2 1Z';
+const CURVED = 'M0.04 0C0.82 -0.01 1.53 -0.43 1.94 -1.1C1.55 -0.42 1.55 0.42 1.94 1.1C1.53 0.43 0.82 0.01 0.04 0Z';
+const OPEN = '-M2 -1L0 0L2 1', DOUBLE = '-M4 -1L2 0L4 1', FOOT = '-M0 -0.75L1.5 0L0 0.75';
+const ROUND = 'O0 0 0.75', SQUARE = 'M-0.75 -0.75L0.75 -0.75L0.75 0.75L-0.75 0.75Z', BALL = 'O0.75 0 0.75';
+const bar = (x: number): string => `-M${x} -0.75L${x} 0.75`;
 const end = (back: number, ...parts: string[]): End => ({ parts, back });
+const relation = (circle: string): End[] => [
+  end(1.5, circle, bar(2.25)), end(1.5, circle, bar(2.25), bar(3)), end(1.5, circle, bar(2.25), bar(3), bar(3.75)),
+  end(6, circle, 'oM1.5 0L3.75 -1.15L6 0L3.75 1.15Z'),
+];
 
 const ENDS: readonly (End | undefined)[] = [
   undefined,
-  end(0, '-M1 -1L0 0L1 1'), end(0.7, `*${SHORT}`), end(0, OPEN), end(1.7, `*${TRIANGLE}`), end(1.5, `*${NOTCHED}`), end(1.9, `*${FULL}`), end(0, '-M2 -1Q1.3 -0.15 0 0Q1.3 0.15 2 1'), end(1.4, `*${CURVED}`), end(0, '-M-1 1L1 -1'),
-  end(0, '*O0 0 0.8'), end(0, '*M-0.8 -0.8L0.8 -0.8L0.8 0.8L-0.8 0.8Z'), end(0, '-M2.5 -1L0 0L2.5 1'), end(2.4, `*${LONG}`), end(2.5, `o${LONG}`), end(0.8, `o${SHORT}`), end(1.8, `o${TRIANGLE}`), end(1.5, `o${NOTCHED}`), end(2.05, `o${FULL}`), end(1.4, `o${CURVED}`),
-  end(1.6, 'oO0.8 0 0.8'), end(1.6, 'oM0 -0.8L1.6 -0.8L1.6 0.8L0 0.8Z'), end(4, 'oM0 0L2 -1L4 0L2 1Z'), end(0, '-M0.8 -1L2.4 1'), end(0, bar(1)), end(0, bar(1), bar(1.8)), end(0, bar(1), bar(1.8), bar(2.6)),
-  end(0, FOOT), end(0, FOOT, bar(2.4)), end(3.4, FOOT, '-M0 0L1.8 0', 'oO2.6 0 0.8'), end(2.6, '-M0 0L1 0', bar(0.6), 'oO1.8 0 0.8'),
-  end(1.6, 'oO0.8 0 0.8', bar(2.4)), end(1.6, 'oO0.8 0 0.8', bar(2.4), bar(3.2)), end(1.6, 'oO0.8 0 0.8', bar(2.4), bar(3.2), bar(4)), end(5.6, 'oO0.8 0 0.8', 'oM1.6 0L3.6 -1L5.6 0L3.6 1Z'),
-  end(0.8, '*O0.8 0 0.8', bar(2.4)), end(0.8, '*O0.8 0 0.8', bar(2.4), bar(3.2)), end(0.8, '*O0.8 0 0.8', bar(2.4), bar(3.2), bar(4)), end(5.6, '*O0.8 0 0.8', 'oM1.6 0L3.6 -1L5.6 0L3.6 1Z'),
-  end(3.5, `*${TRIANGLE}`, '*M1.8 0L3.6 -1L3.6 1Z'), end(3.6, `o${TRIANGLE}`, 'oM1.8 0L3.6 -1L3.6 1Z'), end(1.2, 'oO0.6 0 0.6'), end(0.6, '*O0.6 0 0.6'),
-  end(0, OPEN, '-M3.2 -1L1.4 0L3.2 1'), end(0, OPEN, bar(2.2)), end(0, OPEN, '-M3.2 -1L1.4 0L3.2 1', bar(3.6)),
+  end(0, '-M1 -1L0 0L1 1'), end(1, '*' + SHORT), end(0, OPEN), end(2, '*' + TRIANGLE), end(1.75, '*' + NOTCHED), end(2.25, '*' + FULL),
+  end(0, '-M1.84 -0.96C1.44 -0.38 0.78 -0.03 0.08 0C0.78 0.03 1.44 0.38 1.84 0.96'), end(1.75, '*' + NOTCHED), end(0, '-M-1 1L1 -1'),
+  end(0.75, '*' + ROUND), end(0.75, '*' + SQUARE), end(0, '-M3 -1L0 0L3 1'), end(3, '*' + LONG),
+  end(3, 'o' + LONG), end(1, 'o' + SHORT), end(2, 'o' + TRIANGLE), end(1.75, 'o' + NOTCHED), end(2.25, 'o' + FULL), end(1.65, 'o' + CURVED),
+  end(0.75, 'o' + ROUND), end(0.75, 'o' + SQUARE), end(4.5, 'oM0 0L2.25 -1.125L4.5 0L2.25 1.125Z'), end(0, '-M1.5 -1L2.5 1'),
+  end(0, bar(1.5)), end(0, bar(1.5), bar(2.25)), end(0, bar(1.5), bar(2.25), bar(3)),
+  end(0, FOOT), end(0, FOOT, bar(2)), end(3, FOOT, '-M0 0L1.5 0', 'oO2.25 0 0.75'), end(3, '-M0 0L1.5 0', bar(0.75), 'oO2.25 0 0.75'),
+  ...relation('o' + BALL), ...relation('*' + BALL),
+  end(4, '*' + TRIANGLE, '*M2 0L4 -1L4 1Z'), end(4, 'o' + TRIANGLE, 'oM2 0L4 -1L4 1Z'), end(1.5, 'o' + BALL), end(0.75, '*' + ROUND),
+  end(0, OPEN, DOUBLE), end(0, OPEN, bar(3)), end(0, OPEN, DOUBLE, bar(5)),
 ];
 
+// Built-in sizes add a fixed paper length to the weight of the pen.
+// Custom masters scale by the weight instead.
+const EXTRA = [1.44, 1.8, 2.52, 3.24, 3.96, 9, 18];
+const halfHeight = (size: number, width: number): number => width + (EXTRA[size] ?? EXTRA[2]!);
 const SIZES = [0.6, 0.8, 1, 1.3, 1.7, 2.6, 3.7];
 export const endScale = (size: number): number => SIZES[size] ?? 1;
-const halfHeight = (size: number, width: number): number => endScale(size) * (1.5 + 1.5 * width);
 
 const QUARTER = 0.5523;
 function read(text: string): PathCommand[] {
   return (text.match(/[A-Z][^A-Z]*/g) ?? []).flatMap((piece): PathCommand[] => {
-    const [a = 0, b = 0, c = 0, d = 0] = piece.slice(1).trim().split(/\s+/).map(Number);
+    const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0] = piece.slice(1).trim().split(/\s+/).map(Number);
     switch (piece[0]) {
       case 'M': return [['M', a, b]];
       case 'L': return [['L', a, b]];
-      case 'Q': return [['Q', a, b, c, d]];
+      case 'C': return [['C', a, b, c, d, e, f]];
       case 'O': {
         const spot = (x: number, y: number): [number, number] => [a + x * c, b + y * c], arcs = [[1, 0, 0, 1], [0, 1, -1, 0], [-1, 0, 0, -1], [0, -1, 1, 0]] as const;
         return [['M', ...spot(1, 0)], ...arcs.map(([x, y, p, q]): PathCommand => ['C', ...spot(x + p * QUARTER, y + q * QUARTER), ...spot(p + x * QUARTER, q + y * QUARTER), ...spot(p, q)]), ['Z']];
@@ -88,37 +101,68 @@ const WHITE: Paint = solid([255, 255, 255, 1]);
 // There are only as many templates as there are parts of built-in arrows.
 const templates = new Map<string, PathData>();
 
-// From the tip, walk only as far as the back of the arrow. The fractional segment
-// number is the Bézier parameter, so what remains of a curve stays a curve.
-function nearEnd({ segments }: Subpath, last: boolean, cut: number, reach: number): { tip: Point; along: Point; at: number } | undefined {
-  const n = segments.length, tip = last ? segments[n - 1]!.at(-1)! : segments[0]![0]!;
-  let prior = tip, along: Point | undefined, left = cut, at = last ? n : 0;
+// Refine a bracket along a Bézier segment. Linear interpolation normally
+// converges in two or three steps. Bisect if a repeated control point or
+// a nearly tangent crossing makes one side of the bracket stand still.
+function crossing(segment: Segment, tip: Point, last: boolean, cut: number, low: number, high: number, near: number, far: number): number {
+  if (far === cut) return high;
+  for (let k = 0; k < 36; k++) {
+    const fraction = (cut - near) / (far - near);
+    const t = low + (high - low) * (k > 2 && (fraction < 0.2 || fraction > 0.8) ? 0.5 : fraction);
+    const away = distance(tip, pointAt(segment, last ? 1 - t : t));
+    if (Math.abs(away - cut) < 1e-6) return t;
+    if (away < cut) { low = t; near = away; }
+    else { high = t; far = away; }
+  }
+  return (low + high) / 2;
+}
+
+function bendsAt(tip: Point, a: Point, b: Point, length: number): boolean {
+  const x = a[0] - tip[0], y = a[1] - tip[1], u = b[0] - a[0], v = b[1] - a[1];
+  return x * u + y * v < 0 || Math.abs(x * v - y * u) > 1e-6 * length;
+}
+
+// A setback is the straight distance from the tip to the cut, including
+// on an arc. Bracket the first crossing, then refine just that piece so
+// the exposed curve keeps its original control points.
+function nearEnd({ segments, closed }: Subpath, last: boolean, cut: number): { tip: Point; along: Point; at: number } | undefined {
+  const n = segments.length, tip = last ? segments[n - 1]!.at(-1)! : segments[0]![0]!, edge = last ? n : 0;
+  let along: Point | undefined, prior = 0;
   for (let j = 0; j < n; j++) {
     const index = last ? n - j - 1 : j, segment = segments[index]!;
-    // The ordinary flattening tolerance is fine for direction. For the cut, sample
-    // more closely at the tip, where a small parameter change can move it visibly.
-    const detail = left > 0 && segment.length > 2 ? 8 : 1, steps = segmentSteps(segment) * detail;
+    const begin = last ? segment.at(-1)! : segment[0]!, end = last ? segment[0]! : segment.at(-1)!;
+    if (segment.length === 2) {
+      if (distance(begin, end) < 1e-6) continue;
+      // A short straight leg ends at its elbow. Repeated and collinear
+      // rows, however, are still part of the same leg.
+      if (along && prior && bendsAt(tip, begin, end, prior)) break;
+      const away = distance(tip, end);
+      if (away >= cut && away > prior) {
+        const t = (cut - prior) / (away - prior);
+        return { tip, along: end, at: cut ? index + (last ? 1 - t : t) : edge };
+      }
+      prior = away;
+      along = end;
+      continue;
+    }
+    if (!along) {
+      for (let i = 1; i < segment.length; i++) {
+        const p = segment[last ? segment.length - 1 - i : i]!;
+        if (distance(tip, p) > 1e-6) { along = p; break; }
+      }
+      if (!cut && along) return { tip, along, at: edge };
+    }
+    const steps = segmentSteps(segment);
     for (let i = 1; i <= steps; i++) {
-      const point = pointAt(segment, (last ? steps - i : i) / steps);
-      if (left > 0) {
-        const length = distance(prior, point);
-        if (length >= left) {
-          const t = (i - 1 + left / length) / steps;
-          at = index + (last ? 1 - t : t);
-        }
-        left -= length;
+      const high = i / steps, away = distance(tip, pointAt(segment, last ? 1 - high : high));
+      if (away >= cut && away > prior) {
+        const t = crossing(segment, tip, last, cut, (i - 1) / steps, high, prior, away), u = last ? 1 - t : t;
+        return { tip, along: closed && along ? along : pointAt(segment, u), at: index + u };
       }
-      prior = point;
-      if (i % detail) continue;
-      const away = distance(tip, point);
-      if (away > 1e-6) {
-        along = point;
-        if (left <= 0 && away >= reach) return { tip, along, at };
-      }
+      prior = away;
     }
   }
-  if (left > 0) at = last ? 0 : n;
-  return along && { tip, along, at };
+  return along && { tip, along, at: edge };
 }
 
 export interface CustomEnd {
@@ -130,12 +174,17 @@ function drawEnd(piece: Subpath, last: boolean, kind: number, size: number, stro
   const shape = ENDS[kind], edge = last ? piece.segments.length : 0;
   if (!shape && !custom) return edge;
   const half = halfHeight(size, stroke.width), cut = custom?.back ?? (shape?.back ?? 0) * half;
-  const side = nearEnd(piece, last, cut, custom ? cut : Math.max(cut, half));
+  const side = nearEnd(piece, last, cut);
   if (!side) return last ? 0 : piece.segments.length;
-  const { tip, along, at } = side, [x, y] = tip, length = distance(tip, along), cos = (along[0] - x) / length, sin = (along[1] - y) / length;
+  const { tip, along, at } = side, length = distance(tip, along);
+  putEnd(items, stroke, shape, custom, half, tip, (along[0] - tip[0]) / length, (along[1] - tip[1]) / length);
+  return at;
+}
+
+function putEnd(items: Item[], stroke: Stroke, shape: End | undefined, custom: CustomEnd | undefined, half: number, tip: Point, cos: number, sin: number): void {
   if (custom) items.push(custom.draw(tip, -cos, -sin));
   else if (shape) {
-    const matrix: Matrix = [cos * half, sin * half, -sin * half, cos * half, x, y];
+    const matrix: Matrix = [cos * half, sin * half, -sin * half, cos * half, tip[0], tip[1]];
     for (const part of shape.parts) {
       let template = templates.get(part);
       if (!template) templates.set(part, template = read(part.slice(1)));
@@ -147,7 +196,6 @@ function drawEnd(piece: Subpath, last: boolean, kind: number, size: number, stro
       }
     }
   }
-  return at;
 }
 
 function between(piece: Subpath, from: number, to: number): PathData {
@@ -170,17 +218,70 @@ export interface Ends {
   readonly customEnd?: CustomEnd;
 }
 
-// A line with what stands at its ends. Those that are closed have none.
-export function lineWithEnds(path: PathData, stroke: Stroke, { begin, beginSize, end: last, endSize, customBegin, customEnd }: Ends): Item[] {
+// Most connectors have just one straight segment. Its direction, length
+// and both cuts can be found together without splitting any curves.
+function straight(path: PathData, a: Point, b: Point, stroke: Stroke, { begin, beginSize, end, endSize, customBegin, customEnd }: Ends): Item[] {
+  const length = distance(a, b);
+  if (length < 1e-6) return [];
+  const cos = (b[0] - a[0]) / length, sin = (b[1] - a[1]) / length;
+  const first = ENDS[begin], last = ENDS[end], left = halfHeight(beginSize, stroke.width), right = halfHeight(endSize, stroke.width);
+  const start = customBegin?.back ?? (first?.back ?? 0) * left, finish = customEnd?.back ?? (last?.back ?? 0) * right;
+  const total = start + finish;
+  let exposed = path;
+  if (total > 0 && total <= length + 1e-8) {
+    // An exact fit still leaves a very short stroke at the base of the head.
+    const keep = Math.abs(total - length) < 1e-8 ? Math.min(length, Math.max(0.36, length / 100)) : 0;
+    const from = start - (finish ? 0 : keep), to = finish - (finish ? keep : 0);
+    exposed = [['M', a[0] + cos * from, a[1] + sin * from], ['L', b[0] - cos * to, b[1] - sin * to]];
+  }
+  const items: Item[] = [{ type: 'path', path: exposed, stroke }];
+  if (first || customBegin) putEnd(items, stroke, first, customBegin, left, a, cos, sin);
+  if (last || customEnd) putEnd(items, stroke, last, customEnd, right, b, -cos, -sin);
+  return items;
+}
+
+function hasLength({ segments }: Subpath): boolean {
+  const origin = segments[0]![0]!;
+  for (const segment of segments) for (let i = 1; i < segment.length; i++) if (distance(origin, segment[i]!) > 1e-6) return true;
+  return false;
+}
+
+// A MoveTo before or after the drawing can carry a tip of its own. It
+// faces away from the next distinct point and cuts no length off the line.
+function detached(path: PathData, piece: Subpath, last: boolean): Subpath | undefined {
+  const edge = last ? piece.segments.at(-1)!.at(-1)! : piece.segments[0]![0]!;
+  const outer = last ? path.at(-1)! : path[0]!;
+  if (outer[0] === 'Z' || outer[1] === edge[0] && outer[2] === edge[1] && outer.length === 3) return undefined;
+  let tip: Point | undefined;
+  for (let i = 0; i < path.length; i++) {
+    const cmd = path[last ? path.length - 1 - i : i]!;
+    if (cmd[0] === 'Z') continue;
+    const end: Point = cmd[0] === 'C' ? [cmd[5], cmd[6]] : cmd[0] === 'Q' ? [cmd[3], cmd[4]] : [cmd[1], cmd[2]];
+    if (!tip) {
+      if (distance(edge, end) < 1e-6) return undefined;
+      tip = end;
+    } else if (distance(tip, end) > 1e-6) return { segments: [last ? [end, tip] : [tip, end]], closed: false };
+  }
+  return undefined;
+}
+
+// One pair of heads per geometry section, even if the line has several
+// parts. A section with NoFill can have them even when it closes.
+export function lineWithEnds(path: PathData, stroke: Stroke, ends: Ends): Item[] {
+  const { begin, beginSize, end: last, endSize, customBegin, customEnd } = ends;
   if (!ENDS[begin] && !ENDS[last] && !customBegin && !customEnd) return [{ type: 'path', path, stroke }];
-  const pieces = subpaths(path);
-  if (!pieces.length || pieces.every(({ closed }) => closed)) return [{ type: 'path', path, stroke }];
+  if (path.length === 2 && path[0]![0] === 'M' && path[1]![0] === 'L') return straight(path, [path[0]![1], path[0]![2]], [path[1]![1], path[1]![2]], stroke, ends);
+  const pieces = subpaths(path).filter(hasLength);
+  if (!pieces.length) return [];
   const items: Item[] = [], left: PathCommand[] = [];
+  const first = pieces[0]!, final = pieces.at(-1)!;
+  const before = detached(path, first, false), after = detached(path, final, true);
+  const start = drawEnd(before ?? first, false, begin, beginSize, stroke, customBegin, items);
+  const finish = drawEnd(after ?? final, true, last, endSize, stroke, customEnd, items);
   for (const piece of pieces) {
-    if (piece.closed) { for (const command of pathOf(piece)) left.push(command); continue; }
-    const from = drawEnd(piece, false, begin, beginSize, stroke, customBegin, items);
-    const to = drawEnd(piece, true, last, endSize, stroke, customEnd, items);
-    if (from < to) for (const command of between(piece, from, to)) left.push(command);
+    const from = !before && piece === first ? start : 0, to = !after && piece === final ? finish : piece.segments.length;
+    // Where setbacks overlap, Visio paints the full line behind the tips.
+    for (const command of from < to ? between(piece, from, to) : pathOf(piece)) left.push(command);
   }
   return [...(left.length ? [{ type: 'path', path: left, stroke } as const] : []), ...items];
 }

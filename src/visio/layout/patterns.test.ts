@@ -101,7 +101,7 @@ describe('line ends from a master', () => {
   test('an upright end cancels a rotated and flipped line, and a scaled end ignores the width and size', () => {
     const line = shapeOf('2', { ...stroke, Angle: 0.6, FlipX: 1, BeginArrow: 4, EndArrow: use, EndArrowSize: 0 }, { sections: { Geometry1: straight } });
     const scene = painted(drawingOf([line], { masters: [master(0x502)] })), [body, first, last] = contentsOf(scene);
-    expect(body).toMatchObject({ path: [['M', expect.closeTo(25.5), 36], ['L', 144, 36]] });
+    expect(body).toMatchObject({ path: [['M', expect.closeTo(23.04), 36], ['L', 144, 36]] });
     expect(first).toMatchObject({ type: 'path', fill: { type: 'solid' } });
     if (scene[0]?.type !== 'group' || last?.type !== 'group') throw new Error('Expected end and owner');
     const matrix = multiply(scene[0].transform!, last.transform!);
