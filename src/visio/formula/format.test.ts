@@ -33,6 +33,13 @@ test('elapsed hours, minutes and seconds do not start over at midnight', () => {
   expect(formatValue(elapsed, '[dd] [mm] [ss]')).toBe('02 3067 184079');
 });
 
+test('optional decimal places and long grouped integers', () => {
+  expect(formatValue(1234567.5, '#,##0.0#0##')).toBe('1,234,567.500');
+  expect(formatValue(12, '0.' + '#'.repeat(250))).toBe('12');
+  expect(formatValue(123, '#,' + '0'.repeat(243))).toBe('000,'.repeat(80) + '123');
+  expect(formatValue(1.23e21, '#,##0.00')).toBe('1,230,000,000,000,000,000,000.00');
+});
+
 test('the German timeline picture of tdf#76829 and the language argument of FORMATEX', () => {
   expect(formatValue(when, '{{dddd, d. MMMM yyyy}}', { language: 'de-DE' })).toBe('Samstag, 2. März 2024');
   const shape = shapeOf('1', { Caption: ['', 'FORMATEX(DATE(2015,7,6),FIELDPICTURE(200),,,User.LCID)'] }, { sections: { User: { rows: { LCID: { cells: { Value: { value: 1031 } } } } } } });

@@ -122,7 +122,7 @@ function formatDate(days: number, format: string, locale: string, office: boolea
   return format.replace(DATE_PARTS, (_, quoted?: string, single?: string, escaped?: string, elapsed?: string, part?: string, at?: number) => {
     if (part === undefined && elapsed === undefined) return quoted ?? single ?? escaped!;
     if (elapsed) {
-      const seconds = Math.round(days * 86400), divisor = ELAPSED[elapsed[0]!.toLowerCase()]!;
+      const seconds = Math.round(days * 86400), divisor = entryOf(ELAPSED, elapsed[0]!.toLowerCase())!;
       return String(Math.trunc(seconds / divisor)).padStart(elapsed.length, '0');
     }
     let code = part!.replace(/[DYWS]/g, (one) => one.toLowerCase());

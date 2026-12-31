@@ -101,11 +101,22 @@ function digitsOf(value: number, picture: string, locale: string): string {
     if (shown === digitsOf(10 ** places, mantissa!, locale)) { exponent++; shown = digitsOf(10 ** (places - 1), mantissa!, locale); }
     return `${shown}${letter}${exponent < 0 ? '-' : sign === '+' ? '+' : ''}${String(Math.abs(exponent)).padStart(zeros!.length, '0')}`;
   }
-  const [front = '', behind = ''] = picture.split('.'), least = behind.replace(/#+$/, '').length, [group, point] = separatorsOf(locale);
-  let [integer = '0', decimals = ''] = (value < 1e21 ? value.toFixed(Math.min(100, behind.length)) : String(value)).split('.');
+  const [front = '', behind = ''] = picture.split('.'), least = behind.lastIndexOf('0') + 1, [group, point] = separatorsOf(locale);
+  let [integer = '0', decimals = ''] = value.toFixed(Math.min(100, behind.length)).split('.');
+  if (value >= 1e21 && Number.isFinite(value)) {
+    // toFixed switches to exponential notation at 10^21, including the exponent in the fractional digits.
+    const [digits, power] = value.toExponential().split('e');
+    integer = digits!.replace('.', '').padEnd(Number(power) + 1, '0');
+    decimals = '0'.repeat(least);
+  }
   while (decimals.length > least && decimals.endsWith('0')) decimals = decimals.slice(0, -1);
   integer = integer.padStart(front.replace(/[^0]/g, '').length, '0');
-  if (front.includes(',')) integer = integer.replace(/\B(?=(\d{3})+$)/g, group);
+  if (front.includes(',') && integer.length > 3) {
+    const first = integer.length % 3 || 3;
+    let grouped = integer.slice(0, first);
+    for (let at = first; at < integer.length; at += 3) grouped += group + integer.slice(at, at + 3);
+    integer = grouped;
+  }
   if (integer === '0' && !front.includes('0')) integer = '';
   return decimals ? `${integer}${point}${decimals}` : integer;
 }
