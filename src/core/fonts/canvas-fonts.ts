@@ -95,6 +95,7 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
   interface Face {
     readonly css: string;
     readonly office: ReturnType<typeof officeFont>;
+    readonly slideOffice: ReturnType<typeof officeFont>;
     readonly letters: Letters | undefined;
     ratio: number | undefined;
     joined: Map<string, number> | false | undefined; // by how much the pairs that it joins are narrower
@@ -102,7 +103,7 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
     measures: Heights | undefined;
   }
   const measure = (face: Face, text: string, features: readonly string[], rtl: boolean, steps?: number): number => {
-    const own = features.includes('smcp') ? undefined : face.office?.width(text, features, steps);
+    const own = features.includes('smcp') ? undefined : (steps ? face.slideOffice : face.office)?.width(text, features, steps);
     if (own !== undefined) return own;
     if (face.letters && hasLetters(text)) return widthWith(face.letters, text, (part) => measure({ ...face, letters: undefined }, part, features, rtl, steps));
     if (face.ratio === undefined) {
@@ -175,8 +176,9 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
         const measured = !names.isItself(family) && options.likeOffice !== false ? { ...font, family: names.measuredAs(family) } : undefined;
         const office = measured && officeFont(measured);
         const script = office ? measured : options.likeOffice !== false && partialTahoma(family, listed(font)) ? font : undefined;
+        const slideOffice = office ?? (script && !names.isOwn(family) ? officeFont(script) : undefined);
         const letters = script && lettersOf(script, names.kindOf(family) === 'serif');
-        faces.set(key, (face = { css, office, letters, ratio: undefined, joined: undefined, words: new Map(), measures: undefined }));
+        faces.set(key, (face = { css, office, slideOffice, letters, ratio: undefined, joined: undefined, words: new Map(), measures: undefined }));
       }
       return face;
     };

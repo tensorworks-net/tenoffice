@@ -76,6 +76,7 @@ interface Chosen {
   readonly bolder: boolean;
   readonly slanted: boolean;
   readonly office: ReturnType<typeof officeFont>; // whose measures it is to have
+  readonly slideOffice: ReturnType<typeof officeFont>; // for slides, including Windows Tahoma over Wine's partial face
   readonly letters: (() => Letters | undefined) | undefined; // and its letters of Hebrew, Arabic and Thai
   readonly ratio: number;                          // to the widths of that one, where a character's is not known
   readonly words: WordWidths;
@@ -145,12 +146,13 @@ class FontFiles implements FileFonts {
 
   width(text: string, font: Font, options?: TextOptions): number { return this.known.width(text, font, options); }
   private readonly known = new KnownWidths((font) => this.choose(font)?.words, (text, font, options) => {
-    const chosen = this.choose(font)!, { letters, ratio } = chosen, widthOf = (part: string): number | undefined => (options.features?.includes('smcp') ? undefined : chosen.office?.width(part, options.features, options.advanceSteps));
+    const chosen = this.choose(font)!, { letters, ratio } = chosen, office = options.advanceSteps ? chosen.slideOffice : chosen.office;
+    const widthOf = (part: string): number | undefined => options.features?.includes('smcp') ? undefined : office?.width(part, options.features, options.advanceSteps);
     const direct = widthOf(text), known = direct === undefined && letters && hasLetters(text) ? letters() : undefined;
-    const office = direct ?? (known ? widthWith(known, text, (part) => widthOf(part) ?? this.measure(part, font, options) * ratio) : undefined);
-    if (office === undefined) return this.measure(text, font, options) * ratio;
+    const width = direct ?? (known ? widthWith(known, text, (part) => widthOf(part) ?? this.measure(part, font, options) * ratio) : undefined);
+    if (width === undefined) return this.measure(text, font, options) * ratio;
     for (const { face, from, to } of this.split(text, font, chosen)) face.needed?.(text.slice(from, to));
-    return office;
+    return width;
   });
 
   private measure(text: string, font: Font, options: TextOptions): number {
@@ -269,8 +271,9 @@ class FontFiles implements FileFonts {
       const measured = isOther && this.options.likeOffice !== false ? { family: this.names.measuredAs(family), bold, italic } : undefined;
       const office = measured && officeFont(measured), isSerif = this.names.kindOf(family) === 'serif';
       const script = office ? measured : this.options.likeOffice !== false && partialTahoma(family, file) ? font : undefined;
+      const slideOffice = office ?? (script && !this.names.isOwn(family) ? officeFont(script) : undefined);
       const letters = script && ((): Letters | undefined => extra('letters')?.(script, isSerif));
-      chosen = { source, file, office, letters, ratio: office?.average ? office.average / averageOf(file) : 1, bolder: bold && source.weight < 600,
+      chosen = { source, file, office, slideOffice, letters, ratio: office?.average ? office.average / averageOf(file) : 1, bolder: bold && source.weight < 600,
         slanted: italic && !source.italic, words: new Map(), shown: new Map() };
     }
     this.chosen.set(key, chosen);

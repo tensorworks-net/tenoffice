@@ -52,6 +52,7 @@ describe('fonts of a canvas', () => {
   test('a listed Tahoma that lacks Thai has the Windows widths for Thai', () => {
     const files = readFonts(tinyFont({ family: 'Tahoma' })), { fonts } = make({ files, isThere: (family) => family === 'Tahoma' });
     expect(fonts.width('ภาษาไทย', { family: 'Tahoma', size: 10 })).toBeCloseTo(41.411);
+    expect(fonts.width('AV', { family: 'Tahoma', size: 18, bold: true }, { advanceSteps: 144 })).toBe(24.5);
   });
   test('measures words once, in any size', () => {
     const { context, fonts } = make();

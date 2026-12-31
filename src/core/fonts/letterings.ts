@@ -10,8 +10,8 @@ export const hasLetters = (text: string): boolean => SOME.test(text);
 // where a replacement such as Noto Sans CJK KR would give the syllables only 92% of the size.
 export const hangulWidth = (text: string): number | undefined => /^[\u1100-\u11ff\u3131-\u318e\uac00-\ud7a3]+$/.test(text) ? text.normalize('NFC').length : undefined;
 
-// Wine's Tahoma has the same family name and Latin measures as the Windows
-// face. Thai and Hebrew come from another font, also in the web font pack.
+// Wine's Tahoma has the same family name as the Windows face and very similar Latin advances,
+// but the bold kerning differs. Thai and Hebrew come from another font, also in the web font pack.
 export const partialTahoma = (family: string, file: { glyph(code: number): number } | undefined): boolean =>
   family.toLowerCase() === 'tahoma' && !!file && !file.glyph(0x0e01);
 
