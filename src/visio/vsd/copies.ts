@@ -26,7 +26,12 @@ export function withoutMissing(chunk: Chunk, sheet: Sheet, copied: Sheet | undef
     if (isNamed(name, list.type)) {
       const there = new Set([...namesIn(list.children, names).values()].map((one) => one.name));
       if (there.size) drop(name, (key) => there.has(key));
-    } else if (list.order.length) drop(name, (key) => Number(key) < list.order.length);
+    } else {
+      // An explicit empty field list removes the master's fields when the
+      // shape gets ordinary text. An absent list still inherits them.
+      const emptyFields = name === 'Field' && !names.isOld && !list.children.length;
+      if (list.order.length || emptyFields) drop(name, (key) => Number(key) < list.order.length);
+    }
   }
   for (const { type, id, order } of chunk.children) if (type === GEOMETRY_LIST && order.length) drop(`Geometry${(places.get(id) ?? 0) + 1}`, (key) => Number(key) < order.length);
   spend(Object.keys(copied.sections).length * ROW);

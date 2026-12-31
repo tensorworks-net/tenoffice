@@ -505,6 +505,19 @@ describe('masters', () => {
     expect(warnings).toEqual([]);
   });
 
+  test('an empty field list clears inherited fields under replacement text (tdf#165700)', async () => {
+    const fields = holder(0x66, 0, [record(0xa1, 0, cells(11, 0xa1, { Value: 3 })), record(0xa1, 1, cells(11, 0xa1, { Value: 4 }))], undefined, [0, 1]);
+    const stencil = list(0x1e, [stream(0x48, shape(5, [fields, text(11, '\ufffc by \ufffc')]))]);
+    const plain = shape(1, [holder(0x66, 0, []), text(11, 'Control')], { of: head(0, 5) });
+    const inherited = shape(2, [], { of: head(0, 5) });
+    const file = read(drawing(11, [stream(0x15, page(11, [plain, inherited]))], masters(stencil)));
+    for (const doc of [file, await openDrawing(await write(file)), await openDrawing(await write(file, 'vdx'))]) {
+      expect(viewIn(doc, '1').rows('Field')).toEqual([]);
+      expect(shown(doc.pages[0]!.shapes[0]!.text)).toBe('Control');
+      expect(viewIn(doc, '2').rows('Field')).toEqual(['0', '1']);
+    }
+  });
+
   test('one that was deleted has no length, and is no loss', () => {
     const { drawing: { masters: all }, warnings } = opened(drawing(11, [stream(0x15, page(11, []))], masters(part(0x1e), master)));
     expect([all.map(({ id }) => id), warnings]).toEqual([['1'], []]);
