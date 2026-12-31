@@ -9,8 +9,8 @@ lists what became less; `pptx.test.ts` has a test for each fault that was found.
 Whether PowerPoint would open a written file without asking to repair it, `./dev small node test/pptx-strict.corpus.ts` tries to
 say without PowerPoint: it saves decks as pptx, checks every part against the schemas (`test/pptx.validate.py`) and what no schema
 says (`test/pptx.rules.py`: unique ids, targets that exist, content types, ids of masters and layouts that do not collide, sections
-that name every slide once), and leaves out what the original had already. On 2026-12-31 the default 1,000-deck run
-produced 997 presentations with no new complaints (498 pptx, 299 ppt, 200 odp), three refusals and no crashes.
+that name every slide once), and leaves out what the original had already. On 2026-12-31 a run across 13 formats
+selected 3,524 decks of up to 55 MB. The 3,519 written presentations had no new complaints, with five refusals and no crashes.
 All 448 readable decks in the Apache OpenOffice archive passed too, including four checked separately with the supplied
 passwords. One damaged ODP was refused. These were file checks, without launching PowerPoint.
 
@@ -22,6 +22,11 @@ PowerPoint 2021 opened 97 before the corrections and all 121 afterwards.
 Another 59 generated three-slide decks tested section membership, repeated IDs, notes sizes and guide positions.
 PowerPoint opened 32 initially, one with a missing slide. After the fixes it opened all 59, saved copies and reopened
 the copies with the text of all three slides in order.
+
+PowerPoint 16.0 build 20326 rejected a generated paragraph with 33 tab stops. It opened and saved five shapes with
+31 or 32 stops after export limited the longer lists. A separate 16-shape test retained nonzero `pitchFamily` values
+outside the schema enumeration, including 3, 6, 28, 84 and −60. PowerPoint also opened four PowerPoint 2007 pen strokes
+as editable freeforms after conversion, with the original pen data preserved on save even after moving one stroke.
 
 PowerPoint 2021 also opened, saved and reopened five generated presentations with alternate part paths and their five
 TenOffice copies. The slide names, notes theme colors and custom XML payloads matched before and after saving.
