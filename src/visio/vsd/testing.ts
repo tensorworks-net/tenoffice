@@ -8,7 +8,7 @@ type Fill = Uint8Array | ((out: Writer) => void);
 const filled = (data: Fill): Uint8Array => (typeof data === 'function' ? bytesOf(data) : data);
 const EMPTY = new Uint8Array();
 
-export interface Node { readonly type: number; readonly data: Uint8Array; readonly parts?: readonly (Node | undefined)[]; readonly order?: readonly number[]; readonly isPacked?: boolean; readonly records?: readonly TestRecord[]; readonly pointer?: readonly [offset: number, length: number]; readonly format?: number }
+export interface Node { readonly type: number; readonly data: Uint8Array; readonly parts?: readonly (Node | undefined)[]; readonly order?: readonly number[]; readonly isPacked?: boolean; readonly padding?: number; readonly records?: readonly TestRecord[]; readonly pointer?: readonly [offset: number, length: number]; readonly format?: number }
 export interface TestRecord { readonly type: number; readonly id: number; readonly data: Uint8Array; readonly children?: readonly TestRecord[]; readonly order?: readonly number[] }
 
 export const part = (type: number, data: Fill = EMPTY, more: Partial<Node> = {}): Node => ({ type, data: filled(data), ...more });
@@ -57,12 +57,13 @@ export function oldRowsOf(rows: readonly TestRecord[]): Uint8Array {
   });
 }
 
-function oldListOf(type: number, data: Uint8Array, pointers: readonly Uint8Array[], order: readonly number[]): Uint8Array {
+function oldListOf(type: number, data: Uint8Array, pointers: readonly Uint8Array[], order: readonly number[], padding = 0): Uint8Array {
   return bytesOf((out) => {
     const at = OLD_HEADS[type] ?? 10;
     out.bytes(data).zeros(at - 2 - data.length).u16(order.length).u16(pointers.length);
     for (const pointer of pointers) out.bytes(pointer);
     for (const one of order) out.u16(one);
+    out.zeros(padding);
   });
 }
 
@@ -98,7 +99,7 @@ export function streamOf(version: number, root: Node): Uint8Array {
   const place = (node: Node | undefined): Uint8Array => {
     if (!node) return new Uint8Array(isOld ? 16 : 18);
     const { type, data, parts: below, order = [], records, isPacked, pointer, format: bits } = node, pointers = below?.map(place);
-    const plain = records ? (isOld ? oldRecordsOf(records) : recordsOf(version, records)) : !pointers ? data : isOld ? oldListOf(type, data, pointers, order) : listOf(data, pointers, order);
+    const plain = records ? (isOld ? oldRecordsOf(records) : recordsOf(version, records)) : !pointers ? data : isOld ? oldListOf(type, data, pointers, order, node.padding) : listOf(data, pointers, order);
     const content = isPacked ? packed(records ? plain : concat([new Uint8Array(4), plain])) : plain, at = length, format = bits ?? ((isPacked ? COMPRESSED : 0) | (records ? CHUNKS : pointers ? LIST : 0));
     parts.push(content);
     length += content.length;

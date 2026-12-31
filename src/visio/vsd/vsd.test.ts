@@ -189,6 +189,14 @@ describe('masters', () => {
     expect(warnings).toEqual([]);
   });
 
+  test('Visio 5 leaves zero-filled space after the last master number (tdf#73908)', () => {
+    const oldMaster = list(0x1e, [undefined, stream(0x48, shape(5, [place(5)]))]);
+    const stencil = list(0x1d, [oldMaster, undefined, undefined, undefined, undefined], { order: [0], isPacked: true, padding: 8 });
+    const { drawing: { masters: all }, warnings } = opened(drawing(5, [], [stencil]));
+    expect(all).toMatchObject([{ id: '0', shapes: [{ id: '5', cells: { Width: { value: 4 } } }] }]);
+    expect(warnings).toEqual([]);
+  });
+
   test('a copy has what is its own, and says which rows of its master it has not', () => {
     const { drawing: { masters: all, pages: [first] }, warnings } = opened(drawing(11, [stream(0x15, page(11, [shape(1, [rows(2)], { of: head(0, 5) })]))], masters(master)));
     expect(all).toMatchObject([{ id: '0', name: 'One', shapes: [{ id: '5', fillStyle: '3', lineStyle: '4', textStyle: '5', sections: { User: { rows: { One: {}, Two: {} } } } }] }]);

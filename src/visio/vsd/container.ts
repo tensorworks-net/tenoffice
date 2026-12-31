@@ -110,7 +110,10 @@ function oldListIn(data: Uint8Array, type: number): List {
   const view = viewOf(data), at = type >= 0x46 && type <= 0x4f ? 30 : OLD_LISTS[type] ?? OLD_LIST;
   if (at + 2 > data.length) return { parts: [], order: [] };
   const count = view.getUint16(at, true), after = at + 2 + count * OLD_POINTER, ordered = view.getUint16(at - 2, true);
-  if (after + ordered * 2 !== data.length) return { parts: [], order: [] }; // it has none
+  // Some lists reserve more space for the order than they use. Visio 5 pads the unused slots with zeros.
+  const end = after + ordered * 2;
+  if (end > data.length) return EMPTY;
+  for (let i = end; i < data.length; i++) if (data[i]) return EMPTY;
   return {
     parts: Array.from({ length: count }, (_, i) => readOldPointer(view, at + 2 + i * OLD_POINTER)),
     order: Array.from({ length: ordered }, (_, i) => view.getUint16(after + i * 2, true)),
