@@ -16,6 +16,7 @@ export class XmlError extends DamagedError {
 }
 
 export interface XmlHandler {
+  readonly ownAttributes?: boolean;      // avoid retaining a large source through a few attribute values
   open(name: string, attributes: Record<string, string>): void;
   close(name: string): void;
   text?(text: string): void;
@@ -38,6 +39,7 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
   const pieces = new Pieces(typeof document === 'string' ? [document] : document);
   const open: Name[] = [], outer: Scope[] = []; // the elements around, and the scope around each of them
   let scope = new Scope(new Map([['xml', 'xml']]));
+  const detach = handler.ownAttributes;
   const deepest = limit('depth');          // functions that go down a tree by calling themselves need an end, too
   let source = '', length = 0, whole = 0, at = 0;
 
@@ -120,7 +122,7 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
       if (!name.declares) {
         const text = source.slice(valueStart, at), value = coded ? decodeAttribute(text) : text;
         if (attributes === NOTHING) attributes = {};
-        setEntry(attributes, name.attribute, name.lists ? scope.prefixesOf(value) : value);
+        setEntry(attributes, name.attribute, name.lists ? scope.prefixesOf(value) : detach ? own(value) : value);
       }
       at++;
     }
@@ -275,6 +277,8 @@ function afterMarkup(source: string, tag: number): number {
 // Elements that are handed over as soon as each is complete, and are not in the tree then: the rows of a large table. Their
 // parents go with them, from the root, as far as they have been read.
 export interface XmlPieces {
+  readonly ownStrings?: boolean;         // give attributes and short texts their own storage
+  readonly keepCount?: boolean;          // count all elements in the file towards the limit
   isPiece(name: string, parents: readonly XmlElement[]): boolean;
   take(piece: XmlElement, parents: readonly XmlElement[]): void;
 }
@@ -287,6 +291,7 @@ export function parseXml(source: string | Uint8Array | Iterable<string>, pieces?
   const parents: Building[] = [], most = limit('elements'); // the parents are those of the current one
   let count = 0, before = 0;               // the elements in the tree, and how many there were before the piece
   scanXml(source instanceof Uint8Array ? decodeXml(source) : source, {
+    ownAttributes: pieces?.ownStrings ?? false,
     open(name, attributes) {
       const element: Building = { name, attributes, children: [] };
       if (++count > most) throw new XmlError(`More than ${most} elements`);
@@ -302,12 +307,14 @@ export function parseXml(source: string | Uint8Array | Iterable<string>, pieces?
       current = parents.pop();
       if (piece && element === piece) {
         piece = undefined;
-        count = before;
+        if (!pieces!.keepCount) count = before;
         pieces!.take(element, current ? [...parents, current] : parents);
       }
     },
     text(text) {
       if (!current) return;
+      // Large text (typically encoded media) is itself a substantial fraction of the source.
+      if (pieces?.ownStrings && text.length <= 8192) text = own(text);
       const last = current.children.length - 1;
       if (last >= 0 && typeof current.children[last] === 'string') current.children[last] += text;
       else current.children.push(text);

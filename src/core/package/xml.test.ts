@@ -209,7 +209,9 @@ test('elements that were taken do not count towards how many there may be', () =
   try {
     const rows = '<row><c/><c/></row>'.repeat(20);
     expect(() => parseXml(`<a>${rows}</a>`)).toThrow(XmlError);
-    expect(parseXml(`<a>${rows}</a>`, { isPiece: (name) => name === 'row', take: () => {} }).children).toEqual([]);
+    const pieces = { isPiece: (name: string) => name === 'row', take: () => {} };
+    expect(parseXml(`<a>${rows}</a>`, pieces).children).toEqual([]);
+    expect(() => parseXml(`<a>${rows}</a>`, { ...pieces, keepCount: true })).toThrow(XmlError);
   } finally {
     setLimits(LIMITS);
   }

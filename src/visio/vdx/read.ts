@@ -3,7 +3,7 @@
 import { DocumentError, type DocumentProperties, type ReadOptions } from '../../core/document/document.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { fromBase64 } from '../../core/base64.ts';
-import { child, decodeXml, elements, parseXml, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
+import { child, decodePieces, elements, parseXml, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isCfb } from '../../core/package/cfb.ts';
 import { isZip } from '../../core/package/zip.ts';
 import { withDocumentLanguage } from '../languages.ts';
@@ -27,12 +27,19 @@ const SHAPE = known('ID Type Name NameU UniqueID Master MasterShape Del Text For
 const PAGE = known('ID Name NameU Background BackPage PageSheet Shapes Connects'), MASTER = known('ID Name NameU UniqueID BaseID PageSheet Shapes Connects');
 const TYPES = new Map<string, VisioShape['type']>([...Object.entries(SHAPE_TYPES).map(([type, name]) => [name as string, type as VisioShape['type']] as const)]);
 
-export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptions = {}): VisioDocument {
-  const given = parseXml(decodeXml(data)), root = given.name === 'vdx:VisioDocument' ? given : inNamespace(given);
-  if (localName(root.name) !== 'VisioDocument') throw new DocumentError('damaged', 'There is no drawing in the file');
-  const part = (name: string): XmlElement | undefined => child(root, `vdx:${name}`), list = (parent: string, name: string): readonly XmlElement[] => elements(part(parent), `vdx:${name}`);
+function* partsOf(data: Uint8Array): Generator<Uint8Array> {
+  const length = 65536;
+  for (let at = 0; at < data.length; at += length) yield data.subarray(at, at + length);
+}
 
-  const fonts = new Map(list('FaceNames', 'FaceName').flatMap(({ attributes: { ID: id, Name: name } }) => (id !== undefined && name ? [[id, name] as const] : [])));
+export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptions = {}): VisioDocument {
+  const fonts = new Map<string, string>();
+  const loadFonts = (root: XmlElement): boolean => {
+    const names = child(root, 'vdx:FaceNames');
+    if (!names) return false;
+    for (const { attributes: { ID: id, Name: name } } of elements(names, 'vdx:FaceName')) if (id !== undefined && name) fonts.set(id, name);
+    return true;
+  };
   const reader: SheetReader = { fonts }, pictures = new Pictures();
 
   const readShape = (element: XmlElement, claim: (wanted: string | undefined) => string): VisioShape => {
@@ -60,13 +67,40 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
     return typeof file === 'string' ? { media: file, ...own } : { ...pictures.object(file, attributes), ...own };
   };
 
+  // Finish one page or stencil master before building the next XML tree.
+  // Files with missing or late FaceNames use the ordinary whole-file path.
+  const complete = new WeakMap<XmlElement, VisioShape[]>();
+  const readShapes = (shapes: XmlElement | undefined): VisioShape[] => {
+    const claim = numbers(idsIn(shapes), 1);
+    return elements(shapes, 'vdx:Shape').map((one) => readShape(one, claim));
+  };
+  // Read very large files in blocks so the decoded XML need not fit in one
+  // string. Detach labels in smaller files too, or a formula can keep it all.
+  let early: boolean | undefined;
+  const given = parseXml(data.length >= 64 * 1024 * 1024 ? decodePieces(partsOf(data)) : data, {
+    keepCount: true, ownStrings: data.length >= 524288,
+    isPiece(name, parents) {
+      if (name !== 'vdx:Shapes' || parents.length !== 3 || parents[0]!.name !== 'vdx:VisioDocument') return false;
+      const root = parents[0]!, group = parents[1]!, owner = parents[2]!;
+      if (!(group.name === 'vdx:Pages' && owner.name === 'vdx:Page' || group.name === 'vdx:Masters' && owner.name === 'vdx:Master')) return false;
+      return group === child(root, group.name) && (early ??= loadFonts(root));
+    },
+    take(piece, parents) {
+      const owner = parents[2]!;
+      if (!complete.has(owner)) complete.set(owner, readShapes(piece));
+    },
+  }), root = given.name === 'vdx:VisioDocument' ? given : inNamespace(given);
+  if (localName(root.name) !== 'VisioDocument') throw new DocumentError('damaged', 'There is no drawing in the file');
+  const part = (name: string): XmlElement | undefined => child(root, `vdx:${name}`), list = (parent: string, name: string): readonly XmlElement[] => elements(part(parent), `vdx:${name}`);
+
+  if (!early) loadFonts(root);
   const readContents = (element: XmlElement, id: string, names: ReadonlySet<string>): Contents => {
     const { Name: name, NameU: universal } = element.attributes, attributes: Record<string, string> = {}, connects = elements(child(element, 'vdx:Connects'), 'vdx:Connect').flatMap(readConnect);
     for (const [key, value] of Object.entries(element.attributes)) if (!names.has(key)) setEntry(attributes, key, value);
-    const more = elements(element).filter((node) => !names.has(localName(node.name))).map(keep).join(''), shapes = child(element, 'vdx:Shapes'), claim = numbers(idsIn(shapes), 1);
+    const more = elements(element).filter((node) => !names.has(localName(node.name))).map(keep).join('');
     return {
       id, name: name ?? universal ?? `Page-${id}`, ...(universal !== undefined && universal !== (name ?? universal) && { universalName: universal }),
-      sheet: readSheet(child(element, 'vdx:PageSheet'), reader), shapes: elements(shapes, 'vdx:Shape').map((one) => readShape(one, claim)),
+      sheet: readSheet(child(element, 'vdx:PageSheet'), reader), shapes: complete.get(element) ?? readShapes(child(element, 'vdx:Shapes')),
       ...(connects.length > 0 && { connects }), ...(Object.keys(attributes).length > 0 && { attributes }), ...(more && { extra: more }),
     };
   };
