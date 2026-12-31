@@ -1,6 +1,5 @@
 // Writes Visio's files since 2013. What a shape says goes into the file as it is, so everything in it that was not touched
 // comes out as it went in.
-import { entryOf } from '../../core/entries.ts';
 import type { Warning } from '../../core/document/document.ts';
 import { restore, separateKeptParts, writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
@@ -56,11 +55,31 @@ export function write(given: VisioDocument, { type, macros, onWarning }: WriteSe
     image && xml('vis:ForeignData', image.attributes, relation !== undefined && xml('vis:Rel', { 'r:id': relation })),
     shapes && xml('vis:Shapes', null, shapes.map((one) => writeShape(one, part))));
   };
+  // The preview relationship belongs to the object part. A copy shown as an icon can use a
+  // different picture, so share a part only among copies with the same presentation.
+  const presentations = new Map<string, Map<string | undefined, string>>();
   const relateImage = ({ image = {} }: VisioShape, part: string): string | undefined => {
-    const id = image.object ?? image.media, target = id === undefined ? undefined : media.add(id);
-    if (target === undefined) return undefined;
-    const object = image.object === undefined ? undefined : entryOf(drawing.media, image.object);
-    if (!object) return file.relate(part, 'image', target);
+    const id = image.object, object = id === undefined ? undefined : media.get(id);
+    if (!object || id === undefined) {
+      const target = image.media === undefined ? undefined : media.add(image.media);
+      return target && file.relate(part, 'image', target);
+    }
+    const shown = image.media === undefined ? undefined : media.add(image.media);
+    let copies = presentations.get(id);
+    if (!copies) presentations.set(id, copies = new Map());
+    let target = copies.get(shown);
+    if (target === undefined) {
+      target = copies.size ? media.own(id) : media.add(id);
+      if (target === undefined) return undefined;
+      copies.set(shown, target);
+      if (shown !== undefined) {
+        const previous = file.relationships(target).find(({ type, external }) => type === 'image' && !external);
+        if (previous?.target !== shown) {
+          if (previous) file.unrelate(target, previous.id);
+          file.relate(target, 'image', shown, previous ? { id: previous.id } : {});
+        }
+      }
+    }
     if (object.type === 'application/vnd.ms-office.activeX') return file.relate(part, 'activeXControlBinary', target, { uri: 'http://schemas.microsoft.com/office/2006/relationships/activeXControlBinary' });
     // Binary Word and Excel objects can have their original media type instead of the generic oleObject type.
     return file.relate(part, isCfb(object.data) || /oleObject|octet-stream/.test(object.type) ? 'oleObject' : 'package', target);

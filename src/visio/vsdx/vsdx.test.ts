@@ -84,6 +84,21 @@ describe('files', () => {
     }
   });
 
+  test('a shape can supply the preview of an object without duplicating the relationship in the model', async () => {
+    const data = writeCfb({ entries: [['Data', Uint8Array.of(1, 2)]] }), bytes = Uint8Array.of(5, 8, 13);
+    const picture = shapeOf('1', PLACED, { type: 'picture', image: { object: 'book.bin', media: 'view.emf' } });
+    const drawing = drawingOf([picture], { media: {
+      'book.bin': { type: 'application/vnd.ms-excel', data },
+      'view.emf': { type: 'image/x-emf', data: bytes },
+    } });
+    const file = await write(drawing), archive = Package.read(file);
+    const object = archive.related('/visio/pages/page1.xml', 'oleObject')!;
+    expect(archive.data(archive.related(object, 'image')!)).toEqual(bytes);
+    const doc = await read(file);
+    expect(doc.pages[0]!.shapes[0]!.image).toEqual(picture.image);
+    expect(doc.media['book.bin']!.data).toEqual(data);
+  });
+
   test('a preview only brings along its own background chain and comments', async () => {
     const drawing = createDrawing({ pages: [{}, {}, {}, {}, {}] });
     const pages = drawing.pages.map((page, i) => ({

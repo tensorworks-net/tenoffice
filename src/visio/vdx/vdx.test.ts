@@ -160,7 +160,12 @@ describe('pictures', () => {
     const drawing = await read(file(page(shapes)));
     const images = drawing.pages[0]!.shapes.map(({ image }) => image!);
     expect(new Set(images.map(({ object }) => object)).size).toBe(1);
-    expect(images.map(({ media }) => drawing.media[media!]!.type)).toEqual(['image/x-wmf', 'image/bmp', 'image/x-wmf']);
+    for (const doc of [drawing, await read(await writeAny(drawing, 'vsdx'))]) {
+      const [first, icon, third] = doc.pages[0]!.shapes.map(({ image }) => image!);
+      expect([first!, icon!, third!].map(({ media }) => doc.media[media!]!.type)).toEqual(['image/x-wmf', 'image/bmp', 'image/x-wmf']);
+      expect(first!.object).toBe(third!.object);
+      expect(doc.media[icon!.object!]!.data).toEqual(object);
+    }
   });
 
   test('previews of a control and an embedded document travel inside the file in VDX', async () => {
