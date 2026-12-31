@@ -69,7 +69,7 @@ export function inPaintOrder(sheets: PageSheets, hidden: ReadonlySet<string>, pr
 // ---- fields ----
 
 // What a field shows: what it was saved with, or, where its value is another one now, that.
-export function fieldText(view: SheetView, field: VisioField, front?: VisioPage): string {
+export function fieldText(view: SheetView, field: VisioField, front?: VisioPage, refresh = false): string {
   const place = placeOf('Value', 'Field', field.field), found = view.find(place);
   // A repeated background has a different page number and name on each foreground page. Evaluate the
   // whole expression there, so concatenation, formatting and the universal name all work as in any cell.
@@ -81,15 +81,23 @@ export function fieldText(view: SheetView, field: VisioField, front?: VisioPage)
     }
   }
   // A text that is the master's shows what the value was there
-  const value = view.value(place), from = (view.levels as readonly VisioShape[]).findIndex(({ text: own }) => own !== undefined), was = findCell(view.levels.slice(Math.max(0, from)), view.page.common.styles, place)?.cell.value;
-  if (value === undefined || value === was || (typeof value === 'number' && typeof was === 'number' && Math.abs(value - was) < 1e-9)) return field.text;
-  if (typeof was === 'string' && String(value) === was) return field.text;
+  const value = view.value(place);
+  if (value === undefined) return field.text;
+  if (!refresh) {
+    const from = (view.levels as readonly VisioShape[]).findIndex(({ text: own }) => own !== undefined);
+    const saved = findCell(view.levels.slice(Math.max(0, from)), view.page.common.styles, place)?.cell, was = saved?.value;
+    const same = value === was || typeof value === 'number' && typeof was === 'number' && Math.abs(value - was) < 1e-9 || typeof was === 'string' && String(value) === was;
+    if (same && saved?.unit === view.unit(place)) {
+      const format = placeOf('Format', 'Field', field.field);
+      if (from <= 0 || view.value(format) === findCell(view.levels.slice(from), view.page.common.styles, format)?.cell.value) return field.text;
+    }
+  }
   return shownAs(view, field, value);
 }
 
 function shownAs(view: SheetView, field: VisioField, value: Value): string {
   try {
-    const picture = view.string(placeOf('Format', 'Field', field.field)), unit = view.find(placeOf('Value', 'Field', field.field))?.cell.unit;
+    const picture = view.string(placeOf('Format', 'Field', field.field)), unit = view.unit(placeOf('Value', 'Field', field.field));
     return formatValue(value, picture || '@', { unit: unitNamed(unit), language: view.string(placeOf('LangID', 'Character', '0')) });
   } catch {
     return field.text;

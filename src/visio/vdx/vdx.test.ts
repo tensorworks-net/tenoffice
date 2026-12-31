@@ -66,6 +66,13 @@ describe('reading', () => {
     expect(viewIn(drawing, '2').number('Width')).toBe(2);
   });
 
+  test('a zero with a different unit from the master still controls the dimension label', async () => {
+    const masters = "<Masters><Master ID='7'><Shapes><Shape ID='4'><User NameU='Scale'><Value Unit='FT'>0</Value></User></Shape></Shapes></Master></Masters>";
+    const copy = "<Shape ID='1' Master='7'><User NameU='Scale'><Value Unit='MM' F='Inh'>0</Value></User></Shape>";
+    const [shape] = await shapesOf(file(masters + page(copy)));
+    expect(shape!.sections['User']!.rows['Scale']!.cells['Value']).toEqual({ value: 0, unit: 'MM', formula: 'Inh' });
+  });
+
   test('comments are of the page, by people of the document', async () => {
     const people = "<DocumentSheet><Reviewer IX='0'><Name>Ada Lovelace</Name><Initials>AL</Initials><ReviewerID>5</ReviewerID></Reviewer></DocumentSheet>";
     const { comments, pages } = await read(file(people + page('', "<Annotation IX='0'><X>1</X><Y>2</Y><ReviewerID>5</ReviewerID><Date>2009-07-06T12:00:00</Date><Comment>Too large</Comment></Annotation>")));

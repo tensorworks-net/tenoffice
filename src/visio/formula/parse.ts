@@ -2,7 +2,7 @@
 // (`Geometry1.X2`, `Sheet.5!Prop.Cost`), and functions, some of them about a shape as well (`Sheet.5!NAME()`).
 import { entryOf } from '../../core/entries.ts';
 import { currencyOf } from './currency.ts';
-import { unitOf, UNITS } from './units.ts';
+import { unitName, unitOf, UNITS } from './units.ts';
 import { errorOf, type ErrorCode, type Value } from './value.ts';
 
 export type Node =
@@ -197,7 +197,7 @@ class Parser {
         value += Number(more) * entryOf(UNITS, smaller)!.size;
       }
     }
-    return { kind: 'value', value, unit: compound ?? Object.entries(UNITS).find(([, one]) => one === unit)![0] };
+    return { kind: 'value', value, unit: compound ?? unitName(unit) };
   }
 
   // Cells, functions, and the sheets that they are of.

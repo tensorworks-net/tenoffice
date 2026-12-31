@@ -20,7 +20,9 @@ function leaner<S extends Sheet>(sheet: S, below: Levels, styles: Styles): S {
       const cell = entryOf(cells, key)!;
       if (cell.formula !== INHERITED || cell.error !== undefined) continue;
       const found = findCell(levels, styles, placeOf(key, section, row));
-      if (found && isSame(found.cell.value, cell.value)) delete (kept ??= { ...cells })[key];
+      // A master can use a zero in feet to select the unit for a dimension. A copy's
+      // zero in millimeters gives the same measurement but a different label.
+      if (found && (cell.unit === undefined || cell.unit === found.cell.unit) && isSame(found.cell.value, cell.value)) delete (kept ??= { ...cells })[key];
     }
     return kept ?? cells;
   };

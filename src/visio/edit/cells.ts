@@ -49,8 +49,8 @@ export function cellsOf(view: SheetView): CellShown[] {
     for (const [name, { rows, cells: own }] of Object.entries(sections)) { if (own) add(own, name); for (const [key, { cells: inner }] of Object.entries(rows)) add(inner, name, key); }
   }
   return [...places.values()].flatMap((place) => {
-    const found = view.find(place), value = view.value(place);
-    return found ? [{ place, value: typeof value === 'number' ? value : view.string(place), own: found.own, ...(found.cell.unit !== undefined && { unit: found.cell.unit }), ...(found.formula !== undefined && { formula: found.formula }) }] : [];
+    const found = view.find(place), value = view.value(place), unit = view.unit(place);
+    return found ? [{ place, value: typeof value === 'number' ? value : view.string(place), own: found.own, ...(unit !== undefined && { unit }), ...(found.formula !== undefined && { formula: found.formula }) }] : [];
   });
 }
 

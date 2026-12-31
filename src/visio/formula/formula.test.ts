@@ -16,6 +16,14 @@ function worth(formula: string): Value | undefined {
 const near = (formula: string, value: number): void => expect(worth(formula), formula).toBeCloseTo(value, 9);
 
 describe('formulas', () => {
+  test('FORMAT follows the selected expression and the first operand with units', () => {
+    expect(worth('FORMAT(GUARD(IF(0,1FT,0MM+2IN)),"0.0u")')).toBe('50.8mm');
+    expect(worth('FORMAT(IFERROR(1/0,2*1CM),"0.0 u")')).toBe('2.0 cm');
+    expect(worth('FORMAT(0IN+1FT,"0u")')).toBe('12in.');
+    expect(worth('FORMAT(1FT/2IN,"0u")')).toBe('6');
+    expect(worth('FORMAT(1CM*2CM,"0u")')).toBe('2cm^2');
+  });
+
   test('GRAVITY compares against the normalized lower and upper limits in either order', () => {
     near('GRAVITY(180DEG,-60DEG,120DEG)', Math.PI);
     near('GRAVITY(180DEG,120DEG,-60DEG)', Math.PI);

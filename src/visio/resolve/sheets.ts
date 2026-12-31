@@ -11,6 +11,7 @@ import { storedCurrency } from '../formula/currency.ts';
 import { daysOf } from '../formula/dates.ts';
 import { evaluate, type Scope } from '../formula/evaluate.ts';
 import { parseFormula, placeOf, type CallNode, type CellNode, type CellPlace, type SheetReference } from '../formula/parse.ts';
+import { toNumber, unitNamed, type ResultUnit } from '../formula/units.ts';
 import { errorOf, FormulaError, isPoint, numberOf, textOf, unknown, type Value } from '../formula/value.ts';
 import { NO_FORMULA, THEMED, type Cell, type Contents, type Master, type ShapeImage, type Sheet, type StyleSheet, type VisioDocument, type VisioPage, type VisioShape } from '../model.ts';
 import { findCell, hasRow, rowKeys, rowType, sectionNames, type Found, type Levels, type Styles } from './cascade.ts';
@@ -176,7 +177,7 @@ function keepValues(before: PageSheets, now: PageSheets): void {
 // not invalidate those parts if the values they actually use are unchanged.
 function sameValues(old: SheetView, view: SheetView, cells: ReadonlySet<CellPlace>): boolean {
   try {
-    for (const cell of cells) if (old.read(cell) !== view.read(cell)) return false;
+    for (const cell of cells) if (old.read(cell) !== view.read(cell) || !old.sameUnit(view, cell)) return false;
     return true;
   } catch (error) {
     if (error instanceof FormulaError) return false;
@@ -219,6 +220,14 @@ function viewsOf(page: PageSheets, shapes: readonly VisioShape[], parent: SheetV
   return views;
 }
 
+// Both caches have the same lifetime, including when two unchanged sheets share them.
+class CellValues extends Map<string, Value | FormulaError | undefined> {
+  units?: Map<string, string | undefined>;
+}
+
+export const variableUnit = ({ section, cell }: CellPlace): boolean =>
+  section === 'Scratch' || cell === 'Value' && (section === 'User' || section === 'Field' || section === 'Property');
+
 export class SheetView {
   readonly page: PageSheets;
   readonly id: string;                     // the shape's. '' for the page, the document and styles
@@ -233,7 +242,7 @@ export class SheetView {
   readsElsewhere = false;                  // on other pages, or a lookup that could not yet be resolved
   // The previous version usually supplies the values. Avoid allocating two empty collections per
   // shape for every pointer move, including shapes whose cells are never evaluated.
-  #values: Map<string, Value | FormulaError | undefined> | undefined;
+  #values: CellValues | undefined;
   #busy: Set<string> | undefined;
 
   constructor(page: PageSheets, sheet: Sheet, levels?: Levels, shape?: VisioShape, parent?: SheetView, index?: number) {
@@ -252,7 +261,7 @@ export class SheetView {
   }
 
   // The same object as long as nothing in it has changed, not even by what it reads elsewhere.
-  get identity(): object { return this.#values ??= new Map(); }
+  get identity(): object { return this.#values ??= new CellValues(); }
 
   // ---- what it is ----
 
@@ -311,6 +320,22 @@ export class SheetView {
 
   find(place: CellPlace) { return findCell(this.levels, this.page.common.styles, place); }
 
+  // A dimension stencil may change units without changing the length in inches.
+  unit(place: CellPlace): string | undefined {
+    this.#value(place);
+    const units = this.#values!.units ??= new Map();
+    if (units.has(place.key)) return units.get(place.key);
+    const unit = this.find(place)?.cell.unit;
+    units.set(place.key, unit);
+    return unit;
+  }
+
+  // A size read as a plain number has no dependency on how it is displayed.
+  sameUnit(other: SheetView, place: CellPlace): boolean {
+    const units = this.#values?.units;
+    return !units?.has(place.key) || units.get(place.key) === other.unit(place);
+  }
+
   // As formulas see it: with an error if it has one.
   read(place: CellPlace): Value {
     const value = this.#value(place);
@@ -326,7 +351,7 @@ export class SheetView {
   }
 
   #value(place: CellPlace): Value | FormulaError | undefined {
-    const { key } = place, values = this.#values ??= new Map(), known = values.get(key);
+    const { key } = place, values = this.#values ??= new CellValues(), known = values.get(key);
     if (known !== undefined || values.has(key)) return known;
     const found = this.find(place), plain = found && this.#isLiteral(found) ? found.cell.value : undefined;
     if (!found || typeof plain === 'number') { // most of all cells, and there are hundreds of them in each shape
@@ -356,7 +381,18 @@ export class SheetView {
     const { cell, formula, level } = found;
     if (formula === undefined || this.#isLiteral(found) || isEvent(place.cell, place.section)) return this.#literal(cell, place);
     try {
-      const value = coordinate(evaluate(parseFormula(formula), new Place(this, place, level)), place);
+      const measured: ResultUnit | undefined = variableUnit(place) ? {} : undefined;
+      let value = coordinate(evaluate(parseFormula(formula), new Place(this, place, level), measured), place);
+      if (measured) {
+        // INDEX can supply the zero with the required unit as text. Ordinary labels that
+        // happen to look like measurements must stay text.
+        if (typeof value === 'string' && measured.name && unitNamed(cell.unit)?.dimension === 'length') value = toNumber(value) ?? value;
+        const unit = typeof value === 'number' ? measured.name : typeof value === 'string' && unitNamed(cell.unit)?.dimension === 'length' ? 'STR' : undefined;
+        if (unit && unit !== cell.unit && (unit === 'STR' || unitNamed(unit)?.dimension === 'length')) {
+          const implicit = unit === 'DL' || unit === 'DP' || unit === 'DT';
+          if (!implicit || unitNamed(cell.unit)?.dimension !== 'length') (this.#values!.units ??= new Map()).set(place.key, unit);
+        }
+      }
       // Files store language tags, whereas a formula that reads one gets a Windows language ID.
       if (typeof value === 'number' && isLanguage(place.cell) && value > 0) return languageTag(value) ?? value;
       return typeof value === 'number' && /Font$/.test(place.cell) && typeof cell.value === 'string' && cell.value !== THEMED ? cell.value : value;
@@ -400,7 +436,7 @@ export class SheetView {
   }
 
   takeOver(old: SheetView): void {
-    this.#values = old.#values ??= new Map();
+    this.#values = old.#values ??= new CellValues();
     this.reads = old.reads;
   }
 
@@ -453,15 +489,15 @@ export class Place implements Scope {
     return node;
   }
 
-  cell(node: CellNode): Value {
+  cell(node: CellNode, result?: ResultUnit): Value {
     const ref = node.sheet, place = this.#local(node);
     const target = ref ? this.view.uses(this.#sheet(ref), ref.of === 'page' || /^sheet\.\d+$/i.test(ref.shape ?? '') ? place : undefined) : this.view;
     const value = target.read(place);
+    if (result && typeof value === 'number') {
+      const unit = target.unit(place);
+      if (unit && unitNamed(unit)) result.name = unit;
+    }
     return typeof value === 'string' && isLanguage(node.cell) ? languageId(value) ?? value : value;
-  }
-
-  unit(node: CellNode): string | undefined {
-    return (node.sheet ? this.sheet(node.sheet) : this.view).find(this.#local(node))?.cell.unit;
   }
 
   color(index: number): string { return drawingColor(this.view.page.common.drawing, index); }

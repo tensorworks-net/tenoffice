@@ -4,12 +4,11 @@ import { entryOf } from '../../core/entries.ts';
 import { currencyResult } from './currency.ts';
 import { FUNCTIONS } from './functions.ts';
 import { parseFormula, type CallNode, type CellNode, type Node, type Operator } from './parse.ts';
-import { toNumber } from './units.ts';
+import { toNumber, type ResultUnit } from './units.ts';
 import { booleanOf, errorOf, FormulaError, isCurrency, isPoint, numberOf, textOf, unknown, type Value } from './value.ts';
 
 export interface Scope {
-  cell(node: CellNode): Value;
-  unit?(node: CellNode): string | undefined;
+  cell(node: CellNode, result?: ResultUnit): Value;
   color(index: number): string;            // '#RRGGBB'
   // Functions that are about shapes, pages or themes. Undefined: it is not one of them.
   call(node: CallNode): Value | undefined;
@@ -77,19 +76,48 @@ function operation(operator: Operator, left: Value, right: Value): Value {
   return calculate(operator, numberOf(left), numberOf(right));
 }
 
-export function evaluate(node: Node, scope: Scope): Value {
+// Numbers are in internal units. Keep the unit for display when requested, following the
+// selected branch and the first measured operand, even when that operand is zero.
+export function evaluate(node: Node, scope: Scope, result?: ResultUnit): Value {
   switch (node.kind) {
-    case 'value': return node.value;
-    case 'cell': return scope.cell(node);
+    case 'value':
+      if (result) result.name = node.unit;
+      return node.value;
+    case 'cell': return scope.cell(node, result);
     case 'error': throw errorOf(node.code);
     case 'negative': {
-      const value = evaluate(node.of, scope);
+      const value = evaluate(node.of, scope, result);
       if (isCurrency(value)) return operation('-', 0, value);
       return isPoint(value) ? { x: -value.x, y: -value.y } : -numberOf(value);
     }
-    case 'operation': return operation(node.operator, evaluate(node.left, scope), evaluate(node.right, scope));
-    case 'call': return call(node, scope);
+    case 'operation': {
+      const { operator } = node;
+      if (!result || !['+', '-', '*', '/'].includes(operator)) return operation(operator, evaluate(node.left, scope), evaluate(node.right, scope));
+      const a: ResultUnit = {}, b: ResultUnit = {};
+      const left = evaluate(node.left, scope, a), right = evaluate(node.right, scope, b);
+      const value = operation(operator, left, right);
+      if (typeof value === 'number') {
+        if (typeof left === 'string') toNumber(left, a);
+        if (typeof right === 'string') toNumber(right, b);
+        result.name = calculatedUnit(operator, a.name, b.name);
+      }
+      return value;
+    }
+    case 'call': return call(node, scope, result);
   }
+}
+
+function calculatedUnit(operator: Operator, a?: string, b?: string): string | undefined {
+  if (!a || !b) return a ?? b;
+  if (operator === '+' || operator === '-') {
+    if (operator === '-' && a === 'DATE' && b === 'DATE') return 'ED';
+    return a === 'DL' || a === 'DP' || b === 'DATE' ? b : a;
+  }
+  if (b === 'PER') return a;
+  if (a === 'PER') return b;
+  const [base, first = '1'] = a.split('^'), second = b.split('^')[1] ?? '1';
+  const power = Number(first) + (operator === '*' ? 1 : -1) * Number(second);
+  return power === 0 ? undefined : power === 1 ? base : `${base}^${power}`;
 }
 
 // The code of the error that something comes to, or undefined if it is none. What this library does not know may be one or
@@ -123,28 +151,29 @@ export function condition(value: Value, scope: Scope): boolean {
   }
 }
 
-function call(node: CallNode, scope: Scope): Value {
+function call(node: CallNode, scope: Scope, result?: ResultUnit): Value {
   const { name, arguments: given } = node, [first, second, third] = given;
   // Those that do not need all of their arguments
   switch (name) {
     case 'IF': {
       if (!first) throw errorOf('#VALUE!');
       const chosen = condition(evaluate(first, scope), scope) ? second : third;
-      return chosen ? evaluate(chosen, scope) : 0;
+      return chosen ? evaluate(chosen, scope, result) : 0;
     }
     case 'IFERROR':
       // Probing for the error first would evaluate a successful branch twice at every nesting level.
       try {
-        return first ? evaluate(first, scope) : 0;
+        return first ? evaluate(first, scope, result) : 0;
       } catch (error) {
         if (!(error instanceof FormulaError && error.code)) throw error;
-        return second ? evaluate(second, scope) : 0;
+        if (result) result.name = undefined;
+        return second ? evaluate(second, scope, result) : 0;
       }
     case 'ISERROR': return errorIn(first, scope) !== undefined;
     case 'ISERR': return ![undefined, '#N/A'].includes(errorIn(first, scope));
     case 'ISERRNA': return errorIn(first, scope) === '#N/A';
     case 'ISERRVALUE': return errorIn(first, scope) === '#VALUE!';
-    case 'SETATREF': return !first || (third && condition(evaluate(third, scope), scope)) ? 0 : evaluate(first, scope); // the last says that only what it does is wanted
+    case 'SETATREF': return !first || (third && condition(evaluate(third, scope), scope)) ? 0 : evaluate(first, scope, result); // the last says that only what it does is wanted
     case 'REF': throw errorOf('#REF!');
     case 'NA': throw errorOf('#N/A');
   }
@@ -152,16 +181,13 @@ function call(node: CallNode, scope: Scope): Value {
   if (known !== undefined) return known;
   const plain = node.sheet ? undefined : entryOf(FUNCTIONS, name);
   if (!plain) throw unknown();
-  // Measurements come to plain numbers, but FORMAT needs the unit of the number it was given.
-  let unit: string | undefined;
-  if (name === 'FORMAT' || name === 'FORMATEX') {
-    const measure = first?.kind === 'negative' ? first.of : first;
-    if (measure?.kind === 'value') unit = measure.unit;
-    else if (measure?.kind === 'cell') unit = scope.unit?.(measure);
-  }
-  const values = given.map((argument) => argument && evaluate(argument, scope));
+  const format: ResultUnit | undefined = name === 'FORMAT' || name === 'FORMATEX' ? {} : undefined;
+  const keep = format ?? (result && /^(GUARD|THEMEGUARD|SETATREFEVAL|SETATREFEXPR|ABS|INT|ROUND|TRUNC|CEILING|FLOOR|MOD)$/.test(name) ? result : undefined);
+  const values = given.map((argument, index) => argument && evaluate(argument, scope, index === 0 ? keep : undefined));
   if (name === 'NOT' || name === 'AND' || name === 'OR') {
     for (const [index, value] of values.entries()) if (typeof value === 'string') values[index] = condition(value, scope);
   }
-  return plain(values, scope, unit);
+  const value = plain(values, scope, format?.name);
+  if (result && name === 'INDEX' && typeof value === 'string') toNumber(value, result);
+  return value;
 }

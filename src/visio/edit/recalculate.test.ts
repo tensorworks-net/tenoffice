@@ -10,6 +10,7 @@ import type { VisioDocument, VisioField, VisioShape } from '../model.ts';
 import { fieldText } from '../resolve/pages.ts';
 import { pageSheets } from '../resolve/sheets.ts';
 import { cellsOf, drawingOf, PLACED, shapeOf } from '../testing.ts';
+import { cellNamed, setCell } from './cells.ts';
 import { addPage, movePage, renamePage } from './pages.ts';
 import { settled } from './settle.ts';
 
@@ -20,6 +21,48 @@ const label = (formula: string, value: string | number, format = '@'): VisioShap
   text: richText([paragraph([embedded(field)])]), sections: { Field: { rows: { 0: { cells: cellsOf({ Value: [value, formula], Format: format }) } } } },
 });
 const shown = (drawing: VisioDocument, index: number) => (embedAt(drawing.pages[index]!.shapes[0]!.text!, 0) as VisioField).text;
+
+it('changes the units of a dimension even when the length stays the same, including a field on another shape', async () => {
+  const first = shapeOf('1', PLACED, {
+    text: richText([paragraph([embedded(field)])]),
+    sections: {
+      Property: { rows: { Choice: { cells: cellsOf({ Value: 0 }) } } },
+      User: { rows: {
+        Base: { cells: { Value: { value: 0, unit: 'F_I', formula: 'INDEX(Prop.Choice,"0FT 0IN;0 MM;0 CM;0 M")' } } },
+        Length: { cells: { Value: { value: 2, unit: 'F_I', formula: 'User.Base+Width' } } },
+        Label: { cells: cellsOf({ Value: ['old', 'FORMAT(User.Length,"0.00u")'] }) },
+        Name: { cells: { Value: { unit: 'STR', value: '0 MM', formula: '"0 MM"' } } },
+      } },
+      Field: { rows: { 0: { cells: { Value: { value: '2in.', unit: 'STR', formula: 'GUARD(IF(Prop.Choice=0,FORMAT(2IN,"0u"),User.Length))' }, Format: { value: '0.00u' } } } } },
+    },
+  });
+  let drawing = drawingOf([first, { ...label('Sheet.1!User.Length', 2, '0.00u'), id: '2' }]);
+  for (const [choice, unit, text] of [[1, 'MM', '50.80mm'], [2, 'CM', '5.08cm'], [3, 'M', '0.05m']] as const) {
+    drawing = done(drawing, setCell(drawing, undefined, ['pages', 0, 'shapes', 0], 'Prop.Choice', choice));
+    for (const file of [drawing, await read(await write(drawing)), await read(await write(drawing, 'vdx'))]) {
+      const view = sheets(file, 0, false).get('1')!;
+      expect(view.find(cellNamed('User.Base'))?.cell).toMatchObject({ value: 0, unit });
+      expect(view.find(cellNamed('User.Length'))?.cell).toMatchObject({ value: 2, unit });
+      expect(view.string(cellNamed('User.Label'))).toBe(text);
+      expect(view.value(cellNamed('User.Name'))).toBe('0 MM');
+      expect(file.pages[0]!.shapes.map((shape) => (embedAt(shape.text!, 0) as VisioField).text)).toEqual([text, text]);
+    }
+  }
+  drawing = done(drawing, setCell(drawing, undefined, ['pages', 0, 'shapes', 0], 'Prop.Choice', 0));
+  expect(shown(drawing, 0)).toBe('2in.');
+});
+
+it('updates a field when only its precision changes', () => {
+  const drawing = drawingOf([shapeOf('1', { ...PLACED, Precise: 0 }, { text: richText([paragraph([embedded(field)])]), sections: {
+    Field: { rows: { 0: { cells: cellsOf({ Value: [2, 'Width'], Format: ['0', 'IF(Precise,"0.00","0")'] }) } } },
+  } })]);
+  const after = done(drawing, setCell(drawing, undefined, ['pages', 0, 'shapes', 0], 'Precise', 1));
+  expect(shown(after, 0)).toBe('2.00');
+  const plain = done(after, setCell(after, undefined, ['pages', 0, 'shapes', 0], 'Fields.Format[1]', '0.0'));
+  expect(shown(plain, 0)).toBe('2.0');
+  const changed = done(plain, setCell(plain, undefined, ['pages', 0, 'shapes', 0], 'Fields.Value[1]', 3));
+  expect(shown(changed, 0)).toBe('3.0');
+});
 
 it('updates values saved on other pages, including indirect readers, while leaving the old document intact', async () => {
   const start = drawingOf([], { pages: [

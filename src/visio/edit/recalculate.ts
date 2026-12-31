@@ -6,11 +6,12 @@ import type { Draft } from '../../core/drawing/edit/draft.ts';
 import { entryOf } from '../../core/entries.ts';
 import { inlineLength, isParagraph, type RichText } from '../../core/text/text.ts';
 import { placeOf, type CellPlace } from '../formula/parse.ts';
+import { unitInFile } from '../formula/units.ts';
 import { cellValue, isCurrency, textOf, type Value } from '../formula/value.ts';
 import { INHERITED, NO_FORMULA, type Cell, type Contents, type VisioDocument, type VisioField } from '../model.ts';
 import { fieldText } from '../resolve/pages.ts';
 import { affectedBy, formulasOf, lookAround } from '../resolve/formulas.ts';
-import { pageSheets, type Measure, type PageSheets, type SheetView } from '../resolve/sheets.ts';
+import { pageSheets, variableUnit, type Measure, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { cellPath, placeIn, putCell } from './context.ts';
 
 const NEAR = 1e-9;
@@ -40,20 +41,28 @@ function sayAnew(draft: Draft<VisioDocument>, page: Path, now: PageSheets, past:
   for (const view of [now.sheet, ...now.all()]) {
     const old = view.shape ? past?.get(view.id) : past?.sheet;
     if (old?.identity === view.identity) continue;
-    const cells = formulasOf(view);
-    if (!cells.length) continue;
+    const cells = formulasOf(view), fields = new Set<string>();
+    // A user can edit the format or the value itself, removing its last formula.
+    if (view.shape?.text && old && view.levels.some((level, i) => level.sections['Field'] !== old.levels[i]?.sections['Field'])) {
+      for (const row of view.rows('Field')) {
+        const value = placeOf('Value', 'Field', row), format = placeOf('Format', 'Field', row);
+        if (!isSame(old.value(value), view.value(value)) || old.unit(value) !== view.unit(value) || old.value(format) !== view.value(format)) fields.add(row);
+      }
+    }
+    if (!cells.length && !fields.size) continue;
     const place = view.shape ? placeIn(now.contents, view.id) : ['sheet'];
     if (!place) continue;                  // only its master has it, and there is nothing to write it to
-    const path = [...page, ...place], fields = new Set<string>();
+    const path = [...page, ...place];
     for (const cell of cells) {
       const own = draft.get<Cell>(cellPath(path, cell)), value = view.value(cell);
       if (value === undefined) continue;
       // A file may have a formula without its value. What goes by it has been worked out by other fonts, and would not go along
       const isUntouched = own !== undefined && old?.find(cell)?.cell === own;
-      if ((own?.value !== undefined || isUntouched) && old ? isSame(old.value(cell), value) : own ? isSame(own.value, value) : isSame(old ? old.value(cell) : inherited(view, cell), value)) continue;
-      const unit = isCurrency(value) ? 'CY' : own?.unit ?? view.find(cell)?.cell.unit, type = cell.section === undefined || cell.row === undefined ? undefined : view.rowType(cell.section, cell.row);
+      const was = (own?.value !== undefined || isUntouched) && old ? old.value(cell) : own ? own.value : old ? old.value(cell) : inherited(view, cell);
+      if (isSame(was, value) && (!variableUnit(cell) || view.unit(cell) === (old ? old.unit(cell) : view.find(cell)?.cell.unit))) continue;
+      const unit = isCurrency(value) ? 'CY' : unitInFile(view.unit(cell)), type = cell.section === undefined || cell.row === undefined ? undefined : view.rowType(cell.section, cell.row);
       putCell(draft, path, cell, { value: cellValue(value, unit), ...(unit !== undefined && { unit }), formula: own ? own.formula ?? NO_FORMULA : INHERITED }, type);
-      if (cell.section === 'Field' && cell.cell === 'Value' && cell.row !== undefined) fields.add(cell.row);
+      if (cell.section === 'Field' && (cell.cell === 'Value' || cell.cell === 'Format') && cell.row !== undefined) fields.add(cell.row);
     }
     if (fields.size && view.shape?.text) sayFields(draft, [...path, 'text'], view.shape.text, view, fields);
   }
@@ -75,7 +84,7 @@ function sayFields(draft: Draft<VisioDocument>, path: Path, { blocks }: RichText
     if (!isParagraph(block)) continue;
     for (const inline of block.content) {
       const field = inline.embed as VisioField | undefined;
-      if (field?.type === 'field' && fields.has(field.field)) draft.set([...path, at, 'text'], fieldText(view, field));
+      if (field?.type === 'field' && fields.has(field.field)) draft.set([...path, at, 'text'], fieldText(view, field, undefined, true));
       at += inlineLength(inline);
     }
     at++;
