@@ -8,7 +8,7 @@ import { namespaces, prefixOf } from './namespaces.ts';
 import { decodeAttribute, decodeText, isSpace, writeNode, type XmlElement, type XmlNode } from './nodes.ts';
 
 export {
-  attribute, child, decodeAttribute, decodeText, elements, escapeAttribute, escapeText, isElement, serialize, serializeWithin, textContent, xml, type XmlElement, type XmlNode, type XmlRaw,
+  attribute, child, decodeAttribute, decodeText, elements, escapeAttribute, escapeText, fragmentWithin, isElement, serialize, serializeWithin, textContent, xml, type XmlElement, type XmlNode, type XmlRaw,
 } from './nodes.ts';
 
 export class XmlError extends DamagedError {

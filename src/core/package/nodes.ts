@@ -11,6 +11,7 @@ export interface XmlElement {
 // XML that is already text, kept from a file for writing back as it was. Its prefixes are this library's.
 export interface XmlRaw {
   readonly raw: string;
+  readonly qualified?: boolean;          // for a fragment written within a known default namespace
   readonly prefixes?: readonly string[];   // all that are in it, where that is known: to look for them takes time
 }
 
@@ -81,6 +82,14 @@ export function serializeWithin(prefix: string, node: XmlNode): string {
   return out.join('');
 }
 
+// A finished subtree that can be released before its containing document
+// is built. Carry the namespaces discovered on the first walk to the root.
+export function fragmentWithin(prefix: string, node: XmlElement): XmlRaw {
+  const out: string[] = [], used = new Set<string>();
+  const qualified = writeNode(node, out, `${prefix}:`, used);
+  return { raw: out.join(''), prefixes: [...used], qualified };
+}
+
 // An element as text for keeping: no declaration, and no namespaces declared but those this library does not know.
 export function serialize(node: XmlNode): string {
   const out: string[] = [];
@@ -99,7 +108,7 @@ export function writeNode(node: XmlNode, out: string[], strip: string | undefine
     if (node.prefixes) for (const prefix of node.prefixes) used.add(prefix);
     else for (const [, element, declared, attribute] of node.raw.matchAll(/<\/?([\w-]+):|\s(xmlns:[\w.-]+)\s*=|\s([\w-]+):[\w.-]+\s*=/g)) used.add((element ?? declared ?? attribute)!);
     out.push(node.raw);
-    return !!strip && node.raw.includes(strip);
+    return node.qualified ?? (!!strip && node.raw.includes(strip));
   }
   const colon = node.name.indexOf(':');
   if (colon > 0) used.add(node.name.slice(0, colon));

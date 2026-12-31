@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { LIMITS, setLimits } from '../limits.ts';
-import { attribute, child, decodePieces, decodeXml, elements, parseXml, scanXml, serialize, textContent, writeXml, xml, XmlError } from './xml.ts';
+import { attribute, child, decodePieces, decodeXml, elements, fragmentWithin, parseXml, scanXml, serialize, textContent, writeXml, xml, XmlError } from './xml.ts';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -10,6 +10,19 @@ test('names get this library’s prefixes, whatever the file calls them', () => 
   expect(parseXml(`<ns0:p xmlns:ns0="${W}" ns0:id="1"><ns0:r/></ns0:p>`)).toEqual(usual);
   expect(parseXml(`<p xmlns="${W}" xmlns:q="${W}" q:id="1"><r/></p>`)).toEqual(usual);
   expect(parseXml('<w:p xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main" w:id="1"><w:r/></w:p>')).toEqual(usual);
+});
+
+test('finishing XML subtrees early keeps namespace declarations and qualified attributes on the root', () => {
+  for (const node of [
+    xml('w:p', null, xml('w:t', null, 'plain text with w: in it')),
+    xml('w:p', { 'w:id': 7 }, xml('a:r', { 'r:id': 'rId2' })),
+    xml('w:p', null, xml('mc:Choice', { Requires: 'w14' }, xml('w14:checkbox'))),
+    parseXml('<w:p xmlns:w="' + W + '"><q:item xmlns:q="urn:unknown"/></w:p>'),
+  ]) {
+    const original = writeXml(xml('w:doc', null, node), { prefix: 'w' });
+    const compact = writeXml(xml('w:doc', null, fragmentWithin('w', node)), { prefix: 'w' });
+    expect(compact).toEqual(original);
+  }
 });
 
 test('an unknown namespace stays declared, and never passes for a known one', () => {

@@ -5,7 +5,7 @@ import { toBase64 } from '../../core/base64.ts';
 import { entryOf } from '../../core/entries.ts';
 import { isBmp } from '../../core/image/dib-header.ts';
 import { sniff } from '../../core/image/sniff.ts';
-import { child, elements, isElement, parseXml, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
+import { child, elements, fragmentWithin, isElement, parseXml, writeXmlPieces, xml, type XmlElement } from '../../core/package/xml.ts';
 import { withDocumentLanguage } from '../languages.ts';
 import type { Contents, DrawingComment, DrawingSettings, Master, Section, Sheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { drawingColor } from '../resolve/colors.ts';
@@ -48,7 +48,7 @@ export function write(given: VisioDocument, { onWarning }: WriteOptions = {}): U
   };
   const contentsOf = (name: string, contents: Contents, own: Readonly<Record<string, string | number | undefined>>): XmlElement => {
     const { id, universalName, sheet: page, shapes, connects = [], extra } = contents;
-    return xml(name, { ID: id, NameU: universalName ?? contents.name, Name: contents.name, ...own, ...attributesOf(contents) }, sheetOf('vdx:PageSheet', page), shapes.length > 0 && xml('vdx:Shapes', null, shapes.map(shapeOf)),
+    return xml(name, { ID: id, NameU: universalName ?? contents.name, Name: contents.name, ...own, ...attributesOf(contents) }, sheetOf('vdx:PageSheet', page), shapes.length > 0 && xml('vdx:Shapes', null, shapes.map((shape) => fragmentWithin('vdx', shapeOf(shape)))),
       kept(extra), connects.length > 0 && xml('vdx:Connects', null, connects.map((one) => writeConnect(one, 'vdx:Connect'))));
   };
 
@@ -67,7 +67,28 @@ export function write(given: VisioDocument, { onWarning }: WriteOptions = {}): U
     writeProperties(drawing.properties, named('DocumentProperties')[0], previewPicture(drawing)), settings && writeSettings(settings), writeColors(drawing), named('PrintSetup'), named('Fonts'),
     xml('vdx:FaceNames', null, [...fonts].map(([name, id]) => xml('vdx:FaceName', { ID: id, Name: name }))), content,
     more.filter((one) => !known.includes(one)).sort((a, b) => (rank(a) < 0 ? LAST.length : rank(a)) - (rank(b) < 0 ? LAST.length : rank(b))));
-  return new TextEncoder().encode(writeXml(root, { prefix: 'vdx' }));
+  return asBytes(writeXmlPieces(root, { prefix: 'vdx' }));
+}
+
+// VDX repeats pictures as text on every shape. Count the extra UTF-8
+// bytes in runs of non-ASCII characters and write straight into the result.
+// Each piece contains complete XML tokens, never half of a surrogate pair.
+function asBytes(pieces: readonly string[]): Uint8Array<ArrayBuffer> {
+  const encoder = new TextEncoder();
+  let size = 0;
+  for (const part of pieces) size += part.length;
+  if (size < 524288) return encoder.encode(pieces.join(''));
+  const wide = /[^\x00-\x7f]+/g;
+  for (const part of pieces) {
+    let block: RegExpExecArray | null;
+    while ((block = wide.exec(part))) {
+      for (const character of block[0]) size += character.charCodeAt(0) < 0x800 ? 1 : 2;
+    }
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const part of pieces) at += encoder.encodeInto(part, out.subarray(at)).written;
+  return out;
 }
 
 // XML that was kept, if it is of these formats or the same in all.
@@ -120,7 +141,7 @@ function pictureOf({ image = {} }: VisioShape, media: Readonly<Record<string, Me
     if (text === undefined) copies.set(key, text = toBase64(withPreview(object, picture?.data, attributes)));
     // VDX requires ObjectType on objects. 0x8000 is OLE2, with 0x400 for controls or 0x200 for embedded data.
     const ObjectType = attributes['ObjectType'] || (object.type === CONTROL ? '33792' : '33280');
-    return xml('vdx:ForeignData', { ForeignType: 'Object', ...attributes, ObjectType }, text);
+    return xml('vdx:ForeignData', { ForeignType: 'Object', ...attributes, ObjectType }, { raw: text, prefixes: [], qualified: false });
   }
   if (!picture) return undefined;
   let saved = encoded.pictures.get(picture);
@@ -134,7 +155,7 @@ function pictureOf({ image = {} }: VisioShape, media: Readonly<Record<string, Me
     else { warn(`Visio had no pictures of the type ${type} before 2013: one is left out`); return undefined; }
     encoded.pictures.set(picture, saved);
   }
-  return xml('vdx:ForeignData', { ...saved.attributes, ...attributes }, saved.text);
+  return xml('vdx:ForeignData', { ...saved.attributes, ...attributes }, { raw: saved.text, prefixes: [], qualified: false });
 }
 
 // ---- comments ----
