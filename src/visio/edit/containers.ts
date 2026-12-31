@@ -1,6 +1,6 @@
 // Containers, and lists, which keep what is in them in a row: putting shapes in and taking them out, by a drag as well, making
 // new ones, and lanes, which are containers in a list. How large they then are and where the items of a list go, `settled` sees to.
-import type { Path } from '../../core/document/op.ts';
+import { mapPath, type Path } from '../../core/document/op.ts';
 import { around } from '../../core/drawing/edit/arrange.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
 import { setEntry } from '../../core/entries.ts';
@@ -8,7 +8,7 @@ import type { Rect } from '../../core/paint/scene.ts';
 import { placeOf } from '../formula/parse.ts';
 import type { Cell, Row, VisioDocument, VisioShape } from '../model.ts';
 import { sizeOf } from '../resolve/pages.ts';
-import { alongWith, categoriesIn, containersOf, hasCategory, isContainer, itemsOf, listOf, membersOf, RELATION, relationsIn, structureOf, userCell } from '../resolve/relations.ts';
+import { alongWith, calloutsOf, categoriesIn, containersOf, hasCategory, isContainer, itemsOf, listOf, membersOf, RELATION, relationsIn, structureOf, userCell } from '../resolve/relations.ts';
 import { pageSheets, type SheetView } from '../resolve/sheets.ts';
 import { moveShapes } from './arrange.ts';
 import { activeLayerCells } from './carry.ts';
@@ -35,12 +35,14 @@ interface Into { readonly id: string; readonly as: 'member' | 'item'; readonly i
 
 // Takes shapes out of all that they are in, but for what does not let them go, and puts them into something else.
 export function putInside(draft: Draft<VisioDocument>, page: Path, shapes: readonly SheetView[], into: Into | undefined): void {
-  const placeOn = (id: string): Path | undefined => pathTo(draft.document, page, id), moved = new Set<string>();
+  // Relations change in this loop, but no shape moves in the list until
+  // putBehind. Share one index and let Draft reuse its edited arrays.
+  const before = draft.document, placeOn = (id: string): Path | undefined => pathTo(before, page, id), moved = new Set<string>();
   for (const view of shapes) {
-    const path = placeOn(view.id), kept = containersOf(view).filter((one) => isMembershipLocked(one) && one.id !== into?.id).map(({ id }) => id);
-    if (!path || (into && kept.length)) continue; // it cannot get out of there
+    const path = placeOn(view.id), kept = new Set(containersOf(view).filter((one) => isMembershipLocked(one) && one.id !== into?.id).map(({ id }) => id));
+    if (!path || (into && kept.size)) continue; // it cannot get out of there
     const relations = relationsAt(draft, path);
-    for (const kind of [RELATION.containers, RELATION.list, 7, 8, 9, 10]) { const left = (relations.get(kind) ?? []).filter((id) => kept.includes(id)); if (left.length) relations.set(kind, left); else relations.delete(kind); }
+    for (const kind of [RELATION.containers, RELATION.list, 7, 8, 9, 10]) { const left = (relations.get(kind) ?? []).filter((id) => kept.has(id)); if (left.length) relations.set(kind, left); else relations.delete(kind); }
     if (into) { const kind = into.as === 'item' ? RELATION.list : RELATION.containers; relations.set(kind, [into.id, ...relations.get(kind) ?? []]); moved.add(view.id); }
     sayRelations(draft, path, relations);
   }
@@ -48,7 +50,8 @@ export function putInside(draft: Draft<VisioDocument>, page: Path, shapes: reado
   if (!at || !container || !moved.size) return;
   const relations = relationsAt(draft, at), kind = into.as === 'item' ? RELATION.items : RELATION.members, order = (into.as === 'item' ? itemsOf(container) : membersOf(container)).map(({ id }) => id).filter((id) => !moved.has(id));
   for (const other of [RELATION.items, RELATION.members]) if (relations.has(other)) relations.set(other, relations.get(other)!.filter((id) => !moved.has(id)));
-  relations.set(kind, order.toSpliced(into.index ?? order.length, 0, ...moved));
+  const index = into.index ?? order.length;
+  relations.set(kind, [...order.slice(0, index), ...moved, ...order.slice(index)]);
   sayRelations(draft, at, relations);
   putBehind(draft, page, into.id, [...moved]);
 }
@@ -57,7 +60,12 @@ export function putInside(draft: Draft<VisioDocument>, page: Path, shapes: reado
 function putBehind(draft: Draft<VisioDocument>, page: Path, id: string, inside: readonly string[], seen = new Set<string>()): void {
   const own = pathTo(draft.document, page, id), list = [...page, 'shapes'];
   if (!own || own.length !== list.length + 1 || seen.has(id)) return;
-  const at = own.at(-1) as number, lowest = Math.min(...inside.flatMap((one) => { const path = pathTo(draft.document, page, one); return path?.length === own.length ? [path.at(-1) as number] : []; }));
+  const at = own.at(-1) as number;
+  let lowest = at;
+  for (const one of inside) {
+    const path = pathTo(draft.document, page, one);
+    if (path?.length === own.length) lowest = Math.min(lowest, path.at(-1) as number);
+  }
   if (at > lowest) draft.move(list, at, 1, lowest);
   const view = pageSheets(draft.document, contentsAt(draft.document, page)!).get(id)!;
   for (const outer of containersOf(view)) putBehind(draft, page, outer.id, [id], seen.add(id));
@@ -106,6 +114,17 @@ function placeInRow(list: SheetView, own: ReadonlySet<SheetView>, [x, y]: readon
   return { index, bar: isAcross ? [[at, room.y], [at, room.y + room.height]] : [[room.x, at], [room.x + room.width, at]] };
 }
 
+// If both a container and its contents are selected, the contents stay in
+// that container. Walking each selection once avoids comparing every pair.
+function independent(views: SheetView[]): SheetView[] {
+  if (views.length < 2) return views;
+  const inside = new Set<SheetView>();
+  for (const view of views) if (membersOf(view).length || calloutsOf(view).length) {
+    for (const child of alongWith([view])) inside.add(child);
+  }
+  return views.filter((view) => !inside.has(view));
+}
+
 // What a drag does when it ends: the shapes go there, and into the container that they are dropped in, or out of the one that
 // they are taken from.
 export const dropShapes: Command<[by: readonly [dx: number, dy: number], at?: readonly [x: number, y: number]]> = (drawing, selection, by, at) => {
@@ -113,12 +132,21 @@ export const dropShapes: Command<[by: readonly [dx: number, dy: number], at?: re
   draft.add(moveShapes(drawing, selection, by).ops);
   // Within where they are already, only a place in a row can be another one
   const others = picked.filter(({ view }) => place?.as === 'item' || !(place ? isIn(view, place) : containersOf(view).length === 0));
-  if (page && others.length) putInside(draft, page, others.filter(({ view }) => !others.some((one) => one.view !== view && alongWith([one.view]).includes(view))).map(({ view }) => view), place && { id: place.container, as: place.as, ...(place.index !== undefined && { index: place.index }) });
-  return { ops: draft.ops, selection: { shapes: selection.shapes.flatMap(({ path }) => { const now = draft.now(path); return now ? [{ path: now }] : []; }) } };
+  if (page && others.length) putInside(draft, page, independent(others.map(({ view }) => view)), place && { id: place.container, as: place.as, ...(place.index !== undefined && { index: place.index }) });
+  return { ops: draft.ops, selection: nowAt(draft, selection) };
 };
 const isIn = (view: SheetView, { container }: DropPlace): boolean => containersOf(view).some(({ id }) => id === container);
 
-const nowAt = (draft: Draft<VisioDocument>, { shapes }: ShapeSelection): ShapeSelection => ({ shapes: shapes.flatMap(({ path }) => { const now = draft.now(path); return now ? [{ path: now }] : []; }) });
+function nowAt(draft: Draft<VisioDocument>, selection: ShapeSelection): ShapeSelection {
+  // Only putBehind can change a selected shape's path. Cell edits and
+  // updates of the page's Connects do not affect the order of shapes.
+  const moves = draft.ops.filter((op) => 'move' in op);
+  if (!moves.length) return selection;
+  return { shapes: selection.shapes.map(({ path }) => {
+    for (const move of moves) path = mapPath(path, move)!;
+    return { path };
+  }) };
+}
 
 // Into the container that stands at a path, and there, if it is a list, before the item `index`.
 export const putInto: Command<[container: Path, index?: number]> = (drawing, selection, container, index) => {
@@ -133,7 +161,7 @@ export const putInto: Command<[container: Path, index?: number]> = (drawing, sel
     const box = around(from.map((one) => boxOf(one.view, size))), room = insideOf(insideOf(boxOf(view, size), headingEdges(view, size)), evenly(marginOf(view, size))), into = (at: number, long: number, start: number, width: number): number => Math.max(start, Math.min(at, start + width - long)) - at;
     draft.add(moveShapes(drawing, { shapes: from.map(({ path }) => ({ path })) }, [into(box.x, box.width, room.x, room.width), into(box.y, box.height, room.y, room.height)]).ops);
   }
-  putInside(draft, page, picked.map((one) => one.view), { id: view.id, as, ...(index !== undefined && { index }) });
+  putInside(draft, page, independent(picked.map((one) => one.view)), { id: view.id, as, ...(index !== undefined && { index }) });
   return { ops: draft.ops, selection: nowAt(draft, selection) };
 };
 
@@ -275,12 +303,23 @@ export function insertContainer(drawing: VisioDocument, page: Path, box: Rect, o
 export function makeContainer(drawing: VisioDocument, selection: ShapeSelection, options: NewContainer = {}): Made {
   const all = pickedIn(drawing, selection).filter(({ path }) => path.length === 4), page = all[0]?.path.slice(0, 2), picked = all.filter(({ path }) => path[1] === page?.[1]);
   if (!page) return { ...nothing(selection), ids: [] };
-  const contents = needPage(drawing, page), size = sizeOf(drawing, contents), inside = new Set(alongWith(picked.map(({ view }) => view))), members = picked.map(({ view }) => view).filter((view) => !inside.has(view) && structureOf(view) !== 'callout');
+  const contents = needPage(drawing, page), size = sizeOf(drawing, contents), members = independent(picked.map(({ view }) => view).filter((view) => structureOf(view) !== 'callout'));
   if (!members.length || members.some((view) => containersOf(view).some(isMembershipLocked))) return { ...nothing(selection), ids: [] };
   const id = newId(contents), draft = new Draft(drawing), outer = containersOf(members[0]!)[0], isItem = outer && listOf(members[0]!) === outer;
-  putContainer(draft, page, id, outsideOf(around(members.map((view) => boxOf(view, size))), edgesFor(options.heading, options.margin)), options);
-  const sorted = options.list ? [...members].sort((a, b) => { const one = boxOf(a, size), other = boxOf(b, size); return options.direction === 'right' || options.direction === 'left' ? one.x - other.x : one.y - other.y; }) : members, isAll = options.list && sorted.every((view) => !isLine(view));
-  const index = isItem ? itemsOf(outer).filter((one) => !members.includes(one)).filter((one) => itemsOf(outer).indexOf(one) < itemsOf(outer).indexOf(members[0]!)).length : undefined;
+  const boxes = members.map((view) => boxOf(view, size));
+  putContainer(draft, page, id, outsideOf(around(boxes), edgesFor(options.heading, options.margin)), options);
+  const axis = options.direction === 'right' || options.direction === 'left' ? 'x' : 'y';
+  const sorted = options.list ? members.map((view, i) => ({ view, position: boxes[i]![axis] })).sort((a, b) => a.position - b.position).map(({ view }) => view) : members;
+  const isAll = options.list && sorted.every((view) => !isLine(view));
+  let index: number | undefined;
+  if (isItem) {
+    const moving = new Set(members);
+    index = 0;
+    for (const item of itemsOf(outer)) {
+      if (item === members[0]) break;
+      if (!moving.has(item)) index++;
+    }
+  }
   putInside(draft, page, options.list && ['left', 'up'].includes(options.direction ?? '') ? sorted.reverse() : sorted, { id, as: isAll ? 'item' : 'member' });
   const made = pageSheets(draft.document, contentsAt(draft.document, page)!).get(id)!;
   if (outer) putInside(draft, page, [made], { id: outer.id, as: isItem && accepts(outer, made, 'SDList') ? 'item' : 'member', ...(index !== undefined && { index }) });

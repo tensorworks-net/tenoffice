@@ -4,6 +4,7 @@ import { applyAll } from '../../src/core/document/op.ts';
 import { fixedFonts } from '../../src/core/fonts/fixed-fonts.ts';
 import { richText } from '../../src/core/text/text.ts';
 import { setCell } from '../../src/visio/edit/cells.ts';
+import { makeContainer } from '../../src/visio/edit/containers.ts';
 import { pickedIn, selectShapes } from '../../src/visio/edit/context.ts';
 import { settled } from '../../src/visio/edit/settle.ts';
 import { placeOf } from '../../src/visio/formula/parse.ts';
@@ -98,3 +99,4 @@ bench('Edit the last of many pages', () => {
   book = applyAll(book, settled(book, edit).ops);
   return book.pages.length;
 });
+bench('Put all shapes in a list', () => makeContainer(boxes, all, { list: true }).ops.length);

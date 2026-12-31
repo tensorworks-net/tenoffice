@@ -21,6 +21,25 @@ const start = drawn([box(100, 100, 'a'), box(200, 200, 'b'), box(500, 400, 'c')]
 const made = edit.makeContainer(start, some(start, a, b), { title: 'Site' }), held = done(start, made), [site] = made.ids as [string];
 
 describe('containers', () => {
+  test('wrapping a selected container together with its contents keeps the inner memberships', () => {
+    const wrapped = edit.makeContainer(held, some(held, a, b, site, c), { title: 'All' });
+    const larger = done(held, wrapped), outer = wrapped.ids[0]!;
+    expect(edit.membersOf(view(larger, outer)).map(({ id }) => id)).toEqual([site, c]);
+    expect(edit.membersOf(view(larger, site)).map(({ id }) => id)).toEqual([a, b]);
+    const moved = edit.putInto(held, some(held, c), pathOf(held, site));
+    const together = done(held, moved);
+    expect(edit.viewAt(together, moved.selection.shapes[0]!.path)?.id).toBe(c);
+    expect(edit.membersOf(view(together, site)).map(({ id }) => id)).toEqual([a, b, c]);
+  });
+
+  test('inserting into an outer container keeps selected descendants in their own group', () => {
+    const added = edit.insertContainer(held, P, { x: 0, y: 0, width: 500, height: 400 });
+    const drawing = done(held, added), outer = added.ids[0]!, selected = some(drawing, site, a, b);
+    const after = done(drawing, edit.putInto(drawing, selected, pathOf(drawing, outer)));
+    expect(edit.membersOf(view(after, outer)).map(({ id }) => id)).toEqual([site]);
+    expect(edit.membersOf(view(after, site)).map(({ id }) => id)).toEqual([a, b]);
+  });
+
   test('go around the selected shapes, behind them, with room for the heading', () => {
     expect(at(held, site)).toEqual([91, 73, 190, 172]);
     expect(names(edit.membersOf(view(held, site)))).toEqual(['a', 'b']);
@@ -114,6 +133,12 @@ describe('lists', () => {
     expect(names(edit.itemsOf(view(row, list)))).toEqual(['a', 'b', 'c']);
     expect([a, b, c].map((id) => at(row, id))).toEqual([[100, 100, 72, 36], [100, 145, 72, 36], [100, 190, 72, 36]]);
     expect(at(row, list).slice(3)).toEqual([18 + 5 * 9 + 3 * 36 - 9]);
+  });
+
+  test('a new container around several items takes their place in the outer list', () => {
+    const wrapped = edit.makeContainer(row, some(row, b, c)), after = done(row, wrapped);
+    expect(edit.itemsOf(view(after, list)).map(({ id }) => id)).toEqual([a, wrapped.ids[0]]);
+    expect(names(edit.membersOf(view(after, wrapped.ids[0]!)))).toEqual(['b', 'c']);
   });
 
   test('a drag says where in the row, and the others make room', () => {

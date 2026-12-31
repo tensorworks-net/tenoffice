@@ -36,11 +36,14 @@ function rearrange(drawing: VisioDocument, selection: ShapeSelection, picked: re
   if (!free.length) return { ops: draft.ops, selection };
   const after = change(before), framed: Framed[] = after.map((frame, i) => ({ path: free[i]!.path, frame, ...method, ...(free[i]!.ends && { ends: free[i]!.ends! }) }));
   // What only goes somewhere else takes along what is in it. What is made larger or turned does not
+  const withShape = Map.groupBy(carried, ([, id]) => id);
   for (const [i, { shape }] of free.entries()) {
+    const children = withShape.get(shape.id);
+    if (!children) continue;
     const was = before[i]!, now = after[i]!, by = [now.x - was.x, now.y - was.y] as const;
     if (now.width !== was.width || now.height !== was.height || (now.rotation ?? 0) !== (was.rotation ?? 0) || now.flipH !== was.flipH || now.flipV !== was.flipV) continue;
-    const views = new Map([...carried].flatMap(([view, carrier]) => (carrier === shape.id ? [[view, by] as const] : [])));
-    if (views.size) framed.push(...shifted(views, pageOf(drawing, free[i]!), free[i]!.path.slice(0, 2)));
+    const views = new Map(children.map(([view]) => [view, by]));
+    framed.push(...shifted(views, pageOf(drawing, free[i]!), free[i]!.path.slice(0, 2)));
   }
   setFrames(draft, framed, anyway);
   return { ops: draft.ops, selection };
