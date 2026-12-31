@@ -235,6 +235,25 @@ test('a global named range with no sheet follows its caller, and a local definit
   }
 });
 
+test('a Calc database name includes the header row (AOO#109200)', async () => {
+  const text = (value: string) => `<table:table-cell office:value-type="string"><text:p>${value}</text:p></table:table-cell>`;
+  const number = (value: number) => `<table:table-cell office:value-type="float" office:value="${value}"/>`;
+  const formula = (value: string) => `<table:table-cell table:formula="of:=${value}"/>`;
+  const book = await read({
+    table: `<table:table-row>${text('X')}${text('Y')}${text('X')}${text('X')}</table:table-row>
+      <table:table-row>${number(1)}${number(1)}${number(10)}${formula('[.C2]')}</table:table-row>
+      <table:table-row>${number(10)}${number(2)}${formula('DSUM(Data;&quot;Y&quot;;[.C1:.C2])')}${formula('DSUM(Data;&quot;Y&quot;;[.D1:.D2])')}</table:table-row>
+      <table:table-row>${number(100)}${number(10000)}${formula('ROWS(data)')}${formula('COM.MICROSOFT.LET(_xlpm.Data;11;_xlpm.Data+1)')}</table:table-row>`,
+    after: '<table:database-ranges><table:database-range table:name="Data" table:target-range-address="One.A1:One.B4" table:orientation="column"/></table:database-ranges>',
+  });
+  for (const workbook of [book, await again(book), await xlsx.read!(await xlsx.write!(book))]) {
+    expect(workbook.sheets[0]!.grid.cell(2, 2)!.formula).toBe('DSUM(Data[#All],"Y",C1:C2)');
+    const calc = new Calculation(workbook, { all: true });
+    await calc.finish();
+    expect([calc.value(0, 2, 2), calc.value(0, 2, 3), calc.value(0, 3, 2), calc.value(0, 3, 3)]).toEqual([2, 2, 4, 12]);
+  }
+});
+
 test('merged cells, with what is under them', async () => {
   const { sheets: [sheet] } = await again(withGrid((grid) => { grid.cell(0, 0, { value: 'a' }); grid.cell(3, 1, { value: 'under' }); }, { merges: ['A1:C1', 'A3:B4'] }));
   expect(sheet!.merges).toEqual(['A1:C1', 'A3:B4']);

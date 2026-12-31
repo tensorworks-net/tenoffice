@@ -126,7 +126,19 @@ function clock(name: string, args: readonly Tokens[]): [string, Tokens[]] | unde
   return [name, [arg.map((token) => token === literal ? { ...literal, text } : token)]];
 }
 
+// An explicit zero in Calc counts whole records, just as an omitted field does.
+// A reference to a zero is still a reference to an invalid column.
+function countRows(name: string, args: readonly Tokens[]): [string, Tokens[]] | undefined {
+  if (args.length !== 3) return undefined;
+  const field = args[1]!.filter(({ type }) => type !== 'space');
+  if (field[0]?.text === '+' || field[0]?.text === '-') field.shift();
+  if (field.length !== 1 || field[0]?.type !== 'number' || Number(field[0].text) !== 0) return undefined;
+  return [name, [args[0]!, [], args[2]!]];
+}
+
 const REWRITTEN: Readonly<Record<string, (args: readonly Tokens[]) => readonly [name: string, args: readonly Tokens[]] | undefined>> = {
+  DCOUNT: (args) => countRows('DCOUNT', args),
+  DCOUNTA: (args) => countRows('DCOUNTA', args),
   TIMEVALUE: (args) => clock('TIMEVALUE', args),
   VALUE: (args) => clock('VALUE', args),
   SUMPRODUCT: (args) => {
@@ -435,7 +447,7 @@ function splitOutside(place: string): string[] {
 
 // Where the formula is. The standard has no words for the parts of tables: they are written as the places they are now.
 export interface FormulaPlace {
-  readonly workbook: Pick<Workbook, 'externals' | 'sheets'> & Partial<Pick<Workbook, 'names'>>;
+  readonly workbook: Pick<Workbook, 'externals' | 'sheets'> & Partial<Pick<Workbook, 'names' | 'dialect'>>;
   readonly sheet: number;
   readonly row: number;
   readonly column: number;
@@ -500,6 +512,8 @@ function openTable(node: TableNode, place: FormulaPlace | undefined): string {
     for (const table of tables) {
       const range = parseRange(table.range);
       if (!range || (node.table === undefined ? index !== place!.sheet || !inRange(range, place!) : !sameName(table.name, node.table))) continue;
+      if (node.table && !node.from && node.parts.length === 1 && node.parts[0] === '#All'
+        && place?.workbook.dialect === 'opendocument' && !isDefined(table.name, place)) return table.name;
       const area = tableArea(node, table, { sheet: index, ...range }, place!.row);
       // The row of the formula goes along with it.
       const fixed = node.parts.includes('#This Row') ? /[A-Z]+/g : /[A-Z]+|\d+/g;

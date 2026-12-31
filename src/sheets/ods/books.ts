@@ -17,6 +17,7 @@ export class Books {
   hasCellNames = false;
   usesTypedInputs = false;
   readonly labels = new Set<string>();
+  readonly names = new Set<string>();
   readonly emptyArrays = new Set<string>();
 
   // Names are declared after the rows. As Excel does when reading ODS,
@@ -27,7 +28,10 @@ export class Books {
       return text;
     }
     const part = /(?:^|!)([A-Z]{1,3}\d{1,7})$/i.exec(text)?.[1];
-    if (!part || !parseCell(part)) return text;
+    if (!part || !parseCell(part)) {
+      if (!text.includes('!')) this.names.add(text.toLowerCase());
+      return text;
+    }
     this.hasCellNames = true;
     return text.slice(0, -part.length) + '_xlnm.' + part;
   };

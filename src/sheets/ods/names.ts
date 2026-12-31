@@ -7,6 +7,9 @@ import { child, elements, serialize, xml, type XmlElement } from '../../core/pac
 import { rewriteFormulas } from '../edit/table-cells.ts';
 import type { DefinedName, Sheet, Workbook } from '../model.ts';
 import { columnName, parseCell, prefixName, sameName } from '../refs.ts';
+import type { Node } from '../formula/ast.ts';
+import { tryParse } from '../formula/parse.ts';
+import { print } from '../formula/print.ts';
 import { inName } from '../formula/rewrite.ts';
 import { rewrite } from '../formula/tokens.ts';
 import type { Books } from './books.ts';
@@ -20,6 +23,39 @@ const DOUBLED = /^_?FilterDatabase$|^(?:Excel_BuiltIn_|_xlnm\.)/i;
 // What Excel writes of a sheet instead of the attributes
 const PRINTED = /^Print_(?:Area|Titles)$/i;
 
+// Calc's database name covers the header and total too. Excel's unqualified table
+// name covers data rows only. A local parameter can hide a database of the same name.
+function withHeaders(formula: string, tables: ReadonlySet<string>, locals: ReadonlySet<string> | undefined): string {
+  if (!tables.size) return formula;
+  if (!/\b(?:LET|LAMBDA)\s*\(/i.test(formula)) {
+    return rewrite(formula, ({ type, text }) => type === 'name' && tables.has(text.toLowerCase()) && !locals?.has(text.toLowerCase()) ? text + '[#All]' : text);
+  }
+  let changed = false;
+  const tree = tryParse(formula);
+  if (!tree) return formula;
+  function expand(node: Node, known: ReadonlySet<string>): string | undefined {
+    if (node.type === 'name' && !node.sheet && !node.prefix && tables.has(node.name.toLowerCase()) && !known.has(node.name.toLowerCase())) {
+      changed = true;
+      return node.name + '[#All]';
+    }
+    if (node.type !== 'call' || !node.name || !/^(?:LET|LAMBDA)$/i.test(node.name)) return undefined;
+    const own = new Set(known), lambda = node.name.toUpperCase() === 'LAMBDA';
+    const args = node.args.map((arg, i) => {
+      if (i < node.args.length - 1 && (lambda || i % 2 === 0)) {
+        if (lambda && arg.type === 'name') own.add(arg.name.toLowerCase());
+        return print(arg);
+      }
+      const value = print(arg, (part) => expand(part, own));
+      const name = node.args[i - 1];
+      if (!lambda && i % 2 && name?.type === 'name') own.add(name.name.toLowerCase());
+      return value;
+    });
+    return (node.prefix ?? '') + node.name + '(' + args.join(',') + ')';
+  }
+  const names = locals ?? new Set<string>(), result = print(tree, (part) => expand(part, names));
+  return changed ? result : formula;
+}
+
 // Old Calc files may have names in columns beyond the old grid. Give them
 // names Excel can open without a conflict, across all scopes (tdf#170292).
 export function safeNames(workbook: Workbook, books: Books): Workbook {
@@ -32,11 +68,24 @@ export function safeNames(workbook: Workbook, books: Books): Workbook {
     aliases.set(name.toLowerCase(), safe);
     taken.add(safe.toLowerCase());
   }
-  if (!aliases.size && !books.hasCellNames) return workbook;
+  const tables = new Set(workbook.sheets.flatMap((sheet) => (sheet.tables ?? []).map(({ name }) => name.toLowerCase()))
+    .filter((name) => books.names.has(name)));
+  const locals = new Map<string, Set<string>>();
+  if (tables.size) for (const { name, sheet } of workbook.names) {
+    const key = name.toLowerCase();
+    if (!tables.has(key)) continue;
+    if (sheet === undefined) tables.delete(key);
+    else {
+      const own = locals.get(sheet) ?? new Set<string>();
+      own.add(key);
+      locals.set(sheet, own);
+    }
+  }
+  if (!aliases.size && !books.hasCellNames && !tables.size) return workbook;
   const names = workbook.names.map((one) => ({ ...one, name: aliases.get(one.name.toLowerCase()) ?? one.name }));
   const book = { ...workbook, names };
   const sheets = new Set(workbook.sheets.map((sheet) => sheet.name.toLowerCase()));
-  const ops = rewriteFormulas(book, (formula) => !formula.includes('.') ? formula : rewrite(formula, ({ type, text }) => {
+  const rename = (formula: string) => !formula.includes('.') ? formula : rewrite(formula, ({ type, text }) => {
     if (type !== 'name') return text;
     const mark = text.lastIndexOf('_xlnm.');
     if (mark === 0 || (mark > 0 && text[mark - 1] === '!')) {
@@ -47,7 +96,8 @@ export function safeNames(workbook: Workbook, books: Books): Workbook {
     const dot = text.lastIndexOf('.'), sheet = text.slice(0, dot);
     const alias = dot > 0 && aliases.get(text.slice(dot + 1).toLowerCase());
     return alias && !taken.has(text.toLowerCase()) && sheets.has(sheet.toLowerCase()) ? prefixName({ sheet }) + alias : text;
-  }));
+  });
+  const ops = rewriteFormulas(book, (formula, { sheet }) => withHeaders(rename(formula), tables, sheet === undefined ? undefined : locals.get(book.sheets[sheet]!.id)));
   return applyAll(book, ops);
 }
 

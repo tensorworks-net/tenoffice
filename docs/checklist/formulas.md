@@ -229,6 +229,9 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] Complex text uses Excel's precision for small components and at powers of ten. The [Apache cases](../../test/interop/sheets-uno.ts) check 26 results against generated controls from Excel 2021
 - [~] [7,198 of 7,200 divisions](../../tools/office/complex.ts) match Excel 2021 exactly. Two imaginary components differ in the final digit
 - [~] Some complex results still differ in the last digit or at extreme values, including IMEXP of `1000+2i`
+- [x] AOO#109200 uses a [named database](https://wiki.openoffice.org/wiki/Documentation/OOo3_User_Guides/Calc_Guide/Associating_a_range_to_a_name)
+  as the first argument of DCOUNT and DSUM. Its header is part of the range, written as `Data[#All]` for Excel.
+  A literal zero in the field of DCOUNT or DCOUNTA becomes an omitted argument, counting the entire record
 - [x] Conditions of databases that are formulas, also with headings used like names (`=Age>14`). `=TRUE` as text is text there, unlike in COUNTIF
 - [x] Excel database criteria use wildcards. [Twelve cases](../../test/interop/sheets-database.ts) check the original Calc regular expression and a wildcard edit against [Excel controls](../../tools/office/database.ps1)
 - [x] SUMIF and AVERAGEIF use the target range even when the criteria refer to an empty sheet.

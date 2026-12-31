@@ -42,6 +42,14 @@ test('OpenFormula and Excel say the same in different words', () => {
   }
 });
 
+test('an explicit zero field counts all matching records only in Calc', () => {
+  for (const fn of ['DCOUNT', 'DCOUNTA']) {
+    for (const value of ['0', '0.0', '+0', '-0']) expect(fromOpenFormula(`of:=${fn}([.A1:.B9];${value};[.C1:.C2])`)).toBe(`${fn}(A1:B9,,C1:C2)`);
+    expect(fromOpenFormula(`of:=${fn}([.A1:.B9];[.X1];[.C1:.C2])`)).toBe(`${fn}(A1:B9,X1,C1:C2)`);
+  }
+  expect(fromOpenFormula('of:=DSUM([.A1:.B9];0;[.C1:.C2])')).toBe('DSUM(A1:B9,0,C1:C2)');
+});
+
 test('empty OpenFormula aggregates receive an explicit argument for Excel', () => {
   const calls = {
     'SUM()': 'SUM(0)', 'MIN()': 'MIN(#VALUE!)', 'MAX()': 'MAX(#VALUE!)',
