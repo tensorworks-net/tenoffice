@@ -38,7 +38,10 @@ function onPixels(item: PathItem, stroke: Stroke, [scaleX, , , scaleY, shiftX, s
     const next = isOpen && !(before && after) ? before ?? after : undefined, isLevel = next?.[2] === y; // of an end, the point it is joined to
     return [kind, place(x, scaleX, shiftX, next && isLevel ? 0 : (along % 2) / 2), place(y, scaleY, shiftY, next && !isLevel ? 0 : (across % 2) / 2)] as const;
   });
-  return { ...item, path: placed, stroke: { ...stroke, dashOffset: dashOffset + (isFlat && !isOpen ? (along % 2) / 2 * Math.min(1 / Math.abs(scaleX), width || Infinity) : 0) }, pen: { along, across, angle: 0 } };
+  // Snapping both ends onto the same pixel loses a round dot or a square
+  // cap. Keep the direction and length of such a short stroke.
+  const collapsed = !isFlat && path.length === 2 && placed[0]![1] === placed[1]![1] && placed[0]![2] === placed[1]![2];
+  return { ...item, path: collapsed ? path : placed, stroke: { ...stroke, dashOffset: dashOffset + (isFlat && !isOpen ? (along % 2) / 2 * Math.min(1 / Math.abs(scaleX), width || Infinity) : 0) }, pen: { along, across, angle: 0 } };
 }
 
 const THIN = 4;                            // pixels

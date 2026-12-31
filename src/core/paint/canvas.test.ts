@@ -247,6 +247,13 @@ test('crisp lines are a pixel wide at least, whichever way they go and however t
   isOne(inkAlong(painted(squashed([['M', 0, 802], ['L', 40, 802]], [0, 1, -0.025, 0, 40, 0]), { crisp: true }), (i) => [i, 20]));
 });
 
+test('a round stroke shorter than a pixel still paints its caps after snapping', () => {
+  const path: PathData = [['M', 20, 20], ['L', 20.1, 20]];
+  const at = painted([{ type: 'path', path, stroke: { paint: solid(RED), cap: 'round', width: 10 } }], { crisp: true });
+  expect(at(17, 21)).toEqual([255, 0, 0, 255]);
+  expect(at(13, 20)[3]).toBe(0);
+});
+
 test('crisp lines have longer dashes as they are wider, so that these stay dashes', () => {
   const dashed = (path: PathData): Item => ({ type: 'path', path, stroke: { paint: solid(BLACK), width: 0.25, dash: [0.75, 0.25] } });
   const isDashed = [255, 255, 255, 0, 255, 255, 255, 0];

@@ -1,8 +1,16 @@
 import { expect, test } from 'vitest';
 import type { PathData } from '../../paint/scene.ts';
+import { transformPath } from './transform.ts';
 import { alternating, distanceTo, flatten, isInside, offsetPolyline, outlineBounds, pathOf, pointAlong, reversed, splitSegment, subpaths, trimEnd, trimStart } from './path.ts';
 
 const square: PathData = [['M', 0, 0], ['L', 10, 0], ['L', 10, 10], ['L', 0, 10], ['Z']];
+
+test('an affine transform applies to every control point and preserves the close command', () => {
+  const path: PathData = [['M', 0, 1], ['L', 2, 3], ['Q', 4, 5, 6, 7], ['C', 8, 9, 10, 11, 12, 13], ['Z']];
+  expect(transformPath(path, [2, 3, -1, 4, 5, -6])).toEqual([
+    ['M', 4, -2], ['L', 6, 12], ['Q', 8, 26, 10, 40], ['C', 12, 54, 14, 68, 16, 82], ['Z'],
+  ]);
+});
 
 test('a path is taken apart and put together again', () => {
   const path: PathData = [['M', 0, 0], ['Q', 5, 5, 10, 0], ['C', 1, 2, 3, 4, 5, 6], ['M', 20, 20], ['L', 30, 20]];

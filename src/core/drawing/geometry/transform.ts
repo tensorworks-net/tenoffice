@@ -48,14 +48,20 @@ export function frameInParent(child: Frame, group: GroupFrames): Frame {
 
 // An outline in other coordinates. Its other tools are in path.ts, which not every document needs.
 export function transformPath(path: PathData, matrix: Matrix): PathData {
-  const at = (x: number, y: number): [number, number] => transformPoint(matrix, x, y);
-  return path.map((command): PathCommand => {
+  // A cubic has three points. Write them straight into the result without
+  // allocating and spreading three temporary coordinate pairs.
+  const x = (u: number, v: number): number => matrix[0] * u + matrix[2] * v + matrix[4];
+  const y = (u: number, v: number): number => matrix[1] * u + matrix[3] * v + matrix[5];
+  const result = new Array<PathCommand>(path.length);
+  for (let i = 0; i < path.length; i++) {
+    const command = path[i]!;
     switch (command[0]) {
       case 'M':
-      case 'L': return [command[0], ...at(command[1], command[2])];
-      case 'Q': return ['Q', ...at(command[1], command[2]), ...at(command[3], command[4])];
-      case 'C': return ['C', ...at(command[1], command[2]), ...at(command[3], command[4]), ...at(command[5], command[6])];
-      case 'Z': return command;
+      case 'L': result[i] = [command[0], x(command[1], command[2]), y(command[1], command[2])]; break;
+      case 'Q': result[i] = ['Q', x(command[1], command[2]), y(command[1], command[2]), x(command[3], command[4]), y(command[3], command[4])]; break;
+      case 'C': result[i] = ['C', x(command[1], command[2]), y(command[1], command[2]), x(command[3], command[4]), y(command[3], command[4]), x(command[5], command[6]), y(command[5], command[6])]; break;
+      case 'Z': result[i] = command; break;
     }
-  });
+  }
+  return result;
 }
