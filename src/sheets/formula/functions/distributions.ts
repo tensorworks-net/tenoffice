@@ -75,8 +75,14 @@ function betaDensity(x: number, a: number, b: number): number {
   if (b >= 1) return mass * (a / x);
   return (mass * a * b) / ((a + b) * x * y);
 }
-function betaDistribution({ book }: At, x: number, a: number, b: number, cumulative = true, low = 0, high = 1): Answer {
+function betaDistribution({ book }: At, x: number, a: number, b: number, cumulative = true, low = 0, high = 1, standard = false): Answer {
   const calc = book.workbook.dialect === 'opendocument';
+  // Calc's COM.MICROSOFT.BETA.DIST checks the interval before scaling.
+  // OpenFormula BETADIST instead extends the probability outside it.
+  if (calc && !standard) {
+    if (a <= 0 || b <= 0 || x < low || x > high) return VALUE;
+    if (low === high) return NUM;
+  }
   if (a <= 0 || b <= 0 || low >= high) return calc ? VALUE : NUM;
   if (x < low || x > high) return calc ? Number(cumulative && x > high) : NUM;
   const place = (x - low) / (high - low);
@@ -313,7 +319,7 @@ export const functions: Functions = {
   GAMMAINV: fn([number, number, number], (p, shape, scale) => gammaInverse(p, shape, scale)),
   'BETA.DIST': fnAt([number, number, number, logical, optional(number), optional(number)], betaDistribution),
   BETADIST: fnAt([number, number, number, optional(number), optional(number), optional(logical)],
-    (at, x, a, b, low, high, cumulative) => betaDistribution(at, x, a, b, cumulative, low, high)),
+    (at, x, a, b, low, high, cumulative) => betaDistribution(at, x, a, b, cumulative, low, high, true)),
   'BETA.INV': fn([number, number, number, optional(number), optional(number)], betaInverse),
   BETAINV: fn([number, number, number, optional(number), optional(number)], betaInverse),
 

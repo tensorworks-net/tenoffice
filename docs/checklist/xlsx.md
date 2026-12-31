@@ -40,7 +40,7 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
   [workbook base path relationships](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xlsb/ea3aa674-0411-498d-9eb0-3c1f99a9c0c0).
   Unrecognized relationship URIs survive a save.
 - [x] Calc beta probabilities and densities use editable Excel expressions when their interval rules can differ.
-  Excel 16.0 build 20326 recalculated 46 formulas and three subsequent edits in each of XLSX and XLSB.
+  Excel 16.0 build 20326 reproduced 69 native Calc results and four subsequent edits in each of XLSX and XLSB.
   Saving back to OpenFormula restores the original call if only its inputs changed.
 - [~] Several windows: the first is modeled, the views of the others kept
 - [x] On an unchanged Excel workbook we keep the original `fileVersion` and `calcId` together. Edits drop the pair,

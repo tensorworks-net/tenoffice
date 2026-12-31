@@ -32,6 +32,7 @@ test('a changed formula fails even on equal cached values or unparseable input',
     ['1+2', '1+3'], ['A1+B1', 'A2+B1'], ['A1+B1', '$A1+B1'], ['"Hi"', '"HI"'],
     ['SUM(A1:A3 B2:B5)', 'SUM(A1:A3,B2:B5)'], ['(1+2)*3', '1+2*3'],
     ['A1+', 'A1-'], ['A1+', 'A1'], ['BETA.DIST(2,8,10,1)', 'BETA.DIST(2,8,10,1,0,2)'],
+    ['BETA.DIST(2,8,10,1)', 'BETA.DIST(2,8,10,1,0,)'], ['BETA.DIST(2,8,10,1,0,1)', 'BETADIST(2,8,10,0,1,1)'],
   ] as const) {
     assert.deepEqual(differences(withFormula(a), withFormula(b), 'ods'), [{ what: 'changed formula', detail: 'Sheet 1 E5' }]);
   }
@@ -46,7 +47,7 @@ test('syntax differences and ODF aliases preserve the expression', () => {
 });
 
 test('only exact Calc beta translations compare equal, including defaults and omitted arguments', () => {
-  for (const formula of ['BETADIST(A1,1,1)', 'BETA.DIST(A1,2,1,D1,,B1)', 'BETA.DIST(A1,2,1,D1)']) {
+  for (const formula of ['BETADIST(A1,1,1)', 'BETADIST(A1,2,1,,B1,D1)', 'BETA.DIST(A1,2,1,D1,,B1)', 'BETA.DIST(A1,2,1,D1)']) {
     const before = { ...withFormula(formula), dialect: 'opendocument' as const }, saved = calcBeta(formula);
     assert.notEqual(saved, formula);
     assert.deepEqual(differences(before, withFormula(saved), 'xlsx'), []);
@@ -54,7 +55,9 @@ test('only exact Calc beta translations compare equal, including defaults and om
     assert.equal(differences(before, withFormula(saved), 'ods')[0]?.what, 'changed formula');
     for (const changed of [
       saved.replace('A1', 'A2'), saved.replace('_twX<_twL', '_twX<=_twL'), saved.replace('_twLow,0', '_twLow,1'),
-      saved.replace('_twCdf,1,0', '_twCdf,0,1'), saved.replace('_twH-_twL', '_twL-_twH'),
+      saved.replace('_twH-_twL', '_twL-_twH'),
+      formula.startsWith('BETA.DIST') ? saved.replace('_twSpan=0,#NUM!', '_twSpan=0,#VALUE!') : saved.replace('_twCdf,1,0', '_twCdf,0,1'),
+      saved.replace(/_twBeta[CDM]/g, formula.startsWith('BETA.DIST') ? '_twBetaD' : '_twBetaM'),
     ]) assert.equal(differences(before, withFormula(changed), 'xlsx')[0]?.what, 'changed formula');
   }
 });

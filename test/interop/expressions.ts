@@ -26,16 +26,18 @@ const aliases = new Map(Object.entries({
 function betaInputs(node: CallNode): CallNode | undefined {
   const { args, prefix, callee } = node, first = args[0];
   if (prefix || callee || args.length !== 25 || first?.type !== 'name') return undefined;
-  const marker = /^_twBeta([CD])([3-6])(?:_(\d{1,2}))?$/.exec(first.name);
+  const marker = /^_twBeta([CDM])([3-6])(?:_(\d{1,2}))?$/.exec(first.name);
   if (!marker) return undefined;
   const legacy = marker[1] === 'C', n = Number(marker[2]), omitted = Number(marker[3] ?? 0);
   if (n < (legacy ? 3 : 4) || n > (legacy ? 5 : 6) || omitted >= 1 << n) return undefined;
   const cdf = 'BETA.DIST(_twX,_twA,_twB,TRUE,_twL,_twH)';
   const both = 'IF(_twCdf,' + cdf + ',IF(_twX=_twL,IF(_twA<1,#VALUE!,IF(_twA=1,_twB,0)),'
     + 'IF(_twX=_twH,IF(_twB<1,#VALUE!,IF(_twB=1,_twA,0)),BETA.DIST((_twX-_twL)/_twSpan,_twA,_twB,FALSE)))/_twSpan)';
+  const end = marker[1] === 'M'
+    ? 'IF((_twA<=0)+(_twB<=0)+(_twX<_twL)+(_twX>_twH),#VALUE!,IF(_twSpan=0,#NUM!,' + both + '))'
+    : 'IF((_twA<=0)+(_twB<=0)+(_twSpan<=0),#VALUE!,IF(_twX<_twL,0,IF(_twX>_twH,IF(_twCdf,1,0),' + (legacy ? cdf : both) + ')))';
   const body = first.name + ',?,_twAlpha,?,_twShape,?,_twLow,?,_twHigh,?,_twCdf,?,_twX,--' + first.name
-    + ',_twA,--_twAlpha,_twB,--_twShape,_twL,--_twLow,_twH,--_twHigh,_twSpan,_twH-_twL,'
-    + 'IF((_twA<=0)+(_twB<=0)+(_twSpan<=0),#VALUE!,IF(_twX<_twL,0,IF(_twX>_twH,IF(_twCdf,1,0),' + (legacy ? cdf : both) + ')))';
+    + ',_twA,--_twAlpha,_twB,--_twShape,_twL,--_twLow,_twH,--_twHigh,_twSpan,_twH-_twL,' + end;
   if (args.map((arg, i) => i < 12 && i % 2 ? '?' : print(arg)).join(',') !== body) return undefined;
   const inputs = (legacy ? [1, 3, 5, 7, 9, 11] : [1, 3, 5, 11, 7, 9]).map((i) => args[i]!);
   const defaults = legacy ? ['0', '1', 'TRUE'] : ['0', '1'];
@@ -44,6 +46,7 @@ function betaInputs(node: CallNode): CallNode | undefined {
     if (print(inputs[i]!) !== '0') return undefined;
     inputs[i] = { type: 'missing' };
   }
+  if (marker[1] === 'D') return n === 6 ? { type: 'call', name: 'BETADIST', args: [0, 1, 2, 4, 5, 3].map((i) => inputs[i]!) } : undefined;
   return { type: 'call', name: legacy ? 'BETADIST' : 'BETA.DIST', args: inputs.slice(0, n) };
 }
 
@@ -84,7 +87,8 @@ export function compareFormulas(before: Workbook, after: Workbook, target: strin
         const name = node.name?.toUpperCase(), args = node.args.map(inner);
         if (odf && name === 'BETA.DIST' && !node.prefix && args.length >= 4) {
           if (!node.args[4] || node.args[4].type === 'missing') args[4] = ['number', 0];
-          if (!node.args[5] || node.args[5].type === 'missing') args[5] = ['number', 1];
+          if (!node.args[5]) args[5] = ['number', 1];
+          else if (node.args[5].type === 'missing') args[5] = ['number', 0];
         }
         const fn = odf && name && !node.prefix ? aliases.get(name) ?? name : name;
         return [node.type, fn, node.prefix, node.callee && inner(node.callee), args];

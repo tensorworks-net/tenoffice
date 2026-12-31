@@ -277,8 +277,9 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] Distributions and their inverses to about 12 digits, where Excel has fewer digits as well
 - [x] Limits of COMBIN, PERMUT and HYPGEOM.DIST, BETA.DIST at its endpoints, PERCENTRANK on a single number
 - [x] [BETA.DIST](https://support.microsoft.com/en-us/excel/functions/beta-dist-function) on a custom interval checks
-  zero and one before rescaling in Excel. Calc clips probabilities outside the interval and evaluates
-  the density at its actual endpoints. Verified with 99 Excel 16.0 build 20326 and 23 Calc 26.8.4.1 results.
+  zero and one before rescaling in Excel. Calc evaluates the density at the actual endpoints.
+  Outside the interval, `BETADIST` clips probabilities while `COM.MICROSOFT.BETA.DIST` returns `#VALUE!`.
+  Verified with 99 Excel 16.0 build 20326 and 69 Calc 26.8.4.1 results.
 - [x] Tiny beta densities survive intermediate underflow. Calc’s `betadist.fods` A129 and Excel agree on
   about 1.76782549716609E-280. Across 2,318 nonzero normal densities compared with 96-digit reference values,
   the largest relative error was below 1.8E-13.

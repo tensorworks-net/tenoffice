@@ -29,16 +29,23 @@ test('overflow of the sum of squares precedes the check for a second observation
 test('Excel checks beta density singularities before scaling, while Calc uses the specified bounds', async () => {
   // Excel 16.0 build 20326, Calc 26.8.4.1 and sc/qa/unit/data/functions/statistical/fods/betadist.fods.
   const pairs: [string, number | string, number | string][] = [
-    ['BETA.DIST(1.1,1,0.5,FALSE,0,1)', '#NUM!', 0], ['BETADIST(1.1,1,0.5)', '#NUM!', 1],
-    ['BETA.DIST(-0.1,0.5,0.5,TRUE)', '#NUM!', 0], ['BETA.DIST(1,1,0.5,FALSE)', '#NUM!', '#VALUE!'],
+    ['BETA.DIST(1.1,1,0.5,FALSE,0,1)', '#NUM!', '#VALUE!'], ['BETADIST(1.1,1,0.5)', '#NUM!', 1],
+    ['BETA.DIST(-0.1,0.5,0.5,TRUE)', '#NUM!', '#VALUE!'], ['BETA.DIST(1,1,0.5,FALSE)', '#NUM!', '#VALUE!'],
     ['BETA.DIST(0,0.5,1,FALSE)', '#NUM!', '#VALUE!'], ['BETA.DIST(0,1,0.5,FALSE)', '#NUM!', 0.5],
     ['BETA.DIST(1,0.5,1,FALSE)', '#NUM!', 0.5], ['BETA.DIST(-1,1,2,FALSE,-1,3)', 0, 0.5],
     ['BETA.DIST(3,2,1,FALSE,-1,3)', 0, 0.5], ['BETA.DIST(0,1,1,FALSE,-2,2)', '#NUM!', 0.25],
-    ['BETA.DIST(1,1,1,FALSE,-1,3)', '#NUM!', 0.25], ['BETA.DIST(1,1,1,TRUE,1,1)', '#NUM!', '#VALUE!'],
+    ['BETA.DIST(1,1,1,FALSE,-1,3)', '#NUM!', 0.25], ['BETA.DIST(1,1,1,TRUE,1,1)', '#NUM!', '#NUM!'],
     ['BETADIST(1,-1,2)', '#NUM!', '#VALUE!'], ['BETADIST(1,1,1,2,1)', '#NUM!', '#VALUE!'],
   ];
   await check(Object.fromEntries(pairs.map(([formula, excel]) => [formula, excel])));
-  const calc = Object.fromEntries(pairs.map(([formula, , value]) => [formula, value]));
+  // sc/qa/unit/data/functions/statistical/fods/beta.dist.fods rows 19, 20 and 22.
+  const calc = {
+    ...Object.fromEntries(pairs.map(([formula, , value]) => [formula, value])),
+    'BETA.DIST(12,8,10,1,1,3)': '#VALUE!', 'BETA.DIST(1,8,10,1,2,3)': '#VALUE!', 'BETA.DIST(2,8,10,1,2,2)': '#NUM!',
+    'BETADIST(12,8,10,1,3,1)': 1, 'BETADIST(1,8,10,2,3,1)': 0, 'BETADIST(2,8,10,2,2,1)': '#VALUE!',
+    'BETADIST(1.1,1,0.5,0,1,FALSE)': 0, 'BETADIST(-0.1,0.5,0.5,0,1,TRUE)': 0,
+    'BETA.DIST(0.5,1,1,FALSE,0,)': '#VALUE!', 'BETADIST(0.5,1,1,0,,FALSE)': '#VALUE!',
+  };
   expect(await results(calc, {}, { dialect: 'opendocument' })).toEqual(calc);
 });
 

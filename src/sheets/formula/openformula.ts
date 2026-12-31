@@ -57,7 +57,7 @@ const OF_LIBREOFFICE = new Set(('CURRENT DAYSINMONTH DAYSINYEAR EASTERSUNDAY ERR
   + 'OPT_PROB_INMONEY FOURIER RAWSUBTRACT ROUNDSIG REGEX COLOR WEEKNUM_OOO WEEKNUM_EXCEL2003 NETWORKDAYS_EXCEL2003 RAND.NV RANDBETWEEN.NV FORECAST.ETS.ADD FORECAST.ETS.MULT FORECAST.ETS.PI.ADD '
   + 'FORECAST.ETS.PI.MULT FORECAST.ETS.STAT.ADD FORECAST.ETS.STAT.MULT').split(' '));
 // Those Excel got later and the standard does not have.
-const OF_MICROSOFT = new Set(('AGGREGATE ANCHORARRAY ARRAYTOTEXT BYCOL BYROW CHOOSECOLS CHOOSEROWS CEILING.PRECISE CONCAT CONFIDENCE.T COVARIANCE.S DROP ENCODEURL ERF.PRECISE EXPAND F.TEST FILTER '
+const OF_MICROSOFT = new Set(('AGGREGATE ANCHORARRAY ARRAYTOTEXT BETA.DIST BYCOL BYROW CHOOSECOLS CHOOSEROWS CEILING.PRECISE CONCAT CONFIDENCE.T COVARIANCE.S DROP ENCODEURL ERF.PRECISE EXPAND F.TEST FILTER '
   + 'FILTERXML FORECAST.ETS FORECAST.ETS.CONFINT FORECAST.ETS.SEASONALITY FORECAST.ETS.STAT FLOOR.PRECISE GROUPBY HSTACK IFS IMAGE ISO.CEILING ISOMITTED LAMBDA LET MAKEARRAY MAP MAXIFS '
   + 'MINIFS MODE.MULT NEGBINOM.DIST NETWORKDAYS.INTL NORM.S.DIST PERCENTILE.EXC PERCENTOF PERCENTRANK.EXC PIVOTBY QUARTILE.EXC RANDARRAY RANK.AVG REDUCE REGEXEXTRACT '
   + 'REGEXREPLACE REGEXTEST SCAN SEQUENCE SINGLE SORT SORTBY SWITCH T.DIST T.DIST.2T T.DIST.RT T.INV T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TOCOL TOROW '
@@ -163,7 +163,6 @@ const REWRITTEN: Readonly<Record<string, (args: readonly Tokens[]) => readonly [
   },
   LOGNORMDIST: (args) => (args.length !== 4 ? undefined : isWord(args[3]!, 'TRUE') ? ['LOGNORMDIST', args.slice(0, 3)] : ['LOGNORM.DIST', args]),
   HYPGEOMDIST: (args) => (args.length !== 5 ? undefined : isWord(args[4]!, 'FALSE') ? ['HYPGEOMDIST', args.slice(0, 4)] : ['HYPGEOM.DIST', args]),
-  BETADIST: (args) => (args.length === 6 ? ['BETA.DIST', [0, 1, 2, 5, 3, 4].map((i) => args[i]!)] : undefined),
   CHISQDIST: (args) => (args.length === 3 ? ['CHISQ.DIST', args] : undefined),
 };
 // Rewrite innermost calls first, walking the input once even for a long sum of INDIRECT calls.
@@ -489,7 +488,6 @@ function open(node: Node, place: FormulaPlace | undefined, parameters: ReadonlyS
         const known = own.length ? new Set([...parameters, ...own]) : parameters, args = inputs.map((arg) => open(arg, place, known));
         if (name === 'LOGNORMDIST' && args.length === 3) args.push('TRUE');
         else if (name === 'HYPGEOMDIST' && args.length === 4) args.push('FALSE');
-        else if (name === 'BETA.DIST' && args.length >= 4) return `BETADIST(${[...args.slice(0, 3), args[4] || '0', args[5] || '1', args[3]].join(';')})`;
         return `${node.callee ? inner(node.callee) : parameters.has(name!) ? `_xlpm.${node.name}` : openName(node.name!)}(${node.inside ?? args.join(';')})`;
       }
       default: return print({ ...node, before: '', after: '' });
