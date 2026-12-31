@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { luminance, parseRgb, type Color, type Rgba } from '../../core/color.ts';
 import { applyAll, type Edit, type Path } from '../../core/document/op.ts';
+import { newPage } from '../blank.ts';
 import { createDrawing } from '../create.ts';
 import { read, write } from '../files.ts';
 import type { VisioDocument } from '../model.ts';
+import { placeOf } from '../formula/parse.ts';
+import { pageSheets } from '../resolve/sheets.ts';
 import { themeOf } from '../resolve/theme-part.ts';
-import { addComment, applyTheme, lookOf, makeTheme, pageColorOf, quickStyles, selectShapes, setLook, setPageColor, setPageLook, setQuickStyle, setVariant, settled, textLookOf, themeColors, THEMES, themeOn, themesIn, viewAt } from './index.ts';
+import { shapeOf } from '../testing.ts';
+import { addComment, applyTheme, lookOf, makeTheme, pageColorOf, quickStyles, selectShapes, setCell, setLook, setPageColor, setPageLook, setQuickStyle, setVariant, settled, textLookOf, themeColors, THEMES, themeOn, themesIn, viewAt } from './index.ts';
 
 const P: Path = ['pages', 0], at = (i: number, page = 0): Path => ['pages', page, 'shapes', i], done = (drawing: VisioDocument, change: Edit<unknown>): VisioDocument => applyAll(drawing, settled(drawing, change).ops);
 const box = (name: string, x: number) => ({ name, x, y: 20, width: 90, height: 40, text: name });
@@ -42,6 +46,34 @@ describe('ready themes', () => {
 });
 
 describe('applying a theme', () => {
+  it('reads THEMEPROP from the selected style, a page override, or an explicit shape override', () => {
+    const before = two(), drawing = done(before, applyTheme(before, undefined, theme('Citrus'), { variant: 1 }));
+    const ask = (doc: VisioDocument, formula: string) => {
+      const changed = done(doc, setCell(doc, undefined, at(0), 'User.Answer', { formula }));
+      return viewAt(changed, at(0), true)!.value(placeOf('Value', 'User', 'Answer'));
+    };
+    const change = (doc: VisioDocument, path: Path, name: string, value: number) => done(doc, setCell(doc, undefined, path, name, value));
+    const formula = 'THEMEPROP("Embellishment")', inherited = change(change(drawing, P, 'EmbellishmentIndex', 3), at(0), 'EmbellishmentIndex', 65534);
+    expect(ask(drawing, formula)).toBe(2);
+    expect(ask(inherited, formula)).toBe(3);
+    expect(ask(change(inherited, at(0), 'EmbellishmentIndex', 1), formula)).toBe(1);
+    expect(ask(change(inherited, at(0), 'FontSchemeIndex', 0), formula)).toBe(0);
+    expect(ask(drawing, 'THEMEPROP("MultiFormat")')).toBe(1);
+    const monotone = { ...drawing, themeParts: drawing.themeParts!.map((part) => ({ ...part, xml: part.xml.replaceAll('<vist:variationClrScheme>', '<vist:variationClrScheme monotone="1">') })) };
+    expect(ask(monotone, 'THEMEPROP("multiformat")')).toBe(0);
+    expect(ask(drawing, 'ISERR(THEMEPROP("unknown"))')).toBe(true);
+  });
+
+  it('uses the first style variant in a stencil without page scheme indices', () => {
+    const before = two(), drawing = done(before, applyTheme(before, undefined, theme('Citrus'), { variant: 1 }));
+    const shape = shapeOf('1', {
+      ThemeIndex: 65534, EffectSchemeIndex: 65534, ColorSchemeIndex: 65534, ConnectorSchemeIndex: 65534, FontSchemeIndex: 65534,
+      VariationStyleIndex: 65534, EmbellishmentIndex: 65534, Rounding: [7, 'THEMEPROP("Embellishment")'],
+    });
+    const master = { ...newPage('9', 'Stencil'), shapes: [shape] };
+    expect(pageSheets({ ...drawing, masters: [master] }, master, true).shapes[0]!.number('Rounding')).toBe(1);
+  });
+
   it('changes all that nobody gave a look of its own', () => {
     const drawing = done(two(), applyTheme(two(), undefined, theme('Citrus')));
     expect([at(0), at(1), at(0, 1)].map((path) => fill(drawing, path))).toEqual(['4F7F00', 'ABCDEF', '4F7F00']);

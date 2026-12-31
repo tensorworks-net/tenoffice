@@ -56,6 +56,15 @@ test('fields show values in the unit that the cell has, areas as well, and count
   expect(field(9, undefined, '000', 'PAGECOUNT()')).toBe('001');
 });
 
+test('a control row may refer to its own coordinates by name, without masking ordinary cells', () => {
+  const handle = (name: string) => ({ cells: cellsOf({ X: 3, Y: 4, DynX: [0, name], DynY: [0, name + '.Y'] }) });
+  const shape = shapeOf('1', PLACED, { sections: { Control: { rows: { TextPosition: handle('TextPosition'), Width: handle('Width') } } } });
+  const view = viewIn(drawingOf([shape]), '1', true);
+  expect(view.number(placeOf('DynX', 'Control', 'TextPosition'))).toBe(3);
+  expect(view.number(placeOf('DynY', 'Control', 'TextPosition'))).toBe(4);
+  expect(view.number(placeOf('DynX', 'Control', 'Width'))).toBe(2);
+});
+
 test('stored values count, and formulas where they are asked for anew', () => {
   const drawing = drawingOf([shapeOf('1', { ...PLACED, Height: [9, 'Width*2'] })]);
   expect([viewIn(drawing, '1').number('Height'), viewIn(drawing, '1', true).number('Height')]).toEqual([9, 4]);

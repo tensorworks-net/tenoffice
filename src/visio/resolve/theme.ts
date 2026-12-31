@@ -5,7 +5,7 @@ import { BLACK, parseRgb, toHex, toHsl, type ColorContext, type Rgba } from '../
 import type { Fill, GradientFill } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import { placeOf, type CellPlace } from '../formula/parse.ts';
-import { unknown, type Value } from '../formula/value.ts';
+import { errorOf, unknown, type Value } from '../formula/value.ts';
 import type { Contents } from '../model.ts';
 import { USUAL_COLORS } from './colors.ts';
 import type { Place, SheetView } from './sheets.ts';
@@ -33,6 +33,23 @@ export function themeFor(view: SheetView, scheme: Scheme): VisioTheme | undefine
 }
 
 export const isThemed = (view: SheetView): boolean => themeFor(view, 'ColorSchemeIndex') !== undefined;
+
+// THEMEPROP reads the style and color variants independently (MS-VSDX 2.2.7.4.10, 2.5.3.158).
+const SCHEMES: readonly Scheme[] = ['ThemeIndex', 'ColorSchemeIndex', 'EffectSchemeIndex', 'ConnectorSchemeIndex', 'FontSchemeIndex'];
+export function variantProperty(view: SheetView, property: string): number {
+  const name = property.toLowerCase();
+  if (name !== 'embellishment' && name !== 'multiformat') throw errorOf('#VALUE!');
+  if (SCHEMES.some((scheme) => setting(view, scheme, -1) === 0)) return 0;
+  if (name === 'embellishment') {
+    const explicit = setting(view, 'EmbellishmentIndex');
+    if (explicit) return explicit;
+    // Stencil masters can carry a theme without their own scheme index. They still use the first style variant.
+    const first = view.page.common.drawing.themeParts?.[0], theme = themeFor(view, 'EffectSchemeIndex') ?? (first && themeOf(first));
+    return theme?.variants[setting(view, 'VariationStyleIndex')]?.embellishment ?? 0;
+  }
+  const variant = themeFor(view, 'ColorSchemeIndex')?.variants[setting(view, 'VariationColorIndex')];
+  return variant && !variant.isMonotone ? 1 : 0;
+}
 
 // Lines that connect have formats of their own. Their style says so, or that it is one of them.
 function isConnector(view: SheetView): boolean {

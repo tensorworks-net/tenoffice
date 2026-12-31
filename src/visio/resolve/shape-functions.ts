@@ -8,7 +8,7 @@ import { pageCount } from './preview.ts';
 import { hasCategory, RELATION, relationsOf } from './relations.ts';
 import type { Place, SheetView } from './sheets.ts';
 import { fromPage, toPage } from './transform.ts';
-import { isThemed, themeProperty } from './theme.ts';
+import { isThemed, themeProperty, variantProperty } from './theme.ts';
 
 type About = (node: CallNode, place: Place) => Value;
 
@@ -113,6 +113,7 @@ export function sheetFound(node: CallNode, place: Place): SheetView {
 }
 
 const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
+  ['THEMEPROP', (node, place) => variantProperty(sheetOf(node, place), textOf(given(node, 0, place) ?? ''))],
   ['THEMEVAL', (node, place) => themeProperty(place, node.arguments.length ? textOf(given(node, 0, place) ?? '') : undefined, node.arguments[1] && (() => evaluate(node.arguments[1]!, place)))],
   ['THEME', (node, place) => { if (!isThemed(place.view)) throw unknown(); return themeProperty(place, textOf(given(node, 0, place) ?? '')); }], // of files older than 2013
   ['ISTHEMED', (_, place) => isThemed(place.view)],

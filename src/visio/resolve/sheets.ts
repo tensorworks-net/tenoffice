@@ -409,12 +409,22 @@ export class Place implements Scope {
     this.front = front;
   }
 
+  // Some exporters omit the Controls prefix within the same row. For instance, TextPosition.Y
+  // in Controls.TextPosition.DynY means the handle's Y. An explicit cell always wins.
+  #local(node: CellNode): CellPlace {
+    const { section, row } = this.place;
+    if (section !== 'Control' || row === undefined || node.sheet) return node;
+    if (node.section === undefined && node.cell === row && !this.view.find(node)) return placeOf('X', section, row);
+    if (node.section === row && node.row === '0' && !this.view.find(node)) return placeOf(node.cell, section, row);
+    return node;
+  }
+
   cell(node: CellNode): Value {
-    return (node.sheet ? this.sheet(node.sheet) : this.view).read(node);
+    return (node.sheet ? this.sheet(node.sheet) : this.view).read(this.#local(node));
   }
 
   unit(node: CellNode): string | undefined {
-    return (node.sheet ? this.sheet(node.sheet) : this.view).find(node)?.cell.unit;
+    return (node.sheet ? this.sheet(node.sheet) : this.view).find(this.#local(node))?.cell.unit;
   }
 
   color(index: number): string { return drawingColor(this.view.page.common.drawing, index); }
