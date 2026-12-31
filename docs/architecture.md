@@ -285,6 +285,32 @@ values. Everything that comes out of `visio/layout` and goes into a command of `
 - `visio/stencils` are libraries of our own, each a small table of outlines and words that is made into masters when it is opened. `visio/mermaid` makes shapes of a flowchart
   that is written as text, and lays them out with `tidyShapes`.
 
+**Linked shape data.** `recordsetsIn(drawing)` lists the rows saved inside a VDX or VSDX, including the page and shape IDs
+in each row's `links`. Read and update fields by `column.id` (Visio's `ColumnNameID`). The column label can change independently.
+Values are returned as stored text. A missing key means null. `updateRecordset` takes a batch of changes by row ID and leaves
+every omitted field alone. Use `null` to clear a field, a number or boolean for a typed value, and an ISO date such as `2026-05-23`.
+
+```ts
+import { read, write } from '@tensorworks-net/tenoffice/visio';
+import { editDrawingAlone, recordsetsIn, settled, updateRecordset } from '@tensorworks-net/tenoffice/visio/edit';
+
+const editor = editDrawingAlone(await read(bytes));
+const drawing = editor.document;
+const orders = recordsetsIn(drawing).find(set => set.name === 'Orders');
+if (orders) {
+  const edit = updateRecordset(drawing, undefined, orders.id, [
+    { id: '8', values: { 'Unit cost': 12.50, Approved: true } },
+    { id: '9', values: { Comment: null } },
+  ]);
+  editor.apply(settled(drawing, edit).ops);
+}
+const saved = await write(editor.document, 'vsdx');
+```
+
+This changes the embedded rows and linked shapes together in one undo step. `settled` updates dependent formulas and labels.
+Guarded properties stay as they are. `SETATREF` can send a change to another cell. Visio's `RefreshOverwriteAll` controls
+whether to update detached properties. These operations leave connection strings and queries alone and never contact a data source.
+
 **Animations** are a list to whoever edits them (`animationsOf`), though files have a tree. What there is to choose from is data in an
 entry point of its own, `slides/edit/effects`: `EFFECTS.entrance.fly` goes into `addAnimation(…, { effect, direction, pieces, letters })`,
 and `effectOf(animation.node)` finds the name for one that is there. `pieces` takes a text apart by its paragraphs, a chart by its

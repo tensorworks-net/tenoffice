@@ -10,6 +10,7 @@ export {
   addLayer, cellNamed, cellsOf, dataOf, formulaProblem, layersIn, linksOf, locksOf, lockShapes, removeDatum, removeLayer, setCell, setDatum, setLayer, setShapeLayers, setShapeLink,
   type CellChange, type CellShown, type DatumChange, type Layer, type LayerChange, type Lock, type ShapeDatum, type ShapeLink,
 } from './cells.ts';
+export { recordsetsIn, updateRecordset, type Recordset, type RecordsetChange, type RecordsetColumn, type RecordsetRow } from './recordsets.ts';
 export { actionsOf, runAction, type ShapeAction } from './actions.ts';
 export { addCallout, attachCallout, type NewCallout } from './callouts.ts';
 export { pageColorOf, setPageColor } from './backdrop.ts';

@@ -1,0 +1,265 @@
+// The saved ADO rows behind linked shape data. The XML has two sets of names. A DataColumn's
+// ColumnNameID names the field in ADO, and its Name names a Property row on the linked shapes.
+// There is no need to open the associated data connection to inspect or change the saved rows.
+import type { Edit, Path } from '../../core/document/op.ts';
+import { Draft } from '../../core/drawing/edit/draft.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
+import { DocumentError } from '../../core/error.ts';
+import { child, elements, isElement, parseXml, writeXml, type XmlElement } from '../../core/package/xml.ts';
+import { currencyOf, currencyText, storedCurrency } from '../formula/currency.ts';
+import { daysOf } from '../formula/dates.ts';
+import { parseFormula, placeOf, type CellNode, type Node } from '../formula/parse.ts';
+import { cellValue, FormulaError } from '../formula/value.ts';
+import type { Cell, VisioDocument } from '../model.ts';
+import { Place, type SheetView } from '../resolve/sheets.ts';
+import { DOCUMENT_PART, typeOf } from '../vsdx/names.ts';
+import { nothing, pathTo, plain, putCell, viewAt } from './context.ts';
+
+export interface RecordsetColumn {
+  readonly id: string;                     // ColumnNameID, the key in values
+  readonly property: string;               // default universal name of the linked shape data
+  readonly label: string;
+}
+
+export interface RecordsetRow {
+  readonly id: string;                     // RowID, independent of its position
+  readonly values: Readonly<Record<string, string>>; // as saved, missing for null
+  readonly links: readonly { readonly page: string; readonly shape: string }[];
+}
+
+export interface Recordset {
+  readonly id: string;
+  readonly name: string;
+  readonly columns: readonly RecordsetColumn[];
+  readonly rows: readonly RecordsetRow[];
+}
+
+export interface RecordsetChange {
+  readonly id: string;                     // RowID
+  readonly values: Readonly<Record<string, string | number | boolean | null>>;
+}
+
+interface Field {
+  readonly column: RecordsetColumn;
+  readonly attribute: string;
+  readonly type: number;
+  readonly currency: number;
+}
+
+interface Saved {
+  readonly part: string;
+  readonly root: XmlElement;
+  readonly data: XmlElement;
+  readonly fields: ReadonlyMap<string, Field>;
+  readonly rows: ReadonlyMap<string, XmlElement>;
+  readonly links: ReadonlyMap<string, RecordsetRow['links']>;
+  readonly all: boolean;
+  readonly id: string;
+  readonly name: string;
+}
+
+// The schema and rowset prefixes vary, even in drawings written by Visio itself.
+const named = (node: XmlElement, name: string): boolean => node.name === name || node.name.endsWith(`:${name}`);
+const inside = (node: XmlElement | undefined, name: string): XmlElement | undefined => elements(node).find((one) => named(one, name));
+const ROW_ID = '_Visio_RowID_';
+const NAME = /^[\p{L}_][\p{L}\p{M}\p{N}_.-]*$/u;
+
+function saved(part: string, set: XmlElement, root: XmlElement): Saved | undefined {
+  const { ID: id, Name: name, RefreshOverwriteAll: overwrite } = set.attributes, data = inside(root, 'data');
+  if (!id || root.name !== 'xml' || !data) return undefined;
+  // A field called "Last name" is usually written c1, with rs:name="Last name" in its schema.
+  const aliases = new Map<string, string>();
+  for (const node of elements(inside(inside(root, 'Schema'), 'ElementType'))) {
+    const attribute = node.attributes['name'];
+    if (!attribute || !named(node, 'AttributeType')) continue;
+    const field = Object.entries(node.attributes).find(([key]) => key.endsWith(':name'))?.[1];
+    aliases.set(field ?? attribute, attribute);
+  }
+  const rows = new Map<string, XmlElement>(), rowId = aliases.get(ROW_ID) ?? 'c0';
+  for (const row of elements(data)) {
+    if (!named(row, 'row')) continue;
+    const key = entryOf(row.attributes, rowId) ?? row.attributes[ROW_ID];
+    if (key === undefined) continue;
+    if (rows.has(key)) return undefined;
+    rows.set(key, row);
+  }
+  const fields = new Map<string, Field>(), used = new Set([rowId, ROW_ID, 'xmlns']);
+  for (const { attributes } of elements(child(set, 'vis:DataColumns'), 'vis:DataColumn')) {
+    const { ColumnNameID: key, Name: property, Label: label, DataType: type, Currency: currency } = attributes;
+    if (!key || !property) continue;
+    const attribute = aliases.get(key) ?? key;
+    if (!NAME.test(attribute) || used.has(attribute) || fields.has(key)) continue;
+    used.add(attribute);
+    fields.set(key, { column: { id: key, property, label: label ?? key }, attribute, type: Number(type ?? 0), currency: Number(currency ?? -1) });
+  }
+  const links = new Map<string, { page: string; shape: string }[]>();
+  for (const { attributes: { PageID: page, ShapeID: shape, RowID: row } } of elements(set, 'vis:RowMap')) {
+    if (page && shape && row) (links.get(row) ?? links.set(row, []).get(row)!).push({ page, shape });
+  }
+  return { part, root, data, rows, fields, links, id, name: name ?? id, all: overwrite === '1' || overwrite === 'true' };
+}
+
+function* stored({ kept }: VisioDocument, id?: string): Generator<Saved> {
+  if (!kept) return;
+  const parse = (bytes: Uint8Array): XmlElement | undefined => {
+    try { return parseXml(bytes); }
+    catch (error) { if (!(error instanceof DocumentError)) throw error; return undefined; }
+  };
+  for (const list of Object.values(kept.parts)) {
+    if (list.from?.source !== DOCUMENT_PART || list.from.type !== 'recordsets') continue;
+    const targets = new Map(list.relationships?.filter((link) => !link.external && link.type === 'recordset').map((link) => [link.id, link.target]));
+    for (const set of elements(parse(list.data), 'vis:DataRecordSet')) {
+      if (id !== undefined && set.attributes['ID'] !== id) continue;
+      const rel = child(set, 'vis:Rel')?.attributes['r:id'], part = rel && targets.get(rel);
+      if (!part) continue;
+      const file = entryOf(kept.parts, part);
+      if (file?.type !== typeOf('recordset')) continue;
+      const root = parse(file.data), one = root && saved(part, set, root);
+      if (one) yield one;
+    }
+  }
+}
+
+/** Inspect the rows saved with a drawing. No network request is made. Connection details stay private. */
+export function recordsetsIn(drawing: VisioDocument): Recordset[] {
+  return Array.from(stored(drawing), ({ id, name, rows, links, fields }) => ({
+    id, name, columns: Array.from(fields.values(), ({ column }) => column),
+    rows: Array.from(rows, ([key, row]) => {
+      const values: Record<string, string> = {};
+      for (const { attribute, column } of fields.values()) {
+        const value = entryOf(row.attributes, attribute);
+        if (value !== undefined) setEntry(values, column.id, value);
+      }
+      return { id: key, values, links: links.get(key) ?? [] };
+    }),
+  }));
+}
+
+// GUARD anywhere in the expression protects the property. SETATREF redirects the change to its
+// first argument. A quoted string containing either name means neither (MS-VSDX 2.2.10.3).
+function redirect(formula: string | undefined): CellNode | 'protected' | undefined {
+  if (!formula || !/\b(?:(?:THEME)?GUARD|SETATREF)\s*\(/i.test(formula)) return undefined;
+  const root = parseFormula(formula);
+  if (root.kind === 'error') return 'protected';
+  const stack: Node[] = [root];
+  let target: CellNode | undefined;
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (node.kind === 'operation') stack.push(node.left, node.right);
+    else if (node.kind === 'negative') stack.push(node.of);
+    else if (node.kind === 'call') {
+      if (node.name === 'GUARD' || node.name === 'THEMEGUARD') return 'protected';
+      if (node.name === 'SETATREF') {
+        const first = node.arguments[0];
+        if (target || first?.kind !== 'cell') return 'protected';
+        target = first;
+      }
+      for (const arg of node.arguments) if (arg) stack.push(arg);
+    }
+  }
+  return target;
+}
+
+// ADO stores text, even for a number. The shape has its own data type (MS-VSDX 2.5.9.3).
+function propertyValue(value: string | null, field: Field, type: number, old: Cell | undefined): Cell {
+  if (value === null || value === '' || ![2, 3, 5, 6, 7].includes(type)) return { value: value ?? '', unit: 'STR' };
+  const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value));
+  if (type === 2 || type === 6) {
+    if (numeric) return plain(Number(value), old?.unit === 'STR' ? undefined : old?.unit ?? (type === 6 ? 'ED' : undefined));
+  } else if (type === 3) {
+    if (/^(true|false|-?1|0)$/i.test(value)) return plain(/^(true|-?1)$/i.test(value) ? 1 : 0, 'BOOL');
+  } else if (type === 5) {
+    const days = numeric ? Number(value) : daysOf(value);
+    if (days !== undefined && Math.abs(days) < 3e6) {
+      const stamp = String(cellValue(days, 'DATE'));
+      if (numeric || (value.length === 10 || value.length === 16 || value.length === 19) && stamp.startsWith(value)) return { value: stamp, unit: 'DATE' };
+    }
+  } else {
+    const before = old?.unit === 'CY' && old.value !== undefined ? storedCurrency(old.value) : undefined;
+    const currency = currencyOf(value, before?.currency ?? field.currency);
+    if (currency) return { value: currencyText(currency), unit: 'CY' };
+  }
+  throw new RangeError(`Invalid value for the linked property ${field.column.property}`);
+}
+
+// Linking an existing template can reuse a property with a matching label, even when the
+// recordset calls the field _VisDM_Network_Name and the shape calls it NetworkName. Only a
+// uniquely labelled, explicitly linked property is a candidate. The label can be on a master.
+const labels = new WeakMap<SheetView, Map<string, string | undefined>>();
+function propertyOn(view: SheetView, { property, label }: RecordsetColumn): string | undefined {
+  if (view.hasRow('Property', property)) return property;
+  if (!property.startsWith('_VisDM_') || !label) return undefined;
+  let known = labels.get(view);
+  if (!known) {
+    known = new Map();
+    for (const row of view.rows('Property')) {
+      if (!view.is(placeOf('DataLinked', 'Property', row))) continue;
+      const name = view.string(placeOf('Label', 'Property', row));
+      if (name) known.set(name, known.has(name) ? undefined : row);
+    }
+    labels.set(view, known);
+  }
+  return known.get(label);
+}
+
+function updateProperty(draft: Draft<VisioDocument>, drawing: VisioDocument, path: Path, view: SheetView, field: Field, all: boolean, value: string | null): void {
+  const property = propertyOn(view, field.column);
+  if (property === undefined || (!all && !view.is(placeOf('DataLinked', 'Property', property)))) return;
+  const place = placeOf('Value', 'Property', property), found = view.find(place), to = redirect(found?.formula);
+  if (to === 'protected') return;
+  const type = view.number(placeOf('Type', 'Property', property), field.type);
+  if (!to) return putCell(draft, path, place, propertyValue(value, field, type, found?.cell));
+  let other = view;
+  if (to.sheet) {
+    try { other = new Place(view, place, found!.level).sheet(to.sheet); }
+    catch (error) { if (!(error instanceof FormulaError)) throw error; return; }
+  }
+  const target = other.address(to), destination = other.find(target);
+  if (!destination || redirect(destination.formula)) return;
+  let at: Path | undefined = path;
+  if (other !== view) {
+    const page = drawing.pages.indexOf(other.page.contents);
+    at = other.sheet === drawing.sheet ? ['sheet'] : page < 0 ? undefined : other === other.page.sheet ? ['pages', page, 'sheet']
+      : other.shape && pathTo(drawing, ['pages', page], other.id);
+  }
+  if (at) putCell(draft, at, target, propertyValue(value, field, type, destination.cell));
+}
+
+/**
+ * Change saved rows by ID without contacting a data source. Keys in values are ColumnNameIDs.
+ * A null clears a field. Text is literal, dates are ISO strings. Pass the returned edit through
+ * settled so that formulas, labels and data graphics depending on the linked properties recalculate.
+ */
+export function updateRecordset<S>(drawing: VisioDocument, selection: S, id: string, changes: readonly RecordsetChange[]): Edit<S> {
+  const [set, duplicate] = stored(drawing, id);
+  if (!set || duplicate) throw new RangeError(`No unique saved recordset ${id}`);
+  const draft = new Draft(drawing), pages = new Map(drawing.pages.map((page, i) => [page.id, i]));
+  const edited = new Map<XmlElement, XmlElement>();
+  for (const change of changes) {
+    const row = set.rows.get(change.id);
+    if (!row) throw new RangeError(`No row ${change.id} in recordset ${id}`);
+    const previous = edited.get(row) ?? row;
+    let attributes: Record<string, string> | undefined;
+    for (const [key, supplied] of Object.entries(change.values)) {
+      const field = set.fields.get(key);
+      if (!field) throw new RangeError(`No field ${key} in recordset ${id}`);
+      if (typeof supplied === 'number' && !Number.isFinite(supplied)) throw new RangeError(`Invalid value for field ${key}`);
+      const value = supplied === null ? null : typeof supplied === 'boolean' ? String(Number(supplied)) : String(supplied);
+      if (value && (!value.isWellFormed() || /[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/.test(value))) throw new RangeError(`Invalid XML text for field ${key}`);
+      if ((entryOf(previous.attributes, field.attribute) ?? null) === value) continue;
+      attributes ??= { ...previous.attributes };
+      if (value === null) delete attributes[field.attribute];
+      else setEntry(attributes, field.attribute, value);
+      for (const { page, shape } of set.links.get(change.id) ?? []) {
+        const index = pages.get(page), path = index !== undefined && pathTo(drawing, ['pages', index], shape), view = path && viewAt(drawing, path);
+        if (view && path) updateProperty(draft, drawing, path, view, field, set.all, value);
+      }
+    }
+    if (attributes) edited.set(row, { ...row, attributes });
+  }
+  if (!edited.size) return nothing(selection);
+  const data = { ...set.data, children: set.data.children.map((node) => isElement(node) ? edited.get(node) ?? node : node) };
+  const root = { ...set.root, children: set.root.children.map((node) => node === set.data ? data : node) };
+  draft.set(['kept', 'parts', set.part, 'data'], new TextEncoder().encode(writeXml(root)));
+  return { ops: draft.ops, selection };
+}
