@@ -87,6 +87,18 @@ test('of runs', () => {
   ], inRun)).toBe('');
 });
 
+test('Word uses a one-twip offset for zero in a floating table and ignores an empty position', () => {
+  const table = (position: string) => documentOf(`<w:tbl><w:tblPr><w:tblpPr ${position}/><w:tblOverlap w:val="never"/></w:tblPr><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>`);
+  const floating = (position: string) => (table(position).body.blocks[0] as Table).props.floating;
+  expect(floating('')).toBeUndefined();
+  expect(floating('w:horzAnchor="text" w:vertAnchor="page" w:tblpX="0" w:tblpY="0"')).toBeUndefined();
+  expect(floating('w:tblpX="301"')).toEqual({ x: { relativeTo: 'column', offset: 15 }, y: { relativeTo: 'margin' }, overlap: false });
+  expect(floating('w:vertAnchor="text" w:tblpY="1"')).toEqual({ y: { relativeTo: 'paragraph', offset: 0 }, overlap: false });
+  const position = 'w:vertAnchor="margin" w:horzAnchor="text" w:tblpX="1" w:tblpY="301"';
+  expect(floating(position)).toMatchObject({ x: { offset: 0 }, y: { offset: 15 } });
+  expect(bodyOf(table(position))).toContain(`<w:tblpPr ${position}/>`);
+});
+
 test('of tables', () => {
   const table = (props: string, row = '', cell = ''): string => `<w:tbl>${props ? `<w:tblPr>${props}</w:tblPr>` : '<w:tblPr/>'}<w:tblGrid><w:gridCol w:w="1000"/></w:tblGrid><w:tr>${row && `<w:trPr>${row}</w:trPr>`}<w:tc>${cell && `<w:tcPr>${cell}</w:tcPr>`}<w:p/></w:tc></w:tr></w:tbl><w:p/>`;
   const borders = (name: string): string => `<w:${name}><w:top w:val="nil"/></w:${name}>`, margins = (name: string): string => `<w:${name}><w:top w:w="0" w:type="dxa"/></w:${name}>`;

@@ -99,6 +99,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Below compatibility mode 15 tables stand out by the margins of their cells on both sides, and percentages are of that width (so in 114 of 117 grids that Word saved); tables in cells do not. LibreOffice leaves some of them (Aspose's Tables.docx) where newer ones are
 - [x] Tables that float, in headers too, with their footnotes, and across pages: the next part is at the top of the page, unless `doNotBreakWrappedTables`. In mode 15 their borders stand within their place, below that half of the outer ones reaches out of it
 - [x] In DOC, paragraphs in a floating table can carry the position of that table. Rows split across pages as usual unless their first paragraph asks to stay with the next (`0352-doc.doc`).
+- [x] DOCX floating table positions use Word’s one-twip adjustment. An empty position has no effect. Notes, comments and text boxes retain the XML and lay out the table in line, as described in [MS-OI29500 §2.1.162](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/4175e818-958f-4b4f-b6f7-17003f1721b5).
 - [x] Header rows of tables that float are repeated, as Word does it today. It did not up to 2016: two files saved by it break accordingly, three by newer ones the other way
 - [x] Text beside the first part of such a table if the document wants it (`allowTextAfterFloatingTableBreak`), else beside the last part
 - [x] Text that runs down and up in cells; letters of East Asia stay upright in `tbRl`, and in the cells of a section that runs down
@@ -210,12 +211,13 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 
 ## Open, with the files that show it
 
-How it was measured: `test/word-layout.corpus.ts --marked` compares where pages begin with Word's marks (318 files on server2: 94.3% with as many
-pages, 87.0% of pages begin right, 83.4% of files all; the round before had 94.9, 87.3 and 83.4). Two files made that difference,
-tdf58944-repeating-table-header and floattable-wrap-on-all-pages. Both rules were changed afterwards and **not measured again** (the second is gone since: Word itself uses such gaps). The probes are in
+`test/word-layout.corpus.ts --marked` compares where pages begin with Word's marks. Of 448 multi-page files on server2, 94.4% have the same page count.
+85.8% of page breaks match Word, and 83.3% of files match at every break. The edit check found no differences from a fresh layout.
+Four damaged packages were rejected before layout. The probes are in
 `docx-js/scripts/layout-probes/` with Word's own PDFs in `~/tenoffice/reference-word` on server1 (`test/word-positions.corpus.ts --pdf`).
 
-- [ ] Measure again, and look at tdf104492.docx and tdf38575_fullWidthLine.docx, whose second pages begin elsewhere since the changes to what floats
+- [x] The page marks of tdf104492.docx and tdf58944-repeating-table-header.docx match Word again.
+- [ ] The second page of tdf38575_fullWidthLine.docx starts late. floattable-wrap-on-all-pages.docx has one extra page.
 - [x] A word alone in the only gap of a justified line, to the right of an object, stands at its end (`word-stops-drawings.docx` page 29).
 - [ ] An object placed above the top of the page's text by its paragraph (DR9), beside notes (DR10c), an indented table beside an object (DR11b), a VML box as high as its text (DR1c)
 - [x] Word keeps one full line with a drawing taller than the page of text (`word-floats2.docx` G16). A floating table separates the spacing of paragraphs. Text clears its outer borders and a second table that forbids overlap can stand alongside it (`word-floats3.docx` H9, H10, H14b).

@@ -40,6 +40,7 @@ interface OpenField {
 
 type Handler = (reader: TextReader, element: XmlElement, props: CharacterProps) => void;
 type Handlers = Readonly<Record<string, Handler>>;
+const INLINE_TABLES = new Set(['w:txbxContent', 'w:footnote', 'w:endnote', 'w:comment']);
 
 export class TextReader {
   readonly context: ReadContext;
@@ -47,6 +48,7 @@ export class TextReader {
   readonly outline: Outline;
   readonly #picts: PictReader | undefined;
   flow = new Flow();
+  inlineTables = false;
   around: CharacterProps = NONE;           // of the link and the tracked change that one is in
   #fields: OpenField[] = [];
   readonly #ids = new Map<string, string>();
@@ -64,7 +66,10 @@ export class TextReader {
   // A whole text. A table cell may already have markers or runs at its start.
   text(container: XmlElement | undefined, flow = new Flow()): RichText {
     return this.#within(flow, () => {
+      const before = this.inlineTables;
+      if (container && INLINE_TABLES.has(container.name)) this.inlineTables = true;
       this.blocks(container);
+      this.inlineTables = before;
       return this.flow.finish();
     });
   }

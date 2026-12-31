@@ -36,7 +36,7 @@ export function readTable(element: XmlElement, reader: TextReader): { readonly t
   if (!rows.length) return { waiting: between.take() };
   const columns = [...elements(child(element, 'w:tblGrid'), 'w:gridCol')].map(({ attributes }) => Math.max(0, measure(attributes['w:w']) ?? 0));
   return {
-    table: { type: 'table', block: true, props: readTableProps(single(element, 'w:tblPr'), context), columns: columns.length ? columns : columnsOf(rows), rows },
+    table: { type: 'table', block: true, props: readTableProps(single(element, 'w:tblPr'), context, reader.inlineTables), columns: columns.length ? columns : columnsOf(rows), rows },
     waiting: between.take(),
   };
 }

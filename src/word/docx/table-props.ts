@@ -6,7 +6,7 @@ import {
   flag, ignored, optionalOn, property, readProps, text, value, word, words, writeProps, type Codec, type Codecs, type Mutable,
 } from './codec.ts';
 import type { ReadContext, WriteContext } from './context.ts';
-import { FRAME_ALIGN_X, FRAME_ALIGN_Y, FRAME_ANCHORS_X, FRAME_ANCHORS_Y, HEIGHT_RULES, readConditional, readFramePosition, writeConditional } from './paragraph.ts';
+import { FRAME_ALIGN_X, FRAME_ALIGN_Y, FRAME_ANCHORS_X, FRAME_ANCHORS_Y, HEIGHT_RULES, frameDistance, frameOffset, readConditional, readFramePosition, writeConditional } from './paragraph.ts';
 import { TEXT_DIRECTIONS, VERTICAL_ALIGNMENTS } from './section.ts';
 import {
   columns, formatChange, integer, measure, readBorder, readRevision, readShading, readWidth, revisionAttributes, toMeasure, writeBorder, writeShading, writeWidth,
@@ -76,34 +76,37 @@ const look = property<TableProps, 'look'>('look', ({ attributes: a }) => {
 const FROM_TEXT = [['start', 'w:leftFromText'], ['end', 'w:rightFromText'], ['top', 'w:topFromText'], ['bottom', 'w:bottomFromText']] as const;
 const floating: Codec<TableProps> = {
   read({ attributes: a }, props) {
-    // Without anchors Word goes by the column and the top margin ([MS-OI29500] 2.1.163).
+    // Word ignores an empty position and the all-zero position at the column and
+    // page or margin. A one here means an actual zero offset ([MS-OI29500] 2.1.162).
     const x = readFramePosition(a['w:horzAnchor'], a['w:tblpXSpec'], a['w:tblpX'], FRAME_ANCHORS_X, FRAME_ALIGN_X, 'column');
-    const y = readFramePosition(a['w:vertAnchor'], a['w:tblpYSpec'], a['w:tblpY'], FRAME_ANCHORS_Y, FRAME_ALIGN_Y, 'margin');
+    const y = readFramePosition(a['w:vertAnchor'], a['w:tblpYSpec'], a['w:tblpY'], FRAME_ANCHORS_Y, FRAME_ALIGN_Y, 'margin') ?? { relativeTo: 'margin' };
+    if ((!x || x.relativeTo === 'column') && y.relativeTo !== 'paragraph' && !x?.align && !y.align && !x?.offset && !y.offset) return;
     const margin: Mutable<CellMargins> = {};
     for (const [side, name] of FROM_TEXT) {
       const distance = measure(a[name]);
       if (distance !== undefined) margin[side] = distance;
     }
-    props.floating = { ...props.floating, ...(x && { x }), ...(y && { y }), ...(Object.keys(margin).length && { margin }) };
+    props.floating = { ...props.floating, ...(x && { x: frameOffset(x) }), y: frameOffset(y), ...(Object.keys(margin).length && { margin }) };
   },
   write({ floating }, name) {
     if (!floating) return undefined;
     const { x, y, margin } = floating;
+    const atTop = (!x || x.relativeTo === 'column') && !x?.align && !x?.offset && y && y.relativeTo !== 'paragraph' && !y.align;
     return xml(name, {
       ...Object.fromEntries(FROM_TEXT.map(([side, attribute]) => [attribute, toMeasure(margin?.[side])])),
-      'w:vertAnchor': y && (FRAME_ANCHORS_Y.write(y.relativeTo) ?? 'margin'),
+      'w:vertAnchor': y ? FRAME_ANCHORS_Y.write(y.relativeTo) ?? 'margin' : 'text',
       'w:horzAnchor': x && (FRAME_ANCHORS_X.write(x.relativeTo) ?? 'text'),
       'w:tblpXSpec': FRAME_ALIGN_X.write(x?.align),
-      'w:tblpX': toMeasure(x?.offset),
+      'w:tblpX': frameDistance(x?.offset),
       'w:tblpYSpec': FRAME_ALIGN_Y.write(y?.align),
-      'w:tblpY': toMeasure(y?.offset),
+      'w:tblpY': frameDistance(y?.offset ?? (atTop ? 0 : undefined)),
     });
   },
 };
 // Whether other floating tables may lie over it: only said of tables that float.
 const overlap: Codec<TableProps> = {
   read(element, props) {
-    if (element.attributes['w:val'] === 'never') props.floating = { ...props.floating, overlap: false };
+    if (props.floating && element.attributes['w:val'] === 'never') props.floating = { ...props.floating, overlap: false };
   },
   write: ({ floating }, name) => (floating?.overlap === false ? xml(name, { 'w:val': 'never' }) : undefined),
 };
@@ -130,7 +133,11 @@ const TABLE: Codecs<TableProps> = {
   'w:tblPrChange': formatChange((element, context) => readTableProps(element, context), (before, context) => writeTableProps(before, context), 'w:tblPr'),
 };
 
-export const readTableProps = (element: XmlElement | undefined, context: ReadContext): TableProps => readProps(element, TABLE, context);
+// In notes, comments and text boxes the position is kept in the file but has
+// no bearing on the table ([MS-OI29500] 2.1.162).
+const INLINE_TABLE: Codecs<TableProps> = { ...TABLE, 'w:tblpPr': null, 'w:tblOverlap': null };
+export const readTableProps = (element: XmlElement | undefined, context: ReadContext, inline = false): TableProps =>
+  readProps(element, inline ? INLINE_TABLE : TABLE, context);
 export const writeTableProps = (props: TableProps, context: WriteContext, name = 'w:tblPr'): XmlElement | undefined => writeProps(name, props, TABLE, context);
 
 // ---- rows ----

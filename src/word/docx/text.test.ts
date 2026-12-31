@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { apply } from '../../core/document/op.ts';
 import { embedded, isParagraph, paragraph, plainText, richText, run, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
-import type { InlineDrawing, Table, WordDocument, WordEmbed } from '../model.ts';
+import type { InlineDrawing, Note, Table, WordDocument, WordEmbed } from '../model.ts';
 import { createDocument } from '../create.ts';
 import { MAIN } from './parts.ts';
 import { bodyOf, documentOf, fileOf, partOf, readPackage, written } from './testing.ts';
@@ -319,6 +319,25 @@ test('markers between rows and cells go on into the next cell', () => {
 });
 
 // ---- notes and comments ----
+
+test('floating table positions are inactive in text boxes and notes but retained for writing', () => {
+  const position = '<w:tblpPr w:vertAnchor="text" w:tblpX="301"/><w:tblOverlap w:val="never"/>';
+  const table = `<w:tbl><w:tblPr>${position}</w:tblPr><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>`;
+  const box = `<w:pict><v:rect id="r" style="width:100pt;height:50pt"><v:textbox><w:txbxContent>${table}<w:p/></w:txbxContent></v:textbox></v:rect></w:pict>`;
+  const reference = '<w:r><w:footnoteReference w:id="5"/></w:r>';
+  const document = documentOf(p(`<w:r>${box}</w:r>${reference}`) + table, {
+    footnotes: `<w:footnotes><w:footnote w:id="5">${table}<w:p/></w:footnote></w:footnotes>`,
+  });
+  const drawing = embedOf(document, 'drawing').drawing;
+  const inside = drawing.type === 'shape' ? drawing.text?.blocks[0] as Table : undefined;
+  expect(inside?.type).toBe('table');
+  expect(inside!.props.floating).toBeUndefined();
+  const note = inlines(document.body)[1]!.embed as Note;
+  expect((note.content.blocks[0] as Table).props.floating).toBeUndefined();
+  expect((document.body.blocks[1] as Table).props.floating).toMatchObject({ x: { offset: 15 }, overlap: false });
+  expect(bodyOf(document)).toContain(position);
+  expect(partOf(document, '/word/footnotes.xml')).toContain(position);
+});
 
 const NOTES = `<w:footnotes><w:footnote w:type="separator" w:id="-1">${p('<w:r><w:separator/></w:r>')}</w:footnote><w:footnote w:id="5">${p(`<w:r><w:footnoteRef/></w:r>${r('one')}`)}</w:footnote><w:footnote w:id="9">${p(r('two'))}</w:footnote></w:footnotes>`;
 

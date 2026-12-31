@@ -158,12 +158,15 @@ const NO_FRAME = {
 function framePosition(position: AnchorPosition | undefined, axis: 'x' | 'y'): AnchorPosition | undefined {
   if (!position || position.align) return position;
   const { relativeTo, offset } = position;
-  if (offset) return { relativeTo, offset: twips(fromTwips(offset) - 1) };
+  if (offset) return frameOffset(position);
   if (axis === 'x') return relativeTo === 'page' ? { relativeTo, align: 'left' } : { relativeTo };
   return relativeTo === 'paragraph' ? { relativeTo } : undefined;
 }
+// The same one-twip adjustment applies to floating tables.
+export const frameOffset = (position: AnchorPosition): AnchorPosition =>
+  position.offset ? { ...position, offset: twips(fromTwips(position.offset) - 1) } : position;
 // Minus one twip cannot be expressed exactly. Keep it negative so it does not turn into an alignment.
-const frameDistance = (offset: number | undefined): number | undefined =>
+export const frameDistance = (offset: number | undefined): number | undefined =>
   offset === undefined ? undefined : fromTwips(offset + twips(1)) || -1;
 
 // Without an anchor Word 2021 goes by the column across and the margin down (despite [MS-OI29500] 2.1.43).
