@@ -5,6 +5,7 @@ import {
   child, elements, escapeAttribute, escapeText, own, scanXml, type XmlElement, type XmlNode,
 } from '../../core/package/xml.ts';
 import { isEmpty, isRichText, plainText, type RichText } from '../../core/text/text.ts';
+import { CALCULATE_ARRAY, CALCULATE_CELL, cellMark, markOf } from '../cell-mark.ts';
 import { internFormat } from '../format.ts';
 import { toSerial } from '../formula/dates.ts';
 import { forecastNames } from '../formula/forecast-names.ts';
@@ -254,11 +255,9 @@ class CellReader {
     const picture = vm === undefined ? undefined : pictures?.get(Number(vm));
     if (picture) cell.picture = picture;
     if (isYes(this.#cell['ph'])) cell.phonetic = true;
-    const mark = markOf({
-      cm: keepsMetadata && !cell.dynamic ? cm : undefined,
-      vm: keepsMetadata ? vm : undefined,
-      ca: (cell.formula !== undefined || cell.table) && isYes(this.#formula?.['ca']) ? '1' : undefined, // some have no text
-    });
+    const mark = markOf(keepsMetadata && !cell.dynamic ? cm : undefined, keepsMetadata ? vm : undefined,
+      (cell.formula !== undefined || cell.table !== undefined) && isYes(this.#formula?.['ca']),
+      cell.array !== undefined && isYes(this.#formula?.['aca']));
     const extra =
       mark + (this.rich ? readPhonetics(this.rich, fontOf) : type === 's' ? (phonetics?.get(Number(this.#value)) ?? '') : '');
     if (extra) cell.extra = extra;
@@ -335,13 +334,6 @@ function readDataTable({ ref = '', r1 = '', r2 = '', dt2D, dtr, del1, del2 }: At
   return { range: ref, ...(isYes(dtr) ? { rowInput: first } : { columnInput: first }) };
 }
 
-// What else the file says of a cell: which entries of the metadata part are its own, for as long as that part is kept, and
-// that its formula is to be worked out whenever something is (`ca`), though it may not look like it.
-function markOf(numbers: Readonly<Record<'cm' | 'vm' | 'ca', string | undefined>>): string {
-  const said = Object.entries(numbers).flatMap(([name, number]) => (number === undefined ? [] : [` ${name}="${Number(number)}"`]));
-  return said.length ? `<x:c${said.join('')}/>` : '';
-}
-
 // ---- writing ----
 
 // Errors that came later than the format are written as Excel does: for a formula the one that older programs show, else as
@@ -400,8 +392,7 @@ export function marksOf(
   source: CellSource,
   always = false,
 ): { readonly cm?: number | undefined; readonly vm?: number | undefined } {
-  const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '',
-    error = newerError(value);
+  const mark = cellMark(extra), error = newerError(value);
   if (!mark && !dynamic && !picture && error === undefined) return {};
   const kept = (attribute: RegExp): number | undefined => {
     const text = attribute.exec(mark)?.[1];
@@ -426,7 +417,7 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
   let { value = cell.picture && NO_PICTURE } = cell, head = `<c r="${columnName(column)}${row + 1}"`, content = '';
   const style = source.formatIndex(format);
   if (style) head += ` s="${style}"`;
-  const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '', always = mark.includes(' ca=') ? ' ca="1"' : '';
+  const mark = cellMark(extra), always = mark.includes(CALCULATE_CELL) ? CALCULATE_CELL : '';
   if (table) content = `<f${writeDataTable(table)}${always}/>`;
   else if (formula !== undefined) {
     if (isRichText(value)) value = plainText(value);
@@ -437,7 +428,8 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
       (formula !== visible && forecastNames(visible, true) === formula)) extension = forecastMarker(shown);
     const text = escape(shown),
       filled = array ?? (cell.dynamic || (source.fromOdf && needsArrayEntry(formula)) ? cellName(row, column) : undefined);
-    content = `<f${filled === undefined ? '' : ` t="array" ref="${escapeAttribute(refs.write(filled))}"`}${always}${spaceOf(text)}>${escapeText(text)}</f>`;
+    const whole = filled !== undefined && mark.includes(CALCULATE_ARRAY) ? CALCULATE_ARRAY : '';
+    content = `<f${filled === undefined ? '' : ` t="array" ref="${escapeAttribute(refs.write(filled))}"`}${always}${whole}${spaceOf(text)}>${escapeText(text)}</f>`;
   }
   const text = typeof value === 'string' ? value : isRichText(value) ? plainText(value) : '';
   if (text.length > LONGEST_TEXT) {

@@ -1,5 +1,6 @@
 // The cells of a sheet with its rows, as records.
 import { isRichText, plainText } from '../../../core/text/text.ts';
+import { CALCULATE_ARRAY, CALCULATE_CELL, cellMark } from '../../cell-mark.ts';
 import { type CellRange, MAX_COLUMNS, MAX_ROWS } from '../../grid.ts';
 import type { Cell, CellValue, DataTable, RowInfo } from '../../model.ts';
 import { parseCell, parseRange } from '../../refs.ts';
@@ -97,7 +98,7 @@ class CellWriter {
   #cell(row: number, column: number, cell: Cell): void {
     const { records } = this.#target, source = this.#source;
     const { formula, table, extra, phonetic, format } = cell;
-    const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '';
+    const mark = cellMark(extra);
     const xf = source.formatIndex(format) + (phonetic ? PHONETIC : 0);
     const start = (out: Writer): Writer => out.u32(column).u32(xf), value = this.#fitting(cell.value);
     const what = table && parseRange(table.range);
@@ -132,7 +133,7 @@ class CellWriter {
 
   // False if the formula cannot be said: then only its result is written.
   #formula(
-    row: number, column: number, { formula, array }: Cell, value: CellValue | undefined, start: (out: Writer) => Writer,
+    row: number, column: number, { formula, array, extra }: Cell, value: CellValue | undefined, start: (out: Writer) => Writer,
     isIn: { readonly row: number; readonly column: number } | undefined,
   ): boolean {
     const { links, records, sheet } = this.#target, here = { row, column };
@@ -149,7 +150,7 @@ class CellWriter {
       part = { row, column };
       if (range.top !== range.bottom || range.left !== range.right) this.#filled.push({ range, ...part });
     }
-    const text = typeof value === 'string' ? value : isRichText(value) ? plainText(value) : undefined;
+    const text = typeof value === 'string' ? value : isRichText(value) ? plainText(value) : undefined, mark = cellMark(extra);
     const type = value === undefined || text !== undefined ? RECORD.FmlaString : typeof value === 'number' ? RECORD.FmlaNum
       : typeof value === 'boolean' ? RECORD.FmlaBool : RECORD.FmlaError;
     records.record(type, (out) => {
@@ -157,11 +158,11 @@ class CellWriter {
       if (type === RECORD.FmlaString) writeText(out, text ?? '');
       else if (typeof value === 'number') out.f64(value);
       else out.u8(typeof value === 'boolean' ? Number(value) : errorCode((value as { readonly error: string }).error));
-      out.u16(value === undefined ? ALWAYS_CALCULATE : 0);
+      out.u16(value === undefined || mark.includes(CALCULATE_CELL) ? ALWAYS_CALCULATE : 0);
       if (part) out.u32(5).u8(PART_OF_ARRAY).u32(part.row).u32(4).u32(part.column);
       else writeTokens(out, tokens);
     });
-    if (range) records.record(RECORD.ArrFmla, (out) => writeTokens(writeRange(out, range).u8(0), tokens));
+    if (range) records.record(RECORD.ArrFmla, (out) => writeTokens(writeRange(out, range).u8(mark.includes(CALCULATE_ARRAY) ? 1 : 0), tokens));
     return true;
   }
 }

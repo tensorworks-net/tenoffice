@@ -151,6 +151,10 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 ## Calculating (`calculation.ts`, `formulas.ts`, `graph.ts`, `schedule.ts`, `circles.ts`)
 
 - [x] What the file has is shown until something changes that a formula depends on, also when functions are loaded. `fullOnLoad` calculates everything
+- [x] Excel's [cell and array refresh flags](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.cellformula)
+  survive XLS, XLSX and XLSB saves. On opening a file, `ca` refreshes a single result and `aca` the entire fixed array.
+  See the [generated Excel controls](../../src/sheets/xlsx/xlsx.test.ts) with stale cached results and the
+  [edit and linked-range checks](../../src/sheets/formula/calculation.test.ts).
 - [x] An edit calculates what it reaches, in order. A range is one node of the graph, however many cells it has
 - [x] Functions that read on from a range that is too small (`SUMIF(A1:A9,1,B1)`, AVERAGEIF, LOOKUP) follow the cells they read there
 - [x] LOOKUP extends a single result cell to the right and a vertical range down. A calculated array that runs out gives `#N/A`.

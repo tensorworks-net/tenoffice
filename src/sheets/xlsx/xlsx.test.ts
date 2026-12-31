@@ -7,8 +7,11 @@ import { isRichText, paragraph, plainText, richText, run } from '../../core/text
 import type { Chart } from '../../core/chart/model.ts';
 import { createSheet, createWorkbook } from '../create.ts';
 import { phoneticsOf } from '../biff/phonetics.ts';
+import { Calculation } from '../formula/calculation.ts';
 import { GridBuilder } from '../grid.ts';
 import type { Cell, RowInfo, Sheet, SheetDrawing, Workbook } from '../model.ts';
+import { xls } from '../xls/index.ts';
+import { xlsb } from '../xlsb/index.ts';
 import { xlsm, xlsx } from './index.ts';
 import { writePackage } from './write.ts';
 
@@ -257,6 +260,32 @@ test('an array formula that spills says so in the metadata', async () => {
     formula: 'SEQUENCE(3)', array: 'A1:A3', dynamic: true, value: 1,
   });
   expect(await partOf(book, '/xl/metadata.xml')).toContain('XLDAPR');
+});
+
+test('Excel refreshes marked cells individually on open and refreshes a whole fixed array only for aca', async () => {
+  // Excel 16.0 build 20326, with each saved result set to 99 and the workbook's calcId unchanged.
+  const book = await read({ sheet: `<sheetData>
+    <row r="1"><c r="A1"><v>5</v></c>
+      <c r="B1"><f ca="0">$A$1*2</f><v>99</v></c>
+      <c r="D1"><f t="array" ref="D1:D2">{23;29}</f><v>99</v></c>
+      <c r="E1"><f t="array" ref="E1:E2" ca="1">{31;37}</f><v>99</v></c>
+      <c r="F1"><f t="array" ref="F1:F2" aca="true">{41;43}</f><v>99</v></c>
+      <c r="G1"><f t="array" ref="G1:G2" ca="1" aca="1">{47;53}</f><v>99</v></c></row>
+    <row r="2"><c r="B2"><f ca="true">$A$1*2</f><v>99</v></c>
+      <c r="C2"><f>B2+1</f><v>99</v></c>
+      <c r="D2"><v>99</v></c><c r="E2"><v>99</v></c><c r="F2"><v>99</v></c><c r="G2"><v>99</v></c></row>
+  </sheetData>` });
+  for (const codec of [xlsx, xlsb, xls]) {
+    const copy = await codec.read!(await codec.write!(book));
+    const calc = new Calculation(copy);
+    await calc.finish();
+    const values = (r: number) => Array.from({ length: 6 }, (_, c) => calc.value(0, r, c + 1));
+    expect(values(0), codec.id).toEqual([99, undefined, 99, 31, 41, 47]);
+    expect(values(1), codec.id).toEqual([10, 99, 99, 99, 43, 53]);
+    const full = new Calculation(copy, { all: true });
+    await full.finish();
+    expect([full.value(0, 0, 1), full.value(0, 1, 2), full.value(0, 1, 4)]).toEqual([10, 11, 37]);
+  }
 });
 
 test('a formula that is always worked out says so again', async () => {

@@ -368,9 +368,18 @@ class Compiler {
   }
 
   #references(operator: ':' | ' ' | ',', leftNode: Node, rightNode: Node, array: boolean): Run {
-    const count = this.precedents.length;
+    const count = this.precedents.length, first = this.spots.length;
     const left = this.compile(leftNode, array), right = this.compile(rightNode, array);
     if (operator === ':') { // what lies between the two matters as well
+      // Excel re-resolves a range built from linked endpoints when a file
+      // opens, even if the result was saved while both books were open.
+      const { workbook } = this.#context;
+      if (workbook.externals?.length && workbook.dialect !== 'opendocument') {
+        for (let i = first; i < this.spots.length; i++) {
+          const { sheet } = this.spots[i]!;
+          if (sheet !== undefined && sheet >= workbook.sheets.length) this.volatile = true;
+        }
+      }
       const ends = this.precedents.slice(count);
       this.loose = true;
       this.precedents.push((sheet, row, column) => {

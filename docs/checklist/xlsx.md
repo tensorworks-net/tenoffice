@@ -62,8 +62,8 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 - [x] Rows and columns: height, width, hidden, outline levels, collapsed, format
 - [-] `thickTop`, `thickBot`, `spans`, `dyDescent`: hints for drawing that Excel makes anew
 - [ ] `transitionEvaluation` of a sheet, by which formulas follow the rules of Lotus 1-2-3: kept, but calculated by Excel's
-- [x] `ca` of formulas, whether to calculate always: kept with the cell until its formula is replaced
-- [ ] `aca` of array formulas: dropped
+- [x] `ca` refreshes a marked formula result when the workbook opens, leaving other saved results in place.
+- [x] `aca` refreshes every result of a fixed array. Both flags survive [XLS, XLSB and XLSX round trips](../../src/sheets/xlsx/xlsx.test.ts).
 - [-] A function of the workbook's own macros that has the name of a newer one of Excel's (`Concat`, `TextJoin`): it is taken for that, and written as `_xlfn.CONCAT`
 
 ## Looks (§18.8)

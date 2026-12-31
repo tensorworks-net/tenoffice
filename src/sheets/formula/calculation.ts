@@ -12,6 +12,7 @@
 // left waits for others, they are followed one by one; whoever comes back to where it began is a circle.
 import type { Op } from '../../core/document/op.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
+import { CALCULATE_ARRAY, CALCULATE_CELL, cellMark } from '../cell-mark.ts';
 import { formatAt } from '../format.ts';
 import { type CellRange, MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET } from '../grid.ts';
 import type { Cell, CellValue, Scalar, Workbook } from '../model.ts';
@@ -490,7 +491,14 @@ export class Calculation implements Book, Context, WhatIfHost {
       const values = this.sheets[index]!;
       for (const [row, column, cell] of grid.cells()) {
         if (cell.value !== undefined) values.set(row, column, plain(cell.value));
-        if (cell.formula !== undefined || cell.table) this.#formulas.place(index, row, column, cell);
+        if (cell.formula !== undefined || cell.table) {
+          const formula = this.#formulas.place(index, row, column, cell);
+          if (cell.extra && !this.#all && !this.#last) {
+            const mark = cellMark(cell.extra);
+            if (mark.includes(CALCULATE_ARRAY)) this.#schedule.onLoad(formula, false);
+            else if (mark.includes(CALCULATE_CELL)) this.#schedule.onLoad(formula, formula.kind === 'array');
+          }
+        }
         if (++count % 2000 === 0) yield;
       }
     }
@@ -525,6 +533,7 @@ export class Calculation implements Book, Context, WhatIfHost {
       if (!formula) this.#schedule.touch(sheet, row, column);
       else if (!this.#last) this.#schedule.mark(formula);
     }
+    this.#schedule.refresh();
     this.#touched = [];
     this.#all = false;
     this.#last = undefined;
@@ -666,9 +675,11 @@ export class Calculation implements Book, Context, WhatIfHost {
       formula.previous = undefined;
       return;
     }
-    const value = this.#fitted(formula, result);
+    const value = this.#fitted(formula, result), firstOnly = this.#schedule.firstOnly(formula);
     eachCell(formula.area, (r, c) => {
-      if (this.#formulas.at(sheet, r, c) === formula) values.set(r, c, value(r, c));
+      if (this.#formulas.at(sheet, r, c) !== formula) return;
+      const kept = firstOnly && (r !== row || c !== column) ? this.#formulas.value(sheet, r, c) : undefined;
+      values.set(r, c, kept ?? value(r, c));
     });
     this.#schedule.complete(formula);
     this.#noteArea(formula.area);

@@ -19,6 +19,17 @@ test('the results in the file are used until something changes', async () => {
   expect(bench.range('B1', 'C1')).toEqual([[6, 7]]);
 });
 
+test('individual refresh requests wait for one another and leave an ordinary dependency graph after opening', async () => {
+  const marked = (formula: string) => ({ formula, value: 99, extra: '<x:c ca="1"/>' });
+  const bench = await Bench.of({ Sheet1: {
+    A1: 5, B1: marked('A1*2'), B2: marked('A1*3'), C1: marked('SUM(B1:B2)'), C2: marked('C1+1'),
+    D1: { formula: 'C1+1', value: 88 }, D2: marked('MINE()'),
+  } });
+  expect(bench.range('A1', 'D2')).toEqual([[5, 10, 25, 88], [undefined, 15, 26, 99]]);
+  await bench.set({ A1: 2 });
+  expect(bench.range('A1', 'D2')).toEqual([[2, 4, 10, 11], [undefined, 6, 11, 99]]);
+});
+
 test('an edit recalculates only what it reaches', async () => {
   const bench = await Bench.of({ Sheet1: { A1: 1, B1: '=A1+1', C1: '=B1+1', A2: 1, B2: '=A2+1', D1: '=SUM(A1:A9)' } });
   expect(await bench.set({ A2: 10 })).toEqual(['A2', 'B2', 'D1']);
@@ -552,6 +563,16 @@ test('a saved COUNTIF over a linked range changes only on recalculation and foll
   const options = { externals, calculation: { fullOnLoad: true } };
   expect((await Bench.of(sheets, options)).at('A1')).toBe('#VALUE!');
   expect((await Bench.of(sheets, { ...options, dialect: 'opendocument' })).at('A1')).toBe(1);
+});
+
+test('a range constructed from linked endpoints is rebuilt on open without discarding other external caches', async () => {
+  const bench = await Bench.of({ Sheet1: {
+    A1: { formula: 'SUM([1]Keys!A1:A3)', value: 44 },
+    A2: { formula: 'SUM([1]Keys!A1:[1]Keys!A3)', value: 44 },
+    A3: { formula: 'SUM([1]Keys!A1:INDEX([1]Keys!A1:A3,2))', value: 44 },
+    A4: { formula: 'SUMIF([1]Keys!A1:A3,1,B1)', value: 44, extra: '<x:c ca="1"/>' },
+  } }, { externals: [{ target: 'other.xlsx', sheets: [{ name: 'Keys', cells: { A1: 1, A2: 2, A3: 1 } }] }] });
+  expect(bench.range('A1', 'A4').flat()).toEqual([44, '#REF!', 3, '#VALUE!']);
 });
 
 test('ROW and COLUMN can locate an external reference without a sheet cache', async () => {

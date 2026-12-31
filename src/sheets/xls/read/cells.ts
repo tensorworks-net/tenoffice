@@ -1,6 +1,7 @@
 // The cells of a sheet, with its rows and columns. These are most of a file, so they are read from its bytes as they
 // lie there, without a reader for each record.
 import { isEmpty } from '../../../core/text/text.ts';
+import { markOf } from '../../cell-mark.ts';
 import { internFormat } from '../../format.ts';
 import { type GridBuilder, MAX_COLUMNS } from '../../grid.ts';
 import type { Cell, CellFormat, CellValue, ColumnInfo, DataTable, RowInfo } from '../../model.ts';
@@ -188,7 +189,7 @@ export class CellReader {
     const from = start + (biff2 ? 1 : 2);
     const token = size > 0 && from < end ? view.getUint8(from) : 0;
     // What the formula is part of, if it is the first cell of that, and its result, if that is a text, come next.
-    let owner: Shared | undefined;
+    let owner: Shared | undefined, whole = false;
     for (;;) {
       const next = records.following;
       if (next === RECORD.String && special === 0) {
@@ -202,6 +203,7 @@ export class CellReader {
         this.#shared.set((row << 8) | column, owner);
       } else if (next === RECORD.Array) {
         records.move();
+        whole = (records.view.getUint8(records.at + 6) & CALCULATE) !== 0;
         this.#readArray(records, cell, row, column);
       } else if (next === RECORD.Table || (biff === 2 && (next === TABLE_2 || next === BOTH_2))) {
         records.move();
@@ -215,6 +217,10 @@ export class CellReader {
             | (biff === 2 ? view.getUint8(from + 3) : view.getUint16(from + 3, true)));
         if (shared) this.#text(cell, shared.data, shared.at, shared.size, shared.end, row, column, true);
       } else if (token !== IN_TABLE && size > 0) this.#text(cell, data, from, size, end, row, column, false);
+    }
+    if (cell.formula !== undefined || cell.table) {
+      const calculate = cell.value !== undefined && (view.getUint8(result + 8) & CALCULATE) !== 0;
+      if (calculate || whole) cell.extra = markOf(undefined, undefined, calculate, whole);
     }
     this.#place(row, column, format, cell);
   }

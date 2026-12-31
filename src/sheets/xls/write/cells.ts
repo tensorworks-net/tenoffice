@@ -1,6 +1,7 @@
 // The cells of a sheet with its rows and columns, as records. Rows go in blocks of 32: first what is said of the rows
 // themselves, then their cells. An index in front leads to each block.
 import { isRichText } from '../../../core/text/text.ts';
+import { CALCULATE_ARRAY, CALCULATE_CELL, cellMark } from '../../cell-mark.ts';
 import { resolveFormat } from '../../format.ts';
 import { type CellRange, type Grid, MAX_COLUMNS } from '../../grid.ts';
 import type { Cell, CellFont, CellFormat, CellValue, ColumnInfo, DataTable, RowInfo, Sheet, Workbook } from '../../model.ts';
@@ -207,7 +208,7 @@ export class CellWriter {
 
   // False if this format cannot say the formula: then only its result is written.
   #writeFormula(
-    row: number, column: number, { formula, array, table, dynamic, value }: Cell, xf: number,
+    row: number, column: number, { formula, array, table, dynamic, value, extra }: Cell, xf: number,
     isIn: { readonly at: number; readonly token: number } | undefined,
   ): boolean {
     const { links, losses, records } = this.#target, here = { row, column };
@@ -225,17 +226,17 @@ export class CellWriter {
       if (range.top !== range.bottom || range.left !== range.right) this.#filled.push({ range, at: first, token });
     }
     const text = typeof value === 'string' || isRichText(value) ? richString(value, {}, () => 0, { losses }).text : undefined;
-    const isPart = range !== undefined || isIn !== undefined;
+    const isPart = range !== undefined || isIn !== undefined, mark = cellMark(extra);
     records.record(RECORD.Formula, (out) => {
       writeResult(out.u16(row).u16(column).u16(xf), text ?? (value as Exclude<CellValue, string | object>));
-      out.u16(value === undefined ? CALCULATE : 0).u32(0);
+      out.u16(value === undefined || mark.includes(CALCULATE_CELL) ? CALCULATE : 0).u32(0);
       if (isPart) out.u16(5).u8(token).u16(Math.floor(first / 0x10000)).u16(first % 0x10000);
       else out.u16(tokens.tokens.length).bytes(tokens.tokens).bytes(tokens.extra);
     });
     if (range && table) records.record(RECORD.Table, (out) => writeTable(out, range, table));
     else if (range) {
-      records.record(RECORD.Array,
-        (out) => writeEdges(out, range).u16(0).u32(0).u16(tokens.tokens.length).bytes(tokens.tokens).bytes(tokens.extra));
+      records.record(RECORD.Array, (out) => writeEdges(out, range).u16(mark.includes(CALCULATE_ARRAY) ? CALCULATE : 0)
+        .u32(0).u16(tokens.tokens.length).bytes(tokens.tokens).bytes(tokens.extra));
     }
     if (text) writeFormulaString(records, text);
     return true;

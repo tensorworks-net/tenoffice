@@ -2,6 +2,7 @@
 // there, without a reader for each record, and go straight into the grid.
 import { child, elements, type XmlElement } from '../../../core/package/xml.ts';
 import { isEmpty } from '../../../core/text/text.ts';
+import { markOf } from '../../cell-mark.ts';
 import { internFormat } from '../../format.ts';
 import type { Cell, DataTable, RowInfo } from '../../model.ts';
 import { cellName, rangeName } from '../../refs.ts';
@@ -114,7 +115,7 @@ export class CellReader {
     }
   }
 
-  #put(records: Records, cell: Mutable<Cell>): void {
+  #put(records: Records, cell: Mutable<Cell>, calculate = false, whole = false): void {
     const { view, at } = records, column = view.getUint32(at, true), look = view.getUint32(at + 4, true);
     const format = this.#sink.formats[look & 0xffffff];
     if (format) cell.format = format;
@@ -127,7 +128,7 @@ export class CellReader {
       cell.table = this.#table;
       this.#table = undefined;
     }
-    if (this.#cellMetadata !== undefined || this.#valueMetadata !== undefined) this.#addMetadata(cell);
+    if (this.#cellMetadata !== undefined || this.#valueMetadata !== undefined || calculate || whole) this.#addMetadata(cell, calculate, whole);
     this.#sink.grid.cell(this.#row, column, cell);
     // For column heights a cell already marks this row as present. Keep only the empty rows before it.
     const run = this.#run;
@@ -137,7 +138,7 @@ export class CellReader {
     }
   }
 
-  #addMetadata(cell: Mutable<Cell>): void {
+  #addMetadata(cell: Mutable<Cell>, calculate: boolean, whole: boolean): void {
     const { errors, pictures, dynamic, keepsMetadata } = this.#sink, cm = this.#cellMetadata, vm = this.#valueMetadata;
     this.#cellMetadata = this.#valueMetadata = undefined;
     const error = vm === undefined ? undefined : errors?.get(vm);
@@ -145,10 +146,9 @@ export class CellReader {
     const picture = vm === undefined ? undefined : pictures?.get(vm);
     if (picture) cell.picture = picture;
     if (cm !== undefined && cell.array !== undefined && dynamic?.has(cm)) cell.dynamic = true;
-    const own = cell.dynamic ? undefined : cm;
-    if (keepsMetadata && (own !== undefined || vm !== undefined)) {
-      cell.extra = `<x:c${own === undefined ? '' : ` cm="${own}"`}${vm === undefined ? '' : ` vm="${vm}"`}/>${cell.extra ?? ''}`;
-    }
+    const mark = markOf(keepsMetadata && !cell.dynamic ? cm : undefined, keepsMetadata ? vm : undefined,
+      calculate && (cell.formula !== undefined || cell.table !== undefined), whole && cell.array !== undefined);
+    if (mark) cell.extra = mark + (cell.extra ?? '');
   }
 
   // ---- formulas ----
@@ -159,7 +159,7 @@ export class CellReader {
     const start = from + 6, cell: Mutable<Cell> = value === undefined ? {} : { value };
     const token = size > 0 && start < end ? data[start] : 0, behind = start + size + 4; // the size of what belongs to the tokens
     const own = { at: start, size, end };
-    let shared: Shared | undefined;
+    let shared: Shared | undefined, whole = false;
     const rest = { data, view, at, end, type: records.type };  // the records that follow it say what it is part of
     for (;;) {
       const next = records.following;
@@ -169,6 +169,7 @@ export class CellReader {
         this.#shared.set(this.#row * 0x4000 + column, shared);
       } else if (next === RECORD.ArrFmla) {
         records.move();
+        whole = (records.view.getUint8(records.at + 16) & 1) !== 0;
         this.#text(cell, records.data, formulaAt(records, records.at + 17), column, false);
         if (cell.formula !== undefined) cell.array = rangeName(readRange(records.reader()));
       } else break;
@@ -180,7 +181,7 @@ export class CellReader {
         if (shared) this.#text(cell, data, shared, column, true);
       } else if (token !== IN_TABLE && size > 0) this.#text(cell, data, own, column, false);
     }
-    this.#put(rest as Records, cell);
+    this.#put(rest as Records, cell, value !== undefined && (view.getUint8(from) & ALWAYS_CALCULATE) !== 0, whole);
   }
 
   #text(cell: Mutable<Cell>, data: Uint8Array, { at, size, end }: Shared, column: number, wraps: boolean): void {

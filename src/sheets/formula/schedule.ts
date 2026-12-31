@@ -13,6 +13,7 @@ export class Schedule {
   #round = 1;
   #early = 0;                              // how many formulas were done before their turn, for they are looked at
   #notes: CellAddress[] | undefined;       // while suspended: cells that have another value
+  #onLoad: Map<Formula, boolean> | undefined; // marked in the file, with true for only the first cell of a fixed array
 
   constructor(graph: Graph, onDirty: (formula: Formula) => void) {
     this.#graph = graph;
@@ -25,6 +26,26 @@ export class Schedule {
   // Also those that are added meanwhile.
   *dirty(): Generator<Formula> {
     for (let i = 0; i < this.#list.length; i++) if (this.#list[i]!.dirty) yield this.#list[i]!;
+  }
+
+  // The file can ask to refresh individual results. Unlike an edit, this
+  // does not invalidate cached users. Other marked cells wait through wait().
+  onLoad(formula: Formula, firstOnly: boolean): void {
+    (this.#onLoad ??= new Map()).set(formula, firstOnly);
+  }
+  refresh(): void {
+    if (!this.#onLoad) return;
+    for (const formula of this.#onLoad.keys()) {
+      if (formula.dirty || formula.program!.foreign) this.#onLoad.delete(formula);
+      else {
+        this.#add(formula);
+        this.#ready.push(formula);
+      }
+    }
+    if (!this.#onLoad.size) this.#onLoad = undefined;
+  }
+  firstOnly(formula: Formula): boolean {
+    return this.#onLoad?.get(formula) === true;
   }
 
   // This formula has to be calculated, and all that use it.
@@ -76,7 +97,8 @@ export class Schedule {
     if (formula.pending) this.#early++;
     formula.dirty = false;
     this.#count--;
-    this.#uses(formula, this.#done, this.#lessPending);
+    if (!this.#onLoad?.delete(formula)) this.#uses(formula, this.#done, this.#lessPending);
+    else if (!this.#onLoad.size) this.#onLoad = undefined;
     const { waiting } = formula;
     formula.waiting = undefined;
     waiting?.forEach(this.#done);
@@ -106,6 +128,7 @@ export class Schedule {
   // was dirty, for `resume`.
   suspend(): Formula[] {
     const list = [...this.dirty()];
+    this.#onLoad = undefined;
     for (const formula of list) {
       formula.dirty = false;
       formula.pending = 0;
