@@ -13,7 +13,7 @@ const FIELD = objectOf<Omit<VisioField, 'block'>>({ type: only('field'), field: 
 const characters = charactersOf(FILL, LINE, EFFECTS), text = textOf(characters, paragraphsOf(NEVER, NEVER), FIELD);
 
 const ANY_NUMBER = between(-Number.MAX_VALUE, Number.MAX_VALUE); // people count in cells whatever they like
-const CELLS = recordOf(objectOf<Cell>({}, { value: either(ANY_NUMBER, TEXT), unit: TEXT, formula: TEXT, error: TEXT })) as Shape<Cells>, NAMES = recordOf(TEXT) as Shape<Readonly<Record<string, string>>>;
+const CELLS = recordOf(objectOf<Cell>({}, { value: either(ANY_NUMBER, TEXT), unit: TEXT, formula: TEXT, error: TEXT, refBy: listOf(TEXT) })) as Shape<Cells>, NAMES = recordOf(TEXT) as Shape<Readonly<Record<string, string>>>;
 const ROW = objectOf<Row>({ cells: CELLS }, { name: TEXT, localName: TEXT, type: TEXT });
 const SHEET = { cells: CELLS, sections: recordOf(objectOf<Section>({ rows: recordOf(ROW) as Shape<Section['rows']> }, { cells: CELLS })) as Shape<Sheet['sections']> };
 const THEME: Shape<string> = { is: (xml) => typeof xml === 'string' && themeOf({ id: '', xml }) !== undefined }; // a part of a file as it is, with its declaration

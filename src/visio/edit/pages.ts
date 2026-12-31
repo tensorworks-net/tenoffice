@@ -16,7 +16,7 @@ import { setByHand } from './redirect.ts';
 import { frameOf } from './frames.ts';
 import { dropComments } from './refs.ts';
 import { pageReferences } from './page-refs.ts';
-import { dropTargets } from './parts.ts';
+import { dropTargets, triggerPages } from './parts.ts';
 import { changeRecordsetLinks } from './recordsets.ts';
 
 const MOST = 72 * 1000;                    // points: larger than any paper, and something is wrong with where a shape is
@@ -42,7 +42,8 @@ export function addPage<S>(drawing: VisioDocument, selection: S, { at, name, bac
       else if (cell?.formula) setEntry(cells, key, plain(source.number(key), cell.unit));
     }
     if (width !== undefined || height !== undefined) cells['DrawingSizeType'] = plain(3);
-    sheet = { ...like.sheet, cells, sections: {} };
+    const { extra, ...other } = like.sheet, kept = triggerPages(extra, () => []);
+    sheet = { ...other, cells, sections: {}, ...(kept && { extra: kept }) };
   }
   const own: VisioPage = { ...page, sheet, ...(name?.trim() && { attributes: { IsCustomName: '1', IsCustomNameU: '1' } }), ...(background && { background }) };
   return { ops: [{ path: ['pages'], at: index, remove: 0, insert: [own] }], selection, index };
@@ -54,7 +55,14 @@ export function deletePages<S>(drawing: VisioDocument, selection: S, indexes: re
   if (!gone.size || !drawing.pages.some((page, i) => !page.background && !gone.has(i))) return nothing(selection);
   pageReferences(draft, drawing, new Set([...gone].map((i) => drawing.pages[i]!)));
   for (const index of [...gone].sort((a, b) => b - a)) draft.remove(['pages'], index);
-  for (const [i, { behind }] of draft.document.pages.entries()) if (behind !== undefined && ids.has(behind)) draft.set(['pages', i, 'behind'], undefined);
+  const keep = (id: string) => ids.has(id) ? [] : [id];
+  const triggers = triggerPages(draft.document.sheet?.extra, keep);
+  if (triggers !== draft.document.sheet?.extra) draft.set(['sheet', 'extra'], triggers);
+  for (const [i, { behind, sheet }] of draft.document.pages.entries()) {
+    if (behind !== undefined && ids.has(behind)) draft.set(['pages', i, 'behind'], undefined);
+    const kept = triggerPages(sheet.extra, keep);
+    if (kept !== sheet.extra) draft.set(['pages', i, 'sheet', 'extra'], kept);
+  }
   dropComments(draft, ({ page }) => ids.has(page));
   changeRecordsetLinks(draft, { remove: (page) => ids.has(page) });
   const top = drawing.settings?.topPage;
@@ -67,9 +75,13 @@ export function deletePages<S>(drawing: VisioDocument, selection: S, indexes: re
 const anonymous = ({ uniqueId: _, shapes, ...shape }: VisioShape): VisioShape => ({ ...shape, ...(shapes && { shapes: shapes.map(anonymous) }) });
 
 export function duplicatePage<S>(drawing: VisioDocument, selection: S, index: number): Edit<S> & { readonly index: number } {
-  const { universalName: _, ...page } = need(drawing, index), name = freeName(drawing.pages, page.name), copy: VisioPage = { ...page, id: freshId(drawing.pages), name, shapes: page.shapes.map(anonymous) };
+  const { universalName: _, ...page } = need(drawing, index), name = freeName(drawing.pages, page.name), id = freshId(drawing.pages);
+  const extra = triggerPages(page.sheet.extra, (from) => [from === page.id ? id : from]);
+  const copy: VisioPage = { ...page, id, name, sheet: extra ? { ...page.sheet, extra } : page.sheet, shapes: page.shapes.map(anonymous) };
   const draft = new Draft(drawing);
   draft.insert(['pages'], index + 1, [copy]);
+  const targets = triggerPages(drawing.sheet?.extra, (from) => from === page.id ? [from, id] : [from]);
+  if (targets !== drawing.sheet?.extra) draft.set(['sheet', 'extra'], targets);
   changeRecordsetLinks(draft, { source: page.id, copy: copy.id });
   return { ops: draft.ops, selection, index: index + 1 };
 }

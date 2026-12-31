@@ -48,6 +48,7 @@ export interface Cell {
   readonly unit?: string;                  // what it is shown in, by the file's names: 'MM', 'PT', 'DEG', 'STR', 'BOOL'…
   readonly formula?: string;               // INHERITED: that of the master or the style, but its value is this shape's own
   readonly error?: string;                 // '#REF!': what the formula came to instead. The value is the last good one
+  readonly refBy?: readonly string[];      // opaque saved page IDs, not inputs to calculation (MS-VSDX 2.3.4.2.5)
 }
 export const INHERITED = 'Inh', NO_FORMULA = 'No Formula', THEMED = 'Themed';
 

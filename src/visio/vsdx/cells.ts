@@ -6,6 +6,7 @@ import { measurementInFile, multiDimensional, unitInFile } from '../formula/unit
 import { languageTag } from '../languages.ts';
 import type { Cell, Cells, Row, Section, Sheet } from '../model.ts';
 import { sectionKey, sectionName } from './names.ts';
+import type { UpdateIndex } from './triggers.ts';
 
 export const isTrue = (text: string | undefined): boolean => text === '1' || text === 'true';
 
@@ -19,9 +20,10 @@ export function readValue(text: string, unit: string | undefined): number | stri
   return String(number) === text ? number : text;
 }
 
-function readCell({ attributes }: XmlElement): Cell {
+function readCell(element: XmlElement): Cell {
+  const { attributes } = element;
   const { V: value, U: unit, F: formula, E: error } = attributes;
-  const cell: { value?: number | string; unit?: string; formula?: string; error?: string } = {};
+  const cell: { value?: number | string; unit?: string; formula?: string; error?: string; refBy?: string[] } = {};
   const measurement = unit === 'MULTIDIM' && value ? multiDimensional(value) : undefined;
   if (measurement) cell.value = measurement.value;
   else if (value !== undefined) {
@@ -32,6 +34,9 @@ function readCell({ attributes }: XmlElement): Cell {
   if (unit !== undefined) cell.unit = measurement?.unit ?? unit;
   if (formula !== undefined) cell.formula = formula;
   if (error !== undefined) cell.error = error;
+  if (element.children.length) for (const { attributes: { T, ID } } of elements(element, 'vis:RefBy')) {
+    if (T === 'Page' && ID !== undefined) (cell.refBy ??= []).push(ID);
+  }
   return cell;
 }
 
@@ -106,8 +111,13 @@ const NOTHING: ReadonlySet<string> = new Set();
 
 // ---- writing ----
 
-const writeCells = (cells: Cells): XmlElement[] => Object.entries(cells).map(([name, { value, unit, formula, error }]) =>
-  xml('vis:Cell', { N: name, V: measurementInFile(value, unit), U: unitInFile(unit), E: error, F: formula }));
+const writeCells = (cells: Cells, sheet: Sheet, updates: UpdateIndex, section?: string, row?: string): XmlElement[] =>
+  Object.entries(cells).map(([name, { value, unit, formula, error, refBy }]) => {
+    if (formula && formula.length >= 5) updates.formula(sheet, formula, name, section, row);
+    const attributes = { N: name, V: measurementInFile(value, unit), U: unitInFile(unit), E: error, F: formula };
+    if (!refBy) return xml('vis:Cell', attributes);
+    return xml('vis:Cell', attributes, refBy.map((id) => updates.pages.has(id) && xml('vis:RefBy', { T: 'Page', ID: id })));
+  });
 
 // A row that is known by a name has that for its key; numbers are those of rows without one, or with one besides.
 const isNumber = (key: string): boolean => /^\d+$/.test(key);
@@ -116,17 +126,19 @@ const isNumber = (key: string): boolean => /^\d+$/.test(key);
 // instance, Visio's floor plan stencil has User rows named '1', '11', '2'…
 // (MS-VSDX 2.3.4.2.81).
 const NAMED = new Set(['User', 'Property', 'Actions', 'Control', 'Hyperlink', 'ActionTag']);
-const writeRow = (key: string, { cells, name, localName, type, deleted }: Row, named: boolean): XmlElement => {
-  const index = !named && isNumber(key) ? key : undefined;
-  return xml('vis:Row', { N: index !== undefined ? name : name ?? key, LocalName: localName, T: type, IX: index, Del: deleted }, writeCells(cells));
+const writeRow = (key: string, { cells, name, localName, type, deleted }: Row, section: string, sheet: Sheet, updates: UpdateIndex): XmlElement => {
+  const index = !NAMED.has(section) && isNumber(key) ? key : undefined;
+  return xml('vis:Row', { N: index !== undefined ? name : name ?? key, LocalName: localName, T: type, IX: index, Del: deleted }, writeCells(cells, sheet, updates, section, key));
 };
 
-const writeSection = (key: string, { rows, cells, deleted }: Section): XmlElement => {
-  const { name, index } = sectionName(key), named = NAMED.has(name);
-  return xml('vis:Section', { N: name, IX: index, Del: deleted }, cells && writeCells(cells), Object.entries(rows).map(([row, value]) => writeRow(row, value, named)));
+const writeSection = (key: string, { rows, cells, deleted }: Section, sheet: Sheet, updates: UpdateIndex): XmlElement => {
+  const { name, index } = sectionName(key);
+  return xml('vis:Section', { N: name, IX: index, Del: deleted }, cells && writeCells(cells, sheet, updates, key), Object.entries(rows).map(([row, value]) => writeRow(row, value, key, sheet, updates)));
 };
 
 export const sheetAttributes = ({ lineStyle, fillStyle, textStyle, attributes }: Sheet): Record<string, string | undefined> =>
   ({ ...attributes, LineStyle: lineStyle, FillStyle: fillStyle, TextStyle: textStyle });
 
-export const sheetContent = ({ cells, sections }: Sheet): XmlElement[] => [...writeCells(cells), ...Object.entries(sections).map(([key, section]) => writeSection(key, section))];
+export const sheetContent = (sheet: Sheet, updates: UpdateIndex): XmlElement[] => [
+  ...writeCells(sheet.cells, sheet, updates), ...Object.entries(sheet.sections).map(([key, section]) => writeSection(key, section, sheet, updates)),
+];

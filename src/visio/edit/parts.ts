@@ -3,7 +3,8 @@
 import type { KeptPart } from '../../core/document/document.ts';
 import type { Draft } from '../../core/drawing/edit/draft.ts';
 import { DocumentError } from '../../core/error.ts';
-import { child, isElement, parseXml, writeXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { readKept } from '../../core/package/kept.ts';
+import { child, isElement, parseXml, serialize, writeXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { VisioDocument } from '../model.ts';
 import { DOCUMENT_PART } from '../vsdx/names.ts';
 
@@ -30,6 +31,31 @@ export function setIndex(draft: Draft<VisioDocument>, path: string, root: XmlEle
   const data = new TextEncoder().encode(writeXml(root));
   indexes.set(data, root);
   draft.set(['kept', 'parts', path, 'data'], data);
+}
+
+// A page copy owns its update triggers. For a document trigger, the copy
+// needs an additional target. Keep all other XML exactly where it was.
+export function triggerPages(extra: string | undefined, change: (id: string) => readonly string[]): string | undefined {
+  if (!extra?.includes('<vis:Trigger')) return extra;
+  const given = readKept(extra);
+  if (!given) return extra;
+  let changed = false;
+  const result: XmlElement[] = [];
+  for (const element of given) {
+    if (element.name !== 'vis:Trigger') { result.push(element); continue; }
+    const children: XmlNode[] = [];
+    let removed = false;
+    for (const node of element.children) {
+      if (!isElement(node) || node.name !== 'vis:RefBy' || node.attributes['T'] !== 'Page' || node.attributes['ID'] === undefined) { children.push(node); continue; }
+      const id = node.attributes['ID'], ids = change(id);
+      if (ids.length === 1 && ids[0] === id) { children.push(node); continue; }
+      changed = true;
+      if (!ids.length) removed = true;
+      for (const target of ids) children.push({ ...node, attributes: { ...node.attributes, ID: target } });
+    }
+    if (!removed || children.some(isElement)) result.push({ ...element, children });
+  }
+  return changed ? result.map(serialize).join('') || undefined : extra;
 }
 
 // An issue without a page is about the document. Without a shape it is about the whole page.

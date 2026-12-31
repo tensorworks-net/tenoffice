@@ -37,9 +37,10 @@ export function setCell<S>(drawing: VisioDocument, selection: S, path: Path, nam
   if (!view) throw new RangeError(`There is nothing at ${path.join('/')}`);
   const place = view.address(cellNamed(name));
   if (typeof change === 'object' && change) { const problem = formulaProblem(change.formula); if (problem) throw new RangeError(problem); }
-  const draft = new Draft(drawing), type = place.section === undefined || place.row === undefined ? undefined : view.rowType(place.section, place.row), unit = view.find(place)?.cell.unit;
+  const draft = new Draft(drawing), type = place.section === undefined || place.row === undefined ? undefined : view.rowType(place.section, place.row), found = view.find(place), unit = found?.cell.unit;
   const cell: Cell | undefined = change === null ? undefined : typeof change === 'object' ? { ...(change.unit ?? unit ? { unit: (change.unit ?? unit)! } : {}), formula: change.formula } : plain(change, typeof change === 'number' ? unit : undefined);
-  putCell(draft, sheetPath(path), place, cell, type);
+  const refBy = found?.own && found.cell.refBy;
+  putCell(draft, sheetPath(path), place, cell && refBy ? { ...cell, refBy } : cell, type);
   return { ops: draft.ops, selection };
 }
 

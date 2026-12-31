@@ -14,6 +14,7 @@ import { COMMENTS_PART, writeComments } from './comments.ts';
 import { DOCUMENT_ORDER, DOCUMENT_PART, relationshipOf, SETTINGS, SHAPE_TYPES, SHORTCUT, THEME_TYPE, typeOf } from './names.ts';
 import { writeConnect } from './shared.ts';
 import { writeText } from './text.ts';
+import { UpdateIndex, withUpdates } from './triggers.ts';
 import { defaultWindows, WINDOWS } from './windows.ts';
 
 export interface WriteSettings {
@@ -47,13 +48,16 @@ export function write(given: VisioDocument, { type, macros, onWarning }: WriteSe
   writeKeptParts(allowed, file, place, (part) => (part === DOCUMENT_PART ? part : place(part)));
   const media = new MediaWriter(file, drawing.media, '/visio');
 
+  const updates = new UpdateIndex(drawing);
   const kept = (text: string | undefined, part: string): XmlElement[] => {
     const restored = text && restore(text, file, part, place);
     return restored ? elements(parseXml(`<kept>${restored}</kept>`)).filter(({ name }) => !OLDER.test(name)) : [];
   };
   const set = (part: string, name: string, root: XmlElement): void => file.set(part, typeOf(name), writeXml({ ...root, attributes: { ...root.attributes, 'xml:space': 'preserve' } }, { prefix: 'vis' }));
-  const sheetElement = (name: string, one: Sheet, part: string, own: Record<string, string | undefined> = {}): XmlElement =>
-    xml(name, { ...own, ...sheetAttributes(one) }, sheetContent(one), kept(one.extra, part));
+  const sheetElement = (name: string, one: Sheet, part: string, own: Record<string, string | undefined> = {}, page?: Contents): XmlElement => {
+    const content = sheetContent(one, updates), needed = page ? updates.forPage(page) : name === 'vis:DocumentSheet' ? updates.document : undefined;
+    return xml(name, { ...own, ...sheetAttributes(one) }, content, withUpdates(kept(one.extra, part), updates.pages, needed));
+  };
 
   // ---- pages and masters ----
 
@@ -63,7 +67,7 @@ export function write(given: VisioDocument, { type, macros, onWarning }: WriteSe
     if (image && relation === undefined) onWarning?.({ message: `Shape ${id} has no picture to embed`, where: part });
     return xml('vis:Shape', {
       ID: id, Type: SHAPE_TYPES[shape.type], NameU: universalName ?? name, Name: name, UniqueID: uniqueId, Master: master, MasterShape: masterShape, Del: deleted, ...sheetAttributes(shape),
-    }, sheetContent(shape), more.filter((element) => element.name === 'vis:Trigger'), text && writeText(text), more.filter((element) => element.name !== 'vis:Trigger'),
+    }, sheetContent(shape, updates), more.filter((element) => element.name === 'vis:Trigger'), text && writeText(text), more.filter((element) => element.name !== 'vis:Trigger'),
     image && relation !== undefined && xml('vis:ForeignData', imageAttributes(image, media), xml('vis:Rel', { 'r:id': relation })),
     shapes && xml('vis:Shapes', null, shapes.map((one) => writeShape(one, part))));
   };
@@ -108,7 +112,7 @@ export function write(given: VisioDocument, { type, macros, onWarning }: WriteSe
         connects.length > 0 && xml('vis:Connects', null, connects.map((one) => writeConnect(one))),
         kept(contents.contentExtra, target)));
       return xml(name, { ID: id, NameU: universalName ?? contents.name, Name: contents.name, ...own(contents), ...contents.attributes },
-        sheetElement('vis:PageSheet', contents.sheet, part), kept(contents.extra, part), xml('vis:Rel', { 'r:id': file.relate(part, one, target, { uri: relationshipOf(one) }) }));
+        sheetElement('vis:PageSheet', contents.sheet, part, {}, one === 'page' ? contents : undefined), kept(contents.extra, part), xml('vis:Rel', { 'r:id': file.relate(part, one, target, { uri: relationshipOf(one) }) }));
     }), more));
     file.relate(DOCUMENT_PART, `${one}s`, part, { uri: relationshipOf(`${one}s`) });
   };
@@ -138,7 +142,7 @@ export function write(given: VisioDocument, { type, macros, onWarning }: WriteSe
     settings && writeSettings(settings, kept(settings.extra, DOCUMENT_PART)),
     colors && xml('vis:Colors', null, Object.entries(colors).map(([index, color]) => xml('vis:ColorEntry', { IX: index, RGB: `#${color}` }))),
     styles.length > 0 && xml('vis:StyleSheets', null, styles.map((style) => sheetElement('vis:StyleSheet', style, DOCUMENT_PART, { ID: style.id, NameU: style.universalName ?? style.name, Name: style.name }))),
-    sheet && sheetElement('vis:DocumentSheet', sheet, DOCUMENT_PART),
+    (sheet || updates.document.size > 0) && sheetElement('vis:DocumentSheet', sheet ?? { cells: {}, sections: {} }, DOCUMENT_PART),
   ].filter((element) => typeof element === 'object');
   const rank = ({ name }: XmlElement): number => { const at = DOCUMENT_ORDER.findIndex((one) => one === name); return at < 0 ? DOCUMENT_ORDER.length : at; };
   const root = xml('vis:VisioDocument', null, [...own, ...more.filter(({ name }) => name !== SHORTCUT)].sort((a, b) => rank(a) - rank(b)));
