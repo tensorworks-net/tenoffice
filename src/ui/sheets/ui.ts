@@ -1,4 +1,5 @@
 // Writing in the sheet that `view.ts` shows, and what the controls of the toolbars work on.
+import type { DrawnNames } from '../../core/fonts/pack.ts';
 import type { ColorContext } from '../../core/color.ts';
 import type { ChartKind } from '../../core/chart/create.ts';
 import type { ChartSelection } from '../../core/chart/edit/context.ts';
@@ -213,10 +214,10 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
     const { theme } = this.document;
     return font.startsWith('+') ? theme[font.startsWith('+mj') ? 'major' : 'minor'].latin ?? '' : font;
   }
-  readonly fontOptions = (): readonly Option[] => {
+  readonly fontOptions = (drawn?: DrawnNames): readonly Option[] => {
     const { theme: { major, minor }, styles } = this.document, used = new Set<string>();
     for (const { format: { font } } of Object.values(styles)) if (font?.font?.latin && font.font.latin !== major.latin && font.font.latin !== minor.latin) used.add(font.font.latin);
-    return fontOptions({ names: this.options.fontNames ?? FONT_NAMES, used, fonts: this.view.environment.fonts, ...(major.latin && minor.latin && { theme: { major: major.latin, minor: minor.latin } }) });
+    return fontOptions({ names: this.options.fontNames ?? FONT_NAMES, used, drawn, fonts: this.view.environment.fonts, ...(major.latin && minor.latin && { theme: { major: major.latin, minor: minor.latin } }) });
   };
 
   // Of what is found, what is on the sheet that is seen.

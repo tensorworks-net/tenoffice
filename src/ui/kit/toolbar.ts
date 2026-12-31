@@ -238,6 +238,7 @@ function selectView<A>(desk: Desk<A>, control: SelectControl<A>): View {
   const element = h('div', { class: 'to-select', style: { width: `${width}px` } }, field, icon(down, 12));
   let value = '', list: OptionList | undefined, flyout: Flyout | undefined, isTyped = false;
   kit.tip(element, tipOf(control));
+  element.addEventListener('pointerenter', () => { control.ready?.(on); });
 
   const finish = (act?: () => unknown): void => {
     flyout?.close();

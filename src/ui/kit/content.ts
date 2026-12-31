@@ -1,8 +1,9 @@
 // What opens from a control, be it a button of a toolbar or a row of a menu: the menu, the list, the palette, or whatever it makes.
 import type { Color } from '../../core/color.ts';
+import { type DrawnNames, NAME_SIZE } from '../../core/fonts/pack.ts';
 import { colorFrom, type Swatch } from './colors.ts';
 import { type ColorControl, type Control, type Controls, type Entries, type Entry, type Item, lookOf, type Option, type SelectControl } from './control.ts';
-import { h, icon, onPress, setAttribute } from './dom.ts';
+import { h, icon, onPress, setAttribute, setStyle, svg } from './dom.ts';
 import type { Kit } from './flyout.ts';
 import { check, right } from './icons/base.ts';
 import { keysText } from './keys.ts';
@@ -113,6 +114,14 @@ function closeBeside<A>({ kit }: Desk<A>, row: HTMLElement): void {
   if (open) kit.closeAt(open);
 }
 
+// As large as the text beside it, and on the same line: 14 pixels in a row of 24, of which 8 are below the line.
+function drawnName([width, path]: DrawnNames[string]): SVGElement {
+  const scale = 14 / NAME_SIZE, wide = width + 2 / scale;
+  const name = svg('svg', { viewBox: `0 ${-16 / scale} ${wide} ${24 / scale}`, width: Math.round(wide * scale * 100) / 100, height: 24, fill: 'currentColor', 'aria-hidden': 'true' }, svg('path', { d: path }));
+  setStyle(name, { display: 'inline', 'vertical-align': '-8px' }); // whatever the page around it says of pictures
+  return name;
+}
+
 export interface OptionList {
   readonly element: HTMLElement;
   filter(text: string): void;
@@ -124,10 +133,11 @@ export function optionList(options: readonly Option[], current: string | undefin
   const element = h('div', { class: 'to-list' });
   let under: string | undefined, active = options.findIndex(({ value }) => value === current), typed = '';
   const rows = options.map((option) => {
-    const { value, label = value, style, note } = option;
+    const { value, label = value, style, note, drawn } = option;
     if (option.under !== under && option.under !== undefined) element.append(h('div', { class: 'to-heading' }, option.under));
     ({ under } = option);
-    const row = h('button', { class: 'to-item', type: 'button', role: 'option', 'aria-selected': String(value === current), tabindex: '0' }, h('span', { ...(style && { style }) }, label), note !== undefined && h('kbd', {}, note));
+    const row = h('button', { class: 'to-item', type: 'button', role: 'option', 'aria-selected': String(value === current), 'aria-label': drawn && label, tabindex: '0' },
+      drawn ? h('span', {}, drawnName(drawn.shape), label.slice(drawn.name.length)) : h('span', { ...(style && { style }) }, label), note !== undefined && h('kbd', {}, note));
     onPress(row, () => { pick(value); }, 'touch');
     element.append(row);
     return row;

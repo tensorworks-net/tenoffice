@@ -1,6 +1,8 @@
 // What is done to letters and paragraphs in all three applications, as controls. Each application says what is in force where somebody
 // is, and how it changes it (`TextUi`).
 import type { Color } from '../../core/color.ts';
+import type { DrawnNames } from '../../core/fonts/pack.ts';
+import type { WebFonts } from '../../core/fonts/web.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import type { Formatting } from '../../core/text/edit/format.ts';
 import type { Alignment, CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
@@ -14,7 +16,8 @@ export interface TextUi {
   readonly takesText: boolean;             // there is text where somebody is: not while a picture is selected
   readonly formatting: Formatting;
   readonly palette: Palette;
-  readonly fontOptions: () => readonly Option[];
+  readonly view: { readonly web: WebFonts };
+  readonly fontOptions: (drawn?: DrawnNames) => readonly Option[];
   fontName(font: string): string;          // `+mn-lt` is a font of the theme
   isOn(what: Toggled): boolean;
   toggle(what: Toggled): unknown;
@@ -35,7 +38,8 @@ export const TEXT_CONTROLS: readonly Control<TextUi>[] = [
   {
     id: 'font', label: 'Font', kind: 'select', width: 150, listWidth: 240, group: 'Text', words: 'family typeface',
     look: (ui) => ({ ...off(ui), value: ui.formatting.character.mixed.includes('font') ? '' : ui.fontName(ui.formatting.character.props.font?.latin ?? '') }),
-    options: (ui) => ui.fontOptions(),
+    ready: ({ view: { web } }) => web.names?.(),
+    options: async (ui) => ui.fontOptions(await soon(ui.view.web.names?.())),
     pick: (ui, latin) => ui.format({ font: fontOf(latin) }),
     type: (ui, latin) => ui.format({ font: fontOf(latin) }),
   },
@@ -64,6 +68,9 @@ export const TEXT_CONTROLS: readonly Control<TextUi>[] = [
     look: (ui) => ({ ...off(ui), ...cssOf(ui, ui.formatting.character.props.color) }), palette: ({ palette }) => palette, pick: (ui, color) => ui.format({ color: color ?? null, fill: null }),
   },
 ];
+
+// A list opens at once, whatever has not come: then its names are in the letters that there are.
+const soon = <T>(what: Promise<T> | undefined): Promise<T | undefined> => Promise.race([what, new Promise<undefined>((done) => { setTimeout(done, 200); })]);
 
 const fontOf = (latin: string): NonNullable<CharacterProps['font']> => (latin.startsWith('+') ? { latin, eastAsian: latin.replace('-lt', '-ea'), complex: latin.replace('-lt', '-cs') } : { latin, eastAsian: latin, complex: latin });
 

@@ -1,4 +1,5 @@
 // Writing in the pages that `view.ts` shows, and what the controls of the toolbars work on.
+import type { DrawnNames } from '../../core/fonts/pack.ts';
 import type { ColorContext } from '../../core/color.ts';
 import type { Edit } from '../../core/document/op.ts';
 import type { Media } from '../../core/document/document.ts';
@@ -178,10 +179,10 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   }
   get root(): WordDocument { return this.document; }
   fontName(font: string): string { return font.startsWith('+') ? themeFont(font, this.document) ?? '' : font; }
-  readonly fontOptions = (): readonly Option[] => {
+  readonly fontOptions = (drawn?: DrawnNames): readonly Option[] => {
     const { theme, styles } = this.document, used = new Set<string>();
     for (const { character } of Object.values(styles)) if (character?.font?.latin && !character.font.role) used.add(character.font.latin);
-    return fontOptions({ names: this.options.fontNames ?? FONT_NAMES, used, fonts: this.view.pages.shown.layout.context.fonts, ...(theme && { theme: { major: theme.major.latin, minor: theme.minor.latin } }) });
+    return fontOptions({ names: this.options.fontNames ?? FONT_NAMES, used, drawn, fonts: this.view.pages.shown.layout.context.fonts, ...(theme && { theme: { major: theme.major.latin, minor: theme.minor.latin } }) });
   };
 
   // ---- what is done ----

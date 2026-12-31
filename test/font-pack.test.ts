@@ -5,6 +5,7 @@ import { readSets } from '../src/core/fonts/pack.ts';
 import { openFonts } from '../src/core/fonts/sfnt.ts';
 import { licenseIn } from '../tools/fonts/hyphens.ts';
 import { namesIn, noticeOf } from '../tools/fonts/licenses.ts';
+import { drawNames } from '../tools/fonts/names.ts';
 import { parseRanges, type Piece, piecesOf } from '../tools/fonts/pieces.ts';
 import { setsOf } from '../tools/fonts/sets.ts';
 import { toWoff } from '../tools/fonts/woff.ts';
@@ -45,6 +46,15 @@ test('a font goes into the pack only if anybody may pass it on', () => {
   expect(said('GNU Affero General Public License')).toEqual([undefined, false]);
   expect(said('All rights reserved')).toEqual([undefined, false]);
   expect(noticeOf('TeX Gyre Bonum', undefined)).toMatchObject({ license: 'GUST-Font-License', reserved: true });
+});
+
+test('a name is drawn in its font, from each point to the next, and one that has none in what stands for it', () => {
+  const regular = new Map([['AA', readFonts(tinyFont({ family: 'AA' }))[0]!], ['Carlito', readFonts(tinyFont({ family: 'Carlito', wider: 100 }))[0]!]]);
+  const { AA, Calibri, ...others } = drawNames(['AA', 'Calibri', 'AA'], regular);
+  expect(others).toEqual({});
+  // A square of 60 units, 1 from the left, and the same again 70 further on
+  expect(AA).toEqual([140, 'm1 0l60 0l0-60l-60 0zm70 0l60 0l0-60l-60 0z']);
+  expect(Calibri![0]).toBeGreaterThan(0);
 });
 
 test('the license of patterns is all that is indented under its heading', () => {

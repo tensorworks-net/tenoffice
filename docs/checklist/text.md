@@ -71,6 +71,8 @@ Checked by unit tests beside the code, and on the lab machine by
 An application puts a directory on its server that `tools/fonts/pack.ts` makes of the open fonts of the lab, and gets its `Fonts` from `webFonts('/fonts/')` (`core/fonts/web`). Whatever fonts somebody has, a document looks the same and its lines end at the same places.
 
 - [x] Each font in pieces by script; Chinese, Japanese and Korean in some 330 each, by how often characters occur. 170 families are 137 MB in 8,378 files, the index with all of them is 18 KB compressed
+- [x] Besides the lab's fonts 75 that people choose for their look, from Google Fonts, each with a regular and a bold (`POPULAR` in `pack.ts`). `--usual` leaves out the rare characters of some, which halves them
+- [x] A menu of fonts shows each name in its own font without loading any: `WebFonts.names` has them drawn (`tools/fonts/names.ts`), 144 names in 86 KB compressed
 - [x] Only the pieces with characters that occur are loaded: 25 KB for a letter in Calibri, 51 with bold; 43 for a slide with bullets in Arial and Wingdings; 250 to 370 for 400 letters of Japanese, 375 to 530 for 1,000; 257 for a formula
 - [x] For layout, painting in a window and in a worker (`FontFace`) and PDF: the same bytes for all. Of 552 words in 12 fonts and 9 scripts as wide as measured are 552 in Chromium, 544 in Firefox, 543 in WebKit (Playwright's, on Linux; no Mac or phone has been tried)
 - [~] Of the rest, bold that is made up is 2% wider in Firefox (signs), and WebKit is 0.4 to 4% off at "ffi" in fonts that have ligatures and no U+200C (Open Sans, Noto CJK): painting stretches these words to what was measured, so lines and the words beside them stay in place

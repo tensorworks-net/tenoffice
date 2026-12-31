@@ -1,4 +1,5 @@
 // Working on the slides that `view.ts` shows, and what the controls of the toolbars work on.
+import type { DrawnNames } from '../../core/fonts/pack.ts';
 import type { ColorContext, Rgba } from '../../core/color.ts';
 import type { ChartKind } from '../../core/chart/create.ts';
 import type { ChartSelection } from '../../core/chart/edit/context.ts';
@@ -212,12 +213,12 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
     return this.#palette.palette;
   }
   fontName(font: string): string { return font.startsWith('+') ? (font.startsWith('+mj') ? this.theme?.major : this.theme?.minor)?.latin ?? '' : font; }
-  readonly fontOptions = (): readonly Option[] => {
+  readonly fontOptions = (drawn?: DrawnNames): readonly Option[] => {
     const { document: { slides }, theme } = this, used = new Set<string>();
     for (const { shapes } of slides) for (const shape of shapes) for (const { text } of textsOf(shape, [])) for (const block of text.blocks) {
       if (isParagraph(block)) for (const { props } of block.content) if (props.font?.latin && !props.font.latin.startsWith('+')) used.add(props.font.latin);
     }
-    return fontOptions({ names: this.options.fontNames ?? FONT_NAMES, used, fonts: this.view.environment.fonts, ...(theme && { theme: { major: theme.major.latin, minor: theme.minor.latin } }) });
+    return fontOptions({ names: this.options.fontNames ?? FONT_NAMES, used, drawn, fonts: this.view.environment.fonts, ...(theme && { theme: { major: theme.major.latin, minor: theme.minor.latin } }) });
   };
 
   // ---- what is done ----

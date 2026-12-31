@@ -19,7 +19,7 @@ import { type HyphenationPatterns, type Hyphenate, hyphenation } from '../text/h
 import { baseLetter } from './office-characters.ts';
 import { isSquare, readWidths } from './office-fonts.ts';
 import { type Closer, kerningOf } from './office-pairs.ts';
-import { type CharacterSet, type FaceStyle, fileOf, type FontPack, hyphensFile, type PackedFace, readSets, readSlices, slicesFile, unicodeRange } from './pack.ts';
+import { type CharacterSet, type DrawnNames, type FaceStyle, fileOf, type FontPack, hyphensFile, namesFile, type PackedFace, readSets, readSlices, slicesFile, unicodeRange } from './pack.ts';
 import { hasSyllables } from './scripts.ts';
 import type { Measures } from './tables.ts';
 
@@ -38,6 +38,9 @@ export interface WebFonts {
   // Everybody who waits for the same files is told so. Where several parts of a page share this, each compares `fonts` and
   // `hyphenate` with those it has laid out with: what it needs may have come while another waited.
   load(): Promise<boolean>;
+  // The names of the fonts there are, each written in itself, for a menu of them: one file, and none of the fonts is loaded for it.
+  // Empty where there are none.
+  names?(): Promise<DrawnNames>;
 }
 
 type Read = (path: string) => Promise<Uint8Array<ArrayBuffer>>;
@@ -74,6 +77,7 @@ class Loader implements WebFonts {
   private readonly failed = new Map<string, number>();     // when, by path
   private readonly coming = new Map<string, Promise<boolean>>();
   private extras = countExtras();          // when `fonts` was made
+  private drawn: Promise<DrawnNames> | undefined;
 
   constructor(pack: FontPack, read: Read, options: WebFontsOptions) {
     this.pack = pack;
@@ -110,6 +114,13 @@ class Loader implements WebFonts {
     if (hasMore) [this.fonts, this.extras] = [fileFonts(this.faces, this.options), extras];
     if (words.includes(true)) this.hyphenate = (word, language) => this.divide(word, language);
     return hasMore || words.includes(true);
+  }
+
+  names(): Promise<DrawnNames> {
+    return (this.drawn ??= !this.pack.names ? Promise.resolve({}) : this.read(namesFile(this.pack)).then(json, () => {
+      this.drawn = undefined;              // asked for again when the menu is opened again
+      return {};
+    }));
   }
 
   // Whether it has come. What is on its way is not asked for twice.

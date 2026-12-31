@@ -4,6 +4,7 @@
 //
 //   const stamp: Control<WordUi> = { id: 'stamp', label: 'Stamp', icon: ICON, run: (ui) => ui.text((document, at) => typeText(document, at, 'Paid')) };
 import type { Color } from '../../core/color.ts';
+import type { DrawnNames } from '../../core/fonts/pack.ts';
 import type { Palette } from './colors.ts';
 
 // How a control is to be shown now. What does not apply stays where it is and is off.
@@ -53,6 +54,7 @@ export interface SelectControl<A> extends Described<A> {
   readonly width: number;
   readonly listWidth?: number;
   options(on: A): readonly Option[] | Promise<readonly Option[]>;
+  ready?(on: A): unknown;                  // fetches what the list is going to show, as the pointer comes near
   pick(on: A, value: string): unknown;
   type?(on: A, text: string): unknown;     // for values that are not in the list
   readonly exact?: true;                   // what is typed is meant so, even if something in the list begins with it: 1, not 10
@@ -72,6 +74,7 @@ export interface Option {
   readonly under?: string;                 // a heading, before the first that has it
   readonly style?: Readonly<Record<string, string | undefined>>; // so that a font or a style is seen in itself
   readonly note?: string;                  // at the right of it, an example
+  readonly drawn?: { readonly name: string; readonly shape: DrawnNames[string] }; // the name that its label begins with, in a font that need not be there
 }
 
 // What is in a menu: a control by its id, `-` for a line between, or something of this menu's own.

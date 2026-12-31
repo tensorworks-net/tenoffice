@@ -156,3 +156,16 @@ test('sets and slices of characters', () => {
   const slices = Array.from({ length: 300 }, (_, i) => [0x4e00 + 7 * i, 0x9000 - i]);
   expect(readSlices(JSON.parse(JSON.stringify(writeSlices(slices))), 300).map((codes) => [...codes])).toEqual(slices);
 });
+
+test('the names of the fonts come drawn, in one file and without the fonts', async () => {
+  const drawn = { Calibri: [40, 'm0 0l3-4z'] }, warn = vi.spyOn(console, 'warn');
+  const web = await webFonts(async (path) => { const data = await read(path); return path === 'index.json' ? new TextEncoder().encode(JSON.stringify({ ...PACK, names: true })) : path === 'v1/names.json' ? new TextEncoder().encode(JSON.stringify(drawn)) : data; }, { faces: set });
+  missing.add('v1/names.json');
+  expect(await web.names!()).toEqual({});
+  missing.clear();
+  expect(await Promise.all([web.names!(), web.names!()])).toEqual([drawn, drawn]);
+  expect([asked, await web.load()]).toEqual([['index.json', 'v1/names.json', 'v1/names.json'], false]);
+  expect(await (await webFonts(read, { faces: set })).names!()).toEqual({});  // of a pack without them
+  expect([asked.length, warn.mock.calls.length]).toEqual([4, 0]);
+  warn.mockRestore();
+});

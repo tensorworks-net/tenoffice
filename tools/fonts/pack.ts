@@ -3,27 +3,37 @@
 //
 //   ./dev long node tools/fonts/pack.ts ~/tenoffice/font-pack           all, in some minutes
 //   ./dev node tools/fonts/pack.ts ~/tenoffice/tmp/try --only Carlito,Caladea
+//   ./dev node tools/fonts/pack.ts ~/tenoffice/tmp/try --only Carlito --usual 'Poppins,Lora'       these without their rare characters
 //   ./dev node tools/fonts/pack.ts ~/tenoffice/font-pack --plan       only says what would be in it
 //
 // In it are `index.json`, which is loaded first and has to be asked for anew each time; a directory named by what is in
 // it, whose files never change; and LICENSES.txt, which has to be passed on with them. Needs Python with uharfbuzz.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { FontError, type FontFile, readFonts } from '../../src/core/fonts/files/index.ts';
 import { writeWidths } from '../../src/core/fonts/office-fonts.ts';
-import { type FaceStyle, fileOf, type FontPack, hyphensFile, type PackedFace, slicesFile, writeSlices } from '../../src/core/fonts/pack.ts';
+import { type FaceStyle, fileOf, type FontPack, hyphensFile, namesFile, type PackedFace, slicesFile, writeSlices } from '../../src/core/fonts/pack.ts';
+import { FONT_NAMES } from '../../src/ui/text/fonts.ts';
 import { fetchSource, LAB, type Source } from '../corpus/source.ts';
 import { index as lab, root } from '../lab-fonts.ts';
 import { PATTERNS, patternsIn } from './hyphens.ts';
 import { type License, noticeOf } from './licenses.ts';
-import { type Piece, piecesOf } from './pieces.ts';
+import { drawNames } from './names.ts';
+import { isRare, type Piece, piecesOf } from './pieces.ts';
 import { setsOf } from './sets.ts';
 import { toWoff } from './woff.ts';
+
+const POPULAR = `Archivo Black, Barlow, Barlow Condensed, DM Sans, Figtree, Geist, IBM Plex Sans, Inter, Josefin Sans, Karla, Lexend, Manrope, Mulish, Nunito,
+  Oswald, Outfit, Plus Jakarta Sans, Poppins, PT Sans, Public Sans, Quicksand, Raleway, Space Grotesk, Urbanist, Work Sans,
+  Bitter, Cinzel, Cormorant Garamond, Crimson Pro, DM Serif Display, Fraunces, IBM Plex Serif, Instrument Serif, Libre Baskerville, Lora, Merriweather, Playfair Display, PT Serif, Roboto Slab, Spectral, Zilla Slab,
+  Abril Fatface, Alfa Slab One, Bangers, Bebas Neue, Comfortaa, Fredoka, Lobster, Luckiest Guy, Orbitron, Permanent Marker, Press Start 2P, Righteous, Special Elite, Syne, Unbounded,
+  Amatic SC, Architects Daughter, Caveat, Dancing Script, Great Vibes, Indie Flower, Kalam, Pacifico, Patrick Hand, Sacramento, Satisfy, Shadows Into Light,
+  Courier Prime, Fira Code, Geist Mono, IBM Plex Mono, JetBrains Mono, Roboto Mono, Space Mono`;
 
 // Besides the lab's fonts, which LibreOffice draws the references with and which therefore stay as they are: free ones
 // for Palatino, Bookman, Century Gothic, Century Schoolbook, Monotype Corsiva and Arial Narrow, instead of those under the AGPL.
@@ -31,10 +41,16 @@ const MORE: readonly Source[] = [
   { name: 'texgyre', license: 'GUST-Font-License', deb: 'fonts-texgyre', flatten: true, include: ['**/texgyre{pagella,bonum,adventor,schola,chorus,heroscn}-*.otf', '**/copyright'] },
   // The hand that Excalidraw draws with (visio/excalidraw). It says its license itself.
   { name: 'excalifont', license: 'OFL-1.1', include: ['*.woff2'], urls: ['https://excalidraw.nyc3.cdn.digitaloceanspaces.com/fonts/Excalifont-Regular.woff2'] },
+  // What people choose for its look, so that a menu of fonts has more than Office's. Of variable ones a regular and a bold.
+  { name: 'google-fonts', license: 'OFL-1.1 or Apache-2.0', flatten: true, include: [`{ofl,apache}/{${POPULAR.toLowerCase().replaceAll(/[ \n]/g, '')}}/*{-Regular,-Bold,-Italic,-BoldItalic,],IntoLight}.ttf`],
+    git: { url: 'https://github.com/google/fonts', commit: 'ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9' } },
   // How often each character is used, as Google found on the web: its division of Chinese, Japanese and Korean fonts.
   { name: 'slices', license: 'Apache-2.0', include: ['*.txt'], urls: ['japanese', 'korean', 'simplified-chinese', 'traditional-chinese'].map((name) =>
     `https://raw.githubusercontent.com/googlefonts/nam-files/533d55837754572ad40588fc1821c21adbf65b3e/slices/${name}_default.txt`) },
 ];
+
+// Others of Office's fonts whose names are drawn, besides those in a menu: what its themes are in, and what documents often name.
+const IN_DOCUMENTS = ['Aptos Display', 'Aptos Narrow', 'Arial Black', 'Candara', 'Century', 'Constantia', 'Corbel', 'Franklin Gothic Medium', 'Gill Sans MT', 'Helvetica', 'Impact', 'Rockwell', 'Tw Cen MT'];
 
 // Twins of others in the pack, and what nobody asks for by name.
 const LEFT_OUT = /^(Arimo|Tinos|Cousine|Noto Color Emoji|Amiri Quran|DejaVu Math TeX Gyre|DejaVu (Sans|Serif) Condensed|Noto Sans Mono CJK.*|Noto (Sans|Serif) CJK HK)$/;
@@ -56,20 +72,25 @@ const COMMON = 25, RARE = 56;              // characters in a file: with twice a
 const EAST_ASIA = 0x3000, NORMAL_WIDTH = 5;
 const STYLES = ['r', 'b', 'i', 'z'] as const;
 
-const { values: options, positionals: [target] } = parseArgs({ allowPositionals: true, options: { only: { type: 'string' }, plan: { type: 'boolean' } } });
+const { values: options, positionals: [target] } = parseArgs({ allowPositionals: true, options: { only: { type: 'string' }, usual: { type: 'string' }, plan: { type: 'boolean' } } });
 if (!target) throw new Error('Say where to put it');
-const only = options.only?.split(',');
+const usual = options.usual?.split(',') ?? [], only = options.only || usual.length ? [...options.only?.split(',') ?? [], ...usual] : undefined;
 const sources = join(LAB, 'cache/font-pack');
 for (const source of [...MORE, PATTERNS]) await fetchSource(source, { target: sources, log: console.log, finish: unpacked });
 
-// Fonts that are only to be had as they go to browsers, as plain ones beside them.
+// Fonts that are only to be had as they go to browsers, as plain ones beside them, and variable ones as those that are made of them.
 async function unpacked(directory: string): Promise<void> {
-  for (const name of readdirSync(directory).filter((file) => file.endsWith('.woff2'))) {
-    const program = 'import sys; from fontTools.ttLib import TTFont; font = TTFont(sys.argv[1], recalcTimestamp=False); font.flavor = None; font.save(sys.argv[2])';
-    const process = spawn(join(LAB, 'venv/bin/python'), ['-I', '-c', program, join(directory, name), join(directory, name.replace(/woff2$/, 'ttf'))], { stdio: ['ignore', 'ignore', 'inherit'] });
+  const python = async (what: string, ...given: string[]): Promise<void> => {
+    const process = spawn(join(LAB, 'venv/bin/python'), ['-I', ...given], { stdio: ['ignore', 'ignore', 'inherit'] });
     const code = await new Promise((done) => { process.on('close', done); });
-    if (code !== 0) throw new Error(`${name} could not be unpacked`);
+    if (code !== 0) throw new Error(`${what} could not be unpacked`);
+  };
+  const files = readdirSync(directory);
+  for (const name of files.filter((file) => file.endsWith('.woff2'))) {
+    const program = 'import sys; from fontTools.ttLib import TTFont; font = TTFont(sys.argv[1], recalcTimestamp=False); font.flavor = None; font.save(sys.argv[2])';
+    await python(name, '-c', program, join(directory, name), join(directory, name.replace(/woff2$/, 'ttf')));
   }
+  if (files.some((file) => file.endsWith('].ttf'))) await python('Variable fonts', join(import.meta.dirname, 'instances.py'), directory);
 }
 
 // ---- which fonts ----
@@ -85,7 +106,7 @@ interface Family { readonly license: License; readonly copyright: string; readon
 
 const families = new Map<string, Family>(), refused = new Map<string, string>();
 const files = [...new Set(Object.entries(lab.families).filter(([family]) => !only || only.includes(family)).flatMap(([, { faces }]) => faces.map(({ file }) => join(root, file))))];
-const more = ['texgyre', 'excalifont'].flatMap((name) => readdirSync(join(sources, name)).filter((file) => /\.[ot]tf$/.test(file)).map((file) => join(sources, name, file)));
+const more = ['texgyre', 'excalifont', 'google-fonts'].flatMap((name) => readdirSync(join(sources, name)).filter((file) => /\.[ot]tf$/.test(file)).map((file) => join(sources, name, file)));
 for (const file of [...files, ...more]) {
   let fonts: FontFile[];
   try { fonts = readFonts(readFileSync(file)); } catch (error) { if (error instanceof FontError) continue; throw error; }
@@ -142,7 +163,7 @@ for (const [family, { faces }] of [...families].sort(([a], [b]) => (a < b ? -1 :
     const characters = new Set(Array.from(face.font.characters(), ([code]) => code)), [sliced, own = []] = slicesOf(family, characters) ?? [];
     // What is seldom, all fonts for Chinese, Japanese and Korean have alike: one for each look is enough.
     const pieces = piecesOf(characters, / Math$/.test(family) ? 'formulas' : 'text', new Set(own.flat()))
-      .filter(({ name }) => !sliced || sliced === 'hans' || !name.startsWith('other'));
+      .filter(({ name }) => (!sliced || sliced === 'hans' || !name.startsWith('other')) && !(usual.includes(family) && isRare(name)));
     const add = (codes: Iterable<number>, name: string, slice?: number): void => {
       const file = fileOf(pack, family, style, name, slice);
       parts.push({ face, file, characters: [0x20, 0xa0, ...codes], raw: join(temporary, `${parts.length}.font`) });
@@ -187,7 +208,7 @@ function averageOf(font: FontFile): number {
 
 const hyphens = patternsIn(join(sources, PATTERNS.name));
 const index = (version: string): FontPack => ({ version, sets, covers: covers.map((cover) => JSON.parse(cover)),
-  slices: Object.fromEntries([...slices].map(([name, own]) => [name, own.length])), families: packed, hyphens: hyphens.languages });
+  slices: Object.fromEntries([...slices].map(([name, own]) => [name, own.length])), families: packed, hyphens: hyphens.languages, names: true });
 const kilobytes = (bytes: number): string => `${(bytes / 1024).toFixed(1)} KB`, zipped = (value: unknown): string => kilobytes(gzipSync(JSON.stringify(value), { level: 9 }).length);
 console.log(`index ${kilobytes(JSON.stringify(index('0123456789')).length)}, compressed ${zipped(index('0123456789'))}: ${sets.length} sets ${zipped(sets)}, ${covers.length} covers ${zipped(covers)}, families ${zipped(packed)}, languages ${zipped(hyphens.languages)}`);
 console.log(`left out for their license:\n${[...refused, ...hyphens.refused].map(([family, said]) => `  ${family}: ${said}`).join('\n')}`);
@@ -207,7 +228,8 @@ await Promise.all(Array.from({ length: 3 }, async (_, worker, some = [...byFace]
   await done;
 }));
 
-const hash = createHash('sha256'), numbers = new Map([...families.keys()].map((family, i) => [family, i + 1]));
+// By their places in the list that was asked for: with others added at its end, those that were there stay the same to the byte.
+const hash = createHash('sha256'), numbers = new Map((only ?? [...families.keys()]).map((family, i) => [family, i + 1]));
 const written = new Map<string, number>();
 for (const { face: { family, style, font }, file, raw } of parts) {
   const { copyright, reserved, license } = families.get(family)!, look = { r: 'Regular', b: 'Bold', i: 'Italic', z: 'Bold Italic' }[style];
@@ -227,6 +249,9 @@ for (const [name, data] of hyphens.files) {
   hash.update(data);
   await writeFile(join(fresh, hyphensFile(pack, name)), data);
 }
+const names = JSON.stringify(drawNames([...families.keys(), ...FONT_NAMES, ...IN_DOCUMENTS], new Map([...families].flatMap(([family, { faces }]) => (faces.has('r') ? [[family, faces.get('r')!.font]] : [])))));
+hash.update(names);
+await writeFile(join(fresh, namesFile(pack)), names);
 const version = hash.digest('hex').slice(0, 10);
 await rename(join(fresh, pack.version), join(fresh, version));
 await writeFile(join(fresh, 'index.json'), JSON.stringify(index(version)));
@@ -240,7 +265,7 @@ function licenses(): string {
   const texts: Record<License, string> = {
     'OFL-1.1': readFileSync(join(root, 'gelasio/OFL.txt'), 'utf8').replace(/^[\s\S]*?(?=-{5,}\s*SIL OPEN FONT LICENSE)/, ''),
     'Apache-2.0': readFileSync('/usr/share/common-licenses/Apache-2.0', 'utf8'),
-    'Bitstream-Vera': section('/opt/libreoffice26.8/LICENSE', /^## Deja ?Vu/m), 'GUST-Font-License': readFileSync(join(sources, 'texgyre', 'copyright'), 'utf8'),
+    'Bitstream-Vera': section([join(LAB, 'opt'), '/opt'].map((opt) => join(opt, 'libreoffice26.8/LICENSE')).find(existsSync) ?? '', /^## Deja ?Vu/m), 'GUST-Font-License': readFileSync(join(sources, 'texgyre', 'copyright'), 'utf8'),
   };
   const used = [...new Set([...families.values()].map(({ license }) => license))];
   return [
@@ -260,4 +285,5 @@ function section(file: string, heading: RegExp): string {
 
 // ---- what became of it ----
 
+console.log(`names ${kilobytes(names.length)}, compressed ${zipped(JSON.parse(names))}`);
 console.log(`${families.size} families, ${byFace.size} faces, ${parts.length} files, ${kilobytes([...written.values()].reduce((sum, size) => sum + size, 0))}`);

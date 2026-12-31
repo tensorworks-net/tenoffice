@@ -107,12 +107,13 @@ export class Over implements SheetOver {
     cell.hidden = !box;
     if (!box || !active || !editing) return;
     const { font = {}, fill, align } = formatAt(document, document.sheets[input.sheet]!, active.row, active.column), { width } = view.seen.getBoundingClientRect(), size = (font.size ?? 11) * window.zoom * view.scale;
-    const name = font.font?.latin ?? 'Calibri', isFormula = editing.text.startsWith('='), side = isFormula ? 'left' : align?.horizontal === 'center' ? 'center' : align?.horizontal === 'right' ? 'right' : 'left';
+    const face = { family: font.font?.latin ?? 'Calibri', size: 11, ...(font.bold && { bold: true }), ...(font.italic && { italic: true }) }, { fonts } = view.environment, isFormula = editing.text.startsWith('='), side = isFormula ? 'left' : align?.horizontal === 'center' ? 'center' : align?.horizontal === 'right' ? 'right' : 'left';
     const room = side === 'right' ? box.x + box.width : side === 'center' ? 2 * Math.min(box.x + box.width / 2, width - box.x - box.width / 2) : width - box.x;
+    fonts.width(editing.text, face);       // so that its letters are loaded after this, if they are not there: the sheet does not have them yet
     setStyle(cell, {
       left: side === 'left' ? `${box.x}px` : side === 'center' ? `${box.x + box.width / 2}px` : undefined, right: side === 'right' ? `${width - box.x - box.width}px` : undefined, translate: side === 'center' ? '-50%' : undefined,
       top: `${box.y}px`, 'min-width': `${box.width}px`, 'min-height': `${box.height}px`, 'max-width': `${Math.max(box.width, align?.wrap ? box.width : room - 4)}px`, 'text-align': side,
-      padding: `0 ${2 * window.zoom + 1}px`, 'justify-content': SIDES[align?.vertical ?? 'bottom'], 'font-family': cssFamilies(name, { family: name, size: 11 }, view.environment.fonts), 'font-size': `${size}px`, 'line-height': '1.22',
+      padding: `0 ${2 * window.zoom + 1}px`, 'justify-content': SIDES[align?.vertical ?? 'bottom'], 'font-family': cssFamilies(editing.text, face, fonts), 'font-size': `${size}px`, 'line-height': '1.22',
       'font-weight': font.bold ? '700' : '400', 'font-style': font.italic ? 'italic' : 'normal', color: font.color && !('auto' in font.color) ? palette.css(font.color) : undefined,
       background: fill?.type === 'pattern' && fill.pattern === 'solid' && fill.color && !('auto' in fill.color) ? palette.css(fill.color) : undefined,
     });

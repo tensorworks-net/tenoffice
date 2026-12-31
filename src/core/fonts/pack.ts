@@ -12,7 +12,12 @@ export interface FontPack {
   readonly families: Readonly<Record<string, Readonly<Partial<Record<FaceStyle, PackedFace>>>>>;
   // Files that say how words are divided, by language: 'de', 'en-GB'.
   readonly hyphens?: Readonly<Record<string, string>>;
+  readonly names?: boolean;                // whether there is a file with the names of the fonts, each written in itself
 }
+
+// By name, how wide it is and its outlines as SVG has them, from the start of its baseline. The font is NAME_SIZE units large.
+export type DrawnNames = Readonly<Record<string, readonly [width: number, path: string]>>;
+export const NAME_SIZE = 100;
 
 export type FaceStyle = 'r' | 'b' | 'i' | 'z'; // regular, bold, italic, both
 
@@ -24,6 +29,7 @@ export type PackedFace = readonly [cover: number, measures: string, widths: stri
 export const fileOf = ({ version }: Pick<FontPack, 'version'>, family: string, style: FaceStyle, piece: string, slice?: number): string =>
   `${version}/${slugOf(family)}/${style}-${piece}${slice === undefined ? '' : `-${slice}`}.woff`;
 export const slicesFile = ({ version }: Pick<FontPack, 'version'>, piece: string): string => `${version}/${piece}.json`;
+export const namesFile = ({ version }: Pick<FontPack, 'version'>): string => `${version}/names.json`;
 export const hyphensFile = ({ version }: Pick<FontPack, 'version'>, name: string): string => `${version}/${name}`;
 const slugOf = (family: string): string => family.toLowerCase().replace(/[^a-z\d]+/g, '-');
 

@@ -1,6 +1,7 @@
 // Working on the page that `view.ts` shows, and what the controls of the toolbars work on. A sketch, as Excalidraw has them, is a board
 // that is drawn on freely, with little beside it; everything else has all that Visio has.
 import type { Edit, Path } from '../../core/document/op.ts';
+import type { DrawnNames } from '../../core/fonts/pack.ts';
 import type { ColorContext } from '../../core/color.ts';
 import type { Media } from '../../core/document/document.ts';
 import type { Presets } from '../../core/drawing/geometry/presets.ts';
@@ -223,9 +224,9 @@ export class ChartUi implements TextUi, Zoomed, Over {
   #palette: Palette | undefined;
   get palette(): Palette { return this.#palette ??= paletteOf(this.colors, SHADES.slides); }
   fontName(font: string): string { return font.startsWith('+') ? '' : font; }
-  readonly fontOptions = (): readonly Option[] => {
+  readonly fontOptions = (drawn?: DrawnNames): readonly Option[] => {
     const used = this.takesText ? [this.formatting.character.props.font?.latin ?? ''].filter(Boolean) : [];
-    return fontOptions({ names: this.options.fontNames ?? FONT_NAMES, used, fonts: this.view.environment.fonts });
+    return fontOptions({ names: this.options.fontNames ?? FONT_NAMES, used, drawn, fonts: this.view.environment.fonts });
   };
 
   // ---- what is done ----
