@@ -153,7 +153,11 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 - [x] HTML: workbooks of the corpus written as HTML, read, written and read again (`test/sheets.corpus.ts --as html`, for there are none in HTML): the same values and looks. The font and the side that are usual are not said of a cell
 - [x] HTML: a page holds a million cells; in a sheet with more, rows end with their last cell, and a warning says it if rows are left out
 - [x] HTML: notes, as Excel hides them in its own HTML; title, author, subject, keywords and description
-- [ ] HTML: drawings in VML
+- [x] Reading Excel HTML and web archives with VML drawings. Excel 16.0 build 20326 reopened generated
+  archives converted to XLSX with editable rectangles, ellipses, lines, text boxes, pictures, groups
+  and a chart. Changing B2 in Excel changed its plotted series. Individual DrawingML anchors kept exact
+  positions. For a moved group the outer box had only the pixel-rounded dimensions given by the HTML.
+  A damaged embedded drawing can still use its preview. Pasting cells uses previews.
 
 ## Where to go on
 

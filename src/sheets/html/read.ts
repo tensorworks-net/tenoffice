@@ -1,7 +1,7 @@
 // The tables of a page, and what is between them, in one sheet, as Excel and Calc read them. A table in a cell of another
 // spreads that cell over rows and columns of the sheet. What Excel, Calc and Google Sheets add to say what a cell really
 // holds is preferred to its text.
-import { entryOf, setEntry } from '../../core/entries.ts';
+import { setEntry } from '../../core/entries.ts';
 import { naturalSize, sniff } from '../../core/image/sniff.ts';
 import type { Media, ReadOptions } from '../../core/document/document.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
@@ -22,6 +22,7 @@ import type { Cell, CellComment, CellFont, CellFormat, CellValue, RowInfo, Sheet
 import { parseInput } from '../number/index.ts';
 import { cellName, rangeName } from '../refs.ts';
 import { USUAL_COLUMN, widthOfPoints } from '../widths.ts';
+import type { SheetArt, WorkbookArt } from './drawings.ts';
 import { fontOf, formatOfCell, USUAL_FONT, withoutUsual } from './look.ts';
 import { statedValue } from './stated.ts';
 import { differences, KEPT, linesOf, spacedAs, tidy } from './text.ts';
@@ -36,13 +37,21 @@ const DEFAULTS =
   'b,strong,th,h1,h2,h3,h4,h5,h6{font-weight:bold}i,em,cite,var,dfn,address{font-style:italic}u,ins{text-decoration:underline}s,strike,del{text-decoration:line-through}' +
   'h1{font-size:24pt}h2{font-size:18pt}h3{font-size:14pt}pre,listing,xmp,textarea{white-space:pre}pre,code,tt,kbd,samp{font-family:monospace}sup{vertical-align:super}sub{vertical-align:sub}th{text-align:center}caption{text-align:center}';
 
-const NOTES = ['gte mso 9'];               // Excel says there who wrote a note
+const CONDITIONS = ['gte mso 9', 'gte vml 1']; // Excel's notes and drawings
 
-export function readHtml(source: string | Uint8Array, options: HtmlReadOptions = {}): Workbook {
-  const opened = openPage(source, NOTES, ['supportMisalignedColumns']), page = options.isPasted ? { ...opened, root: withoutGround(opened.root) } : opened, media: Record<string, Media> = {}, sheets: Sheet[] = [];
+interface Pictures {
+  readonly art: WorkbookArt | undefined;
+  readonly media: Record<string, Media>;
+  readonly ids: Map<Uint8Array, string>;
+}
+
+// Opening a file can restore Excel drawings. Pasting cells uses just the previews and need not load the drawing codecs.
+export function readPage(source: string | Uint8Array, options: HtmlReadOptions = {}, art?: WorkbookArt): Workbook {
+  const opened = openPage(source, CONDITIONS, ['supportMisalignedColumns']), page = options.isPasted ? { ...opened, root: withoutGround(opened.root) } : opened;
+  const pictures: Pictures = { art, media: art?.media ?? {}, ids: new Map() }, sheets: Sheet[] = [];
   const add = (from: HtmlPage, name: string): void => {
     sheets.push(
-      new SheetMaker(from, media, options).make(
+      new SheetMaker(from, pictures, options).make(
         sheetName(
           name,
           sheets.map((sheet) => sheet.name),
@@ -54,7 +63,7 @@ export function readHtml(source: string | Uint8Array, options: HtmlReadOptions =
   const parts = sheetsOfArchive(page);
   for (const { page: part, name } of parts) add(part, name);
   if (!parts.length) add(page, options.name ?? 'Sheet1');
-  return { ...createWorkbook(), sheets, media, properties: propertiesOf(page.root) };
+  return { ...createWorkbook(), sheets, media: pictures.media, properties: propertiesOf(page.root) };
 }
 
 // Excel saves a workbook of several sheets as a frame around pages, which it lists as links and in a script.
@@ -132,16 +141,18 @@ class SheetMaker {
   readonly merges: string[] = [];
   readonly links: NonNullable<Sheet['links']>[number][] = [];
   readonly drawings: SheetDrawing[] = [];
+  readonly floating = new WeakMap<XmlElement, Box['place'][]>();
   readonly notes = new Map<string, string>(); // number to cell
   readonly #written: Styled[] = [];       // notes, at the end of the page
   readonly #page: HtmlPage;
-  readonly #media: Record<string, Media>;
+  readonly #images: Pictures;
+  #art?: SheetArt;
   readonly #options: HtmlReadOptions;
   readonly #styles: Styles;
 
-  constructor(page: HtmlPage, media: Record<string, Media>, options: HtmlReadOptions) {
+  constructor(page: HtmlPage, pictures: Pictures, options: HtmlReadOptions) {
     this.#page = page;
-    this.#media = media;
+    this.#images = pictures;
     this.#options = options;
     this.#styles = new Styles(page.root, DEFAULTS);
   }
@@ -159,7 +170,9 @@ class SheetMaker {
     for (const [at, width] of this.#needed) if (at < MAX_COLUMNS && width > USUAL_COLUMN && !this.widths.has(at)) grid.columns(at, 1, { width });
     for (const [at, cells] of [...this.cells].sort(([a], [b]) => a - b))
       for (const [across, cell] of [...cells].sort(([a], [b]) => a - b)) grid.cell(at, across, cell);
-    return createSheet(name, id, grid.build(), {
+    const built = grid.build();
+    this.#art?.place(this.drawings, built);
+    return createSheet(name, id, built, {
       ...(this.merges.length && { merges: this.merges }),
       ...(this.links.length && { links: this.links }),
       ...(this.drawings.length && { drawings: this.drawings }),
@@ -200,6 +213,14 @@ class SheetMaker {
   // A cell that shows nothing may hold something all the same.
   putWordless(row: number, column: number, cell: Styled): void {
     this.put(row, column, this.#cell([], cell.element.attributes, formatOfCell(cell, false), row, column));
+  }
+
+  // Floating drawings sit over a cell. Their preview tables must take no extra rows or columns.
+  #float(boxes: Box[], cell: XmlElement | undefined, place: Box['place']): void {
+    if (!cell) { boxes.push({ width: 0, height: 0, place }); return; }
+    const known = this.floating.get(cell);
+    if (known) known.push(place);
+    else this.floating.set(cell, [place]);
   }
 
   // What is in an element, from top to bottom: texts and tables. In a cell, paragraphs stay together as lines of one text.
@@ -244,13 +265,28 @@ class SheetMaker {
           );
           continue;
         }
-        if (!isElement(child) || NOTHING.has(child.name) || child.name.startsWith('o:') || child.name.startsWith('v:')) continue;
+        if (!isElement(child) || NOTHING.has(child.name) || child.name.startsWith('o:')) continue;
+        if (child.name.startsWith('v:')) {
+          if (!this.#images.art) continue;
+          const draw = (this.#art ??= this.#images.art.sheet(this.#page)).read(child);
+          if (draw) this.#float(boxes, inCell ? around.element : undefined, (row, column) => this.drawings.push(draw(cellName(row, column))));
+          continue;
+        }
         const inner = this.#styles.of(child, styled);
         if (inner.own['mso-element'] === 'comment') {
           this.#written.push(inner);
           continue;
         }
         if (inner.own.display === 'none') continue;
+        if (inner.own['mso-ignore'] === 'vglayout') {
+          for (const element of within(child)) {
+            if (element.name !== 'img' || this.#art?.replaces(element)) continue;
+            const dx = cssLength(inner.own['margin-left']) ?? 0, dy = cssLength(inner.own['margin-top']) ?? 0;
+            const picture = { element, styled: this.#styles.of(element, inner) };
+            this.#float(boxes, inCell ? around.element : undefined, (row, column) => this.#picture(picture, row, column, dx, dy));
+          }
+          continue;
+        }
         if (isWordSign(inner.own) || isSlideSign(inner.own)) { say(numberOf(child), inner); continue; }
         if (child.name === 'a' && /^#_mso(?:com|anchor)_\d/.test(child.attributes.href ?? '')) {
           words.notes.push(child.attributes.href!);
@@ -262,7 +298,7 @@ class SheetMaker {
           continue;
         }
         if (child.name === 'img') {
-          words.pictures.push({ element: child, styled: inner });
+          if (!this.#art?.replaces(child)) words.pictures.push({ element: child, styled: inner });
           continue;
         }
         if (child.name === 'input') {
@@ -355,7 +391,7 @@ class SheetMaker {
     if (height && needed > (known?.height ?? USUAL_LINE)) this.rows.set(row, { ...known, height: needed });
   }
 
-  #picture({ element, styled }: Picture, row: number, column: number, dx: number): { readonly width: number; readonly height: number } | undefined {
+  #picture({ element, styled }: Picture, row: number, column: number, dx: number, dy = 0): { readonly width: number; readonly height: number } | undefined {
     const { src = '', alt } = element.attributes,
       resource = this.#page.resource(src),
       info = resource && sniff(resource.data),
@@ -365,15 +401,14 @@ class SheetMaker {
     const width = said.width ?? (said.height !== undefined ? said.height / ratio : (natural?.width ?? 0)),
       height = said.height ?? width * ratio;
     if (!src || width <= 1 || height <= 1 || (!resource && !/^https?:/i.test(src))) return undefined; // also the dots that count readers
-    let id: string | undefined;
-    if (resource) {
-      id =
-        Object.keys(this.#media).find((key) => entryOf(this.#media, key)!.data === resource.data) ??
-        `image${Object.keys(this.#media).length + 1}`;
-      setEntry(this.#media, id, { type: info?.type ?? resource.type, data: resource.data });
+    let id = resource && this.#images.ids.get(resource.data);
+    if (!id && resource) {
+      id = `image${this.#images.ids.size + 1}`;
+      this.#images.ids.set(resource.data, id);
+      setEntry(this.#images.media, id, { type: info?.type ?? resource.type, data: resource.data });
     }
     this.drawings.push({
-      anchor: { from: { cell: cellName(row, column), dx, dy: 0 }, width, height },
+      anchor: { from: { cell: cellName(row, column), dx, dy }, width, height },
       move: 'oneCell',
       drawing: {
         type: 'picture',
@@ -530,6 +565,8 @@ class TableBox implements Box {
         bottom = rowAt(row + rows) - 1,
         right = columnAt(column + columns) - 1,
         isIgnored = /colspan|rowspan/.test(styled.own['mso-ignore'] ?? '');
+      const floating = maker.floating.get(styled.element);
+      if (floating && at < MAX_ROWS && across < MAX_COLUMNS) for (const place of floating) place(at, across, maker, styled);
       if (columns === 1 && right === across && !this.#columns[column]) measure(maker, across, styled.own);
       if ((rows > 1 || columns > 1) && boxes.length < 2 && !isIgnored && at < MAX_ROWS && across < MAX_COLUMNS) {
         const range = { top: at, left: across, bottom: Math.min(bottom, MAX_ROWS - 1), right: Math.min(right, MAX_COLUMNS - 1) };
