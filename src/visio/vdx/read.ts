@@ -103,7 +103,7 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
   return withThumbnail(result, thumbnail);
 }
 
-const MODELED = known('DocumentProperties DocumentSettings Colors FaceNames StyleSheets DocumentSheet Masters Pages Windows DataConnections DataRecordSets');
+const MODELED = known('DocumentProperties DocumentSettings Colors FaceNames StyleSheets DocumentSheet Masters Pages Windows DataConnections DataRecordSets Validation SolutionXML');
 
 // Some programs forget to say what the names mean.
 const inNamespace = (element: XmlElement): XmlElement => ({

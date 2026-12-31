@@ -1,10 +1,10 @@
-// A VDX keeps its windows, connections and recordsets in the drawing and the ADO rows inside each recordset.
-// A package has a part for each list (MS-VSDX 2.3.3.2 and 2.3.3.10) and one for each set of rows.
+// VDX stores windows, validation rules, solutions and data in the drawing. A package has a part
+// for each list, plus one for each solution and each set of ADO rows (MS-VSDX 2.3.3).
 // Only the saved data travels between them. Never contact the data source.
 import type { KeptPart, OfficeDocument } from '../../core/document/document.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { DocumentError } from '../../core/error.ts';
-import { elements, isElement, parseXml, textContent, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { child, elements, isElement, parseXml, textContent, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { languageId } from '../languages.ts';
 import type { Row, VisioPage, VisioShape } from '../model.ts';
 import { DOCUMENT_PART, relationshipOf, typeOf } from '../vsdx/names.ts';
@@ -14,17 +14,39 @@ import { localName } from './cells.ts';
 type Kept = OfficeDocument['kept'];
 type Warning = (message: string) => void;
 const DIRECTORY = '/visio/data/';
-const parts = new Map([['Windows', 'windows'], ['DataConnections', 'connections'], ['DataRecordSets', 'recordsets']]);
+const parts = new Map([['Windows', 'windows'], ['DataConnections', 'connections'], ['DataRecordSets', 'recordsets'], ['Validation', 'validation']]);
+const VALIDATION = '/visio/validation.xml', SOLUTIONS = '/visio/solutions/';
 const bytesOf = (element: XmlElement, prefix?: string): Uint8Array =>
   new TextEncoder().encode(writeXml(element, prefix ? { prefix } : { declaration: false }));
 
 // An ADO schema may declare its own namespaces on an ancestor of the xml element.
 const declarations = (node: XmlElement) => Object.fromEntries(Object.entries(node.attributes).filter(([name]) => name.startsWith('xmlns:')));
 
+// SolutionXML and its unqualified children inherit the drawing namespace in VDX.
+// In a separate solution part they have no namespace. Leave custom namespaces alone.
+function separate(node: XmlElement): XmlElement {
+  if (!node.name.startsWith('vdx:')) return node;
+  return { ...node, name: node.name.slice(4), children: node.children.map((one) => isElement(one) ? separate(one) : one) };
+}
+
 export function keepLists(root: XmlElement, kept: Kept): Kept {
   const lists = elements(root).filter(({ name }) => parts.has(localName(name)));
-  if (!lists.length) return kept;
+  const solutions = elements(root).filter(({ name }) => localName(name) === 'SolutionXML');
+  if (!lists.length && !solutions.length) return kept;
   const files: Record<string, KeptPart> = { ...kept?.parts };
+  if (solutions.length) {
+    // Each solution owns its payload's namespace. Preserve both the wrapper and its XML as one part.
+    const relationships = solutions.map((node, i) => {
+      const target = `${SOLUTIONS}solution${i + 1}.xml`, id = `rId${i + 1}`;
+      const attributes = { ...declarations(root), ...node.attributes };
+      setEntry(files, target, { type: typeOf('solution'), data: bytesOf({ ...separate(node), attributes }) });
+      return { id, type: 'solution', uri: relationshipOf('solution'), target };
+    });
+    const list = xml('vis:Solutions', { 'xml:space': 'preserve' }, solutions.map((node, i) =>
+      xml('vis:Solution', { Name: node.attributes['Name'] ?? '' }, xml('vis:Rel', { 'r:id': relationships[i]!.id }))));
+    const from = { source: DOCUMENT_PART, id: 'rIdSolutions', type: 'solutions', uri: relationshipOf('solutions') };
+    setEntry(files, `${SOLUTIONS}solutions.xml`, { type: typeOf('solutions'), data: bytesOf(list, 'vis'), from, relationships });
+  }
   let count = 0;
   for (const list of lists) {
     const type = parts.get(localName(list.name))!, relationships: NonNullable<KeptPart['relationships']>[number][] = [];
@@ -46,7 +68,7 @@ export function keepLists(root: XmlElement, kept: Kept): Kept {
       return { ...node, name: `vis:${name}`, children: node.children.map((child) => isElement(child) ? inPackage(child, node) : child) };
     };
     const from = { source: DOCUMENT_PART, id: `rId${type}`, type, uri: relationshipOf(type) };
-    setEntry(files, type === 'windows' ? WINDOWS : `${DIRECTORY}${type}.xml`, {
+    setEntry(files, type === 'windows' ? WINDOWS : type === 'validation' ? VALIDATION : `${DIRECTORY}${type}.xml`, {
       type: typeOf(type), data: bytesOf(inPackage(list), 'vis'), from, ...(relationships.length && { relationships }),
     });
   }
@@ -102,10 +124,23 @@ export function inlineLists({ kept }: OfficeDocument, warn: Warning): XmlElement
   if (!kept) return result;
   for (const file of Object.values(kept.parts)) {
     const { from } = file;
-    if (from?.source !== DOCUMENT_PART || (from.type !== 'connections' && from.type !== 'recordsets' && from.type !== 'windows')) continue;
-    const prefix = from.type === 'windows' ? 'vdx' : 'vx';
+    if (from?.source !== DOCUMENT_PART || !['connections', 'recordsets', 'windows', 'validation', 'solutions'].includes(from.type)) continue;
     const list = parsed(file, warn);
-    if (!list || parts.get(list.name.replace(/^vis:/, '')) !== from.type) continue;
+    if (!list) continue;
+    if (from.type === 'solutions') {
+      const targets = new Map(file.relationships?.filter(({ type, external }) => type === 'solution' && !external).map(({ id, target }) => [id, target]));
+      for (const one of elements(list, 'vis:Solution')) {
+        const id = child(one, 'vis:Rel')?.attributes['r:id'], target = id && targets.get(id), part = target && entryOf(kept.parts, target);
+        if (!part || part.type !== typeOf('solution')) { warn('A solution has no saved XML to include'); continue; }
+        const payload = parsed(part, warn);
+        if (!payload) continue;
+        if (localName(payload.name) !== 'SolutionXML') { warn('A solution has no SolutionXML element'); continue; }
+        result.push(payload);
+      }
+      continue;
+    }
+    const prefix = from.type === 'windows' ? 'vdx' : from.type === 'validation' ? 'v14' : 'vx';
+    if (parts.get(list.name.replace(/^vis:/, '')) !== from.type) continue;
     const targets = new Map(file.relationships?.filter(({ type, external }) => type === 'recordset' && !external).map(({ id, target }) => [id, target]));
     const inline = (node: XmlElement): XmlElement | undefined => {
       const name = node.name.replace(/^vis:/, '');

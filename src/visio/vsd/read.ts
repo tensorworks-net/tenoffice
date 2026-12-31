@@ -8,16 +8,19 @@ import { DamagedError, DocumentError } from '../../core/error.ts';
 import { decodeBytes } from '../../core/image/charsets.ts';
 import { isWmf } from '../../core/image/wmf-header.ts';
 import { isCfb, readCfb, readStream } from '../../core/package/cfb.ts';
+import { xml } from '../../core/package/xml.ts';
 import { withDocumentLanguage } from '../languages.ts';
 import type { DrawingSettings, Master, Sheet, StyleSheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { rememberPageCount } from '../resolve/preview.ts';
 import { commentsIn } from '../vdx/comments.ts';
 import { withoutInherited } from '../vdx/inherited.ts';
+import { keepLists, linkedPages } from '../vdx/parts.ts';
 import { asMetafile, Pictures } from '../vdx/pictures.ts';
 import { checkCopies } from '../vsdx/copies.ts';
 import { withThumbnail } from '../vsdx/thumbnail.ts';
 import { isOld, treeAt, type Chunk } from './chunks.ts';
 import { readContainer, viewOf, type Container, type Part, type Pointer } from './container.ts';
+import { extensionsOf } from './extensions.ts';
 import { scalesFor, type Names } from './formulas.ts';
 import { iconOf } from './icon.ts';
 import { layoutsFor } from './layouts.ts';
@@ -101,11 +104,14 @@ export function read(data: Uint8Array, { onWarning: warn = () => {}, first = Inf
     const chunk = treeAt(container, pointer)?.children.find(({ type }) => type === DOCUMENT_SHEET);
     return chunk ? readSheet(chunk, { ...sheets, inherits: false }) : { cells: {}, sections: {} };
   }), colors = colorsOf(list(COLORS)), settings = settingsOf(root.data, names.isOld);
+  const more = extensionsOf(container, (message) => warn({ message }));
+  const extra = more.length ? xml('vdx:VisioDocument', null, more) : undefined, kept = extra && keepLists(extra, undefined);
   if (lost > told) warn({ message: 'Some of what the drawing refers to could not be found' });
   const summary = file && readStream(file, SUMMARY);
   const { drawing, comments } = commentsIn({
-    kind: 'visio', pages, masters: inOrder(masters, masterList?.order), styles, media: reader.pictures.media, properties: file ? readOleProperties(summary, readStream(file, DOCUMENT_SUMMARY)) : {},
-    ...(sheet && { sheet }), ...(Object.keys(colors).length > 0 && { colors }), ...(settings && { settings }),
+    kind: 'visio', pages: extra ? linkedPages(extra, pages) : pages, masters: inOrder(masters, masterList?.order), styles, media: reader.pictures.media,
+    properties: file ? readOleProperties(summary, readStream(file, DOCUMENT_SUMMARY)) : {},
+    ...(kept && { kept }), ...(sheet && { sheet }), ...(Object.keys(colors).length > 0 && { colors }), ...(settings && { settings }),
   });
   checkCopies(drawing);
   const document = withDocumentLanguage(withoutInherited({ ...drawing, ...(comments.length > 0 && { comments }) }));
