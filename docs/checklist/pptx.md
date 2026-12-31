@@ -121,6 +121,8 @@ Five decks in `examples/slides`, made with the public functions alone, are check
   timestamp, so a missing or invalid date becomes 1970-01-01 with a warning. Older comments can omit it.
 - [x] Replies to replies are attached to the original thread. A missing parent or a cycle starts a separate thread.
   The writer warns when changing these links and retains all messages.
+- [x] PDF notes and the accessibility tree include these replies and follow shapes inside groups.
+  The accessibility tree omits comment marks when comments are excluded from a page.
 - [~] Reactions, tasks and history of present comments: kept, not modeled
 
 ## What PowerPoint would ask to repair (`allowed.ts`, `../timing.ts`)

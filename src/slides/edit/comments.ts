@@ -7,9 +7,9 @@ import { thereIs } from '../../core/error.ts';
 import type { TextSelection } from '../../core/text/edit/index.ts';
 import { richText, type RichText } from '../../core/text/text.ts';
 import type { CommentAuthor, Presentation, SlideComment } from '../model.ts';
+import { threadsOf } from '../resolve/threads.ts';
 import { slidesIn, type SlideSelection } from './context.ts';
 import { newCommentId } from './slides.ts';
-import { threadsOf } from './threads.ts';
 
 export interface CommentEdit<S> extends Edit<S> { readonly id: string } // of the comment, which may be another one now; '' if there can be none there
 

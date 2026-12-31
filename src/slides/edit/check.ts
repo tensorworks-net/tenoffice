@@ -12,10 +12,10 @@ import { edited, textProblems, textsIn } from '../../core/text/edit/index.ts';
 import { blankPresentation } from '../blank.ts';
 import type { Presentation, SlideBase, SlideComment } from '../model.ts';
 import { isEmptyPlaceholder } from '../resolve/index.ts';
+import { threadsOf } from '../resolve/threads.ts';
 import { faultsOfTiming, idsIn, repairTiming } from './timing-check.ts';
 import { mapUses } from './carry.ts';
 import { follow } from './sections.ts';
-import { threadsOf } from './threads.ts';
 
 type AnySheet = SlideBase & { readonly comments?: readonly SlideComment[] };
 

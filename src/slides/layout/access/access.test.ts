@@ -71,6 +71,13 @@ test('fields say what they show', () => {
   expect(textIn(read([box('2', { text: { blocks: [paragraph([run('No. '), embedded({ type: 'field', id: '1', field: 'slidenum', text: '9' } as never)])] } })]))).toBe('No. 1');
 });
 
+test('a shared slide announces the new slide count when another slide is added', () => {
+  const before = withShapes([box('2', { text: { blocks: [paragraph([embedded({ type: 'field', field: 'slidecount', text: '7' } as never)])] } })]);
+  const slide = before.slides[0]!, after = { ...before, slides: [slide, { ...slide, id: '257' }] };
+  expect(textIn(accessSlide(before, slide, environment))).toBe('1');
+  expect(textIn(accessSlide(after, slide, environment))).toBe('2');
+});
+
 test('notes and comments come after the slide, comments with what they are about', () => {
   const notes = { shapes: [box('2', { placeholder: { type: 'body' }, text: richText('Say hello') })] };
   const comments = [{ id: 'c', author: 'a', text: richText('Really?'), shape: '2', characters: [4, 7] as const }, { id: 'd', author: 'a', text: richText('Yes'), parent: 'c' }];
@@ -79,6 +86,28 @@ test('notes and comments come after the slide, comments with what they are about
   expect(only(slide, 'marked')).toMatchObject({ refers: 'comment-c' });
   expect(textIn(only(slide, 'marked'))).toBe('two');
   expect(all(slide, 'comment').map(({ name }) => name)).toEqual(['Comment by Ann on “two”', 'Comment by Ann']);
+  const [printed] = pages(presentation, { ...environment, access: accessSlide });
+  expect(all(printed!.access!, 'comment')).toEqual([]);
+  expect(all(printed!.access!, 'marked')).toEqual([]);
+});
+
+test('comment references inside groups update with their authors and use the original text paths', () => {
+  const group: Drawing = {
+    type: 'group', id: 'group', frame: { x: 20, y: 30, width: 300, height: 200 }, inner: { x: 0, y: 0, width: 300, height: 200 },
+    children: [box('2', { text: richText('One two') })],
+  };
+  const comments = [
+    { id: 'b', author: 'a', parent: 'c', text: richText('Yes') }, { id: 'c', author: 'a', parent: 'b', text: richText('Really?') },
+    { id: 'd', author: 'a', text: richText('Which?'), shape: '2', characters: [4, 7] as const },
+  ];
+  const empty = withShapes([group]), marked = { ...empty, slides: [{ ...empty.slides[0]!, comments }], commentAuthors: { a: { name: 'Anne' } } };
+  const before = accessSlide(empty, empty.slides[0]!, environment), after = accessSlide(marked, marked.slides[0]!, environment);
+  expect(all(before, 'marked')).toHaveLength(0);
+  expect(only(after, 'marked')).toMatchObject({ name: 'Comment by Anne', refers: 'comment-d' });
+  expect(all(after, 'comment').map((node) => node.children![0]!.path)).toEqual(comments.map((_, i) => ['comments', i, 'text']));
+  expect(all(after, 'comment')[2]).toMatchObject({ name: 'Comment by Anne on “two”', box: { x: 120, y: 130 } });
+  const renamed = { ...marked, commentAuthors: { a: { name: 'Ann' } } };
+  expect(only(accessSlide(renamed, marked.slides[0]!, environment), 'marked')).toMatchObject({ name: 'Comment by Ann' });
 });
 
 test('what has not changed is the same object after an edit', () => {

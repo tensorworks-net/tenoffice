@@ -20,6 +20,7 @@ import type { Presentation, Slide, SlideComment } from '../../model.ts';
 import { isEmptyPlaceholder, resolveDrawing, sheetOf, type Sheet } from '../../resolve/index.ts';
 import { slidePosition } from '../../resolve/positions.ts';
 import { Memory } from '../../resolve/remember.ts';
+import { commentsOn } from '../comments.ts';
 import type { SlideEnvironment } from '../environment.ts';
 import { numberOf } from '../paint.ts';
 import { environmentOf, placeOf, tableLayout, tableMatrix, textAt, type TextPlace } from '../text.ts';
@@ -37,7 +38,8 @@ const slides = new Memory<AccessNode>(), drawings = new Memory<AccessNode | unde
 // A slide of a presentation, the same tree again as long as nothing in it has changed. The environment is the one it is painted with.
 export function accessSlide(presentation: Presentation, slide: Slide, environment: SlideEnvironment, options: AccessSlideOptions = PLAIN): AccessNode {
   const { layouts, masters, themes, defaultText, tableStyles, media, commentAuthors, width, height } = presentation, index = slidePosition(presentation.slides, slide);
-  return slides.get([slide, environment, options, index, numberOf(presentation, slide), layouts, masters, themes, defaultText, tableStyles, media, commentAuthors, width, height],
+  return slides.get([slide, environment, options, index, numberOf(presentation, slide), presentation.slides.length, layouts, masters, themes,
+    defaultText, tableStyles, media, commentAuthors, width, height, presentation.paragraphSpace, presentation.legacyTextOverflow],
     () => new Reader(presentation, slide, index, environment, options).slide());
 }
 
@@ -56,6 +58,7 @@ class Reader {
   readonly #environment: SlideEnvironment;
   readonly #options: AccessSlideOptions;
   readonly #words: AccessWords;
+  readonly #remarks: ReturnType<typeof commentsOn>;
   #language: string | undefined;
 
   constructor(presentation: Presentation, slide: Slide, index: number, environment: SlideEnvironment, options: AccessSlideOptions) {
@@ -66,6 +69,7 @@ class Reader {
     this.#environment = environment;
     this.#options = options;
     this.#words = options.words ?? ENGLISH;
+    this.#remarks = options.comments === false ? undefined : commentsOn(slide);
   }
 
   slide(): AccessNode {
@@ -85,8 +89,10 @@ class Reader {
   #drawing(place: TextPlace, path: readonly (string | number)[], around: Matrix): AccessNode | undefined {
     const { drawing } = place, frame = placeOf(place, this.#sheet), own = environmentOf(drawing, this.#sheet, this.#environment);
     if (drawing.hidden || !frame) return undefined;
-    const { x, y, width, height, rotation, flipH, flipV } = frame, comments = this.#slide.comments?.some(({ shape, characters }) => shape === drawing.id && characters) && this.#slide.comments;
-    const node = drawings.get([drawing, own, this.#language, this.#options, this.#environment, comments, path.at(-1), x, y, width, height, rotation, flipH, flipV, ...around], () =>
+    const { x, y, width, height, rotation, flipH, flipV } = frame;
+    const marked = drawing.type === 'group' ? this.#remarks?.marks.size : this.#remarks?.marks.has(drawing.id);
+    const node = drawings.get([drawing, own, this.#language, this.#options, this.#environment, marked && this.#slide.comments, marked && this.#presentation.commentAuthors,
+      path.at(-1), x, y, width, height, rotation, flipH, flipV, ...around], () =>
       this.#read(place, { path, ...placed(frameMatrix(frame), { width, height }, around) }, frameMatrix(frame)));
     this.#language ??= node && languageIn(node);
     return node;
@@ -104,7 +110,7 @@ class Reader {
       return linked(drawing, { role: 'group', ...(name && { name }), ...at, children });
     }
     const layout = drawing.type === 'shape' ? textAt(place, this.#sheet, this.#environment) : undefined;
-    const text = layout && this.#text((drawing as Shape).text!, layout, matrix, { ...(isTitle(drawing) && { heading: 1 }), marks: this.#marksOf(drawing) });
+    const text = layout && this.#text((drawing as Shape).text!, layout, matrix, { ...(isTitle(drawing) && { heading: 1 }), ...this.#marksOf(drawing) });
     if (!text || !saysAnything(text)) return thingNode(drawing, at, words);
     const name = authored(drawing);        // nobody needs to hear 'Rectangle 5' before a text, nor that there is a box around it
     return linked(resolveDrawing(drawing, this.#sheet), { role: 'group', ...(name && { name }), ...at, children: [text] });
@@ -143,29 +149,35 @@ class Reader {
     return { role: 'notes', name: this.#words.speakerNotes, unseen: true, path: ['notes', 'shapes', at, 'text'], children: plainParagraphs(body.text) };
   }
 
-  #marksOf({ id }: Drawing): NonNullable<BlockTextOptions['marks']> {
-    const own = (this.#slide.comments ?? []).filter(({ shape, characters, parent }) => shape === id && characters && parent === undefined);
-    return (paragraph: Paragraph, start): TextMark[] => own.flatMap((comment) => {
-      const [first, last] = comment.characters!, from = Math.max(0, first - start), to = Math.min(lettersOf(paragraph).length, last - start);
-      return to > from ? [{ from, to, node: { role: 'marked', refers: commentId(comment), name: this.#words.comment(this.#authorOf(comment), '') } }] : [];
-    });
+  #marksOf({ id }: Drawing): Pick<BlockTextOptions, 'marks'> {
+    const own = this.#remarks?.marks.get(id);
+    if (!own) return {};
+    return { marks: (paragraph: Paragraph, start): TextMark[] => {
+      const length = lettersOf(paragraph).length;
+      return own.flatMap((comment) => {
+        const [first, last] = comment.characters!, from = Math.max(0, first - start), to = Math.min(length, last - start);
+        return to > from ? [{ from, to, node: { role: 'marked', refers: commentId(comment), name: this.#words.comment(this.#authorOf(comment), '') } }] : [];
+      });
+    } };
   }
 
   readonly #authorOf = ({ author }: SlideComment): string => entryOf(this.#presentation.commentAuthors ?? {}, author)?.name ?? '';
 
   #comments(): AccessNode[] {
-    const { comments = [], shapes } = this.#slide, words = this.#words;
-    const node = (comment: SlideComment): AccessNode => {
-      const { id, text, x, y, shape, characters, resolved } = comment, i = comments.indexOf(comment), on = shapes.find((one) => one.id === shape), frame = on && placeOf({ drawing: on }, this.#sheet);
+    if (!this.#remarks) return [];
+    const { threads, places } = this.#remarks, comments = this.#slide.comments!, words = this.#words;
+    const node = (i: number, replies: readonly number[] = []): AccessNode => {
+      const comment = comments[i]!, { text, x, y, shape, characters, resolved } = comment;
+      const place = shape === undefined ? undefined : places.get(shape), on = place?.drawing, frame = place && placeOf(place, this.#sheet);
       const at = x !== undefined && y !== undefined ? [x, y] : frame && transformPoint(frameMatrix(frame), 0, 0);
       const about = !on ? '' : characters && on.type === 'shape' && on.text ? plainText(on.text).slice(...characters) : describeDrawing(on, words).name ?? '';
       return {
         role: 'comment', id: commentId(comment), name: words.comment(this.#authorOf(comment), inShort(about, 60)), ...(resolved && { description: words.resolved }),
         ...(at && { box: { x: at[0]!, y: at[1]!, width: 1, height: 1 } }), unseen: true,
-        children: [{ role: 'group', path: ['comments', i, 'text'], children: plainParagraphs(text) }, ...comments.filter(({ parent }) => parent === id).map(node)],
+        children: [{ role: 'group', path: ['comments', i, 'text'], children: plainParagraphs(text) }, ...replies.map((reply) => node(reply))],
       };
     };
-    return comments.filter(({ parent }) => parent === undefined || !comments.some(({ id }) => id === parent)).map(node);
+    return threads.map(({ index, replies }) => node(index, replies));
   }
 }
 
