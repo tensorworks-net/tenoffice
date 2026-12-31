@@ -13,6 +13,18 @@ test('what is worked out stands before what is done with it', () => {
   expect(said((out) => text(out, 'say "x"'))).toBe('"say ""x"""');
 });
 
+test('inch marks and other quoted text in binary tokens are already escaped', () => {
+  const suffix = '\\""';
+  expect(said((out) => text(width(out), suffix).u8(0x08))).toBe('Width&"\\"""');
+  const single = bytesOf((out) => text(out, '1 ft 8""').u8(0xfe));
+  expect(constantIn(single, NAMES)).toEqual({ value: '1 ft 8"' });
+  const list = '""One"" and """"';
+  const long = bytesOf((out) => out.u8(0x69).u32(list.length).latin(list + '\0').u8(0xfe));
+  const narrow = { ...NAMES, isWide: false };
+  expect(readFormula(long, narrow)).toBe(`"${list}"`);
+  expect(constantIn(long, narrow)).toEqual({ value: '"One" and ""' });
+});
+
 test('functions with a fixed number of arguments, and those that say how many they have', () => {
   expect(said((out) => number(width(out), 1).u8(0x7b).u32(2).u32(0x40000009))).toBe('MAX(Width,1)');
   expect(said((out) => number(number(width(out).u8(0xa0).u32(9), 1).u8(0xa1).u32(9), 2).u8(0x90))).toBe('IF(Width,1,2)');

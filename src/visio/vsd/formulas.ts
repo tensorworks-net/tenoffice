@@ -228,7 +228,8 @@ export function readFormula(data: Uint8Array, names: Names): string | undefined 
     if (token === TEXT || token === LONG_TEXT) {
       const count = token === TEXT ? data[from]! : view.getUint32(from, true), letter = names.isWide ? 2 : 1, start = from + (token === TEXT ? 1 : 4);
       at = start + (count + 1) * letter;
-      return put(at > data.length ? undefined : `"${lettersIn(data.subarray(start, at - letter), names.isWide).replace(/"/g, '""')}"`);
+      // The token stores the two quotes of a literal quote. Preserve each pair and escape only stray single quotes.
+      return put(at > data.length ? undefined : `"${lettersIn(data.subarray(start, at - letter), names.isWide).replace(/""?/g, '""')}"`);
     }
     if (token === POINT) {
       // A point literal has a unit for each coordinate. The drawing's own length unit is implicit.
@@ -266,7 +267,7 @@ export function constantIn(data: Uint8Array, names: Pick<Names, 'isWide'>): { re
   if ((token === TEXT && data.length >= 2) || (token === LONG_TEXT && data.length >= 5)) {
     const start = token === TEXT ? 2 : 5, count = token === TEXT ? data[1]! : viewOf(data).getUint32(1, true);
     const size = names.isWide ? 2 : 1, end = start + count * size;
-    return count <= LONGEST && isAlone(end - 1 + size) ? { value: lettersIn(data.subarray(start, end), names.isWide) } : undefined;
+    return count <= LONGEST && isAlone(end - 1 + size) ? { value: lettersIn(data.subarray(start, end), names.isWide).replaceAll('""', '"') } : undefined;
   }
   const unit = token === undefined ? undefined : unitName(token);
   return unit !== undefined && isAlone(8) ? { value: viewOf(data).getFloat64(1, true), unit } : undefined;
