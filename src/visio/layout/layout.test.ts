@@ -2,11 +2,13 @@ import { describe, expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { Item, Scene } from '../../core/paint/scene.ts';
-import { paragraph, richText, run } from '../../core/text/text.ts';
+import { embedded, paragraph, richText, run } from '../../core/text/text.ts';
 import { createDrawing } from '../create.ts';
 import { addLayer, selectShapes, setLayer, setLook, setShapeLayers } from '../edit/index.ts';
 import { read, write } from '../files.ts';
-import type { VisioDocument } from '../model.ts';
+import { placeOf } from '../formula/parse.ts';
+import type { VisioDocument, VisioField } from '../model.ts';
+import { pageSheets } from '../resolve/sheets.ts';
 import { cellsOf, drawingOf, PLACED, rowsOf, shapeOf, viewIn } from '../testing.ts';
 import { caretAt, hitTest, measuring, offsetAt, paintPage, pages, sizeOf } from './index.ts';
 import { dashOf, lineWithEnds } from './lines.ts';
@@ -181,6 +183,33 @@ test('measuring uses the paragraph mark and line advances before alignment, alon
   const vertical = size('abc\nx', 0, 1);
   expect(vertical.width * 72).toBeCloseTo(24.0036, 4);
   expect(vertical.height * 72).toBeCloseTo(28.8036, 4);
+});
+
+test('repeated size requests share a result within one drawing, including fields, but page edits change it', () => {
+  const field: VisioField = { type: 'field', text: 'old', field: '0' };
+  const shape = shapeOf('1', { ...PLACED, LeftMargin: 0, RightMargin: 0 }, {
+    text: richText([paragraph([embedded(field)])]),
+    sections: { Field: { rows: { 0: { cells: cellsOf({ Value: ['old', 'PAGENAME()'], Format: '@' }) } } } },
+  });
+  const drawing = drawingOf([shape]), page = drawing.pages[0]!;
+  const measure = measuring(environment), view = pageSheets(drawing, page, measure).get('1')!;
+  const size = measure(view);
+  expect(size.width * 72).toBeCloseTo(42.0036, 4);
+  expect(measuring(environment)(view)).toBe(size);
+  expect(measure(view, 0.25).height).toBeGreaterThan(size.height);
+  const renamed = { ...page, name: 'Q' };
+  expect(measure(pageSheets({ ...drawing, pages: [renamed] }, renamed, measure).get('1')!).width * 72).toBeCloseTo(12.0036, 4);
+});
+
+test('a formula measuring its own field can use the saved value without caching that provisional width', () => {
+  const field: VisioField = { type: 'field', text: 'old', field: '0' };
+  const drawing = drawingOf([shapeOf('1', { ...PLACED, LeftMargin: 0, RightMargin: 0 }, {
+    text: richText([paragraph([embedded(field)])]),
+    sections: { Field: { rows: { 0: { cells: cellsOf({ Value: ['old', 'IF(TEXTWIDTH(TheText)>0,"resolved","empty")'], Format: '@' }) } } } },
+  })]);
+  const measure = measuring(environment), view = pageSheets(drawing, drawing.pages[0]!, measure).get('1')!;
+  expect(view.string(placeOf('Value', 'Field', '0'))).toBe('resolved');
+  expect(measure(view).width * 72).toBeCloseTo(54.0036, 4);
 });
 
 test('character width scales the ink and paragraph mark while letter spacing and line height stay fixed', () => {

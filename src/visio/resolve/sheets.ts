@@ -26,6 +26,11 @@ const isLanguage = (cell: string): boolean => cell === 'LangID' || cell === 'Doc
 const EMPTY: Sheet = { cells: {}, sections: {} };
 
 let depth = 0;
+// Reading a cell on the way to calculating that very cell returns its
+// saved value. A text measurement made across such a read is provisional.
+// Count these across sheets, as a field can refer to another shape.
+let provisional = 0;
+export const provisionalReads = (): number => provisional;
 
 // ---- what all pages of a document share ----
 
@@ -349,7 +354,7 @@ export class SheetView {
 
   #value(place: CellPlace): Value | FormulaError | undefined {
     const { key } = place, values = this.#values ??= new CellValues(), known = values.get(key);
-    if (known === BUSY) return this.#lastValue(place);
+    if (known === BUSY) { provisional++; return this.#lastValue(place); }
     // A direct lookup may have cached a missing exact spelling. Formula
     // references can still resolve another capitalization in a shape or style.
     if (known !== undefined || (values.has(key) && !('kind' in place))) return known;
@@ -367,7 +372,7 @@ export class SheetView {
       values.set(key, plain);
       return plain;
     }
-    if (depth > DEEPEST_FORMULA) return this.#lastValue(place);
+    if (depth > DEEPEST_FORMULA) { provisional++; return this.#lastValue(place); }
     values.set(key, BUSY);
     depth++;
     let value: Value | FormulaError | undefined;

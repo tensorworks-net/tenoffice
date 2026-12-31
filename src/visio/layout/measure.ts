@@ -4,7 +4,7 @@ import { IDENTITY } from '../../core/paint/scene.ts';
 import { settingOf } from '../../core/text/layout/setting.ts';
 import { EMPTY_TEXT } from '../../core/text/text.ts';
 import type { Section } from '../model.ts';
-import type { Measure, SheetView } from '../resolve/sheets.ts';
+import { provisionalReads, type Measure, type SheetView } from '../resolve/sheets.ts';
 import { resolvedText, textBody } from '../resolve/text.ts';
 import { themeFor } from '../resolve/theme.ts';
 import { environmentFor, type VisioEnvironment } from './environment.ts';
@@ -43,13 +43,34 @@ const sizes = new class {
 // 1/20000 inch after the paragraph mark and below the last line.
 const WIDEST = 52 * 72, ROOM = 72 / 20_000;
 
-export const measuring = (environment: VisioEnvironment): Measure => (view, width) => {
-  const { scale } = sizeOf(view.page.common.drawing, view.page.contents), key = sameAs(view, width, scale, environment), known = key && sizes.get(view.id, key);
+// One measuring function per environment, so pageSheets can reuse the
+// formulas and dependencies of the drawing between consecutive edits.
+const measures = new WeakMap<VisioEnvironment, Measure>();
+export function measuring(environment: VisioEnvironment): Measure {
+  const known = measures.get(environment);
   if (known) return known;
-  const size = measure(view, width, scale, environment);
-  if (key) sizes.set(view.id, key, size);
-  return size;
-};
+  // During a single calculation many cells ask about the same text. This
+  // cache is per view, so it also covers dynamic fields. The cache below
+  // crosses edits only for text known to be unchanged.
+  const seen = new WeakMap<SheetView, { width: number | undefined; size: Size }[]>();
+  const read: Measure = (view, width) => {
+    const all = seen.get(view), found = all?.find((entry) => entry.width === width);
+    if (found) return found.size;
+    const before = provisionalReads(), { scale } = sizeOf(view.page.common.drawing, view.page.contents);
+    const key = sameAs(view, width, scale, environment), saved = key && sizes.get(view.id, key);
+    const size = saved ?? measure(view, width, scale, environment);
+    if (before !== provisionalReads()) return size;
+    if (key && !saved) sizes.set(view.id, key, size);
+    if (!all) seen.set(view, [{ width, size }]);
+    else {
+      if (all.length === 4) all.pop();
+      all.unshift({ width, size });
+    }
+    return size;
+  };
+  measures.set(environment, read);
+  return read;
+}
 
 function measure(view: SheetView, width: number | undefined, scale: number, environment: VisioEnvironment): Size {
   const { drawing } = view.page.common, body = textBody(view), across = width === undefined ? WIDEST : Math.max(1, width * scale);
