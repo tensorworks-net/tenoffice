@@ -1,6 +1,5 @@
 // How large texts are, for formulas that make a block as large as what is written in it: the labels of connectors have them.
-import { layoutText } from '../../core/drawing/paint/text.ts';
-import { IDENTITY } from '../../core/paint/scene.ts';
+import { layoutBlock, type BlockParagraph } from '../../core/text/layout/block.ts';
 import { settingOf } from '../../core/text/layout/setting.ts';
 import { EMPTY_TEXT } from '../../core/text/text.ts';
 import type { Section } from '../model.ts';
@@ -26,6 +25,7 @@ function sameAs(view: SheetView, width: number | undefined, scale: number, envir
   return cells.every((cell) => STEADY.test(cell?.formula ?? '')) ? [view.text, width, scale, environment, own?.textStyle, view.page.common.styles, themeFor(view, 'FontSchemeIndex'), ...cells, ...sections, ...others] : undefined;
 }
 type Size = ReturnType<Measure>;
+type Measurements = { width: number | undefined; size: Size }[];
 // Of each shape the last sizes, in one line and in a block.
 const sizes = new class {
   readonly #all = new WeakMap<object, Map<string, { readonly key: readonly unknown[]; readonly size: Size }[]>>();
@@ -52,43 +52,67 @@ export function measuring(environment: VisioEnvironment): Measure {
   // During a single calculation many cells ask about the same text. This
   // cache is per view, so it also covers dynamic fields. The cache below
   // crosses edits only for text known to be unchanged.
-  const seen = new WeakMap<SheetView, { width: number | undefined; size: Size }[]>();
+  const seen = new WeakMap<SheetView, Measurements>();
+  // Width and height are commonly computed in succession. Keep the
+  // analysed paragraphs for just that shape, not the entire drawing.
+  let last: { all: Measurements; label: Label } | undefined;
   const read: Measure = (view, width) => {
-    const all = seen.get(view), found = all?.find((entry) => entry.width === width);
+    const all = seen.get(view) ?? [], found = all.find((entry) => entry.width === width);
     if (found) return found.size;
     const before = provisionalReads(), { scale } = sizeOf(view.page.common.drawing, view.page.contents);
-    const key = sameAs(view, width, scale, environment), saved = key && sizes.get(view.id, key);
-    const size = saved ?? measure(view, width, scale, environment);
-    if (before !== provisionalReads()) return size;
-    if (key && !saved) sizes.set(view.id, key, size);
-    if (!all) seen.set(view, [{ width, size }]);
-    else {
-      if (all.length === 4) all.pop();
-      all.unshift({ width, size });
+    const key = sameAs(view, width, scale, environment);
+    let size = key && sizes.get(view.id, key);
+    if (!size) {
+      const across = width === undefined ? WIDEST : Math.max(1, width * scale);
+      const label = last?.all === all ? last.label : prepare(view, across, environment);
+      size = measure(label, width, across, scale, environment);
+      if (before !== provisionalReads()) return size;
+      if (label.reusable) last = { all, label };
+      if (key) sizes.set(view.id, key, size);
     }
+    if (!all.length) seen.set(view, all);
+    if (all.length === 4) all.pop();
+    all.unshift({ width, size });
     return size;
   };
   measures.set(environment, read);
   return read;
 }
 
-function measure(view: SheetView, width: number | undefined, scale: number, environment: VisioEnvironment): Size {
-  const { drawing } = view.page.common, body = textBody(view), across = width === undefined ? WIDEST : Math.max(1, width * scale);
+interface Label {
+  readonly paragraphs: readonly BlockParagraph[];
+  readonly horizontal: number;
+  readonly vertical: number;
+  readonly turned: boolean;
+  readonly reusable: boolean;
+}
+
+function prepare(view: SheetView, across: number, environment: VisioEnvironment): Label {
+  const paint = environmentFor(view.page.common.drawing, environment);
+  const { insetLeft = 0, insetRight = 0, insetTop = 0, insetBottom = 0, direction } = textBody(view);
   const text = resolvedText(view, view.text ?? EMPTY_TEXT, (field) => fieldText(view, field));
-  // These functions measure along and across the lines, even when the block is
-  // turned. The width still includes the left and right margins in that case.
-  const { insetLeft = 0, insetRight = 0, insetTop = 0, insetBottom = 0, direction } = body;
-  const margins = direction ? { insetTop: insetLeft, insetBottom: insetRight, insetLeft: insetTop, insetRight: insetBottom } : undefined;
-  const box = direction ? { width: 0, height: across, matrix: IDENTITY } : { width: across, height: 0, matrix: IDENTITY };
-  const { block } = layoutText(text, { ...body, ...margins, wrap: true }, box, { drawing: { type: 'shape', id: view.id }, defaults: {} }, environmentFor(drawing, environment)) ?? {};
+  const horizontal = insetLeft + insetRight, vertical = insetTop + insetBottom, turned = !!direction;
+  const width = Math.max(0, across - horizontal), other = Math.max(0, -vertical);
+  const box = { x: 0, y: 0, width: turned ? other : width, height: turned ? width : other };
+  const paragraphs = paint.paragraphs!(text, { drawing: { type: 'shape', id: view.id }, defaults: {}, box, width });
+  // An equation can change its own layout to fit the requested width.
+  const reusable = !paint.equations || !paragraphs.some(({ paragraph }) => paragraph.inlines.some((inline) => 'embed' in inline));
+  return { paragraphs, horizontal, vertical, turned, reusable };
+}
+
+// The formulas measure along and across the lines, including the left
+// and right margins in the width even when the block is turned.
+function measure({ paragraphs, horizontal, vertical, turned }: Label, width: number | undefined, across: number, scale: number, environment: VisioEnvironment): Size {
+  const room = Math.max(1, across - horizontal);
+  const block = layoutBlock(paragraphs, { fonts: environment.fonts, ...(turned ? { width: 1, height: room, direction: 'eastAsian' as const } : { width: room }) });
   let wide = 0;
-  for (const { layout } of block?.parts ?? []) {
+  for (const { layout } of block.parts) {
     // Paragraph width is measured before alignment. A distributed line can be as
     // wide as the entire temporary box. The paragraph mark advances by one space.
     const { mark } = layout.paragraph, { font, options } = settingOf(mark);
     const end = layout.width ? environment.fonts.width(' ', font, options) * (mark.scale ?? 1) + (mark.spacing ?? 0) + ROOM : 0;
     wide = Math.max(wide, layout.width + end);
   }
-  const tall = (direction ? block?.width : block?.height) ?? 0, total = wide + insetLeft + insetRight;
-  return { width: (width === undefined ? total : Math.min(across, total)) / scale, height: (tall + insetTop + insetBottom + (tall && ROOM)) / scale };
+  const tall = turned ? block.width : block.height, total = wide + horizontal;
+  return { width: (width === undefined ? total : Math.min(across, total)) / scale, height: (tall + vertical + (tall && ROOM)) / scale };
 }

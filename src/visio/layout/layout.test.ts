@@ -212,6 +212,20 @@ test('a formula measuring its own field can use the saved value without caching 
   expect(measure(view).width * 72).toBeCloseTo(54.0036, 4);
 });
 
+test('alternating widths rewrap a label without borrowing the lines or fonts of a neighbouring label', () => {
+  const first = shapeOf('1', { ...PLACED, LeftMargin: 0, RightMargin: 0, TopMargin: 0, BottomMargin: 0 }, {
+    text: richText('one two three'),
+  });
+  const second = shapeOf('2', PLACED, { text: richText([paragraph([run('long', { size: 28 })])]) });
+  const drawing = drawingOf([first, second]), measure = measuring(environment);
+  const a = viewIn(drawing, '1'), b = viewIn(drawing, '2');
+  expect(measure(a).width * 72).toBeCloseTo(84.0036, 4);
+  expect(measure(a, 30 / 72).height * 72).toBeCloseTo(43.2036, 4);
+  expect(measure(b).height * 72).toBeGreaterThan(33);
+  expect(measure(a, 54 / 72).height * 72).toBeCloseTo(28.8036, 4);
+  expect(measure(a, 96 / 72).height * 72).toBeCloseTo(14.4036, 4);
+});
+
 test('character width scales the ink and paragraph mark while letter spacing and line height stay fixed', () => {
   const scaled = (FontScale: number) => {
     const drawing = drawingOf([shapeOf('1', PLACED, {
