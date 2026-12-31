@@ -540,6 +540,19 @@ test('the mark at the end of a cell counts for nothing if the cell says so', () 
   expect(rows.map(({ height }) => height)).toEqual([3, 13]);
 });
 
+test('a hidden cell mark leaves room for a nested floating table on every page', () => { // 0339-docx.docx
+  const floating = { y: { relativeTo: 'paragraph' } } as const;
+  const outer = (count: number) => table([100], [[{
+    text: [table([100], rowsOf(count), { floating }), paragraph('')], props: { hideMark: true },
+  }]]);
+  expect(places([outer(3), end])[0]!.at(-1)).toBe('10,40 end');
+  const pages = textsOf(layBlocks([paragraph('above'), outer(12), end]));
+  expect(pages.map((page) => page.filter((line) => /^r\d+$/.test(line)))).toEqual([
+    rowsOf(9).flat(), rowsOf(3, 9).flat(),
+  ]);
+  expect(pages[1]!.at(-1)).toBe('end');
+});
+
 test('from Word 2013 on the borders of a floating table stand within its place', () => { // floating-table-caption.docx
   const start = { style: 'single', width: 3 }, cell = { text: 'r', props: { borders: { start } } };
   const across = (compatibilityMode: string) => places([table([40], [[cell]], { floating: { ...IN_TEXT, x: { relativeTo: 'margin', offset: 20 } } }), paragraph('')],

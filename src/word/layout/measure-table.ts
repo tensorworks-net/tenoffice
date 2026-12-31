@@ -251,12 +251,24 @@ function rowNeeds(context: Context, format: TableFormat, grid: TableGrid, r: num
   return found;
 }
 
+// How far a cell has to reach for what floats in it, even when its last mark is hidden.
+export function floatBottom({ drawingsLeaveCells }: Context, floats: StoryFragment['floats']): number {
+  let lowest = 0;
+  for (const { drawing, y, height } of floats) {
+    if (drawing && (drawing.anchor!.wrap === 'none' || (drawingsLeaveCells && drawing.anchor!.inCell === false))) continue;
+    lowest = Math.max(lowest, y + height);
+  }
+  return lowest;
+}
+
 // A cell may say that the mark at its end does not count, if there is no text before it in the paragraph. And in Word turned text, which only counts where a row has
 // no other, makes it as high as the mark at its end.
 export function neededHeight(context: Context, { props }: CellFormat, { top, bottom }: Edges, content: StoryFragment): number {
   const last = content.blocks.at(-1), text = last?.type === 'paragraph' ? last.layout.paragraph : undefined, around = top + bottom;
   if (props.hideMark && text && !text.inlines.length) {
-    return around + Math.max(0, ...content.blocks.slice(0, -1).map((block) => (block.type === 'empty' ? 0 : block.y + block.height)));
+    let height = floatBottom(context, content.floats);
+    for (const block of content.blocks) if (block !== last && block.type !== 'empty') height = Math.max(height, block.y + block.height);
+    return around + height;
   }
   if (!turnOf(props.direction)) return around + content.height;
   const isWriter = context.document.settings.textRules === 'writer';

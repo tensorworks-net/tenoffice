@@ -15,7 +15,7 @@ import type { Context, Vertical } from './context.ts';
 import type { BlockFormat, PageFacts, ParagraphBorders, ParagraphFormat, Story, TableFormat } from './format.ts';
 import type { NoteArea, NoteReference } from './notes.ts';
 import { aroundDrawing, grown, Obstacles, overhangOf, turnedObstacle, type Obstacle } from './obstacles.ts';
-import { overhang } from './measure-table.ts';
+import { floatBottom, overhang } from './measure-table.ts';
 import { isVisible, roomOfBorder } from '../../core/text/strokes.ts';
 import { shadowOf } from './paragraph.ts';
 import { isKeptWithNext, layTable } from './tables.ts';
@@ -361,11 +361,7 @@ class Flow {
 
   // How far down a cell has to reach for what floats in it.
   #lowest(): number {
-    if (!this.#room.holdsFloats) return 0;
-    const { drawingsLeaveCells } = this.#room.context;
-    const held = this.#floats.filter(({ drawing }) => !drawing
-      || (drawing.anchor!.wrap !== 'none' && !(drawingsLeaveCells && drawing.anchor!.inCell === false)));
-    return held.reduce((lowest, { y, height }) => Math.max(lowest, y + height), 0);
+    return this.#room.holdsFloats ? floatBottom(this.#room.context, this.#floats) : 0;
   }
 
   // ---- paragraphs ----

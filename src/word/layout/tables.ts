@@ -397,7 +397,8 @@ const key = (row: number, cell: number): string => `${row}/${cell}`;
 
 // A section keeps the blocks in each of its columns.
 function emptyCell(fragment: StoryFragment): boolean {
-  return fragment.columns ? fragment.columns.every(emptyCell) : fragment.blocks.every((block) => block.type === 'empty');
+  if (fragment.columns) return fragment.columns.every(emptyCell);
+  return !fragment.floats.length && fragment.blocks.every((block) => block.type === 'empty');
 }
 
 // From the coordinates of a cell's text to those of the cell.

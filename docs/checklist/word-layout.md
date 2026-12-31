@@ -93,6 +93,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
   Pages with no room beside them are without them; Word 2010 lets the rows run off the page there, which is not copied. Widow control in cells from Word 2013 on
 - [x] A merged cell carries the header to the bottom of that cell. A header taller than the page leaves the next page to the body. A row or paragraph kept together breaks between pages even in a section of several columns (word-stops-tables.docx RW5b, RW10, RW11 and word-stops-rows2.docx RW18, RW19)
 - [x] The grid keeps the width of the column where the table began, including where the next column is narrower (word-watertight-stops.docx SP16)
+- [x] Hiding the final mark of a cell leaves room for a floating table in it, including the parts that continue on later pages. 0339-docx.docx now has all five pages. Two of the four page breaks still differ from Word.
 - [x] A style unrelated to Normal Table starts with zero cell margins. Word takes the row height from a conditional style or from the row itself, while the base style can keep rows together (word-stops-tables.docx TS1 to TS5 and word-stops-tables2.docx TS10, TS14 and TS15)
 - [x] Tables in cells, alignment, indents, right-to-left tables
 - [x] Below compatibility mode 15 tables stand out by the margins of their cells on both sides, and percentages are of that width (so in 114 of 117 grids that Word saved); tables in cells do not. LibreOffice leaves some of them (Aspose's Tables.docx) where newer ones are
