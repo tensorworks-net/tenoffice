@@ -17,11 +17,11 @@ import { NO_FORMULA, THEMED, type Cell, type Contents, type Master, type ShapeIm
 import { addressIn, findCell, hasRow, rowKeys, rowType, sectionNames, type Found, type Levels, type Styles } from './cascade.ts';
 import { paletteColor } from './colors.ts';
 import { isEvent, lookAround, pageReaders, sameSettings } from './formulas.ts';
+import { implicitShapes, shapeLevels } from './masters.ts';
 import { callAbout, sheetFound } from './shape-functions.ts';
 import { themeValue } from './theme.ts';
 
 const DEEPEST_FORMULA = 400;               // cells that lead to one another. What is deeper keeps the value it had
-const DEEPEST_MASTER = 8;
 const isLanguage = (cell: string): boolean => cell === 'LangID' || cell === 'DocLangID';
 const EMPTY: Sheet = { cells: {}, sections: {} };
 
@@ -73,19 +73,6 @@ function commonOf(drawing: VisioDocument, way: Way): Common {
     commons.set(drawing, common);
   }
   return common;
-}
-
-const shapesById = new WeakMap<Contents, ReadonlyMap<string, VisioShape>>();
-export function shapesIn(contents: Contents): ReadonlyMap<string, VisioShape> {
-  let known = shapesById.get(contents);
-  if (!known) {
-    const all = new Map<string, VisioShape>(), add = (shapes: readonly VisioShape[]): void => {
-      for (const shape of shapes) { all.set(shape.id, shape); if (shape.shapes) add(shape.shapes); }
-    };
-    add(contents.shapes);
-    shapesById.set(contents, known = all);
-  }
-  return known;
 }
 
 // ---- pages ----
@@ -193,21 +180,6 @@ function sameValues(old: SheetView, view: SheetView, cells: ReadonlySet<CellPlac
 const NO_SHAPES: readonly SheetView[] = [];
 interface Copied { readonly master: Master; readonly root: SheetView | undefined }
 
-// The shape and its successive originals. Older files need this chain while reading, before there are
-// views of a page or any values to cache.
-export function shapeLevels(shape: VisioShape, masters: ReadonlyMap<string, Master>, parentMaster?: Master): { chain: readonly VisioShape[]; master: Master | undefined } {
-  const master = shape.master === undefined ? undefined : masters.get(shape.master);
-  const chain: VisioShape[] = [shape];
-  let above: Master | undefined = master ?? parentMaster, wanted = master ? (master.shapes.length === 1 ? master.shapes[0] : undefined) : shape.masterShape === undefined || !above ? undefined : shapesIn(above).get(shape.masterShape);
-  while (wanted && chain.length < DEEPEST_MASTER && !chain.includes(wanted)) {
-    chain.push(wanted);
-    const next: Master | undefined = wanted.master === undefined ? above : masters.get(wanted.master);
-    wanted = !next ? undefined : wanted.master !== undefined ? (next.shapes.length === 1 ? next.shapes[0] : undefined) : wanted.masterShape === undefined ? undefined : shapesIn(next).get(wanted.masterShape);
-    above = next;
-  }
-  return { chain, master };
-}
-
 // The views of shapes, and of those that only their master has.
 function viewsOf(page: PageSheets, shapes: readonly VisioShape[], parent: SheetView | undefined, inherited: readonly VisioShape[] | undefined): SheetView[] {
   const views: SheetView[] = [];
@@ -215,10 +187,7 @@ function viewsOf(page: PageSheets, shapes: readonly VisioShape[], parent: SheetV
     if (!shape.deleted) views.push(new SheetView(page, shape, undefined, shape, parent, index));
   }
   if (inherited?.length) {
-    const mentioned = new Set(shapes.map(({ masterShape }) => masterShape));
-    for (const { id, type, deleted } of inherited) {
-      if (!deleted && !mentioned.has(id)) views.push(new SheetView(page, EMPTY, undefined, { ...EMPTY, id: `${parent!.id}.${id}`, type, masterShape: id }, parent));
-    }
+    for (const copy of implicitShapes(parent!.shape!, inherited)) views.push(new SheetView(page, EMPTY, undefined, copy, parent));
   }
   return views;
 }
@@ -256,10 +225,9 @@ export class SheetView {
     this.index = index;
     this.id = shape?.id ?? '';
     if (!shape) { this.levels = levels ?? [sheet]; this.shapes = NO_SHAPES; this.copied = undefined; return; }
-    const { chain, master } = shapeLevels(shape, page.common.masters, parent?.copied?.master);
+    const { chain, master, inherited } = shapeLevels(shape, page.common.masters, parent?.copied?.master);
     this.copied = master ? { master, root: this } : parent?.copied;
     this.levels = chain;
-    const inherited = master && master.shapes.length > 1 ? master.shapes : chain[1]?.shapes;
     this.shapes = shape.shapes || inherited ? viewsOf(page, shape.shapes ?? [], this, inherited) : NO_SHAPES;
   }
 

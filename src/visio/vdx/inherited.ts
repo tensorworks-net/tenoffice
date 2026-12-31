@@ -5,7 +5,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import { placeOf } from '../formula/parse.ts';
 import { INHERITED, type Cell, type Cells, type Contents, type Master, type Row, type Section, type Sheet, type StyleSheet, type VisioDocument, type VisioShape } from '../model.ts';
 import { findCell, hasRow, rowType, type Levels, type Styles } from '../resolve/cascade.ts';
-import { shapeLevels } from '../resolve/sheets.ts';
+import { shapeLevels } from '../resolve/masters.ts';
 
 // These formats have values with 15 digits.
 const isSame = (a: Cell['value'], b: Cell['value']): boolean =>
