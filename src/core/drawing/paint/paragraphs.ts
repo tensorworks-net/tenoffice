@@ -10,7 +10,7 @@ import { isSymbolFont } from '../../fonts/symbols.ts';
 import { equationLetters } from '../../math/letters.ts';
 import { solid, type Paint, type Rect } from '../../paint/scene.ts';
 import { LEAST_WORD } from '../../text/hyphenation.ts';
-import type { BlockParagraph, LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../text/layout.ts';
+import type { BlockParagraph, LayoutInline, LayoutLabel, LayoutParagraph, LineCompatibility, TextStyle } from '../../text/layout.ts';
 import type { Bullet, CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../../text/properties.ts';
 import { fontRole, graphemes } from '../../text/layout/characters.ts';
 import { isEmpty, isParagraph, type Embed, type Inline, type Paragraph, type RichText } from '../../text/text.ts';
@@ -26,6 +26,8 @@ export interface ParagraphOptions {
   readonly field?: (field: TextField, language?: string) => string; // what it shows now; absent: what it showed when saved
   readonly width?: number;                 // of the lines, for equations that are placed in them. Absent: they have no end
   readonly inChart?: boolean;              // whose lines are a trace higher
+  readonly compatibility?: LineCompatibility;
+  readonly character?: (style: TextStyle, props: CharacterProps) => TextStyle;
 }
 
 // What holds where no style says anything.
@@ -39,7 +41,10 @@ export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions,
   const paragraphs = blocks.filter(isParagraph).map((paragraph): BlockParagraph => {
     const level = Math.min(DEEPEST, Math.max(0, Math.trunc(paragraph.props.level ?? 0))), props = cascadeParagraph(options.styles, level, paragraph.props);
     const inherited = cascadeCharacter(options.styles, level);
-    const style = (own: CharacterProps | undefined): TextStyle => textStyle(mergeCharacter(inherited, own), options.box, environment);
+    const style = (own: CharacterProps | undefined): TextStyle => {
+      const props = mergeCharacter(inherited, own), made = textStyle(props, options.box, environment);
+      return options.character ? options.character(made, props) : made;
+    };
     const content = paragraph.content.map((inline): LayoutInline => {
       const look = style(inline.props), text = inline.text ?? '';
       return inline.embed ? embedInline(inline, inline.embed, look, inline.props.language ?? inherited.language, options) : { text, style: directed(look, text) };
@@ -47,7 +52,7 @@ export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions,
     const { inlines, alone = false } = withEquations(content, props, style, options, environment);
     const mark = style(paragraph.mark), label = labelOf(props, level, paragraph, inlines[0]?.style ?? mark, count, environment);
     return {
-      paragraph: layoutProps(alone ? { ...props, indentFirst: 0 } : props, inlines, mark, label, environment, options.inChart),
+      paragraph: layoutProps(alone ? { ...props, indentFirst: 0 } : props, inlines, mark, label, environment, options),
       ...(props.spaceBefore !== undefined && { before: props.spaceBefore }),
       ...(props.spaceAfter !== undefined && { after: props.spaceAfter }),
     };
@@ -148,9 +153,9 @@ function withEquations(
 // after it is as far from it as the first line is from the others, or beside it if there is no room.
 const labelStart = ({ indentStart = 0, indentFirst = 0 }: ParagraphProps): number => Math.max(0, indentStart + Math.min(0, indentFirst));
 
-const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], mark: TextStyle, label: LayoutLabel | undefined, { hyphenate, lineBreakRules }: DrawingEnvironment, inChart?: boolean): LayoutParagraph => ({
+const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], mark: TextStyle, label: LayoutLabel | undefined, { hyphenate, lineBreakRules }: DrawingEnvironment, { compatibility, inChart }: ParagraphOptions): LayoutParagraph => ({
   inlines, mark,
-  compatibility: { ...(props.lineHeight === 'fonts' ? { lineHeight: 'cells', breaks: 'unicode' } as const : { lineHeight: inChart ? 'charts' : 'slides' } as const) },
+  compatibility: compatibility ?? (props.lineHeight === 'fonts' ? { lineHeight: 'cells', breaks: 'unicode' } : { lineHeight: inChart ? 'charts' : 'slides' }),
   defaultTabSize: props.defaultTabSize ?? DEFAULT_TAB,
   ...(label && { label: props.lineHeight === 'fonts' ? label : { ...label, tab: labelStart(props) + Math.abs(props.indentFirst ?? 0) } }),
   ...(props.align && { align: props.align }),

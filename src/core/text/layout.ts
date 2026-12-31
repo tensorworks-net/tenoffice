@@ -153,8 +153,9 @@ export interface LineCompatibility {
   // fonts of East Asia have more room. 'writer': the same without that room.
   // 'slides': the same for every font, and multiples move the baseline down. 'cells': as the font says, without its line
   // gap, which is how LibreOffice does it on slides too. 'solid': as 'writer', without the line gap.
-  // 'charts': as 'slides', a trace higher.
-  readonly lineHeight?: 'word' | 'writer' | 'solid' | 'slides' | 'charts' | 'cells';
+  // 'charts': as 'slides', a trace higher. Visio adds the largest typographic ascent and descent.
+  readonly lineHeight?: 'word' | 'writer' | 'solid' | 'slides' | 'charts' | 'cells' | 'visio';
+  readonly typographicAscent?: (font: Font) => number; // share of the size above the baseline
   readonly fullFirstLine?: boolean;        // multiples of less than one do not make the first line of a paragraph lower
   readonly trailingSpaces?: 'hang' | 'count'; // at the end of a paragraph: outside of its line (default), or part of its width
   readonly breaks?: 'word' | 'spaces' | 'unicode'; // after which characters a line may end: see layout/breaks.ts. ODF documents: 'unicode'

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { Item, Scene } from '../../core/paint/scene.ts';
-import { richText } from '../../core/text/text.ts';
+import { paragraph, richText, run } from '../../core/text/text.ts';
 import { createDrawing } from '../create.ts';
 import { addLayer, selectShapes, setLayer, setLook, setShapeLayers } from '../edit/index.ts';
 import { read, write } from '../files.ts';
@@ -196,4 +196,20 @@ test('character width scales the ink and paragraph mark while letter spacing and
   expect(scaled(0)).toMatchObject({ visible: false, advance: 4, scale: undefined });
   expect(scaled(-1)).toEqual(scaled(1));
   expect(scaled(7)).toEqual(scaled(1));
+});
+
+test('line spacing includes the full last line and paragraph mark, with the baseline three quarters down', () => {
+  const drawing = drawingOf([shapeOf('1', { ...PLACED, TopMargin: 0, BottomMargin: 0, VerticalAlign: 0 }, {
+    text: richText([paragraph([run('small', { size: 12 })], {}, { size: 30 }), paragraph('next', { lineSpacing: { exactly: 20 } })]),
+  })]);
+  const measured = measuring(environment)(viewIn(drawing, '1'));
+  expect(measured.height * 72).toBeCloseTo(56.0036, 4);
+  expect(itemsOf(drawing).flatMap((item) => item.type === 'text' ? [item.y] : [])).toEqual([27, 51]);
+});
+
+test('mixed fonts contribute their ascent and descent separately to a row, and only their largest size to a column', () => {
+  const text = richText([paragraph([run('A', { size: 20, font: { latin: 'Verdana' } })], {}, { size: 20, font: { latin: 'Calibri' } })]);
+  const height = (TextDirection: number) => measuring(environment)(viewIn(drawingOf([shapeOf('1', { ...PLACED, TextDirection }, { text })]), '1')).height * 72;
+  expect(height(0)).toBeCloseTo(32.9, 2);
+  expect(height(1)).toBeCloseTo(32.0036, 4);
 });

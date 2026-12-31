@@ -2,6 +2,7 @@
 import { repetitions, type FontMetrics } from '../../fonts/fonts.ts';
 import { symbolShape } from '../../fonts/symbol-shapes.ts';
 import { symbolText } from '../../fonts/symbols.ts';
+import type { Font } from '../../paint/scene.ts';
 import type { Fragment, LayoutOptions, LayoutParagraph, Line, ParagraphLayout } from '../layout.ts';
 import type { TabStop } from '../properties.ts';
 import { visualOrder } from '../unicode/bidi.ts';
@@ -223,7 +224,36 @@ class ParagraphLayouter {
 
   // ---- height ----
 
+  // Visio measures the full sizes of the type on both sides of the baseline,
+  // including a bullet and a final paragraph mark. Superscripts contribute
+  // their original size. Spacing applies to the last line in full too.
+  private visioBox(segments: readonly Segment[], label: readonly Placement[]): Box {
+    const { compatibility, mark, lineSpacing } = this.paragraph;
+    // A vertical column has room for its largest type size alone.
+    const share = this.options.vertical ? undefined : compatibility?.typographicAscent;
+    let ascent = 0, descent = 0;
+    const add = (font: Font, size = font.size): void => {
+      const above = size * (share?.(font) ?? 0.75);
+      ascent = Math.max(ascent, above);
+      descent = Math.max(descent, size - above);
+    };
+    for (const { filled } of segments) {
+      let last: Item | undefined;
+      for (const { piece: { item } } of filled.placed) {
+        if (item !== last && item.kind !== 'mark') add(item.font, item.share ? item.font.size / item.share : item.style.size);
+        last = item;
+      }
+    }
+    if (!ascent || segments.at(-1)?.filled.ends === 'paragraph') add(settingOf(mark).font, mark.size);
+    if (label.length && this.paragraph.label) add(settingOf(this.paragraph.label.style).font);
+    const normal = 1.2 * (ascent + descent);
+    const height = !lineSpacing ? normal : 'exactly' in lineSpacing ? lineSpacing.exactly
+      : 'multiple' in lineSpacing ? normal * lineSpacing.multiple : Math.max(normal, lineSpacing.atLeast);
+    return { height, baseline: height * 0.75, content: { ascent, descent } };
+  }
+
   private boxOf(segments: readonly Segment[], label: readonly Placement[], first: boolean): Box {
+    if (this.mode === 'visio') return this.visioBox(segments, label);
     let ascent = 0, descent = 0, highest = 0, some = false, isText = true, hasText = false, upper = 0, lower = 0, tallest = NOTHING; // the last three of text alone
     const add = (extent: Extent, raise = 0, text = extent, textRaise = raise, frame = 0): void => {
       ascent = Math.max(ascent, frame ? Math.max(0, extent.ascent + raise) + frame : extent.ascent + raise);
@@ -378,7 +408,7 @@ class ParagraphLayouter {
     if (justified || (room < 0 && wrap !== false)) return 0;
     if (align === 'center') return room / 2;
     // PowerPoint centers a line it cannot stretch at a manual break, and a lone letter on a distributed line.
-    if (this.mode === 'slides' && (ends === 'line' || align === 'distribute') && this.stretchOf(ends)) return room / 2;
+    if ((this.mode === 'slides' || this.mode === 'visio') && (ends === 'line' || align === 'distribute') && this.stretchOf(ends)) return room / 2;
     const end = align === 'end' || align === (rtl ? 'left' : 'right');
     return end ? room : 0;
   }
@@ -462,7 +492,7 @@ class ParagraphLayouter {
   private stretchOf(ends: Line['ends'], placed?: readonly Placed[]): 'spaces' | 'letters' | undefined {
     const { align, compatibility, grid, wrap } = this.paragraph;
     if (grid?.characters) return undefined;                  // letters stay in their units
-    if (this.mode === 'slides') {
+    if (this.mode === 'slides' || this.mode === 'visio') {
       if (wrap === false || (ends === 'paragraph' && align !== 'distribute')) return undefined;
       // Thai distribution stretches Thai letters on lines without spaces. Ordinary distribution keeps them together.
       if (align === 'distribute' || align === 'thaiDistribute') {
