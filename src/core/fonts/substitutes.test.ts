@@ -178,6 +178,16 @@ describe('measures of the fonts of Office', () => {
     expect(officeFont({ family: 'Segoe UI', italic: true })!.width('a')).toBe(1110 / 2048);
     expect(officeFont({ family: 'Segoe UI', italic: true, bold: true })!.width('a')).toBe(1214 / 2048);
   });
+  test('PowerPoint measures currency signs and the fine differences between Cambria and Caladea', () => {
+    const cambria = officeFont({ family: 'Cambria', bold: true, italic: true })!;
+    expect(cambria.width('1', [], 2048)).toBe(1173 / 2048);
+    expect(cambria.width('i', [], 144)! * 18).toBe(5.5);
+    expect(cambria.width('i')).toBeUndefined();
+    expect(officeFont({ family: 'Aptos Narrow', italic: true })!.width('¥', [], 2048)).toBe(1038 / 2048);
+    expect(officeFont({ family: 'Calibri Light', bold: true })!.width('¥', [], 2048)).toBe(1019 / 2048);
+    expect(officeFont({ family: 'Trebuchet MS', bold: true })!.width('¥', [], 2048)).toBe(1168 / 2048);
+    expect(officeFont({ family: 'Segoe UI' })!.width('₹', [], 2048)).toBe(1104 / 2048);
+  });
   test('MS Mincho and MS Gothic punctuation can take either half a square or a whole one', () => {
     for (const family of ['MS Mincho', 'MS Gothic']) {
       const face = officeFont({ family })!;

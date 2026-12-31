@@ -5,7 +5,8 @@ export const WIDTH_CHARACTERS = `${Array.from({ length: 95 }, (_, i) => String.f
 export const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 // PowerPoint uses the original kern table in these faces. Some of the newer GPOS pairs differ.
-export const SLIDE_FAMILIES = ['aptos', 'aptos display', 'aptos narrow', 'calibri light', 'segoe ui', 'tahoma', 'trebuchet ms', 'verdana'];
+export const SLIDE_FAMILIES = ['aptos', 'aptos display', 'aptos narrow', 'calibri light', 'cambria', 'segoe ui', 'tahoma', 'trebuchet ms', 'verdana'];
+export const SLIDE_SYMBOLS = '¥¢¤₩₹₽₫₺₦⁄‰±÷−¦¬µ¶¿¡ÆŒØÐðĲĳŊŋẞŁłœĐđÞþªº†‡ƒ';
 
 // PowerPoint positions glyphs on eighths of a point, with 25 smaller divisions (1/200 pt) for each kern adjustment.
 export const KERN_STEPS = 25;

@@ -5,9 +5,9 @@ import { entryOf } from '../entries.ts';
 import type { Font } from '../paint/scene.ts';
 import type { FontFile } from './font-file.ts';
 import { extra } from './extras.ts';
-import { baseLetter, DIGITS, gothicCharacters, minchoCharacters, SLIDE_FAMILIES, WIDTH_CHARACTERS } from './office-characters.ts';
+import { baseLetter, DIGITS, gothicCharacters, minchoCharacters, SLIDE_FAMILIES, SLIDE_SYMBOLS, WIDTH_CHARACTERS } from './office-characters.ts';
 import { OFFICE_DATA } from './office-data.ts';
-import { OFFICE_ADVANCES } from './office-advances-data.ts';
+import { OFFICE_ADVANCES, OFFICE_SYMBOLS } from './office-advances-data.ts';
 import { GOTHIC_SIGNS, PG_KANA, UI_KANA } from './office-gothic-data.ts';
 import { type Closer, kerningOf } from './office-pairs.ts';
 import type { SlideAdjustment } from './slide-kerning.ts';
@@ -180,11 +180,11 @@ function read(name: string, style: number): OfficeFont | undefined {
   const [heights, widths = ''] = part.split('|'), gothic = name === 'ms ui gothic' || name === 'ms pgothic';
   const mincho = name === 'ms pmincho', bold = (style & 1) === 1;
   const advances = measured?.[style] || measured?.[style & 1] || measured?.[0];
-  // PowerPoint synthesizes a narrower bold face for Calibri Light. Other applications
-  // continue to use the regular or italic face's widths.
-  const light = name === 'calibri light' && bold && advances ? readWidths(advances, 1 / 2048) : undefined;
+  // PowerPoint synthesizes a narrower bold face for Calibri Light. Caladea differs from Cambria
+  // by less than one unit per digit, enough to round the advances to different eighths of a point.
+  const forSlides = (name === 'cambria' || (name === 'calibri light' && bold)) && advances ? readWidths(advances, 1 / 2048) : undefined;
   const codes = gothic ? readWidths(GOTHIC_SIGNS, 1 / 2048, gothicCharacters(false))
-    : readWidths(light ? widths : advances || widths, 1 / 2048, mincho ? minchoCharacters() : WIDTH_CHARACTERS);
+    : readWidths(forSlides ? widths : advances || widths, 1 / 2048, mincho ? minchoCharacters() : WIDTH_CHARACTERS);
   if (gothic) for (const [letter, width] of readWidths(name === 'ms ui gothic' ? UI_KANA : PG_KANA, 1 / 2048, gothicCharacters(true))) codes.set(letter, width);
   const values = (heights || styles[0]!.split('|')[0]!).split(' '), eastAsian = values[8] === 'E';
   const square = gothic || mincho ? HAN : SQUARE, fixed = FIXED_JAPANESE.has(name), korean = name === 'malgun gothic';
@@ -196,19 +196,22 @@ function read(name: string, style: number): OfficeFont | undefined {
   const halfWidth = narrow ? 1005 / 2048 : synthetic || (bold && (korean || name === 'gulim')) ? 1032 / 2048 : 0.5;
   if (bold && (gothic || mincho)) for (const [letter, width] of codes) if (width) codes.set(letter, width + 1 / 256);
   if (korean) for (const [pair, width] of KOREAN_BRACKETS) for (const bracket of pair) codes.set(bracket, width / 2048);
-  const slidePairs = SLIDE_FAMILIES.includes(name);
+  const slidePairs = SLIDE_FAMILIES.includes(name), symbols = entryOf(OFFICE_SYMBOLS, name)?.split('/')[style];
+  let signs: Map<string, number> | undefined;
   let adjust: SlideAdjustment | undefined, closer: Closer | undefined;
   const width = (text: string, features?: readonly string[], steps?: number): number | undefined => {
     if (fixed) return fixedJapanese(text);
     if (name === 'calibri' && /^[\u0900-\u097f]/.test(text)) return mangalWidth(text);
     if (name === 'mangal' && !codes.size) return mangalWidth(text);
     if (name === 'angsana new' && !codes.size && text === ' ') return 338 / 2048;
-    if (!codes.size && !cells) return hangulWidth(text);
-    const letters = steps && light ? light : codes, plain = PLAIN.test(text) ? text : baseLetter(text).replaceAll('\u00ad', '');
+    const letters = steps && forSlides ? forSlides : codes;
+    if (!letters.size && !cells) return hangulWidth(text);
+    const plain = PLAIN.test(text) ? text : baseLetter(text).replaceAll('\u00ad', '');
     let sum = 0;
     for (const char of plain) {
-      const one = letters.get(char) ?? (cells && square.test(char) ? squareWidth
+      let one = letters.get(char) ?? (cells && square.test(char) ? squareWidth
         : HANGUL.test(char) ? (koreanBold ? 2009 / 2048 : 1) : cells && HALF_KANA.test(char) ? halfWidth : undefined);
+      if (one === undefined && steps && symbols) one = (signs ??= readWidths(symbols, 1 / 2048, SLIDE_SYMBOLS)).get(char);
       if (!one) return undefined;
       sum += steps ? Math.round(one * steps) : one;
     }
