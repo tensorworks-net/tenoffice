@@ -589,3 +589,48 @@ test('connectors stay joined to their shapes', async () => {
   const [joint, first, second] = (await again(await again(start))).sheets[0]!.drawings!.map(({ drawing }) => drawing);
   expect(joint).toMatchObject({ connector: { start: { shape: first!.id, site: 3 }, end: { shape: second!.id, site: 1 } } });
 });
+
+test('declared Calc labels are independent of defined names, quoted text and quoted sheet references', async () => {
+  const workbook = await read({
+    before: `<table:calculation-settings table:automatic-find-labels="false"/>
+      <table:label-ranges>
+        <table:label-range table:label-cell-range-address="One.B1:One.C1" table:data-cell-range-address="One.B2:One.C3" table:orientation="column"/>
+        <table:label-range table:label-cell-range-address="One.A2:One.A3" table:data-cell-range-address="One.B2:One.C3" table:orientation="row"/>
+      </table:label-ranges>`,
+    table: `<table:table-row><table:table-cell/><table:table-cell office:value-type="string"><text:p>Rate</text:p></table:table-cell>
+      <table:table-cell office:value-type="string"><text:p>Jim's sales</text:p></table:table-cell></table:table-row>
+      <table:table-row><table:table-cell office:value-type="string"><text:p>NY</text:p></table:table-cell>
+        <table:table-cell office:value-type="float" office:value="4"/><table:table-cell office:value-type="float" office:value="7"/>
+        <table:table-cell table:formula="of:='Jim''s sales'!!'NY'"/></table:table-row>
+      <table:table-row><table:table-cell office:value-type="string"><text:p>CA</text:p></table:table-cell>
+        <table:table-cell office:value-type="float" office:value="5"/><table:table-cell office:value-type="float" office:value="8"/>
+        <table:table-cell table:formula="of:='rate'+Rate"/></table:table-row>
+      <table:table-row><table:table-cell table:formula="of:=SUM('Rate')"/><table:table-cell table:formula="of:=SUM('CA')"/>
+        <table:table-cell table:formula="of:=&quot;'NY'&quot;"/><table:table-cell table:formula="of:=[$'Jim''s sales'.A1]"/></table:table-row>`,
+    after: `<table:table table:name="Jim's sales"><table:table-row><table:table-cell office:value-type="float" office:value="19"/></table:table-row></table:table>
+      <table:named-expressions><table:named-expression table:name="Rate" table:base-cell-address="$One.$A$1" table:expression="of:=100"/></table:named-expressions>`,
+  });
+  for (const book of [workbook, await again(workbook)]) {
+    const calc = new Calculation(book, { all: true });
+    await calc.finish();
+    expect([calc.value(0, 1, 3), calc.value(0, 2, 3)]).toEqual([7, 105]);
+    expect([0, 1, 2, 3].map((c) => calc.value(0, 3, c))).toEqual([9, 13, "'NY'", 19]);
+    expect(book.sheets[0]!.grid.cell(2, 3)?.formula).toBe('B$3+Rate');
+  }
+});
+
+test('automatic headings resolve after the grid is read and stop before their own totals', async () => {
+  const table = `<table:table-row><table:table-cell office:value-type="string"><text:p>First</text:p></table:table-cell>
+      <table:table-cell office:value-type="string"><text:p>Second</text:p></table:table-cell></table:table-row>
+    <table:table-row><table:table-cell office:value-type="float" office:value="2"/><table:table-cell office:value-type="float" office:value="6"/>
+      <table:table-cell table:formula="of:='First'*'Second'"/></table:table-row>
+    <table:table-row><table:table-cell table:formula="of:=SUM('First')"/><table:table-cell table:formula="of:=INDEX('Prices';1;2)"/></table:table-row>
+    <table:table-row><table:table-cell office:value-type="string"><text:p>Prices</text:p></table:table-cell>
+      <table:table-cell office:value-type="float" office:value="10"/><table:table-cell office:value-type="float" office:value="20"/></table:table-row>`;
+  const book = await read({ table });
+  const calc = new Calculation(book, { all: true });
+  await calc.finish();
+  expect([calc.value(0, 1, 2), calc.value(0, 2, 0), calc.value(0, 2, 1)]).toEqual([12, 2, 20]);
+  const disabled = await read({ table, before: '<table:calculation-settings table:automatic-find-labels="false"/>' });
+  expect(disabled.sheets[0]!.grid.cell(1, 2)?.formula).toBe("'First'*'Second'");
+});

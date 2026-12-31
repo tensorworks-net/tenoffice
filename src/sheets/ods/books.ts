@@ -14,10 +14,15 @@ const IN_FORMULA = /"[^"]*"|(?<!')'((?:[^'[]|'')*)\[((?:[^'\]]|'')+)\]((?:[^']|'
 export class Books {
   readonly #found = new Map<string, { readonly number: number; readonly sheets: { readonly name: string; readonly cells: Record<string, Scalar> }[] }>();
   hasCellNames = false;
+  readonly labels = new Set<string>();
 
   // Names are declared after the rows. As Excel does when reading ODS,
   // distinguish a name like MIN1 from a real cell until we know its definition.
   readonly #nameOf = (text: string): string => {
+    if (text.startsWith("'") && text.endsWith("'")) {
+      this.labels.add(text.slice(1, -1).replaceAll("''", "'").toLowerCase());
+      return text;
+    }
     const part = /(?:^|!)([A-Z]{1,3}\d{1,7})$/i.exec(text)?.[1];
     if (!part || !parseCell(part)) return text;
     this.hasCellNames = true;

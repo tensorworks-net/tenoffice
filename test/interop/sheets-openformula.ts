@@ -87,10 +87,64 @@ export const sheetOpenFormula: readonly Example<Workbook>[] = [
   {
     file: 'libreoffice/sc/qa/uitest/data/tdf131170.ods', issue: 'tdf#131170',
     source: qa + 'uitest/calc_tests4/tdf131170_manage_label_range_delete_button.py#L14', office: true,
-    title: 'A separate comparison in SUMPRODUCT selects the last row of the two numeric ranges',
+    title: 'Quoted labels and workbook names identify different ranges alongside a SUMPRODUCT comparison',
     async check(book) {
       const calc = await recalculate(book);
+      assert.deepEqual([1, 2, 3, 8, 9, 10].map((col) => calc.value(0, 3, col)), [123, 246, 369, 1234, 2468, 3702]);
+      assert.deepEqual([6, 7, 8].map((row) => calc.value(0, row, 6)), [10, 110, 1110]);
+      assert.deepEqual([4, 7].map((col) => calc.value(0, 14, col)), [738, 7404]);
       assert.equal(calc.value(0, 18, 1), 73926);
+    },
+  },
+  {
+    file: 'libreoffice/sc/qa/unit/uicalc/data/tdf128914.ods', issue: 'tdf#128914',
+    source: source + 'uicalc/uicalc.cxx#L2376', office: true,
+    title: 'Declared row and column labels still work with automatic discovery disabled',
+    async check(book) {
+      const calc = await recalculate(book);
+      assert.equal(calc.value(0, 1, 3), 6);
+      assert.equal(calc.value(0, 14, 1), 6);
+    },
+  },
+  {
+    file: folder + 'tdf170249.ods', issue: 'tdf#170249',
+    source: source + 'subsequent_export_test3.cxx#L2081', office: true,
+    title: 'INDEX uses an automatic row label to find the second price',
+    async check(book) {
+      const calc = await recalculate(book);
+      assert.equal(calc.value(0, 0, 1), 20);
+    },
+  },
+  {
+    file: folder + 'tdf146722.ods', issue: 'tdf#146722',
+    source: source + 'subsequent_filters_test3.cxx#L1337', office: true,
+    title: 'A row label with a gap above the formula still selects the matching column',
+    async check(book) {
+      // Calc 26.8 writes $B1+2 and 3 in XLSX. The original ODS cache still contains the old error.
+      const calc = await recalculate(book);
+      assert.equal(calc.value(0, 2, 1), 3);
+    },
+  },
+  {
+    file: folder + 'shared-formula/column-labels.ods', issue: 'Calc column labels',
+    source: source + 'subsequent_filters_test2.cxx#L577', office: true,
+    title: 'Each use of two column labels depends on its own row',
+    async check(book) {
+      const calc = await recalculate(book);
+      assert.deepEqual([1, 2, 3, 4, 5].map((row) => [2, 3, 4].map((col) => calc.value(0, row, col))),
+        [[5, 0, 0], [15, 50, 2], [30, 144, 4], [28, 147, 3], [48, 320, 5]]);
+    },
+  },
+  {
+    file: folder + 'shared-formula/column-row-labels.ods', issue: 'Calc row and column labels',
+    source: source + 'subsequent_filters_test2.cxx#L603', office: true,
+    title: 'Intersecting labels, column labels and row labels select the same nine cells',
+    async check(book) {
+      const calc = await recalculate(book);
+      for (const [top, left] of [[1, 5], [1, 9], [6, 1]] as const) {
+        assert.deepEqual([0, 1, 2].map((row) => [0, 1, 2].map((col) => calc.value(0, top + row, left + col))),
+          [[1, 4, 7], [2, 5, 8], [3, 6, 9]]);
+      }
     },
   },
   {

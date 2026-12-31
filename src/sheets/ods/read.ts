@@ -30,6 +30,7 @@ import { readDatabases } from './databases.ts';
 import { hasOwnLook, readComments, readPeople } from './comments.ts';
 import { isDrawing, readSheetDrawing } from './drawings.ts';
 import { FormatReader, sheetColor } from './formats.ts';
+import { withLabels } from './labels.ts';
 import { ALLOWED } from './losses.ts';
 import { readNames, printNames, safeNames } from './names.ts';
 import { PageReader } from './pages.ts';
@@ -161,11 +162,12 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
   const people = readPeople(child(body, 'loext:persons'));
   const { active } = views, activeSheet = sheets.findIndex(({ name }) => name === active), externals = books.result();
   const fonts = readFonts(styles.fonts, file, media), kept = keepParts(file, new Set(Object.values(media.media).map(({ name }) => name ?? '')), { 'office:declarations': readKept(body) });
-  return withPivots(safeNames({
+  const book = safeNames({
     kind: 'sheets', sheets, names: allNames, columnUnit: COLUMN_UNIT, dialect: 'opendocument', styles: formats.styles, theme: readTheme(styles.default('loext:theme')), calculation: { ...readCalculation(child(body, 'table:calculation-settings'), styles.default('table-cell')), ...(readConfiguration(file).get('AutoCalculate') === false && { mode: 'manual' }) }, ...(fonts && { fonts }), media: media.media,
     properties: readOdfProperties(file.section('meta.xml', 'office:meta')), ...(externals.length && { externals }), ...(people && { people }), ...(activeSheet > 0 && { activeSheet }),
     ...(body.attributes['table:structure-protected'] === 'true' && { protection: { structure: true, ...keyOf(body) } }), ...(kept && { kept }),
-  }, books), child(body, 'table:data-pilot-tables'));
+  }, books);
+  return withPivots(withLabels(book, body, books.labels), child(body, 'table:data-pilot-tables'));
 }
 
 // ---- parts of a sheet ----

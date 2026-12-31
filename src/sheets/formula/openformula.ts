@@ -15,7 +15,7 @@ import { constantText, print, printChain } from './print.ts';
 import { tableArea } from './table-area.ts';
 import type { Token, TokenType } from './tokens.ts';
 
-const PARTS = /(?<space>\s+)|(?<text>"(?:[^"]|"")*")|\[(?<place>(?:'[^']*'|[^\]']){0,1000})\]|(?<number>(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)|(?<error>#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A)|Err:\d+)|(?<sheet>\$(?:'(?:[^']|''){0,255}'|[\p{L}_][\p{L}\p{N}_]{0,255})|'(?:[^']|''){0,255}')\.(?:\$\$)?(?<local>[\p{L}_][\p{L}\p{N}_.]*)|\$\$(?<quoted>'(?:[^']|'')*'|[\p{L}_][\p{L}\p{N}_.]*)|(?<function>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*)\s*(?=\()|(?<name>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\?]*)|(?<operator><=|>=|<>|[-+*/^&=<>%:])|(?<bracket>[(){}])|(?<separator>[;|~!])|(?<other>.)/gsu;
+const PARTS = /(?<space>\s+)|(?<text>"(?:[^"]|"")*")|\[(?<place>(?:'[^']*'|[^\]']){0,1000})\]|(?<number>(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)|(?<error>#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A)|Err:\d+)|(?<sheet>\$(?:'(?:[^']|''){0,255}'|[\p{L}_][\p{L}\p{N}_]{0,255})|'(?:[^']|''){0,255}')\.(?:\$\$)?(?<local>[\p{L}_][\p{L}\p{N}_.]*)|\$\$(?<quoted>'(?:[^']|'')*'|[\p{L}_][\p{L}\p{N}_.]*)|(?<label>'(?:[^']|'')*')|(?<function>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*)\s*(?=\()|(?<name>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\?]*)|(?<operator><=|>=|<>|[-+*/^&=<>%:])|(?<bracket>[(){}])|(?<separator>[;|~!])|(?<other>.)/gsu;
 
 const PARAMETER = /^_xlpm\./i;            // what LET and LAMBDA name, as Excel and LibreOffice mark it in files
 const OPTIONAL = /^_xlop\./i;             // a LAMBDA argument that can be omitted, shown as [x]
@@ -216,6 +216,7 @@ function tokenizeOpenFormula(source: string): Token[] {
     else if (part.error !== undefined) add('error', part.error.startsWith('#') ? part.error : errorOf(part.error), at);
     else if (part.local !== undefined) add('name', prefixName({ sheet: part.sheet!.replace(/^\$/, '').replace(/^'(.*)'$/s, '$1').replaceAll("''", "'") }) + part.local, at);
     else if (part.quoted !== undefined) add('name', part.quoted.startsWith("'") ? part.quoted.slice(1, -1) : part.quoted.replace(PARAMETER, ''), at);
+    else if (part.label !== undefined) add('name', part.label, at);
     else if (part.function !== undefined) {
       if (/^(?:AND|OR)$/i.test(part.function) && followsOperand(tokens, source)) {
         add('operator', part.function.toUpperCase(), at);

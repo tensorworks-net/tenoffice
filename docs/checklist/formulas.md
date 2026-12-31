@@ -49,6 +49,10 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] Calc ADDRESS and INDIRECT use dotted A1 addresses. Literal ranges and sheet prefixes joined to ADDRESS
   also work in XLSX. [tdf#131455 and tdf#141914](../../test/interop/sheets-openformula.ts) cover the saved files.
 - [~] INDIRECT can also get a dotted address from another cell in ODS. Excel needs an exclamation mark in that cell.
+- [x] Declared and automatically discovered Calc labels resolve to cell references, including intersections
+  and labels sharing a spelling with a defined name. [Six workbooks](../../test/interop/sheets-openformula.ts)
+  cover recalculation and conversion to XLSX.
+- [~] The reader resolves labels at import. It does not infer new labels as the headings change.
 - [x] Calc's infix AND and OR are translated to function calls. [Array tests](../../test/interop/sheets-arrays.ts) recalculate the results.
 - [x] When a reference loses only its row or column, import the cached answer as Excel does.
   A complete `[.#REF!]` still gives an error formula. Quoted text stays literal.
