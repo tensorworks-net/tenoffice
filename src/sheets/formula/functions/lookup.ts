@@ -5,7 +5,7 @@ import type { CellError } from '../../model.ts';
 import { toLogical, toNumber } from '../coerce.ts';
 import { addressPrefix, indirectAddress } from '../odf-address.ts';
 import {
-  any, type At, forCells, type Functions, fn, fnAt, floored, integer, number, logical, matrix, omittable, optional, type Param, raw, rawArray, reference, text,
+  any, type At, forCells, type Functions, fn, fnAt, floored, integer, number, liveReference, logical, matrix, omittable, optional, type Param, raw, rawArray, reference, text,
   present, toMatrix, variadicAt,
 } from '../signature.ts';
 import { type Area, beyond, heightOf, isError, Matrix, NA, Reference, REF, type Result, VALUE, type Value, widthOf } from '../values.ts';
@@ -223,7 +223,7 @@ export const functions: Functions = {
     const plain = a1 ? /^(\[[\p{L}\p{N}_.]+\])?[\p{L}\p{N}_.\u{10000}-\u{10ffff}]*$/u : /^[\p{L}\p{N}_.\u{10000}-\u{10ffff}]*$/u;
     return (plain.test(sheet) && !/^[\d.]/.test(sheet) && !(a1 && /^(?:[A-Z]{1,3}\d{1,7}|R\d*C\d*|R|C|TRUE|FALSE)$/i.test(sheet)) ? `${sheet}!` : prefixName({ sheet })) + cell;
   }),
-  OFFSET: fnAt([place(reference), integer, integer, omittable(number), omittable(number)], (_, where, down, across, height, width) => {
+  OFFSET: fnAt([place(liveReference), integer, integer, omittable(number), omittable(number)], (_, where, down, across, height, width) => {
     const [area] = where.areas;
     if (!area || where.areas.length > 1) return VALUE;
     const rows = sizeOf(height) ?? area.bottom - area.top + 1, columns = sizeOf(width) ?? area.right - area.left + 1;

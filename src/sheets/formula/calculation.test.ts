@@ -520,6 +520,40 @@ test('what is not known of another workbook is empty, or #REF! if that was not f
   expect(['A1', 'A2', 'B1', 'B2', 'B3', 'B4'].map((at) => bench.at(at))).toEqual([5, 0, 6, '#REF!', '#REF!', 6]);
 });
 
+test('Excel can use linked values and coordinates after the source workbook closes, but some functions need a live range', async () => {
+  // Excel 16.0 build 20326, with the same data on a local sheet and in another workbook.
+  const keys = { A1: 1, A2: 2, A3: 1, B1: 5, B2: 7, B3: 10, A6: 'Type', B6: 'Cost', A7: 'red', A8: 'blue', A9: 'red', B7: 4, B8: 9, B9: 14, E6: 'Type', E7: 'red' };
+  const cases: [string, number | boolean | string, string?][] = [
+    ['SUM(@A1:A3)', 4], ['SUM(@A1:@A2)', 3], ['SUM(@A1:@B1)', 6],
+    ['SUM(@A1:@A3)', 4, '#REF!'], ['SUM(@A1:@B2)', 15, '#REF!'], ['SUM(@A1:A2:@A3)', 4, '#REF!'],
+    ['SUMPRODUCT(@A1:A4,@B1:B4)', 29], ['INDEX(@A1:B4,2,2)', 7], ['VLOOKUP(2,@A1:B4,2,0)', 7],
+    ['ROW(@A3)', 3], ['ISREF(@A1)', true], ['COUNTIF(A1:A4,@A1)', 2], ['SUMIFS(B1:B4,A1:A4,@A1)', 15],
+    ['COUNTIF(@A1:A4,1)', 2, '#VALUE!'], ['COUNTIFS(A1:A4,1,@A1:A4,1)', 2, '#VALUE!'],
+    ['COUNTBLANK(@A1:A4)', 1, '#VALUE!'], ['COUNTIF(INDEX(@A1:A4,0),1)', 2, '#VALUE!'],
+    ['SUMIF(A1:A4,1,@B1:B4)', 15, '#VALUE!'], ['SUMIFS(B1:B4,@A1:A4,1)', 15, '#VALUE!'],
+    ['MINIFS(@B1:B4,A1:A4,1)', 5, '#VALUE!'], ['AVERAGEIF(@A1:A4,1,@B1:B4)', 7.5, '#VALUE!'],
+    ['DSUM(@A6:B9,2,E6:E7)', 18, '#VALUE!'], ['DSUM(A6:B9,2,@E6:E7)', 18, '#VALUE!'],
+    ['OFFSET(@A1,1,1)', 7, '#VALUE!'], ['ISFORMULA(@A1)', false, '#N/A'],
+    ['CELL("row",@A1)', 1, '#N/A'], ['SHEET(@A1)', 2, '#N/A'], ['SHEETS(@A1:A4)', 1, '#N/A'],
+  ];
+  for (const linked of [false, true]) {
+    const checks = Object.fromEntries(cases.map(([formula], i) => ['H' + (i + 1), '=' + formula.replaceAll('@', linked ? '[1]Keys!' : 'Keys!')]));
+    const bench = await Bench.of({ Results: { ...keys, ...checks }, Keys: keys }, {
+      externals: [{ target: 'other.xlsx', sheets: [{ name: 'Keys', cells: keys }] }],
+    });
+    cases.forEach(([formula, local, closed], i) => expect(bench.at('H' + (i + 1)), formula).toBe(linked ? closed ?? local : local));
+  }
+});
+
+test('a saved COUNTIF over a linked range changes only on recalculation and follows the workbook dialect', async () => {
+  const sheets = { Sheet1: { A1: { formula: 'COUNTIF([1]Keys!A1:A4,1)', value: 2 } } };
+  const externals = [{ target: 'other.xlsx', sheets: [{ name: 'Keys', cells: { A1: 1 } }] }];
+  expect((await Bench.of(sheets, { externals })).at('A1')).toBe(2);
+  const options = { externals, calculation: { fullOnLoad: true } };
+  expect((await Bench.of(sheets, options)).at('A1')).toBe('#VALUE!');
+  expect((await Bench.of(sheets, { ...options, dialect: 'opendocument' })).at('A1')).toBe(1);
+});
+
 test('ROW and COLUMN can locate an external reference without a sheet cache', async () => {
   const bench = await Bench.of({ Sheet1: {
     A1: { formula: 'ROW([1]Source!B3:D5)', array: 'A1:A3' },

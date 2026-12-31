@@ -9,7 +9,7 @@ import { formatAt } from '../../src/sheets/format.ts';
 import { withCells } from '../../src/sheets/layout/chart-data.ts';
 import type { Scalar, Workbook } from '../../src/sheets/model.ts';
 import { formatValue } from '../../src/sheets/number/format.ts';
-import { parseCell, parseRange } from '../../src/sheets/refs.ts';
+import { cellName, parseCell, parseRange } from '../../src/sheets/refs.ts';
 import type { Example } from './example.ts';
 import { recalculate } from './calc.ts';
 import { openDocument } from './sheets-ods.ts';
@@ -227,6 +227,34 @@ export const sheets: readonly Example<Workbook>[] = [
         assert.equal(calculation.value(1, row, 8), true);
       }
       assert.equal(calculation.value(0, 2, 1), true);
+    },
+  },
+  {
+    file: folder + 'xls/forum-mso-en4-258437.xls', issue: 'MS Office forum #258437', source: exported(1, 2401), office: true,
+    title: 'COUNTIF distinguishes a closed workbook from a broken reference in Excel, while Calc uses the cached external cells',
+    async check(book) {
+      // The original Excel caches have 49 #VALUE! and 54 #REF! errors. LibreOffice 26.8.4.1
+      // recalculates the 49 live links from their stored cells with link updates disabled.
+      const expected: Record<string, number> = {
+        F4: 1, G4: 1, H4: 1, I4: 1, J4: 1, K4: 1, L4: 1, M4: 1, N4: 1,
+        C8: 4, D8: 3, E8: 0, F8: 4, G8: 4, H8: 4, I8: 4, J8: 4, K8: 4, L8: 4, M8: 4, N8: 4,
+        D12: 1, F12: 4, C16: 1, D16: 4, F16: 1, G16: 1, H16: 1, I16: 1, J16: 1, K16: 1, L16: 1, M16: 1, N16: 1,
+        D24: 2, E24: 1, C28: 1, D28: 1, F28: 1, G28: 1, H28: 1, I28: 1, J28: 1, K28: 1, L28: 1, M28: 1, N28: 1,
+        D32: 3, E32: 2,
+      };
+      const excel = await recalculate(book), calc = await recalculate({ ...book, dialect: 'opendocument' });
+      let linked = 0, broken = 0;
+      book.sheets[5]!.grid.eachFormula((row, col, cell) => {
+        if (!cell.formula?.startsWith('COUNTIF(')) return;
+        const at = cellName(row, col), count = expected[at];
+        if (count === undefined) broken++;
+        else linked++;
+        const error = { error: count === undefined ? '#REF!' : '#VALUE!' };
+        assert.deepEqual(cell.value, error, at);
+        assert.deepEqual(excel.value(5, row, col), error, at);
+        assert.deepEqual(calc.value(5, row, col), count ?? error, at);
+      });
+      assert.deepEqual([linked, broken], [49, 54]);
     },
   },
   {

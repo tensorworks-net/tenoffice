@@ -13,7 +13,7 @@ import { compare, orNothing, sameText, toNumber, toText } from './coerce.ts';
 import type { Directory } from './directory.ts';
 import { isForeignFunction } from './functions/index.ts';
 import { ARITHMETIC, arithmetic, combine, COMPARISONS, crossing, each } from './operators.ts';
-import { type At, BRANCHES, type Definition, dereference, fewestArguments, mostArguments, paramAt, type Scope } from './signature.ts';
+import { type At, BRANCHES, closedBook, type Definition, dereference, fewestArguments, mostArguments, paramAt, type Scope } from './signature.ts';
 import { tableArea } from './table-area.ts';
 import { type Area, contains, intersect, isCell, isError, isTooMuch, Lambda, Matrix, NAME, NULL, NUM, REF, Reference, type Result, span, VALUE, type Value } from './values.ts';
 
@@ -385,7 +385,13 @@ class Compiler {
       if (operator !== ':' && a.areas.some((area) => area.sheet !== b.areas[0]!.sheet)) return VALUE;
       if (operator === ',') return new Reference([...a.areas, ...b.areas]);
       if (operator === ':') {
-        const sheet = a.areas[0]!.sheet;
+        // A stored external rectangle can be read as-is. In a new range
+        // built with :, Excel can only join the same or two adjacent cells.
+        const first = a.areas[0]!, last = b.areas[0]!, sheet = first.sheet;
+        if (closedBook(first, at) || closedBook(last, at)) {
+          if (sheet !== last.sheet || a.areas.length !== 1 || b.areas.length !== 1 || !isCell(first) || !isCell(last)
+              || Math.abs(first.top - last.top) + Math.abs(first.left - last.left) > 1) return REF;
+        }
         // The second place of Sheet2!A1:INDEX(…) may have been found on the formula's own sheet.
         return new Reference([[...a.areas, ...b.areas].map((area) => ({ ...area, sheet })).reduce(span)]);
       }

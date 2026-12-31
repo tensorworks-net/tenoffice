@@ -4,7 +4,7 @@ import type { CellError } from '../../model.ts';
 import { cellName, prefixName } from '../../refs.ts';
 import { sameText, toText } from '../coerce.ts';
 import { sameArea } from '../graph.ts';
-import { any, type At, type Functions, fnAt, onceAgain, optional, type Param, range, reference, variadicAt } from '../signature.ts';
+import { any, type At, closedBook, type Functions, fnAt, liveReference, onceAgain, optional, type Param, range, variadicAt } from '../signature.ts';
 import { tokenize } from '../tokens.ts';
 import { columnCounts } from '../totals.ts';
 import { type Area, areaSize, beyond, DIV0, heightOf, isError, Matrix, NUM, Reference, type Result, VALUE, type Value, widthOf } from '../values.ts';
@@ -227,13 +227,13 @@ function conditionsOf(at: At, pairs: readonly (Reference | Value)[]): Condition[
 type Summary = (list: readonly number[]) => Result;
 const none = (summary: Summary): Summary => (list) => (list.length ? summary(list) : 0);
 
-const pair: readonly Param<Reference | Value>[] = [reference, any];
+const pair: readonly Param<Reference | Value>[] = [liveReference, any];
 
-const one = (statistic: Statistic) => fnAt([reference, any, optional(reference)], (at, where, wanted, what = where) => {
+const one = (statistic: Statistic) => fnAt([liveReference, any, optional(liveReference)], (at, where, wanted, what = where) => {
   const conditions = conditionsOf(at, [where, wanted]);
   return isError(conditions) ? conditions : matching(at, conditions, { area: what.areas[0]!, statistic });
 }, { reaches: ([where, , what]) => (where?.[0] && what?.[0] ? beyond(what[0], heightOf(where[0]), widthOf(where[0])) : []) });
-const many = (statistic: Statistic) => variadicAt([reference], pair, (at, what, ...pairs) => {
+const many = (statistic: Statistic) => variadicAt([liveReference], pair, (at, what, ...pairs) => {
   const conditions = conditionsOf(at, pairs);
   if (isError(conditions)) return conditions;
   const [area] = what.areas;
@@ -259,6 +259,7 @@ const blankRange: Param<Area | Matrix> = {
   ...range,
   convert: (value, at) => {
     const area = value instanceof Reference && value.areas.length === 1 ? value.areas[0] : undefined;
+    if (area && closedBook(area, at)) return VALUE;
     return area && area.sheet < at.book.workbook.sheets.length ? area : range.convert(value, at);
   },
 };
@@ -311,7 +312,7 @@ function records(at: At, table: Matrix, field: Value, conditions: Matrix, where:
 
 // Only an omitted field counts whole records. A reference to a blank cell asks for column zero.
 const fieldOf: Param<Value> = { ...any, convert: (v, at) => v === undefined ? null : any.convert(v, at) ?? 0 };
-const database = (summary: (values: readonly Value[]) => Result, counts = false) => fnAt([reference, fieldOf, reference], (at, data, field, where) => {
+const database = (summary: (values: readonly Value[]) => Result, counts = false) => fnAt([liveReference, fieldOf, liveReference], (at, data, field, where) => {
   const table = range.convert(data, at), conditions = range.convert(where, at);
   if (!(table instanceof Matrix)) return table;
   if (!(conditions instanceof Matrix)) return conditions;
@@ -323,7 +324,7 @@ const database = (summary: (values: readonly Value[]) => Result, counts = false)
 const databaseNumbers = (summary: Summary) => database((list) => list.find(isError) ?? summary(list.filter((value) => typeof value === 'number')));
 
 export const functions: Functions = {
-  COUNTIF: fnAt([reference, any], (at, where, wanted) => count(at, [where, wanted])),
+  COUNTIF: fnAt([liveReference, any], (at, where, wanted) => count(at, [where, wanted])),
   COUNTIFS: variadicAt([], pair, (at, ...pairs) => count(at, pairs)),
   COUNTBLANK: fnAt([blankRange], ({ book }, values) => {
     if (!(values instanceof Matrix)) {

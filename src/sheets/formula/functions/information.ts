@@ -9,7 +9,7 @@ import { crossing } from '../operators.ts';
 import type { CellFormat } from '../../model.ts';
 import { cellName } from '../../refs.ts';
 import {
-  any, type At, dereference, firstCell, forCells, type Functions, fn, fnAt, integer, number, omittable, optional, raw, reference, text, variadicAt, toolPak,
+  any, type At, closedBook, dereference, firstCell, forCells, type Functions, fn, fnAt, integer, number, omittable, optional, raw, reference, text, variadicAt, toolPak,
 } from '../signature.ts';
 import { errorNumber, isError, Lambda, Matrix, NA, NAME, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { pivotData, pivotDataByText, wholePivot } from './pivot.ts';
@@ -116,6 +116,7 @@ export const functions: Functions = {
   ISOMITTED: fn([raw], (result) => result === undefined),
   ISFORMULA: fnAt([reference], (at, { areas: [area] }) => {
     if (!area) return REF;
+    if (closedBook(area, at)) return NA;
     return forCells(at, area, (row, column) => at.book.formulaAt(area.sheet, row, column) !== undefined);
   }),
   N: fn([firstCell(any)], (value) => (typeof value === 'number' || isError(value) ? value : value === true ? 1 : 0)),
@@ -130,13 +131,20 @@ export const functions: Functions = {
   ERRORTYPE: fn([any], (value) => (isError(value) && LIBREOFFICE_ERRORS[value.error]) || NA),
   SHEET: fnAt([optional(raw)], (at, what) => {
     if (what === undefined) return at.sheet + 1;
-    if (what instanceof Reference) return what.areas[0]!.sheet + 1;
+    if (what instanceof Reference) return closedBook(what.areas[0]!, at) ? NA : what.areas[0]!.sheet + 1;
     if (typeof what !== 'string') return isError(what) ? what : NA;
     const index = at.book.sheetIndex(what);
     return index === undefined ? NA : index + 1;
   }, { position: true }),
-  SHEETS: fnAt([optional(reference)], (at, what) => (what ? new Set(what.areas.map((area) => area.sheet)).size : at.book.workbook.sheets.length), { position: true }),
-  CELL: fnAt([text, optional(reference)], (at, what, where) => entryOf(CELL_INFO, what.toLowerCase())?.(at, first(where, at)) ?? VALUE, { volatile: true, position: true }),
+  SHEETS: fnAt([optional(reference)], (at, what) => {
+    if (!what) return at.book.workbook.sheets.length;
+    if (what.areas.some((area) => closedBook(area, at))) return NA;
+    return new Set(what.areas.map((area) => area.sheet)).size;
+  }, { position: true }),
+  CELL: fnAt([text, optional(reference)], (at, what, where) => {
+    const area = first(where, at);
+    return closedBook(area, at) ? NA : entryOf(CELL_INFO, what.toLowerCase())?.(at, area) ?? VALUE;
+  }, { volatile: true, position: true }),
   INFO: fnAt([text], (at, what) => entryOf(INFO, what.toLowerCase())?.(at) ?? VALUE, { volatile: true }),
   FORMULA: fnAt([reference], (at, { areas: [area] }) => {
     const formula = area && at.book.formulaAt(area.sheet, area.top, area.left);

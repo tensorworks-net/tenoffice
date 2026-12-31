@@ -110,6 +110,15 @@ export const reference: Param<Reference> = {
   takes: 'range',
   convert: (result) => (result instanceof Reference ? result : isError(result) ? result : VALUE),
 };
+// Cached sheets of a linked workbook follow the local sheets. Their values
+// and coordinates are available, but some Excel functions require a live range.
+export const closedBook = (area: Area, { book }: At): boolean =>
+  area.sheet >= book.workbook.sheets.length && book.workbook.dialect !== 'opendocument';
+
+export const liveReference: Param<Reference> = {
+  ...reference,
+  convert: (result, at) => at.book.workbook.externals?.length && result instanceof Reference && result.areas.some((area) => closedBook(area, at)) ? VALUE : reference.convert(result, at),
+};
 export const lambda: Param<Lambda> = {
   takes: 'range',
   convert: (result) => (result instanceof Lambda ? result : isError(result) ? result : VALUE),
