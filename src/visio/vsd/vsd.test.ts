@@ -203,6 +203,16 @@ describe('masters', () => {
   const masters = (...of: readonly (Node | undefined)[]): readonly Node[] => [list(0x32, [words(11, 'Zero'), words(11, 'One'), words(11, 'Two')]), list(0x1d, [...of, part(0xc9, names([1, 0]))])];
   const master = list(0x1e, [stream(0x46, holder(0x46, 0, [], head())), stream(0x48, shape(5, [place(11), rows(1, 2)], { of: head(-1, -1, [3, 4, 5]) }))]);
 
+  test.each([[5, 4], [6, 0x41], [11, 0x402]])('Visio %i keeps custom pattern masters and their prompts', async (version, flags) => {
+    const data = bytesOf((out) => out.zeros(version === 5 ? 36 : 44).u16(flags).zeros(12));
+    const prompt = part(0x0a, (out) => version === 11 ? out.utf16('Pattern\0') : out.latin('Pattern\0'));
+    const pattern = list(0x1e, [undefined, stream(0x48, shape(5, [place(version)])), prompt], { data });
+    const file = read(drawing(version, [], [list(0x1d, [pattern])]));
+    const attributes = { Prompt: 'Pattern', PatternFlags: String(flags) };
+    expect(file.masters[0]!.attributes).toMatchObject(attributes);
+    for (const format of ['vsdx', 'vdx'] as const) expect((await openDrawing(await write(file, format))).masters[0]!.attributes).toMatchObject(attributes);
+  });
+
   test('the stencil order can differ from the master numbers (tdf#60639)', () => {
     const stencil = list(0x1d, [master, undefined, master, master], { order: [2, 1, 2, 0] });
     const { drawing: { masters: all }, warnings } = opened(drawing(11, [], [stencil]));

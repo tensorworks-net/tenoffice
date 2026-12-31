@@ -65,8 +65,10 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
     const part = open(pointer);
     if (!part) return undefined;
     const contents = readContents(part.parts.flatMap((one, i) => treeAt(container, one, i) ?? []), reader), prompt = open(part.parts.find(({ type }, i) => type === PROMPT && i === 2))?.data;
+    const header = masterHeader(part.data, names.isOld), at = names.isOld ? 36 : 48, flags = header.length >= at + 2 ? viewOf(header).getUint16(at, true) : 0;
+    const attributes = { ...(prompt && { Prompt: wordsIn(prompt, container.isWide) }), ...(flags && { PatternFlags: String(flags) }) };
     known.set(String(id), byId(contents.shapes));
-    return { id: String(id), ...titled(masterNames.get(id), `Master-${id}`), ...contents, ...(!names.isOld && idsOf(part.data)), ...(prompt && { attributes: { Prompt: wordsIn(prompt, container.isWide) } }) };
+    return { id: String(id), ...titled(masterNames.get(id), `Master-${id}`), ...contents, ...(!names.isOld && idsOf(header)), ...((prompt || flags) && { attributes }) };
   });
 
   // Those that only lie behind others are not in the order.
@@ -186,6 +188,13 @@ function colorsOf(part: Part | undefined): Record<string, string> {
 const SETTINGS = ['lineStyle', 'fillStyle', 'textStyle', 'guideStyle'], SETTINGS_AT = 24, OLD_SETTINGS = ['fillStyle', 'lineStyle', 'textStyle'], OLD_SETTINGS_AT = 14;
 const settingsOf = (data: Uint8Array, isOld: boolean): DrawingSettings | undefined =>
   (data.length < SETTINGS_AT + 16 ? undefined : Object.fromEntries((isOld ? OLD_SETTINGS : SETTINGS).map((name, i) => [name, String(isOld ? viewOf(data).getUint16(OLD_SETTINGS_AT + i * 2, true) : viewOf(data).getUint32(SETTINGS_AT + i * 4, true))])));
+
+// A short header must not take its pattern flags or IDs from the table of child parts that follows it.
+function masterHeader(data: Uint8Array, old: boolean): Uint8Array {
+  if (old) return data.subarray(0, 52);
+  const end = data.length >= 4 ? viewOf(data).getUint32(0, true) - 4 : 0;
+  return data.subarray(0, end >= 0 && end <= data.length ? end : 0);
+}
 
 // By which one knows a master in other files. Only a part of each is in the file at one place.
 const UNIQUE_AT = 18, BASE_END_AT = 32, BASE_AT = 52, UNIQUE_END = [0x8e, 0x40, 0x00, 0x60, 0x8c, 0xf3, 0x05, 0xb2];
