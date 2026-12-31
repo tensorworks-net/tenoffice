@@ -845,3 +845,34 @@ test('an uncached LET opens without label guessing unless a formula or setting n
   expect(await setting(local, '', '', 'office:value-type="float" office:value="4"')).not.toBe('false');
   expect(await setting('SUM([.A2:.A10])')).not.toBe('false');
 });
+
+test('CLEAN removes unassigned characters across ODS and Excel saves, including computed code points', async () => {
+  const cell = (formula: string) => `<table:table-cell table:formula="of:=${formula.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"/>`;
+  const table = [0, 127, 159, 160, 888, 64976, 65534, 131070, 192513, 128060].map((code, i) =>
+    `<table:table-row><table:table-cell office:value-type="float" office:value="${code}"/>`
+    + cell(`UNICHAR([.A${i + 1}])`) + cell(`CLEAN("a"&[.B${i + 1}]&"b")`) + cell(`CLEAN(UNICHAR([.A${i + 1}]))`)
+    + '</table:table-row>').join('');
+  const book = await read({ table });
+  const expected = ['ab', 'ab', 'ab', 'a\u00a0b', 'ab', 'ab', 'ab', 'ab', 'ab', 'a🐼b'];
+  for (const doc of [book, await again(book), await again(await again(book)), await xlsx.read!(await xlsx.write!(book))]) {
+    const calc = new Calculation(doc, { all: true });
+    await calc.finish();
+    expect(expected.map((_, r) => calc.value(0, r, 2))).toEqual(expected);
+    expect(expected.map((_, r) => calc.value(0, r, 3))).toEqual(expected.map((value) => value.slice(1, -1)));
+    expect(calc.value(0, 6, 1)).toBe('\ufffe');
+    expect(doc.sheets[0]!.grid.cell(6, 3)?.formula).toBe(book.sheets[0]!.grid.cell(6, 3)?.formula);
+  }
+});
+
+test('CLEAN conversion follows its own inputs and leaves unrelated characters out of the formula', async () => {
+  const rows = Array.from({ length: 40 }, (_, i) =>
+    `<table:table-row><table:table-cell table:formula="of:=UNICHAR(${0x40000 + i})"/></table:table-row>`);
+  rows.push('<table:table-row><table:table-cell table:formula="of:=CLEAN([.A40])"/>'
+    + '<table:table-cell table:formula="of:=CLEAN(UNICHAR(888))"/></table:table-row>');
+  const book = await read({ table: rows.join('') });
+  const sheet = book.sheets[0]!;
+  expect(sheet.grid.cell(40, 0)?.formula).toBe(`CLEAN(SUBSTITUTE(SUBSTITUTE(A40,"${String.fromCodePoint(0x40000 + 39)}",""),UNICHAR(127),""))`);
+  const calc = new Calculation(await xlsx.read!(await xlsx.write!(book)), { all: true });
+  await calc.finish();
+  expect([calc.value(0, 40, 0), calc.value(0, 40, 1)]).toEqual(['', '']);
+});

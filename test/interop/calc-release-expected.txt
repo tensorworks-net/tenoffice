@@ -340,6 +340,7 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/asc.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/bahttext.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/base.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/char.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/clean.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/code.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/concat.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/concatenate.fods

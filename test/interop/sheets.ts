@@ -89,6 +89,19 @@ export const sheets: readonly Example<Workbook>[] = [
     },
   },
   {
+    file: folder + 'functions/text/fods/clean.fods', issue: 'tdf#97706', office: true,
+    source: qa + 'data/functions/text/fods/clean.fods#L2151',
+    title: 'CLEAN removes Unicode controls and unassigned characters while retaining assigned text',
+    async check(book) {
+      const calculation = await recalculate(book);
+      for (const row of [36, 37, 41, 42, 43, 48, 72, 73, 81, 85, 87]) assert.equal(calculation.value(1, row - 1, 0), 'Test text');
+      assert.equal(calculation.value(1, 34, 0), '~Test text~');
+      assert.equal(calculation.value(1, 44, 0), '🐼Test text🐼');
+      assert.equal(calculation.value(1, 92, 0), '!🀐$🀃Eh🀠1EF�$');
+      assert.equal(calculation.value(0, 2, 1), true);
+    },
+  },
+  {
     file: folder + 'functions/statistical/fods/countif.fods', issue: 'AOO#65866, tdf#78840 and tdf#148948', office: true,
     source: qa + 'data/functions/statistical/fods/countif.fods#L3340',
     title: 'COUNTIF accepts a calculated matrix, case switches and distinct kinds of empty cells',

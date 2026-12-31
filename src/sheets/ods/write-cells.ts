@@ -14,6 +14,7 @@ import { formatValue, isDateCode, parseNumberCode } from '../number/index.ts';
 import { cellName, parseCell, parseRange } from '../refs.ts';
 import { styleFormat } from '../format.ts';
 import { runsOf } from '../xlsx/strings.ts';
+import { originalCharacters } from './characters.ts';
 import { toOpenFormula, type FormulaPlace } from './formulas.ts';
 import { hrefOf } from './links.ts';
 import { DEFAULT } from './formats.ts';
@@ -83,7 +84,8 @@ export class CellWriter {
     const { formula, array } = cell, value = cell.picture && formula === undefined ? undefined : cell.value, link = isTyped(cell) ? this.#linkAt(row, column) : undefined, script = isTyped(cell) ? this.#scriptOf(cell.format) : undefined, table = this.#dataTable(cell, row, column);
     let attributes = '', content = '';
     if (formula !== undefined || table) {
-      const text = table ?? toOpenFormula(formula!, { ...this.#place, row, column });
+      const source = formula && this.#target.workbook.dialect === 'opendocument' ? originalCharacters(formula) : formula;
+      const text = table ?? toOpenFormula(source!, { ...this.#place, row, column });
       this.#target.seeFormula?.(text, value !== undefined);
       attributes += ` table:formula="${escapeAttribute(text)}"`;
     }

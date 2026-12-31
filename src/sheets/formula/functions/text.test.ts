@@ -81,3 +81,24 @@ test('an empty TEXT format leaves alphanumeric identifiers intact (tdf#131536)',
   'TEXT("123","")': '', 'TEXT(123,"")': '', 'TEXT(FALSE,"")': '',
   'VALUE("1E-8%")': 1e-10, 'VALUE("1.23E+30%")': 1.23e28,
 }, { A1: 'Code', A2: 'L0001' }));
+
+test('CLEAN distinguishes Unicode C1 controls from Windows-1252 characters at the same byte positions', async () => {
+  // Excel 16.0 build 20326, scalar, dynamic and fixed arrays.
+  const codes = Array.from({ length: 255 }, (_, i) => i + 1);
+  const control = new Set([129, 141, 143, 144, 157]);
+  await check(Object.fromEntries(codes.flatMap((code) => [
+    [`LEN(CLEAN(UNICHAR(${code})))`, code < 32 || (code >= 128 && code < 160) ? 0 : 1],
+    [`LEN(CLEAN(CHAR(${code})))`, code < 32 || control.has(code) ? 0 : 1],
+  ])));
+  await check({
+    'UNICHAR(55296)': '#N/A', 'UNICHAR(64976)': '#N/A', 'UNICHAR(65007)': '#N/A', 'UNICHAR(65534)': '#N/A',
+    'UNICHAR(131070)': '#N/A', 'UNICHAR(1114111)': '#N/A', 'UNICHAR(1114112)': '#VALUE!',
+    'UNICODE(UNICHAR(65008))': 65008, 'UNICODE(UNICHAR(65536))': 65536,
+  });
+  const calc = {
+    'UNICODE(CHAR(0))': 0, 'UNICODE(UNICHAR(0))': 0, 'UNICODE(UNICHAR(65535))': 65535,
+    'CLEAN(UNICHAR(127)&UNICHAR(888)&UNICHAR(64976)&UNICHAR(131070)&UNICHAR(192513))': '',
+    'CLEAN(UNICHAR(160)&UNICHAR(8203)&UNICHAR(57344)&UNICHAR(128060))': '\u00a0\u200b\ue000🐼',
+  };
+  expect(await results(calc, {}, { dialect: 'opendocument' })).toEqual(calc);
+});

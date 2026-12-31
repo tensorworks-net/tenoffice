@@ -82,8 +82,8 @@ const upper = oneToOne((source) => source.toUpperCase()), lower = oneToOne((sour
 
 // ---- numbers as text ----
 
-const windows1252 = new TextDecoder('windows-1252');
-const CODES = new Map(Array.from({ length: 256 }, (_, code) => [windows1252.decode(Uint8Array.of(code)), code]));
+const windows1252 = new TextDecoder('windows-1252').decode(Uint8Array.from({ length: 256 }, (_, code) => code));
+const CODES = new Map(Array.from(windows1252, (character, code) => [character, code]));
 
 // The digits before and after the point, however large the number is: 15 that count, and zeros.
 function digitsOf(value: number, decimals: number): [whole: string, fraction?: string] {
@@ -254,13 +254,21 @@ export const functions: Functions = {
   LOWER: fn([text], lower),
   PROPER: fn([text], proper),
   TRIM: fn([text], (source) => source.replace(/ +/g, ' ').replace(/^ | $/g, '')),
-  CLEAN: fn([text], (source) => source.replace(/[\0-\x1f]/g, '')),
+  // Calc also removes DEL and the Unicode unassigned category (tdf#97706).
+  CLEAN: fnAt([text], ({ book }, source) => book.workbook.dialect === 'opendocument'
+    ? source.replace(/[\p{Cc}\p{Cn}]/gu, '') : source.replace(/[\0-\x1f\x80-\x9f]/g, '')),
   REPT: fn([text, integer], (source, count) => (count < 0 || source.length * count > LONGEST ? VALUE : source.repeat(count))),
   EXACT: fn([text, text], (a, b) => a === b),
   T: fn([firstCell(any)], (value) => (typeof value === 'string' || isError(value) ? value : '')),
-  CHAR: fn([integer], (value) => (value < 1 || value > 255 ? VALUE : windows1252.decode(Uint8Array.of(value)))),
+  CHAR: fnAt([integer], ({ book }, value) => value === 0 && book.workbook.dialect !== 'opendocument' ? VALUE : windows1252[value] ?? VALUE),
   CODE: fn([text], code),
-  UNICHAR: fn([integer], (value) => (value < 1 || value > 0x10ffff ? VALUE : (value >= 0xd800 && value < 0xe000) || value === 0xfffe || value === 0xffff ? NA : String.fromCodePoint(value))),
+  UNICHAR: fnAt([integer], ({ book }, value) => {
+    if (value < 0 || value > 0x10ffff) return VALUE;
+    const text = String.fromCodePoint(value);
+    if (book.workbook.dialect === 'opendocument') return text;
+    if (!value) return VALUE;
+    return /[\p{Cs}\p{Noncharacter_Code_Point}]/u.test(text) ? NA : text;
+  }),
   UNICODE: fn([text], (source) => source.codePointAt(0) ?? VALUE),
   ASC: fnAt([text], ({ book }, source) => toHalf(source, book.workbook.dialect === 'opendocument')),
   DBCS: fn([text], toFull),
