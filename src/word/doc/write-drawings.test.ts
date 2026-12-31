@@ -92,6 +92,13 @@ it('writes shapes with text in them, in the text and in headers', () => {
   const [header] = Object.values(document.headers);
   expect(boxes((header!.blocks[0] as Extract<Block, { type: 'paragraph' }>).content)).toEqual(['third']);
 });
+it('keeps every text box attached to its own shape when a group repeats id zero (tdf#147126)', () => {
+  const frame = { x: 0, y: 0, width: 200, height: 40 }, labels = ['one', 'two', 'three'];
+  const children = labels.map((label, i) => ({ type: 'shape', id: '0', frame: { ...frame, x: i * 70, width: 60 }, geometry: { preset: 'rect' }, text: text(label) }));
+  const group = { type: 'group', id: '0', frame, inner: frame, children }, anchor = { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'none' };
+  const [box] = inlines(trip([paragraph([embed({ type: 'drawing', drawing: group, anchor })])]));
+  expect(box!.embed).toMatchObject({ drawing: { type: 'group', children: labels.map((label) => ({ text: { blocks: [{ content: [{ text: label }] }] } })) } });
+});
 it('writes shapes on their side, of a size that depends on the page, and letters one can see through', () => {
   const anchor = { x: { relativeTo: 'column', offset: 50 }, y: { relativeTo: 'paragraph', offset: 90 }, wrap: 'none', width: { relativeTo: 'margin', percent: 0.5 }, height: { relativeTo: 'page', percent: 0.25 } };
   const color = { rgb: 'C0C0C0', changes: [['alpha', 0.5]] }, shape = {

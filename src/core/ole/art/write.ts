@@ -22,8 +22,9 @@ export interface ArtWriteHost {
   readonly colors: ColorContext;                               // what theme colors are, for those that have to be written out
   scheme?(color: Color): number | undefined;                   // the number of a color without changes in the application's scheme
   // The application's records for a shape: its anchor (not for children, which have one already), data and text. `frame`
-  // is as anchors want it: a shape on its side with the box it covers.
-  records(drawing: Drawing, frame: Frame, child: boolean): readonly Uint8Array[];
+  // is as anchors want it: a shape on its side with the box it covers. The assigned shape number is unique even when
+  // several children of a Word drawing group arrived with the same id.
+  records(drawing: Drawing, frame: Frame, child: boolean, id: number): readonly Uint8Array[];
   replace?(drawing: Drawing): Drawing | undefined;             // what to write instead of tables, charts and the like
   props?(drawing: Drawing): ArtProps | undefined;              // more properties
   readonly turnsText?: boolean;                                // text is turned over with its shape, see `ArtHost`
@@ -160,7 +161,7 @@ function writeOne(given: Drawing, writing: Writing, child: boolean): Uint8Array 
   const metro = needed ? metroOf(host, given, (known) => writeMetro(filled(known, writing.groupFill), host.pictures.media, all)) : undefined;
   return writeContainer(SP_CONTAINER, [
     shapeRecord(id, type, flags), ...writeTables({ ...all, ...(metro && { metroBlob: metro }) }),
-    child && writeAnchor(anchor), ...host.records(given, anchor, child),
+    child && writeAnchor(anchor), ...host.records(given, anchor, child, id),
   ]);
 }
 
@@ -181,7 +182,7 @@ function writeGroup(group: Group, given: Drawing, frame: Frame, id: number, writ
     writeRecord(SPGR, bytes('i4', ...sides(inner.width && inner.height ? inner : frame)), { version: 1 }),
     shapeRecord(id, 0, ['group', child && 'child', frame.flipH && 'flipH', frame.flipV && 'flipV', 'anchored']),
     ...writeTables({ ...turned, ...props, ...host.props?.(given), ...(metro && { metroBlob: metro }) }),
-    child && writeAnchor(anchor), ...host.records(given, anchor, child),
+    child && writeAnchor(anchor), ...host.records(given, anchor, child, id),
   ]);
   const within: Writing = { ...writing, ...(metro && { described: true }), ...(group.fill && group.fill.type !== 'group' && { groupFill: group.fill }) };
   return writeContainer(SPGR_CONTAINER, [own, ...withBackdrop(group).flatMap(textApart).map((each) => writeOne(each, within, true))]);

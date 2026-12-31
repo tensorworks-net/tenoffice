@@ -59,6 +59,7 @@ export class DrawingWriter implements DrawingsWriter {
     { name: 'main', boxes: 'textBoxes', placed: [], texts: [] }, { name: 'headers', boxes: 'headerTextBoxes', placed: [], texts: [] },
   ];
   readonly #texts = new Map<Drawing, number>(); // the number of the text in a shape
+  readonly #shapeNumbers = new Map<Drawing, number>(); // Word often gives every child in a group the same source id
   readonly #flows = new Map<string, Shape[]>(); // shapes that share a text, by what part of it is in them
   readonly #flowOf = new Map<Drawing, Shape[]>(); // two can have the same id, if a box was copied
   readonly #newer = new Map<Drawing, Drawing>(); // what shapes were drawn for
@@ -168,7 +169,7 @@ export class DrawingWriter implements DrawingsWriter {
     this.#parts.forEach((part, index) => {
       const { placed, texts, name } = part, { container, ids } = this.#draw(part, { pictures: this.#pictures, numbers, following }, index === 0 ? background : undefined);
       drawn.u8(index).bytes(container);
-      const idOf = ({ id }: Drawing): number => ids.get(id) ?? 0, story = this.writer!.stories[name];
+      const idOf = (shape: Drawing): number => this.#shapeNumbers.get(shape) ?? ids.get(shape.id) ?? 0, story = this.writer!.stories[name];
       if (placed.length) places[index] = writePlc([...placed.map(({ at }) => at), story.length], placed.map(({ drawing }) => spa(drawing, idOf(drawing.drawing), index === 1)));
       if (!texts.length) return;
       const { length } = this.writer!.stories[part.boxes], positions = [...texts.map(({ start }) => start), length - 1, length];
@@ -184,8 +185,9 @@ export class DrawingWriter implements DrawingsWriter {
   #draw({ placed }: Part, { following, ...shared }: Pick<ArtWriteHost, 'pictures' | 'numbers'> & { readonly following: ReadonlyMap<Drawing, number> }, background?: Fill): WrittenDrawing {
     const anchors = new Map(placed.map(({ drawing }, index) => [drawing.drawing, { drawing, index }])), host: ArtWriteHost = {
       ...shared, colors: this.#colors, theme: this.#document.theme, replace: asPicture,
-      records: (drawing, _, isChild) => {
+      records: (drawing, _, isChild, id) => {
         const text = this.#textOf(drawing);
+        if (!isChild || text !== undefined) this.#shapeNumbers.set(drawing, id);
         return [
           ...(isChild ? [] : [writeRecord(CLIENT_ANCHOR, bytes('u4', anchors.get(drawing)?.index ?? 0))]), writeRecord(CLIENT_DATA, bytes('u4', 1)),
           ...(text === undefined ? [] : [writeRecord(CLIENT_TEXT, bytes('u4', text))]),
@@ -208,7 +210,7 @@ export class DrawingWriter implements DrawingsWriter {
     if (!chains.length) return following;
     const shared = { pictures: this.#store(), numbers: new ArtNumbers(), following };
     const ids = this.#parts.flatMap((part) => [...this.#draw(part, shared).ids]), numbers = new Map(ids);
-    for (const chain of chains) chain.forEach((shape, part) => { const next = chain[part + 1]; if (next) following.set(shape, numbers.get(next.id) ?? 0); });
+    for (const chain of chains) chain.forEach((shape, part) => { const next = chain[part + 1]; if (next) following.set(shape, this.#shapeNumbers.get(next) ?? numbers.get(next.id) ?? 0); });
     return following;
   }
 }
