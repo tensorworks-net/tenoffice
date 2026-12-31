@@ -28,17 +28,21 @@ const shared = (element: XmlElement): XmlElement => {
 
 const MISSING = 'null';                    // the value of a text that nobody has given one
 
-function readCell(element: XmlElement, name: string, { fonts }: SheetReader): Cell {
+function readCell(element: XmlElement, name: string, { fonts }: SheetReader, section?: string): Cell {
   const { V: other, Unit: unit, F: formula, Err: error } = element.attributes, text = other === MISSING ? '' : other ?? textContent(element);
-  const isOpen = text === '' && other === undefined && formula !== undefined && formula !== NO_FORMULA && (formula === INHERITED || unit !== 'STR'); // it has a formula and nothing that this came to
+  // A bare Field/Value has no saved value. It leaves the displayed text of a master's field in
+  // place. Explicit empty strings have V="null" or a string unit and really do clear the text.
+  const isOpen = text === '' && other === undefined && (formula === undefined
+    ? section === 'Field' && name === 'Value' && unit === undefined
+    : formula !== NO_FORMULA && (formula === INHERITED || unit !== 'STR'));
   const value = readValue(text, unit), named = typeof value !== 'number' ? undefined : FONT_CELLS.has(name) ? fonts.get(String(value)) : LANGUAGE_CELLS.has(name) ? languageTag(value) : undefined;
   return { ...(!isOpen && { value: named ?? value }), ...(unit !== undefined && { unit }), ...(formula !== undefined && { formula }), ...(error !== undefined && { error }) };
 }
 
-const readCells = (elements: readonly XmlElement[], reader: SheetReader, into: Record<string, Cell>): void => {
+const readCells = (elements: readonly XmlElement[], reader: SheetReader, into: Record<string, Cell>, section?: string): void => {
   for (const element of elements) {
     const name = localName(element.name);
-    setEntry(into, name, readCell(element, name, reader));
+    setEntry(into, name, readCell(element, name, reader, section));
   }
 };
 
@@ -69,7 +73,7 @@ class Sections {
     if (id !== undefined) this.#keys.set(`${section} ${id}`, key);
     const cells: Record<string, Cell> = {};
     if (kind === 'Tabs') for (const [i, tab] of elements(element).entries()) for (const [name, cell] of Object.entries(this.#cells(elements(tab)))) setEntry(cells, `${name}${tab.attributes['IX'] ?? i}`, cell);
-    else readCells(elements(element), this.#reader, cells);
+    else readCells(elements(element), this.#reader, cells, section);
     this.#put(section, key, {
       cells, ...(!named && universal !== undefined && { name: universal }), ...(local !== undefined && local !== universal && { localName: local }), ...(isTrue(deleted) && { deleted: true }),
     });
