@@ -338,6 +338,16 @@ expressions or change the saved validation time.
 It copies rule definitions without bringing in source issues or ignored flags. A matching universal name replaces the
 destination set and clears only the results of its old rules. Supply a new name to keep both.
 
+`checkDiagram(drawing)` evaluates enabled rules locally. It returns the number of rule and target pairs checked,
+the current `issues` and a `skipped` list with rule IDs and reasons. Check `skipped` before declaring a drawing clean.
+The checker follows connector direction, layers, containers and lists, and includes the selectable members of groups.
+It does not execute macros, call add-ons or follow external data connections.
+
+`recheckValidation(drawing, selection, checkedAt)` performs that check and returns the report and an undoable edit.
+Pass an ISO date and time such as `2026-09-20T10:13:38`. Existing issues that still apply keep their IDs and ignored
+flags. Disabled rules, rules without tests and skipped rules retain their saved results. The validation time advances
+only on a complete check. A preview missing foreground pages leaves the stored results untouched.
+
 **Animations** are a list to whoever edits them (`animationsOf`), though files have a tree. What there is to choose from is data in an
 entry point of its own, `slides/edit/effects`: `EFFECTS.entrance.fly` goes into `addAnimation(…, { effect, direction, pieces, letters })`,
 and `effectOf(animation.node)` finds the name for one that is there. `pieces` takes a text apart by its paragraphs, a chart by its

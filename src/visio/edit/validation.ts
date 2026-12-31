@@ -63,16 +63,20 @@ function ruleSetOf(set: XmlElement): ValidationRuleSet {
   };
 }
 
-function saved(drawing: VisioDocument): { readonly root: XmlElement; readonly path: string } | undefined {
+export function validationSource(drawing: VisioDocument): { readonly root: XmlElement; readonly path: string } | undefined {
   for (const part of indexesOf(drawing.kept, 'validation')) if (part.root.name === 'vis:Validation') return part;
   return undefined;
 }
 
+const results = new WeakMap<XmlElement, WeakRef<SavedValidation>>();
+
 /** Inspect the saved validation results, including hidden issues. No formulas are run. */
 export function validationIn(drawing: VisioDocument): SavedValidation | undefined {
-  const source = saved(drawing);
+  const source = validationSource(drawing);
   if (!source) return undefined;
-  const { root } = source, properties = child(root, 'vis:ValidationProperties')?.attributes;
+  const { root } = source, known = results.get(root)?.deref();
+  if (known) return known;
+  const properties = child(root, 'vis:ValidationProperties')?.attributes;
   const lastValidated = properties?.['LastValidated'], showIgnored = yes(properties?.['ShowIgnored']);
   const ruleSets = elements(child(root, 'vis:RuleSets'), 'vis:RuleSet').map(ruleSetOf);
   const ignoredRules = new Map(ruleSets.map((set) => [set.id, new Set(set.rules.filter(({ ignored }) => ignored).map(({ id }) => id))]));
@@ -83,7 +87,15 @@ export function validationIn(drawing: VisioDocument): SavedValidation | undefine
     const visible = showIgnored || !(ignored || (ruleSet && rule && ignoredRules.get(ruleSet)?.has(rule)));
     return { id: issue.attributes['ID'] ?? '', ...(ruleSet && { ruleSet }), ...(rule && { rule }), ...(page && { page }), ...(shape && { shape }), ignored, visible };
   });
-  return { ...(lastValidated && { lastValidated }), showIgnored, ruleSets, issues };
+  for (const set of ruleSets) {
+    set.rules.forEach(Object.freeze);
+    Object.freeze(set.rules);
+    Object.freeze(set);
+  }
+  issues.forEach(Object.freeze);
+  const result = Object.freeze({ ...(lastValidated && { lastValidated }), showIgnored, ruleSets: Object.freeze(ruleSets), issues: Object.freeze(issues) });
+  results.set(root, new WeakRef(result));
+  return result;
 }
 
 export type ValidationChange =
@@ -92,7 +104,7 @@ export type ValidationChange =
   | { readonly ruleSet: string; readonly rule: string; readonly ignored: boolean }
   | { readonly ruleSet: string; readonly enabled: boolean };
 
-function save<S>(drawing: VisioDocument, selection: S, source: ReturnType<typeof saved>, root: XmlElement): Edit<S> {
+function save<S>(drawing: VisioDocument, selection: S, source: ReturnType<typeof validationSource>, root: XmlElement): Edit<S> {
   if (source?.root === root) return nothing(selection);
   const draft = new Draft(drawing);
   if (source) setIndex(draft, source.path, root);
@@ -139,7 +151,7 @@ function flag(node: XmlElement, name: 'Enabled' | 'Ignored' | 'ShowIgnored', val
 /** Apply a batch of visibility, ignore and enabled flags without rechecking the drawing. */
 export function updateValidation<S>(drawing: VisioDocument, selection: S, changes: readonly ValidationChange[]): Edit<S> {
   if (!changes.length) return nothing(selection);
-  const source = saved(drawing), root = source?.root ?? empty(), lookupIn = lookup(), replacements = new Map<XmlElement, XmlElement>();
+  const source = validationSource(drawing), root = source?.root ?? empty(), lookupIn = lookup(), replacements = new Map<XmlElement, XmlElement>();
   const issues = child(root, 'vis:Issues'), sets = child(root, 'vis:RuleSets');
   let show: boolean | undefined;
   for (const change of changes) {
@@ -183,10 +195,10 @@ function copied(set: ValidationRuleSet, id: string, name?: string): XmlElement {
 
 /** Visio's AddCopy. A matching universal name replaces the destination set and retires its old issues. */
 export function copyValidationRuleSet<S>(drawing: VisioDocument, selection: S, from: VisioDocument, id: string, name?: string): Edit<S> & { readonly id: string } {
-  const original = lookup()(child(saved(from)?.root, 'vis:RuleSets'), 'vis:RuleSet', id), set = ruleSetOf(original);
+  const original = lookup()(child(validationSource(from)?.root, 'vis:RuleSets'), 'vis:RuleSet', id), set = ruleSetOf(original);
   const universal = name ?? set.universalName;
   if (!universal.trim()) throw new RangeError('A validation rule set needs a name');
-  const source = saved(drawing), root = source?.root ?? empty(), sets = child(root, 'vis:RuleSets');
+  const source = validationSource(drawing), root = source?.root ?? empty(), sets = child(root, 'vis:RuleSets');
   const removed = new Set<string>(), used = new Set<string>();
   let last = 0;
   for (const { attributes } of elements(sets, 'vis:RuleSet')) {

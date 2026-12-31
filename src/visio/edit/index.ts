@@ -12,6 +12,7 @@ export {
 } from './cells.ts';
 export { recordsetsIn, updateRecordset, type Recordset, type RecordsetChange, type RecordsetColumn, type RecordsetRow } from './recordsets.ts';
 export { copyValidationRuleSet, updateValidation, validationIn, type SavedValidation, type ValidationChange, type ValidationIssue, type ValidationRule, type ValidationRuleSet } from './validation.ts';
+export { checkDiagram, recheckValidation, type RuleCheck, type RuleFinding } from './validation-check.ts';
 export { actionsOf, runAction, type ShapeAction } from './actions.ts';
 export { addCallout, attachCallout, type NewCallout } from './callouts.ts';
 export { pageColorOf, setPageColor } from './backdrop.ts';
