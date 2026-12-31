@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyAll, type Edit, type Path } from '../../core/document/op.ts';
-import { areaOf as areaWithin, flatten } from '../../core/drawing/geometry/path.ts';
+import { areaOf as areaWithin, flatten, isInside } from '../../core/drawing/geometry/path.ts';
 import { createDrawing, type NewShape } from '../create.ts';
 import type { VisioDocument } from '../model.ts';
 import { outlinesOf } from '../resolve/geometry.ts';
@@ -42,11 +42,29 @@ describe('shapes put together', () => {
   // How much a shape covers, by its own outline
   const covers = (drawing: VisioDocument, i: number): number => outlinesOf(view(drawing, i), 72).flatMap(({ path }) => flatten(path)).reduce((sum, { points }) => sum + areaWithin(points), 0);
 
-  it.each([['union', 10_500], ['intersect', 1500], ['subtract', 4500], ['combine', 9000]] as const)('%s', (how, area) => {
+  it.each([['union', 10_500], ['intersect', 1500], ['subtract', 4500]] as const)('%s', (how, area) => {
     const drawing = done(two(), mergeShapes(two(), both, how));
     expect(drawing.pages[0]!.shapes).toHaveLength(1);
     expect(Math.abs(covers(drawing, 0))).toBeCloseTo(area, 0);
     expect(lookOf(view(drawing, 0)).fill).toEqual({ type: 'solid', color: RED });
+  });
+
+  it('combines the original outlines with a hole in the overlap, retaining the lines through it', () => {
+    const before = two(), drawing = done(before, mergeShapes(before, both, 'combine'));
+    const contours = outlinesOf(view(drawing, 0), 72);
+    expect(contours.map(({ filled, lined }) => [filled, lined])).toEqual([[true, true], [true, true]]);
+    const paths = contours.flatMap(({ path }) => flatten(path));
+    expect(paths.map(({ points }) => Math.round(Math.abs(areaWithin(points))))).toEqual([6000, 6000]);
+    expect([10, 70, 120].map((x) => isInside(paths, [x, 40], 'evenodd'))).toEqual([true, false, true]);
+    expect(lookOf(view(drawing, 0)).fill).toEqual({ type: 'solid', color: RED });
+  });
+
+  it('keeps an open stroke as a separate section and takes the selection’s first text', () => {
+    const before = drawingOf(box(0), box(20, 0, { path: [['M', 0, 0], ['L', 100, 60]] }), box(240));
+    const drawing = done(before, mergeShapes(before, selectShapes(at(1), at(0)), 'combine'));
+    expect(drawing.pages[0]!.shapes).toHaveLength(2);
+    expect(view(drawing, 1).text).toEqual(view(before, 1).text);
+    expect(outlinesOf(view(drawing, 1), 72).map(({ filled, path }) => [filled, path.at(-1)![0]])).toEqual([[false, 'L'], [true, 'Z']]);
   });
 
   it('leaves the outline of all where they were', () => {

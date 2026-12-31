@@ -1,14 +1,18 @@
 // New shapes. They stand by themselves, without a master. Their outlines are the same as those of all other applications here,
 // by the names that DrawingML has for them, 'flowChartDecision' or 'cloud', as rows of a geometry that grows with the shape.
 import { entryOf } from '../../core/entries.ts';
+import { outlineBounds } from '../../core/drawing/geometry/path.ts';
 import { resolveGeometry } from '../../core/drawing/geometry/shape.ts';
 import type { Presets } from '../../core/drawing/geometry/presets.ts';
+import { transformPath } from '../../core/drawing/geometry/transform.ts';
+import { union } from '../../core/paint/bounds.ts';
 import type { PathData, Rect } from '../../core/paint/scene.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { richText, type RichText } from '../../core/text/text.ts';
 import { cells, CONNECTOR_STYLE, NORMAL_STYLE, TEXT_STYLE } from '../blank.ts';
 import type { Cell, Cells, Row, Section, VisioShape } from '../model.ts';
-import { rounded } from './context.ts';
+import type { PageSize } from '../resolve/pages.ts';
+import { plain, rounded } from './context.ts';
 import type { EndPlace } from './glue.ts';
 import type { ShapeLook } from './look.ts';
 
@@ -125,6 +129,42 @@ export function newShape(id: string, { outline = 'rect', path, width, height, te
     },
     sections: { ...sections, Connection: { rows: Object.fromEntries(sites.map(([x, y], i) => [String(i), { type: 'Connection', cells: { X: of('Width', x, wide), Y: of('Height', 1 - y, high), DirX: { value: 0 }, DirY: { value: 0 }, Type: { value: 0 }, AutoGen: { value: 0 } } }])) } },
     ...(text !== undefined && text !== '' && { text: textFrom(text) }),
+  };
+}
+
+export interface Contour {
+  readonly path: PathData;                 // on the page, in points
+  readonly filled: boolean;
+  readonly lined: boolean;
+  readonly ellipse?: boolean;              // a whole ellipse with its two radii
+}
+
+// Operations make a shape without connection points. Its independent
+// outlines may be open, closed, or closed but deliberately not filled.
+export function outlinedShape(id: string, contours: readonly Contour[], page: PageSize, styleOf: (id: string) => string): VisioShape {
+  const { x, y, width, height } = contours.map(({ path }) => outlineBounds(path)).reduce(union);
+  const wide = width / page.scale, high = height / page.scale;
+  const parts = contours.flatMap(({ path, lined, filled, ellipse }) => {
+    const local = transformPath(path, [1, 0, 0, 1, -x, -y]);
+    // An Ellipse row gives the centre and two points a quarter turn
+    // apart. Keep those radii when the original ellipse was turned.
+    if (ellipse && width && height) {
+      const [a, b, c] = local;
+      if (a?.[0] === 'M' && b?.[0] === 'C' && c?.[0] === 'C') {
+        const across = (p: number) => of('Width', p / width, wide), up = (p: number) => of('Height', 1 - p / height, high);
+        return [section([{ type: 'Ellipse', cells: {
+          X: across((a[1] + c[5]) / 2), Y: up((a[2] + c[6]) / 2), A: across(a[1]), B: up(a[2]), C: across(b[5]), D: up(b[6]),
+        } }], !filled, !lined)];
+      }
+    }
+    return sectionsOf(local, width, height, filled, lined);
+  });
+  return {
+    id, type: 'shape', ...styled(styleOf(NORMAL_STYLE)), sections: numbered(parts),
+    cells: {
+      ...inner(wide, high), Width: plain(wide), Height: plain(high),
+      PinX: plain((x + width / 2) / page.scale), PinY: plain((page.height - y - height / 2) / page.scale),
+    },
   };
 }
 

@@ -15,6 +15,7 @@ import { LAB } from '../tools/corpus/source.ts';
 import { hasLabFonts } from '../tools/lab-fonts.ts';
 import { checkGraphics } from './interop/visio-graphics.ts';
 import { checkJumps } from './interop/visio-jumps.ts';
+import { checkOperations } from './interop/visio-operations.ts';
 import { input, type Source } from './interop/visio-source.ts';
 import { checkDecorations, checkMixed, checkPositions, checkScales, checkVertical } from './interop/visio-text.ts';
 
@@ -123,6 +124,7 @@ assert.equal(compared, 1288);
 assert.ok(rounded <= 32, `${rounded} colors differ by one level`);
 console.log({ shapes: themes.cases.length, values: 5676, reopens: 4, colors: compared, rounded });
 await checkJumps(readings, await bytes('native-cached-line-jumps.vsdx'));
+await checkOperations(await bytes('operations-native.vsdx'), await readings('operations-native'));
 await checkGraphics(await bytes('data-graphic-owners-resaved.vsdx'), await readings('data-graphic-owners-native'));
 if (hasLabFonts) {
   await checkScales(await bytes('character-scale-native.vsdx'), await readings('character-scale-native'));
