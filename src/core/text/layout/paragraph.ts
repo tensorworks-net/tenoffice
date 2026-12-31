@@ -19,6 +19,13 @@ export function layoutParagraph(paragraph: LayoutParagraph, options: LayoutOptio
   return new ParagraphLayouter(paragraph, options).run();
 }
 
+// A size formula needs the same breaks and line boxes as painting, but
+// not the position, paint or caret stops of each fragment.
+export function measureParagraph(paragraph: LayoutParagraph, options: LayoutOptions): Pick<ParagraphLayout, 'width' | 'height'> {
+  const { width, height } = new ParagraphLayouter(paragraph, options).run(true);
+  return { width, height };
+}
+
 // A stretch of a line with text in it: places from the start of the text area, as in fill.ts.
 interface Segment {
   readonly filled: Filled;
@@ -106,18 +113,27 @@ class ParagraphLayouter {
     this.filler = new Filler(paragraph, this.analysis);
   }
 
-  run(): ParagraphLayout {
+  run(measure = false): ParagraphLayout {
     const { paragraph, options, filler } = this;
+    const sizeOnly = measure && this.mode === 'visio' && !options.region && !paragraph.hyphenation?.consecutive && !this.stretchOf(undefined);
     let cursor = options.from ? filler.cursorAt(options.from) : { index: 0 };
     const opening = openingOf(paragraph);
     let top = 0, start = options.from ?? 0, ends: Line['ends'];
     do {
       const first = start === opening, found = this.findPlace(cursor, top, first);
-      const line = this.place(found);
-      this.lines.push(line);
-      top = line.top + line.height;
+      if (sizeOnly) {
+        const { start: from, filled } = found.segments[0]!;
+        this.includeWidth(filled, from, this.endOf(filled) - from);
+        top = found.top + found.box.height;
+        ends = filled.ends;
+        start = filled.placed.at(-1)?.piece.end ?? start;
+      } else {
+        const line = this.place(found);
+        this.lines.push(line);
+        top = line.top + line.height;
+        ({ end: start, ends } = line);
+      }
       cursor = found.next;
-      ({ end: start, ends } = line);
     } while (ends !== 'paragraph');
     return { paragraph, lines: this.lines, height: top, width: this.widest };
   }
@@ -392,17 +408,23 @@ class ParagraphLayouter {
       const length = parts.justified ? limit - from : used, edge = physical(from + shift, from + shift + length);
       left = Math.min(left, edge);
       right = Math.max(right, edge + length);
-      // The last spaces of a Visio paragraph count for TEXTWIDTH even
-      // though they hang outside the line when it is aligned.
-      const tail = this.mode === 'visio' && filled.ends === 'paragraph' && filled.placed.at(-1);
-      const advance = parts.justified && this.mode === 'visio' ? length : tail ? Math.max(used, tail.x + tail.width - from) : used;
-      this.widest = Math.max(this.widest, from + Math.max(0, advance) + (paragraph.indentEnd ?? 0));
+      this.includeWidth(filled, from, used, parts.justified ? length : undefined);
     }
     const fragments = groups.length === 1 ? groups[0]! : (paragraph.rtl ? groups.reverse() : groups).flat();
     for (const stop of paragraph.tabs ?? []) {
       if (stop.align === 'bar') fragments.push(at(barAt(paragraph, start), physical(stop.at, stop.at)));
     }
     return { start, end, top, ...box, x: left, width: right - left, fragments, ...(ends && { ends }) };
+  }
+
+  // The last spaces of a Visio paragraph count for TEXTWIDTH even
+  // though they hang outside the line when it is aligned.
+  private includeWidth(filled: Filled, from: number, used: number, stretched?: number): void {
+    if (this.mode === 'visio') {
+      const tail = filled.ends === 'paragraph' && filled.placed.at(-1);
+      used = stretched ?? (tail ? Math.max(used, tail.x + tail.width - from) : used);
+    }
+    this.widest = Math.max(this.widest, from + Math.max(0, used) + (this.paragraph.indentEnd ?? 0));
   }
 
   // Spaces at the end of a line hang out of it, but those that end a paragraph may count.

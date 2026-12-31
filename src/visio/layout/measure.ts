@@ -1,5 +1,7 @@
 // How large texts are, for formulas that make a block as large as what is written in it: the labels of connectors have them.
 import { layoutBlock, type BlockParagraph } from '../../core/text/layout/block.ts';
+import { measureParagraph } from '../../core/text/layout/paragraph.ts';
+import type { LayoutParagraph } from '../../core/text/layout.ts';
 import { settingOf } from '../../core/text/layout/setting.ts';
 import { EMPTY_TEXT } from '../../core/text/text.ts';
 import type { Section } from '../model.ts';
@@ -103,16 +105,24 @@ function prepare(view: SheetView, across: number, environment: VisioEnvironment)
 // The formulas measure along and across the lines, including the left
 // and right margins in the width even when the block is turned.
 function measure({ paragraphs, horizontal, vertical, turned }: Label, width: number | undefined, across: number, scale: number, environment: VisioEnvironment): Size {
-  const room = Math.max(1, across - horizontal);
-  const block = layoutBlock(paragraphs, { fonts: environment.fonts, ...(turned ? { width: 1, height: room, direction: 'eastAsian' as const } : { width: room }) });
-  let wide = 0;
-  for (const { layout } of block.parts) {
-    // Paragraph width is measured before alignment. A distributed line can be as
-    // wide as the entire temporary box. The paragraph mark advances by one space.
-    const { mark } = layout.paragraph, { font, options } = settingOf(mark);
-    const end = layout.width ? environment.fonts.width(' ', font, options) * (mark.scale ?? 1) + (mark.spacing ?? 0) + ROOM : 0;
-    wide = Math.max(wide, layout.width + end);
+  const { fonts } = environment, room = Math.max(1, across - horizontal);
+  // Measure before alignment. The paragraph mark advances by one space.
+  const full = ({ mark }: LayoutParagraph, advance: number): number => {
+    if (!advance) return 0;
+    const { font, options } = settingOf(mark);
+    return advance + fonts.width(' ', font, options) * (mark.scale ?? 1) + (mark.spacing ?? 0) + ROOM;
+  };
+  let wide = 0, tall = 0;
+  if (paragraphs.length === 1) {
+    const { paragraph } = paragraphs[0]!;
+    const size = measureParagraph(paragraph, { fonts, width: room, ...(turned && { vertical: 'eastAsian' as const }) });
+    tall = size.height;
+    wide = full(paragraph, size.width);
+  } else {
+    const block = layoutBlock(paragraphs, { fonts, ...(turned ? { width: 1, height: room, direction: 'eastAsian' as const } : { width: room }) });
+    tall = turned ? block.width : block.height;
+    for (const { layout } of block.parts) wide = Math.max(wide, full(layout.paragraph, layout.width));
   }
-  const tall = turned ? block.width : block.height, total = wide + horizontal;
+  const total = wide + horizontal;
   return { width: (width === undefined ? total : Math.min(across, total)) / scale, height: (tall + vertical + (tall && ROOM)) / scale };
 }

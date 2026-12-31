@@ -7,6 +7,7 @@ import { solid } from '../../paint/scene.ts';
 import { caretAt, layoutParagraph, moveVisually, nextLetter, offsetAt, paintLines, selectionRects, type LayoutInline,
   type LayoutOptions,
   type LayoutParagraph, type LineRegion, type TextStyle } from '../layout.ts';
+import { measureParagraph } from './paragraph.ts';
 
 const RUNS = Number(process.env['FUZZ'] ?? 400), FIRST = Number(process.env['SEED'] ?? 1);
 const fonts = fixedFonts();
@@ -120,6 +121,16 @@ function problems(paragraph: LayoutParagraph, options: LayoutOptions): string[] 
   if (point) found.push('the caret goes around in circles');
   return found;
 }
+
+test('size formulas break the same lines as painted labels', () => {
+  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
+    const roll = dice(seed), input = paragraphOf(roll);
+    const paragraph: LayoutParagraph = { ...input, compatibility: { ...input.compatibility, lineHeight: 'visio' } };
+    const options: LayoutOptions = { fonts, width: pick(roll, [1, 5, 30, 80, 150, 300]), ...(roll(2) && { vertical: 'eastAsian' as const }) };
+    const { width, height } = layoutParagraph(paragraph, options);
+    expect(measureParagraph(paragraph, options), `seed ${seed}`).toEqual({ width, height });
+  }
+}, 20_000 + 10 * RUNS);
 
 test('any paragraph in any width', () => {
   const failures: string[] = [];
