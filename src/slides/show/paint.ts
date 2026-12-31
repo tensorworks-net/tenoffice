@@ -10,6 +10,7 @@ import { transitionSeconds } from '../animate/transition.ts';
 import type { SlideEnvironment } from '../layout/environment.ts';
 import { paintSlide } from '../layout/paint.ts';
 import type { Presentation, Slide } from '../model.ts';
+import { slideById } from '../resolve/positions.ts';
 import { remember } from '../resolve/remember.ts';
 import { playing, withFilms, type Playing } from './media.ts';
 import { arrivalOf, currentSlide, momentOf, next, passageOf, stepsOfSlide, timeOf, type ShowPointer, type ShowState } from './state.ts';
@@ -19,7 +20,7 @@ export function paintShow(presentation: Presentation, state: ShowState, now: num
   if (!slide || state.screen) return [filled(presentation, state.screen === 'white' ? [255, 255, 255, 1] : [0, 0, 0, 1])];
   const transition = passageOf(presentation, state, slide), since = time - state.began, films = playing(presentation, state, time), shown = withFilms(slide, films), large = films.find(({ fullScreen }) => fullScreen);
   const scene = large ? fullScreen(presentation, shown, large) : transition && since < transitionSeconds(transition)
-    ? paintPassage(presentation, presentation.slides.find(({ id }) => id === state.from?.slide), transition.type === 'random' ? passingBy(shown, KINDS[Math.floor(chance(state.seed) * KINDS.length)]!) : shown, since, environment, state.from?.step)
+    ? paintPassage(presentation, slideById(presentation.slides, state.from?.slide), transition.type === 'random' ? passingBy(shown, KINDS[Math.floor(chance(state.seed) * KINDS.length)]!) : shown, since, environment, state.from?.step)
     : paintNow(presentation, shown, state, time, environment);
   return state.pointer ? [...scene, light(state.pointer, presentation.height / 40)] : scene;
 }

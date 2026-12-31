@@ -13,6 +13,7 @@ import type { CharacterProps, ParagraphProps } from '../../core/text/properties.
 import { textLength, type RichText } from '../../core/text/text.ts';
 import { defaultNotesMaster } from '../blank.ts';
 import type { Background, Layout, Master, Notes, NotesMaster, Presentation, Slide } from '../model.ts';
+import { slidePosition } from './positions.ts';
 import { remember } from './remember.ts';
 
 // A slide, layout, master or notes page with what it stands on. `slide` is there for a slide and its notes, `notes`
@@ -47,15 +48,22 @@ export function sheetAt(presentation: Presentation, [list, key, part]: Path): Sh
 
 // A slide that is not in the presentation as it is, for it is being changed, counts as the one there with its id.
 const pathOf = ({ slides }: Presentation, slide: Slide): Path => {
-  const index = slides.indexOf(slide);
-  return ['slides', index < 0 ? slides.findIndex(({ id }) => id === slide.id) : index];
+  const index = slidePosition(slides, slide);
+  return ['slides', index < 0 ? slidePosition(slides, slide.id) : index];
 };
 
-export const sheetOf = (presentation: Presentation, slide: Slide): Sheet => sheets(slide, presentation);
-const sheets = remember((slide: Slide, presentation: Presentation): Sheet => {
+// A shared slide should not keep earlier presentations alive through the sheets made from them.
+const sheets = new WeakMap<Presentation, WeakMap<Slide, Sheet>>();
+export function sheetOf(presentation: Presentation, slide: Slide): Sheet {
+  let known = sheets.get(presentation);
+  if (!known) sheets.set(presentation, (known = new WeakMap()));
+  const found = known.get(slide);
+  if (found) return found;
   const below = entryOf(presentation.layouts, slide.layout) ? sheetOfLayout(presentation, slide.layout) : sheetOfMaster(presentation, presentation.masterOrder[0] ?? '');
-  return { ...below, path: pathOf(presentation, slide), slide, theme: withOverride(below.theme, slide.theme), colorMap: slide.colorMap ?? below.colorMap };
-});
+  const sheet = { ...below, path: pathOf(presentation, slide), slide, theme: withOverride(below.theme, slide.theme), colorMap: slide.colorMap ?? below.colorMap };
+  known.set(slide, sheet);
+  return sheet;
+}
 
 // A layout's own colors hold for the slides that stand on it too.
 export function sheetOfLayout(presentation: Presentation, id: string): Sheet {
@@ -92,20 +100,34 @@ const KINDS: Readonly<Partial<Record<Placeholder['type'], 'title' | 'date' | 'fo
 };
 const kindOf = ({ type }: Placeholder): string => KINDS[type] ?? 'content';
 
+// A master or layout is shared by many slides. All three searches take the first matching shape, in file order.
+const placeholders = remember((shapes: readonly Drawing[]) => {
+  const byIndex = new Map<number, Drawing>(), byType = new Map<Placeholder['type'], Drawing>(), byKind = new Map<string, Drawing>();
+  for (const shape of shapes) {
+    if (!shape.placeholder) continue;
+    const { index = 0, type } = shape.placeholder, kind = kindOf(shape.placeholder);
+    if (!byIndex.has(index)) byIndex.set(index, shape);
+    if (!byType.has(type)) byType.set(type, shape);
+    if (!byKind.has(kind)) byKind.set(kind, shape);
+  }
+  return { byIndex, byType, byKind };
+});
+
 // The placeholder of a layout that one on a slide fills. PowerPoint 2021 goes by the index alone and takes the first that has it, of
 // whatever kind (measured with 30 pairs): none is 0, which is the title's, so that text in a file of LibreOffice, whose layouts have
 // no other index, looks like a title where it says nothing itself. What has an index that the layout has not got inherits nothing
 // there, and without a place of its own is not shown; here titles, dates, footers and numbers still find theirs.
 export function onLayout(placeholder: Placeholder, shapes: readonly Drawing[]): Drawing | undefined {
-  const { type, index = 0 } = placeholder, kind = kindOf(placeholder), held = shapes.filter((shape) => shape.placeholder);
-  return held.find((shape) => (shape.placeholder!.index ?? 0) === index)
-    ?? held.find((shape) => (kind === 'content' ? placeholder.index === undefined && shape.placeholder!.type === type : kindOf(shape.placeholder!) === kind));
+  if (!shapes.length) return undefined;
+  const { byIndex, byType, byKind } = placeholders(shapes), kind = kindOf(placeholder);
+  return byIndex.get(placeholder.index ?? 0) ?? (kind !== 'content' ? byKind.get(kind) : placeholder.index === undefined ? byType.get(placeholder.type) : undefined);
 }
 
 // The placeholder of a master that stands behind one: masters have one of each kind.
 export function onMaster(placeholder: Placeholder, shapes: readonly Drawing[]): Drawing | undefined {
-  const kind = kindOf(placeholder);
-  return shapes.find((shape) => shape.placeholder?.type === placeholder.type) ?? shapes.find((shape) => shape.placeholder && kindOf(shape.placeholder) === kind);
+  if (!shapes.length) return undefined;
+  const { byType, byKind } = placeholders(shapes);
+  return byType.get(placeholder.type) ?? byKind.get(kindOf(placeholder));
 }
 
 // What a drawing on the sheet inherits from, the nearest first.
@@ -211,15 +233,16 @@ export function titleBehind(sheet: Sheet): Frame | undefined {
 
 // ---- what is seen ----
 
+const fixed = remember((shapes: readonly Drawing[]) => shapes.filter(({ placeholder }) => !placeholder));
+
 // The drawings that a slide shows of its layout and master, from the back to the front: all but the placeholders, which
 // are only patterns for the slide's own.
 export function behind({ slide, layout, master, notes, notesMaster }: Sheet): readonly { readonly of: 'master' | 'layout'; readonly shapes: readonly Drawing[] }[] {
-  const fixed = (shapes: readonly Drawing[] = []): Drawing[] => shapes.filter(({ placeholder }) => !placeholder);
   if (notesMaster) return notes?.showMasterShapes === false ? [] : [{ of: 'master', shapes: fixed(notesMaster.shapes) }];
   const above = slide ?? layout;
   if (!above || above.showMasterShapes === false) return [];
   return [
-    ...(slide && layout?.showMasterShapes === false ? [] : [{ of: 'master', shapes: fixed(master?.shapes) } as const]),
+    ...(slide && layout?.showMasterShapes === false ? [] : [{ of: 'master', shapes: master ? fixed(master.shapes) : [] } as const]),
     ...(slide && layout ? [{ of: 'layout', shapes: fixed(layout.shapes) } as const] : []),
   ];
 }

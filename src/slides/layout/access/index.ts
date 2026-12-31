@@ -18,6 +18,7 @@ import { lettersOf } from '../../../core/text/edit/letters.ts';
 import { plainText, type Paragraph, type RichText } from '../../../core/text/text.ts';
 import type { Presentation, Slide, SlideComment } from '../../model.ts';
 import { isEmptyPlaceholder, resolveDrawing, sheetOf, type Sheet } from '../../resolve/index.ts';
+import { slidePosition } from '../../resolve/positions.ts';
 import { Memory } from '../../resolve/remember.ts';
 import type { SlideEnvironment } from '../environment.ts';
 import { numberOf } from '../paint.ts';
@@ -35,7 +36,7 @@ const slides = new Memory<AccessNode>(), drawings = new Memory<AccessNode | unde
 
 // A slide of a presentation, the same tree again as long as nothing in it has changed. The environment is the one it is painted with.
 export function accessSlide(presentation: Presentation, slide: Slide, environment: SlideEnvironment, options: AccessSlideOptions = PLAIN): AccessNode {
-  const { layouts, masters, themes, defaultText, tableStyles, media, commentAuthors, width, height } = presentation, index = presentation.slides.indexOf(slide);
+  const { layouts, masters, themes, defaultText, tableStyles, media, commentAuthors, width, height } = presentation, index = slidePosition(presentation.slides, slide);
   return slides.get([slide, environment, options, index, numberOf(presentation, slide), layouts, masters, themes, defaultText, tableStyles, media, commentAuthors, width, height],
     () => new Reader(presentation, slide, index, environment, options).slide());
 }

@@ -6,6 +6,8 @@ import type { ShowSettings, Presentation, Slide, Transition } from '../model.ts'
 import { stepsOf } from '../animate/scene.ts';
 import { transitionSeconds } from '../animate/transition.ts';
 import type { Moment, Progress, Sequence, Step } from '../animate/timeline.ts';
+import { slideById, slidePosition } from '../resolve/positions.ts';
+import { remember } from '../resolve/remember.ts';
 import { bookmarksIn, soundsAfter, type Reached, type Sound } from './media.ts';
 
 export interface ShowState {
@@ -43,24 +45,28 @@ export type ShowPlace = 'next' | 'previous' | 'first' | 'last' | 'viewed' | 'end
 
 const HOURS = 1e5; // all animations are over by then, but those without an end
 
-export const currentSlide = ({ slides }: Presentation, { slide }: ShowState): Slide | undefined => (slide === undefined ? undefined : slides.find(({ id }) => id === slide));
+export const currentSlide = ({ slides }: Presentation, { slide }: ShowState): Slide | undefined => slideById(slides, slide);
 
 // The slides that come one after the other. Hidden ones are shown only when a link or a person goes to them.
-export function slidesOfShow({ slides, customShows = [], ...rest }: Presentation, which: ShowSettings['slides'] = rest.show?.slides): readonly Slide[] {
+export const slidesOfShow = (presentation: Presentation, which: ShowSettings['slides'] = presentation.show?.slides): readonly Slide[] => shownSlides(presentation, which);
+const shownSlides = remember(({ slides, customShows = [] }: Presentation, which: ShowSettings['slides']): readonly Slide[] => {
   const custom = which && 'show' in which ? customShows.find(({ id }) => id === which.show) : undefined, byId = custom && new Map(slides.map((slide) => [slide.id, slide]));
   const all = custom ? custom.slides.flatMap((id) => byId!.get(id) ?? []) : which && 'from' in which ? slides.slice(Math.max(0, which.from - 1), which.to) : slides;
   return all.filter(({ hidden }) => !hidden);
-}
+});
 
 // `delta` slides on from the present one, which need not be one of the show's.
 function beside(presentation: Presentation, { slide, position }: ShowState, list: readonly Slide[], delta: 1 | -1): number {
   if (slide === undefined) return delta < 0 ? list.length - 1 : -1;
   // An edit may have changed the order, and a direct link gives only a slide id.
-  const at = position !== undefined && list[position]?.id === slide ? position : list.findIndex(({ id }) => id === slide);
+  const at = position !== undefined && list[position]?.id === slide ? position : slidePosition(list, slide);
   if (at >= 0) return at + delta;
-  const all = presentation.slides, from = all.findIndex(({ id }) => id === slide), shown = new Set(list);
-  const other = delta > 0 ? all.slice(from + 1).find((one) => shown.has(one)) : all.slice(0, Math.max(0, from)).findLast((one) => shown.has(one));
-  return other ? list.indexOf(other) : -1;
+  const all = presentation.slides;
+  for (let i = slidePosition(all, slide) + delta; i >= 0 && i < all.length; i += delta) {
+    const other = slidePosition(list, all[i]);
+    if (other >= 0) return other;
+  }
+  return -1;
 }
 
 // ---- time ----
@@ -119,7 +125,7 @@ export function back(presentation: Presentation, state: ShowState, now: number):
 }
 
 export function goTo(presentation: Presentation, state: ShowState, to: ShowPlace | { readonly slide: string }, now: number): ShowState {
-  if (typeof to === 'object') return presentation.slides.some(({ id }) => id === to.slide) ? arrive(presentation, state, to.slide, now) : state;
+  if (typeof to === 'object') return slideById(presentation.slides, to.slide) ? arrive(presentation, state, to.slide, now) : state;
   const list = slidesOfShow(presentation, state.slides);
   const at = (position: number): ShowState => arrive(presentation, state, list[position]?.id, now, { position });
   switch (to) {
@@ -155,7 +161,7 @@ function arrive(
   presentation: Presentation, state: ShowState, slide: string | undefined, now: number,
   { atEnd = false, from = state.slide, position }: { readonly atEnd?: boolean; readonly from?: string; readonly position?: number | undefined } = {},
 ): ShowState {
-  const { slide: before, slides, started, seed, viewed, returns, pointer } = state, to = presentation.slides.find(({ id }) => id === slide);
+  const { slide: before, slides, started, seed, viewed, returns, pointer } = state, to = slideById(presentation.slides, slide);
   const steps = atEnd ? stepsOfSlide(presentation, to) : [], sounds = soundsAfter(presentation, resume(state, now), to, now);
   const remember = before !== undefined && before !== slide, viewedPosition = remember ? state.position : state.viewedPosition;
   return {
@@ -236,7 +242,7 @@ export interface ShowProgress {
 }
 export function progressOf(presentation: Presentation, state: ShowState, now: number): ShowProgress {
   const { slides } = presentation, slide = currentSlide(presentation, state);
-  return { slide: slides.findIndex(({ id }) => id === state.slide) + 1, slides: slides.length, step: stepOf(state), steps: stepsOfSlide(presentation, slide).length - 1, seconds: now - state.started };
+  return { slide: slidePosition(slides, state.slide) + 1, slides: slides.length, step: stepOf(state), steps: stepsOfSlide(presentation, slide).length - 1, seconds: now - state.started };
 }
 
 // Shows everybody where the speaker points, or no longer.

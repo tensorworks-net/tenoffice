@@ -9,6 +9,7 @@ import { rectPath, translation, type GroupItem, type Item, type Rect, type Scene
 import { richText, textLength, type RichText } from '../../core/text/text.ts';
 import type { Presentation, Slide } from '../model.ts';
 import { ancestorsOf, behind, isEmptyPlaceholder, resolveDrawing, sheetOf, sheetOfLayout, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
+import { slidePosition } from '../resolve/positions.ts';
 import { Memory, remember } from '../resolve/remember.ts';
 import { environmentFor, isNumbered, sizeOfSheet, type SlideEnvironment } from './environment.ts';
 
@@ -21,7 +22,7 @@ export interface DrawingSource {
 }
 
 export const numberOf = ({ slides, firstSlideNumber = 1 }: Presentation, slide: Slide): number =>
-  firstSlideNumber + Math.max(0, slides.findIndex(({ id }) => id === slide.id));
+  firstSlideNumber + Math.max(0, slidePosition(slides, slide.id));
 
 export const paintSlide = (presentation: Presentation, slide: Slide, environment: SlideEnvironment): Scene => paintSheet(sheetOf(presentation, slide), environment);
 export const paintLayout = (presentation: Presentation, id: string, environment: SlideEnvironment): Scene => paintSheet(sheetOfLayout(presentation, id), environment);

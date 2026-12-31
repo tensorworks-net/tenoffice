@@ -11,6 +11,34 @@ const holder = (placeholder: Placeholder, others: Partial<Shape> = {}): Shape =>
 const slideOn = (layout: string, ...shapes: Drawing[]): Slide => ({ id: '256', layout: layoutNamed(layout), shapes });
 const named = (shape: Drawing | undefined) => shape?.name;
 
+test('a sheet follows the slide object, falling back to the first matching id only for an edited copy', () => {
+  const a = slideOn('Title Slide'), b = slideOn('Title and Content'), presentation = { ...blank, slides: [a, b, a] };
+  expect(sheetOf(presentation, b).path).toEqual(['slides', 1]);
+  expect(sheetOf(presentation, a).path).toEqual(['slides', 0]);
+  expect(sheetOf(presentation, { ...b }).path).toEqual(['slides', 0]);
+  expect(sheetOf(presentation, { ...b, id: 'missing' }).path).toEqual(['slides', -1]);
+  expect(sheetOf({ ...presentation, slides: [b, a] }, b).path).toEqual(['slides', 0]);
+  expect(sheetOf(presentation, b)).toBe(sheetOf(presentation, b));
+});
+
+test('the first slide can be numbered and shown without scanning later slides', () => {
+  const first = slideOn('Title Slide'), slides = [first, slideOn('Comparison')];
+  Object.defineProperty(slides, 1, { get() { throw new Error('a later slide was read'); } });
+  expect(sheetOf({ ...blank, slides }, first).path).toEqual(['slides', 0]);
+});
+
+test('masters prefer an exact type even when a related type was encountered earlier', () => {
+  const title = holder({ type: 'title', index: 8 }), centered = holder({ type: 'centeredTitle', index: 8 });
+  const body = holder({ type: 'body', index: 7 }), chart = holder({ type: 'chart', index: 7 });
+  const shapes = [title, centered, body, chart];
+  expect(onLayout({ type: 'centeredTitle', index: 8 }, shapes)).toBe(title);
+  expect(onMaster({ type: 'centeredTitle' }, shapes)).toBe(centered);
+  expect(onLayout({ type: 'chart' }, shapes)).toBe(chart);
+  expect(onLayout({ type: 'chart', index: 0 }, shapes)).toBeUndefined();
+  expect(onMaster({ type: 'picture' }, shapes)).toBe(body);
+  expect(onLayout({ type: 'title', index: 8 }, shapes.toReversed())).toBe(centered);
+});
+
 test('placeholders find theirs on the layout by index, whatever its kind; titles and footers by kind if there is none', () => {
   const { shapes } = blank.layouts[layoutNamed('Comparison')]!;
   expect(named(onLayout({ type: 'object', index: 4 }, shapes))).toBe('Content Placeholder 5');

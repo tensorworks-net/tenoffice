@@ -12,6 +12,11 @@ of them (`read(data, { first: 1 })`) in 1.2 s. Nothing in them stands out; next 
 
 ## What a slide inherits (`resolve/`)
 
+The first lookup builds only the part of the slide index it needs. Each layout and master keeps its first matching
+placeholder by index, type and kind. In `test/slides.speed.ts` on server2, the median CPU time to number 10,000 slides
+fell from 838 ms to 4 ms. Matching 81,550 pairs of layout and master placeholders among 480 shapes fell from 696 ms
+to 27 ms. The results matched the previous searches for 32,154 generated lookups and 1,297 shapes on 373 real slides.
+
 The Office score for `PPTX_Group.pptx` is 69.6. PowerPoint's PDF outlines the two rotated labels, so its text
 extractor sees only one word. TenOffice keeps all three searchable. Both rotated labels were within one pixel
 of PowerPoint's positions at 96 dpi.

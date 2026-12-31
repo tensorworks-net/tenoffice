@@ -52,6 +52,18 @@ test('hidden slides are passed over, but can be gone to; the end leads back to t
   expect(at(all, next(all, next(all, start, 1), 2))).toBe('a');
 });
 
+test('the current slide and its neighbors follow a new order and changed hidden flags', () => {
+  const original = deck([{ title: 'A' }, { title: 'B' }, { title: 'C', hidden: true }]);
+  const start = startShow(original, 0), middle = next(original, start, 1);
+  expect(at(original, middle)).toBe('b');
+  expect(progressOf(original, middle, 1).slide).toBe(2);
+  const [a, b, c] = original.slides, edited = { ...original, slides: [b!, { ...c!, hidden: false }, a!] };
+  expect(progressOf(edited, middle, 1).slide).toBe(1);
+  expect(at(edited, next(edited, middle, 2))).toBe('c');
+  expect(at(edited, back(edited, start, 2))).toBe('c');
+  expect(at(original, next(original, middle, 2))).toBeUndefined();
+});
+
 test('named drawings lead to one slide, with explicit slide ids taking precedence', () => {
   const base = deck([{ title: 'A' }, { title: 'B' }, { title: 'C' }]);
   const all: Presentation = { ...base, slides: base.slides.map((slide, i) => ({
