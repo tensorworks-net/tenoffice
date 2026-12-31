@@ -48,6 +48,11 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] Table references, which it does not have, are written as the places they are now
 - [x] OpenDocument dates go from 1 BC to AD 1 without year zero. Calc calendar add-ins count complete
   periods or crossed boundaries and truncate fractional days. [WEEKS](../../test/interop/sheets.ts) includes tdf#145587.
+- [x] XLSX uses LET for WEEKS, MONTHS, YEARS, DAYSINMONTH, DAYSINYEAR, WEEKSINYEAR and ISLEAPYEAR.
+  Excel 16.0 build 20326 matched 7,766 Calc results in each date system. Restoring the short function
+  name requires an [unchanged calculation](../../src/sheets/xlsx/calendar.test.ts).
+- [~] Calendar conversion leaves user-defined names, macro workbooks and formulas too long for Excel alone.
+  Excel versions without LET cannot recalculate the converted expressions.
 - [x] Calc DATE uses 1930 through 2029 for two-digit years. Its Gregorian calendar begins on
   October 15, 1582. DATEVALUE and VALUE also accept Julian date text through October 4.
   [The DATE workbook](../../test/interop/sheets-history.ts) keeps the original Excel answers as separate controls.

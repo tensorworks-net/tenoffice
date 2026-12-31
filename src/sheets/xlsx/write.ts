@@ -17,6 +17,7 @@ import type { DefinedName, PivotTable, Sheet, Workbook } from '../model.ts';
 import { resolveFormat, styleFormat } from '../format.ts';
 import { namedArray } from '../formula/named-array.ts';
 import { areaName, areaOf, parseRange } from '../refs.ts';
+import { hasCustomCalendar } from './calendar.ts';
 import { writeRows, type CellSource } from './cells.ts';
 import { BAGS, writeBags } from './checkboxes.ts';
 import { withPeople, writePeople } from './comments.ts';
@@ -220,6 +221,7 @@ export async function writePackage(
     ));
   const cells: Omit<CellSource, 'grid' | 'tableAt'> = {
     fromOdf: workbook.dialect === 'opendocument',
+    customCalendar: hasCustomCalendar(workbook, macros),
     date1904: workbook.calculation.date1904 === true,
     valueIndex: (value, mark, hasFormula) => richValues().index(value, mark, hasFormula),
     formatIndex: (format) => styles.format(format),
@@ -442,7 +444,7 @@ function keptParts(
 
 // `macros`: whether formulas may have the functions of macro sheets, as GET.CELL.
 export function writeNames(workbook: Workbook, macros: boolean, onUnreadable: (formula: string) => void = () => {}): XmlElement[] {
-  const { names, sheets } = workbook, tables = tableNames(workbook);
+  const { names, sheets } = workbook, tables = tableNames(workbook), customCalendar = hasCustomCalendar(workbook, macros);
   const places = new Map(sheets.map(({ id }, i) => [id, i]));
   const filters = sheets.flatMap(({ id, name, filter }): DefinedName[] => {
     const range = filter && parseRange(filter.range);
@@ -459,7 +461,7 @@ export function writeNames(workbook: Workbook, macros: boolean, onUnreadable: (f
           'x:definedName',
           { ...writeFields(name, NAME), localSheetId, ...(macro && !extra && { xlm: true }) },
           escape(writeReadable(namedArray(formula, '#N/A'), {
-            tables, onUnreadable, macros, fromOdf: workbook.dialect === 'opendocument', date1904: workbook.calculation.date1904 === true,
+            tables, onUnreadable, macros, customCalendar, fromOdf: workbook.dialect === 'opendocument', date1904: workbook.calculation.date1904 === true,
           })),
         ),
         extra,

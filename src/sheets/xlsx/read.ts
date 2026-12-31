@@ -322,7 +322,7 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
   ].some((kept) => /[dD]xfId=/.test(kept));
   return {
     kind: 'sheets', sheets: withColumns(read),
-    names: readNames(listed('x:definedNames', 'x:definedName'), read).filter((one) => !isNameOfCache(one, slicerCaches)),
+    names: readNames(listed('x:definedNames', 'x:definedName'), read, date1904).filter((one) => !isNameOfCache(one, slicerCaches)),
     styles: styles.styles,
     ...(isNumbered && styles.differentials.length && { differentials: styles.differentials }),
     ...(styles.tableStyles && { tableStyles: styles.tableStyles }),
@@ -365,10 +365,10 @@ function claimer(): (wanted: string | undefined) => string {
   };
 }
 
-function readNames(list: readonly XmlElement[], sheets: readonly Sheet[]): DefinedName[] {
+function readNames(list: readonly XmlElement[], sheets: readonly Sheet[], date1904: boolean): DefinedName[] {
   const tables = new Set(sheets.flatMap(({ tables: own = [] }) => own.map(({ name }) => name.toLowerCase())));
   return list.flatMap((element): DefinedName[] => {
-    const sheet = sheets[Number(attribute(element, 'localSheetId') ?? -1)], formula = readFormula(unescape(textContent(element)));
+    const sheet = sheets[Number(attribute(element, 'localSheetId') ?? -1)], formula = readFormula(unescape(textContent(element)), date1904);
     const { xlm, function: isFunction, vbProcedure } = element.attributes,
       own = readFields(element, NAME),
       rest = leftover(element, { attributes: ['name', 'comment', 'hidden', 'localSheetId'] });

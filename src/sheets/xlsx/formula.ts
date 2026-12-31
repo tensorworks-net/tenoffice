@@ -12,6 +12,7 @@ import { tokenize, type Token } from '../formula/tokens.ts';
 import type { Workbook } from '../model.ts';
 import { parseArea } from '../refs.ts';
 import { fullReference } from '../tables.ts';
+import { excelCalendar, shortCalendar } from './calendar.ts';
 
 const FUTURE = new Set(
   (
@@ -59,7 +60,7 @@ function withoutPrefix({ type, text }: Token): string {
 }
 
 // From a file to the model.
-export function readFormula(source: string): string {
+export function readFormula(source: string, date1904 = false): string {
   const formula = source[0] === '=' ? source.slice(1) : source;
   if (!/_xl|\.analysis\.get|^(?:IFERROR\()?DUMMYFUNCTION\(/i.test(formula)) return formula;
   const own = original(formula);
@@ -86,7 +87,7 @@ export function readFormula(source: string): string {
     out[i + 1] = isOne ? '' : '(';
     out[end] = (isOne ? '' : ')') + (spills ? '#' : group ? ')' : '');
   });
-  return out.join('');
+  return shortCalendar(out.join(''), date1904);
 }
 
 // The same for one that Excel may not be able to read, which would keep it from opening the file: `onUnreadable` hears of it.
@@ -95,10 +96,16 @@ export const writeReadable = (
     readonly onUnreadable?: (formula: string) => void;
     readonly macros?: boolean | undefined; // whether it may have functions of macro sheets
   } = {},
-): string => writeFormula(readable(place.fromOdf ? calcDates(calcWidths(calcAddresses(formula)), place.date1904) : formula, onUnreadable, macros), place);
+): string => {
+  const source = place.fromOdf ? calcDates(calcWidths(calcAddresses(formula)), place.date1904) : formula;
+  const converted = macros || place.customCalendar || place.binary || (place.date1904 === undefined && !place.fromOdf)
+    ? source : excelCalendar(source, place.date1904);
+  return writeFormula(readable(converted, onUnreadable, macros), place);
+};
 
 export interface FormulaPlace {
   readonly fromOdf?: boolean;
+  readonly customCalendar?: boolean;
   readonly date1904?: boolean;
   readonly table?: string | undefined;     // the one that the formula's cell is in, for [@Column]
   readonly tables?: ReadonlySet<string> | undefined; // see `tableNames`

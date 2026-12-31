@@ -47,6 +47,7 @@ export interface CellSource {
   onLongText(length: number, retained?: boolean): void;        // told of text beyond Excel's cell limit
   readonly macros?: boolean;                                   // a macro sheet, whose cells have functions of its own
   readonly fromOdf?: boolean;
+  readonly customCalendar?: boolean;
   readonly date1904?: boolean;
   readonly tables?: ReadonlySet<string>;                       // the names of all, see `tableNames`
   tableAt(row: number, column: number): string | undefined;    // the name of the table there, for [@Column] in formulas
@@ -165,7 +166,7 @@ class CellReader {
     this.#column = quick.column - 1;
     if (typeof value === 'string') cell.value = readValue(type, value, strings, this.#sink.date1904 ?? false)!;
     else if (value !== undefined) cell.value = type === 's' ? (strings[value] ?? '') : value;
-    if (formula) cell.formula = readFormula(unescape(own(formula)));
+    if (formula) cell.formula = readFormula(unescape(own(formula)), this.#sink.date1904);
     const extra = type === 's' ? phonetics?.get(Number(value)) : undefined;
     if (extra) cell.extra = extra;
     this.#add(cell, formats[style]);
@@ -283,7 +284,7 @@ class CellReader {
 
   #readFormula(cell: Mutable<Cell>, attributes: Attributes, row: number, column: number): void {
     const { t: type, ref, si = '' } = attributes, formula = unescape(own(this.#source));
-    const text = (this.extensions && recover(this.extensions, formula)) ?? (formula && readFormula(formula));
+    const text = (this.extensions && recover(this.extensions, formula)) ?? (formula && readFormula(formula, this.#sink.date1904));
     if (type === 'dataTable') cell.table = readDataTable(attributes);
     else if (type === 'shared') {
       if (text && ref !== undefined) this.#shared.set(si, { row, column, copy: copier(text) });
