@@ -239,6 +239,25 @@ test('hidden rows after one with cells stay hidden', async () => {
   expect((await partOf(book, '/xl/worksheets/sheet1.xml')).match(/<row /g)).toHaveLength(5);
 });
 
+test('sparse rows keep their column formats, empty values and formulas across grid chunks', async () => {
+  const format = { number: '0.00' };
+  const book = withGrid((grid) => {
+    grid.rows(253, 7, { hidden: true });
+    grid.cell(254, 1, { value: 0, format });
+    grid.cell(255, 1, { value: false });
+    grid.cell(255, 27, { value: '' });
+    grid.cell(256, 1, { formula: 'AB256', value: '' });
+    grid.cell(257, 1, { formula: 'B255+1' });
+    grid.cell(257, 27, { format });
+    grid.cell(1024, 0, { value: 'alpha' });
+  });
+  const sheet = (await again(book)).sheets[0]!;
+  expect(rows(sheet)).toEqual([[253, 7, { hidden: true }]]);
+  expect(cells(sheet)).toEqual(cells(book.sheets[0]!));
+  const xml = await partOf(book, '/xl/worksheets/sheet1.xml');
+  expect([...xml.matchAll(/<row r="(\d+)"/g)].map((m) => Number(m[1]))).toEqual([254, 255, 256, 257, 258, 259, 260, 1025]);
+});
+
 test('control characters and what looks like their escape survive', async () => {
   const value = 'a\x01b_x0041_ \n', book = withGrid((grid) => {
     grid.cell(0, 0, { value });

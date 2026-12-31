@@ -350,8 +350,8 @@ const NEWER: ReadonlySet<ErrorCode> = new Set([
 
 // The rows, one after the other, as they stand in x:sheetData.
 export function* writeRows(source: CellSource): Generator<string> {
-  const { grid } = source, rows = grid.rows();
-  let stretch = rows.next(), row = -1, text = '', writtenUntil = 0; // rows before it have been written
+  const { grid } = source, rows = grid.rows(), heads: string[] = [], styles: string[] = ['"'];
+  let stretch = rows.next(), writtenUntil = 0; // rows before it have been written
   const describe = ({ format, ...info }: RowInfo): string =>
     `${format ? ` s="${source.formatIndex(format)}" customFormat="1"` : ''}${Object.entries(writeFields(info, ROW))
       .map(([name, value]) => (value === undefined ? '' : ` ${name}="${value}"`))
@@ -367,17 +367,42 @@ export function* writeRows(source: CellSource): Generator<string> {
       stretch = rows.next();
     }
   };
-  for (const [at, column, cell] of grid.cells()) {
-    if (at !== row) {
-      if (row >= 0) yield `${text}</row>`;
-      yield* writeEmpty(at);
-      text = `<row r="${at + 1}"${!stretch.done && stretch.value[0] <= at ? describe(stretch.value[2]) : ''}>`;
-      row = at;
-      writtenUntil = at + 1;
+  // Read plain constants from the column lists without making a Cell and
+  // a coordinate tuple for every entry. Formulas and richer cells use the general writer.
+  for (const { at, height, columns, cells } of grid.lists.chunks) for (let r = 0; r < height; r++) {
+    const row = at + r, number = String(row + 1);
+    let text = '';
+    for (let i = 0; i < cells.length; i++) {
+      const list = cells[i]!, value = list.values[r], column = columns[i]!;
+      if (value === undefined) continue;
+      if (!text) {
+        if (!stretch.done) yield* writeEmpty(row);
+        text = `<row r="${number}"${!stretch.done && stretch.value[0] <= row ? describe(stretch.value[2]) : ''}>`;
+        writtenUntil = row + 1;
+      }
+      if (value !== null && typeof value === 'object') {
+        text += writeCell(value, row, column, source);
+        continue;
+      }
+      const formula = list.formulas?.[r], format = list.formats ? list.formats[r] : list.format;
+      if (formula !== undefined || (typeof value === 'string' && value.length > LONGEST_TEXT) ||
+        (typeof value === 'number' && !Number.isFinite(value))) {
+        const cell: Mutable<Cell> = {};
+        if (value !== null) cell.value = value;
+        if (formula !== undefined) cell.formula = formula;
+        if (format) cell.format = format;
+        text += writeCell(cell, row, column, source);
+        continue;
+      }
+      const style = source.formatIndex(format);
+      text += (heads[column] ??= '<c r="' + columnName(column)) + number + (styles[style] ??= `" s="${style}"`);
+      if (value === null) text += '/>';
+      else if (typeof value === 'number') text += `><v>${value}</v></c>`;
+      else if (typeof value === 'string') text += ` t="s"><v>${source.stringIndex(value, undefined, format)}</v></c>`;
+      else text += value ? ' t="b"><v>1</v></c>' : ' t="b"><v>0</v></c>';
     }
-    text += writeCell(cell, at, column, source);
+    if (text) yield text + '</row>';
   }
-  if (row >= 0) yield `${text}</row>`;
   yield* writeEmpty(Infinity);
 }
 
