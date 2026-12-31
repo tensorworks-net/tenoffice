@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
-import { blockStarts, paragraph, richText } from '../../core/text/text.ts';
+import { blockStarts, paragraph, richText, textLength } from '../../core/text/text.ts';
+import { caret } from '../layout/positions.ts';
 import { bodyOf, wordDocument } from '../layout/testing.ts';
 import type { WordDocument } from '../model.ts';
 import { ScrolledPages, type ScrolledOptions } from './scrolled.ts';
@@ -147,6 +148,28 @@ test('so does the caret alone, in the same document', () => {
   expect([...linesOf(pages).keys()]).toContain('Text 399');
   pages.update(document, positionOf(pages, 0));
   expect([linesOf(pages).get('Text 0') !== undefined, pages.shown.layout.before]).toEqual([true, 0]);
+});
+
+test('the caret stays at the same height when the real last page replaces the provisional one', () => {
+  // The first book leaves less space at the foot of the page, the other gains a break above the caret.
+  for (const count of [355, 451]) {
+    const blocks = Array.from({ length: count }, (_, i) =>
+      paragraph('Text ' + i + (i % 9 === 0 ? ' plus words repeated four times for each such line.' : ''), i % 7 ? {} : { spaceBefore: 5 }));
+    const document = wordDocument(blocks, { section: { height: 600 } }), pages = opened(document), last = { path: ['body'], offset: textLength(document.body) - 1 };
+    const line = (): number => {
+      const { layout, place, scrolled } = pages.shown;
+      return place(caret(layout, last, 1, undefined, layout.pages)!)[1] - scrolled;
+    };
+    pages.update(document, last);
+    const before = line();
+    expect(before).toBeGreaterThan(0);
+    expect(pages.shown.layout.before).toBeGreaterThan(0);
+    vi.runAllTimers();
+    expect(pages.shown.layout.before).toBe(0);
+    expect(line()).toBeCloseTo(before);
+    pages.scroll(0, HEIGHT);
+    expect(pages.shown.height).toBe(pages.shown.layout.pages.length * 610 + 10);
+  }
 });
 
 test('what others write before it does not move what is seen', () => {

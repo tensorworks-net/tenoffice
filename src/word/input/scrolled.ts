@@ -67,6 +67,8 @@ export class ScrolledPages {
   #top = 0;                                // where the first of these is
   #scrolled = 0;
   #height = 0;
+  #focus: TextPosition | undefined;
+  #keepBottom = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #told = 0;
   #isHeld = false;
@@ -100,6 +102,7 @@ export class ScrolledPages {
     const isEnd = this.#pages.length > 0 && scrolled > 0 && scrolled + height >= this.shown.height - 1;
     this.#scrolled = at;
     this.#height = height;
+    if (at + height <= this.#stack.height) this.#keepBottom = false;
     if (scrolled === 0 && this.#far) {
       this.#far = undefined;
       this.#restack();
@@ -114,6 +117,7 @@ export class ScrolledPages {
   update(document: WordDocument, caret?: TextPosition): void {
     const old = this.#layout.document;
     if (document === old && !caret) return;
+    this.#focus = caret;
     const kept = this.#kept(), block = kept && old.body.blocks[kept.place.block];
     this.#real = this.#real.update(document);
     this.#far = this.#far?.update(document);
@@ -199,7 +203,11 @@ export class ScrolledPages {
   // How many pages come after those that are there, and about how high each is.
   get #missing(): number { return Math.max(0, this.#layout.count - this.#layout.before - this.#pages.length); }
   get #each(): number { return this.#stack.height / Math.max(1, this.#pages.length); }
-  get #extent(): number { return this.#top + this.#stack.height + this.#missing * this.#each; }
+  get #extent(): number {
+    const height = this.#top + this.#stack.height + this.#missing * this.#each;
+    // The final page may have less space below the caret than the provisional one. Leave that space until scrolled away.
+    return this.#keepBottom && this.#scrolled < height ? Math.max(height, this.#scrolled + this.#height) : height;
+  }
 
   #tell(): void {
     this.#shown = undefined;
@@ -261,6 +269,7 @@ export class ScrolledPages {
   // Has a place so far below the window's upper edge.
   #goTo(place: Place, y: number): void {
     const layout = this.#layoutWith(place);
+    this.#keepBottom = false;
     this.#far = layout === this.#real ? undefined : layout;
     this.#make(place);
     this.#restack();
@@ -317,15 +326,27 @@ export class ScrolledPages {
 
   #goOn(): void {
     const isMore = this.#real.advance(SLICE), [first] = this.#far ? this.#seen() : [];
+    let line: number | undefined;
     this.#timer = undefined;
     if (isMore) this.#work();
     if (this.#far) {
       const kept = first && this.#real.reaches(first.start.at) ? this.#kept() : undefined;
       if (!kept) return;
+      const focus = this.#focus && caretOf(this.#far, this.#focus, 1, undefined, this.#far.pages);
+      if (focus) line = this.shown.place(focus)[1] - this.shown.scrolled;
       this.#goTo(kept.place, kept.y);
     } else if (isMore && performance.now() - this.#told < PAUSE) return;
     this.#restack();
     this.#makeSeen();
+    // A page break can now separate the first visible paragraph from the line someone is typing on.
+    if (this.#focus && line !== undefined && line >= 0 && line < this.#height && !this.#far) {
+      const focus = caretOf(this.#real, this.#focus, 1, undefined, this.#real.pages);
+      if (focus) {
+        this.#scrolled = Math.max(0, this.#stack.place(focus)[1] - line);
+        this.#keepBottom = this.#real.complete && this.#scrolled + this.#height > this.#stack.height;
+        this.#makeSeen();
+      }
+    }
     this.#tell();
   }
 }
