@@ -2,9 +2,9 @@
 // the header that they have as files, and compound files with the picture of what is in them in a stream of its own.
 import { entryOf, setEntry } from '../../core/entries.ts';
 import type { Media } from '../../core/document/document.ts';
-import { FILE_HEADER, isDib, readDibHeader } from '../../core/image/dib-header.ts';
+import { FILE_HEADER, isBmp, isDib, readDibHeader } from '../../core/image/dib-header.ts';
 import { isEmf, readEmfHeader } from '../../core/image/emf-header.ts';
-import { isWmf } from '../../core/image/wmf-header.ts';
+import { isWmf, readWmfHeader } from '../../core/image/wmf-header.ts';
 import { sniff } from '../../core/image/sniff.ts';
 import { bytes, concat } from '../../core/package/bytes.ts';
 import { crc32 } from '../../core/package/checksum.ts';
@@ -123,27 +123,57 @@ export function previewIn(root: CfbStorage, aspect = 1): Uint8Array | undefined 
   return best;
 }
 
-// A separate EMF relationship in a VSDX must travel inside the object in a VDX. Keep every existing stream, including
+interface Presentation { readonly format: number; readonly content: Uint8Array; readonly width: number; readonly height: number }
+
+// OLE presentation streams store metafile extents in hundredths of a millimeter and bitmaps without their file header.
+function presentationOf(picture: Uint8Array): Presentation | undefined {
+  const metric = 2540 / 72;
+  if (isEmf(picture)) {
+    const { width, height } = readEmfHeader(picture);
+    return { format: ENHANCED, content: picture, width: width * metric, height: height * metric };
+  }
+  if (isWmf(picture)) {
+    const { width = 0, height = 0 } = readWmfHeader(picture) ?? {}, content = metafileData(picture);
+    if (isWmf(content)) return { format: METAFILE, content, width: width * metric, height: height * metric };
+  }
+  const content = isBmp(picture) ? withoutFileHeader(picture) : picture;
+  if (!isDib(content)) return undefined;
+  const { width, height, dpi = [96, 96] } = readDibHeader(content);
+  return { format: BITMAP, content, width: width * 2540 / dpi[0], height: Math.abs(height) * 2540 / dpi[1] };
+}
+
+// A separate picture in a VSDX must travel inside the object in a VDX. Keep every existing stream, including
 // other presentations, and leave the original compound file untouched if it already carries the right picture.
 export function withPreview(data: Uint8Array, picture: Uint8Array | undefined, attributes: Attributes): Uint8Array {
-  if (!picture || !isEmf(picture) || !isCfb(data)) return data;
+  if (!picture || !isCfb(data)) return data;
   try {
-    const root = readCfb(data), aspect = aspectOf(attributes), current = previewIn(root, aspect);
-    if (current && current.length === picture.length && current.every((byte, index) => byte === picture[index])) return data;
+    const presentation = presentationOf(picture);
+    if (!presentation) return data;
+    const { format, content, width, height } = presentation;
+    const root = readCfb(data), aspect = aspectOf(attributes), current = previewIn(root, aspect), expected = format === BITMAP ? content : picture;
+    if (current && current.length === expected.length && current.every((byte, index) => byte === expected[index])) return data;
     const names = presentations(root), next = names.length ? Number(names.at(-1)!.slice(-3)) + 1 : 0;
     if (next > 999 || names.length >= 999) return data;
-    const { width, height } = readEmfHeader(picture), metric = 2540 / 72; // points to hundredths of a millimeter
-    const header = bytes('u4', 0xffffffff, ENHANCED, 4, aspect, 0xffffffff, 2, 0, width * metric, height * metric, picture.length);
+    const header = bytes('u4', 0xffffffff, format, 4, aspect, 0xffffffff, 2, 0, Math.round(width), Math.round(height), content.length);
     const name = `\x02OlePres${String(next).padStart(3, '0')}`;
-    return writeCfb({ ...root, entries: [...root.entries, [name, concat([header, picture])]] });
+    const body = format === METAFILE ? [header, content, new Uint8Array(18)] : [header, content]; // [MS-OLEDS] Reserved2
+    return writeCfb({ ...root, entries: [...root.entries, [name, concat(body)]] });
   } catch (error) {
     if (error instanceof DocumentError || error instanceof RangeError) return data;
     throw error;
   }
 }
 
+const PLACEABLE = 22, isPlaceable = (data: Uint8Array): boolean => data[0] === 0xd7 && data[1] === 0xcd && data[2] === 0xc6 && data[3] === 0x9a;
+export function metafileData(data: Uint8Array): Uint8Array {
+  if (!isPlaceable(data)) return data;
+  const body = data.subarray(PLACEABLE);
+  return !isWmf(body) && isWmf(body.subarray(2)) ? body.subarray(2) : body; // GDI+ sometimes pads the header
+}
+
 // A metafile that says how large it is, as files of them do: 22 bytes in front, in 1000 to the inch. Here it is hundredths of a millimeter.
 export function asMetafile(data: Uint8Array, width: number, height: number): Uint8Array {
+  if (isPlaceable(data)) return data;
   const long = (value: number): number => Math.min(0x7fff, Math.round(value / 2.54)), words = [0xcdd7, 0x9ac6, 0, 0, 0, long(width), long(height), 1000, 0, 0];
   return concat([bytes('u2', ...words, words.reduce((sum, word) => sum ^ word, 0)), data]);
 }

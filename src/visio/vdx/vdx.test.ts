@@ -10,7 +10,7 @@ import { paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { read, write as writeAny } from '../files.ts';
 import { THEMED, type VisioDocument, type VisioField, type VisioShape } from '../model.ts';
 import { cellsOf, drawingOf, PLACED, rowsOf, shapeOf, viewIn } from '../testing.ts';
-import { asFile } from './pictures.ts';
+import { asFile, asMetafile } from './pictures.ts';
 
 const CORE = 'xmlns="http://schemas.microsoft.com/visio/2003/core"';
 const file = (content: string, attributes = CORE): Uint8Array => new TextEncoder().encode(`<?xml version='1.0' encoding='utf-8' ?><VisioDocument ${attributes}>${content}</VisioDocument>`);
@@ -187,6 +187,23 @@ describe('pictures', () => {
       expect((await again(after)).media[shown.object!]!.data).toEqual(object.data);
       const archive = Package.read(await writeAny(after, 'vsdx'));
       expect(archive.related('/visio/pages/page1.xml', control ? 'activeXControlBinary' : 'oleObject')).toContain(shown.object);
+    }
+  });
+
+  test('bitmap and Windows metafile previews travel from separate package parts to OLE presentation streams', async () => {
+    const object = writeCfb({ entries: [['Data', PNG]] });
+    for (const [type, picture, format, size] of [['image/bmp', asFile(dib), 8, dib.length], ['image/x-wmf', asMetafile(metafile, 2540, 1270), 3, metafile.length]] as const) {
+      const image = { object: 'object.bin', media: 'preview' };
+      const drawing = drawingOf([shapeOf('1', PLACED, { type: 'picture', image })], { media: {
+        'object.bin': { type: 'application/msword', data: object }, preview: { type, data: picture },
+      } });
+      const converted = await again(await read(await writeAny(drawing, 'vsdx'))), shown = converted.pages[0]!.shapes[0]!.image!;
+      expect(converted.media[shown.media!]!.data).toEqual(picture);
+      const data = converted.media[shown.object!]!.data, root = readCfb(data), stream = readStream(root, '\x02OlePres000')!;
+      expect(readStream(root, 'Data')).toEqual(PNG);
+      expect(new DataView(stream.buffer, stream.byteOffset).getUint32(4, true)).toBe(format);
+      expect(stream.length).toBe(40 + size + (format === 3 ? 18 : 0));
+      expect((await again(converted)).media[shown.object!]!.data).toEqual(data);
     }
   });
 

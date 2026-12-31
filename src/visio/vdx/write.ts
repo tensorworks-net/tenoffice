@@ -14,7 +14,7 @@ import { writeConnect } from '../vsdx/shared.ts';
 import { writeGroups, writeSections, type SheetWriter } from './cells.ts';
 import { projectOf } from './macros.ts';
 import { isShared, PROPERTIES } from './names.ts';
-import { CONTROL, withoutFileHeader, withPreview } from './pictures.ts';
+import { CONTROL, metafileData, withoutFileHeader, withPreview } from './pictures.ts';
 import { plainer } from './plain.ts';
 import { writeText } from './text.ts';
 
@@ -95,7 +95,6 @@ function writeProperties(properties: DocumentProperties, more: XmlElement | unde
 // ---- pictures ----
 
 const COMPRESSIONS: Readonly<Record<string, string>> = { 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/gif': 'GIF', 'image/tiff': 'TIFF', 'image/bmp': 'DIB' };
-const PLACEABLE = 22, isPlaceable = (data: Uint8Array): boolean => data[0] === 0xd7 && data[1] === 0xcd && data[2] === 0xc6 && data[3] === 0x9a; // the header that only files of metafiles have
 
 function pictureOf({ image = {} }: VisioShape, media: Readonly<Record<string, Media>>, encoded: Map<Media, string>, warn: (message: string) => void): XmlElement | undefined {
   const { ForeignType: _, CompressionType: __, ...attributes } = image.attributes ?? {}, object = image.object === undefined ? undefined : entryOf(media, image.object);
@@ -110,7 +109,7 @@ function pictureOf({ image = {} }: VisioShape, media: Readonly<Record<string, Me
   };
   const type = sniff(picture.data)?.type ?? picture.type, compression = entryOf(COMPRESSIONS, type);
   if (type === 'image/x-emf') return element({ ForeignType: 'EnhMetaFile' }, picture.data);
-  if (type === 'image/x-wmf') return element({ ForeignType: 'MetaFile' }, isPlaceable(picture.data) ? picture.data.subarray(PLACEABLE) : picture.data);
+  if (type === 'image/x-wmf') return element({ ForeignType: 'MetaFile' }, metafileData(picture.data));
   if (compression) return element({ ForeignType: 'Bitmap', CompressionType: compression }, compression === 'DIB' ? withoutFileHeader(picture.data) : picture.data);
   warn(`Visio had no pictures of the type ${type} before 2013: one is left out`);
   return undefined;
