@@ -286,8 +286,10 @@ class Flow {
     let at = index;
     while (at > first && this.#keepsWithNext(at - 1)) at--;
     const rows = at > first ? this.#rowsBefore(at - 1) : undefined; // of a table above, those that need not go along
+    // Keeping part of the first table still leaves something on the page. In that case `at`
+    // must keep pointing to the table whose rows we are about to lay out again.
     if (rows !== undefined) at--;
-    if (at === first && (!this.#room.occupied || this.#from.offset !== undefined || this.#from.row !== undefined)) at = index;
+    else if (at === first && (!this.#room.occupied || this.#from.offset !== undefined || this.#from.row !== undefined)) at = index;
     const mark = this.#marks[at - first]!;
     [this.#y, this.#hanging] = [mark.y, mark.hanging];
     this.#above = mark.above;
@@ -301,7 +303,7 @@ class Flow {
     const step = this.#table(at, this.#story.format(at) as TableFormat, from, rows);
     if (typeof step !== 'object') return this.#done(from, 'full');
     this.#blocks.push(step.fragment);
-    return this.#done(step.next, 'full');
+    return this.#done(step.next ?? { block: at + 1 }, 'full');
   }
 
   // The last rows of a table may have to stay with what follows it. How high the others are, if there are any.

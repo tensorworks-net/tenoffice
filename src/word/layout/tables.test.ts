@@ -325,6 +325,12 @@ test('the position of a floating table on its paragraphs in DOC does not keep it
   expect(first(true)).toEqual(['70,85 r0']);
 });
 
+test('a table at the top of the page can leave its last row with the following paragraph', () => {
+  const kept = table([80], [['first'], [[paragraph('last', { keepWithNext: true })]]]);
+  const below = paragraph(lines(9), { keepLines: true });
+  expect(textsOf(layBlocks([kept, below]))).toEqual([['first'], ['last', ...lines(9).split('\v')]]);
+});
+
 test('header rows stay together where the table begins since Word 2013, but not before', () => { // 0794-doc.doc, by the pages that Word counted
   const headers = Array.from({ length: 12 }, (_, i) => ({ cells: [`h${i}`], props: { header: true } })), above = paragraph(['1', '2', '3', '4', '5', '6', '7'].join(LINE_BREAK));
   const pages = (mode: string) => textsOf(layBlocks([above, table([100], [...headers, ['row']]), end], { settings: { compatibility: { compatibilityMode: mode } } }));
