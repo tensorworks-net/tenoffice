@@ -6,7 +6,7 @@ import { hasRevisions, nextRevision, revisionsIn } from '../../../word/edit/revi
 import { revisionBy } from '../../../word/edit/track.ts';
 import type { WordDocument } from '../../../word/model.ts';
 import type { OtherFile } from '../../file/open.ts';
-import { giveDocument, nameOf } from '../../file/save.ts';
+import { giveDocument } from '../../file/save.ts';
 import { ask, type FormField } from '../../kit/form.ts';
 import type { WordUi } from '../ui.ts';
 
@@ -33,7 +33,7 @@ export async function compareDialog(ui: WordUi, { name, document: other }: Other
   const revision = revisionBy(ui.author), how = { is: given.newer === 'this' ? 'newer' : 'older', by: given.by as 'word', formatting: given.formatting } as const;
   const { edit, untracked } = compareInto(document, ui.at, other, revision, how), both = applyAll(document, edit.ops);
   if (!hasRevisions(both)) { ui.kit.say(untracked.length ? `Nothing is different but the ${partsOf(untracked)}` : 'There are no differences'); return; }
-  if (given.into !== 'this') { await giveDocument(ui, both, 'docx', `${nameOf(document, ui.options.fileName)} compared`); return; }
+  if (given.into !== 'this') { await giveDocument(ui, both, 'docx', 'compared'); return; }
 
   // It is worked out again if others have changed the document since the question was asked.
   if (!ui.input.run((now) => (now === document ? edit : compareInto(now, ui.at, other, revision, how).edit))) return;

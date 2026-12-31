@@ -29,6 +29,7 @@ export interface OfficeFile {
   readonly name: string;                   // 'Report.pdf'
   readonly type: string;
   readonly data: Uint8Array<ArrayBuffer>;
+  readonly made?: 'compared' | 'letters';  // out of the document. Default: it is the document itself. The name says so too
 }
 
 export interface FileOptions {

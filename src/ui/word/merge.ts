@@ -10,7 +10,7 @@ import { columnsIn, isLetter, letterFor, lettersOf, type Letter, type LetterFact
 import { greetingFor, hasColumn, rowName } from '../../word/fields/rows.ts';
 import type { WordDocument } from '../../word/model.ts';
 import type { OtherFile } from '../file/open.ts';
-import { dataOf, giveDocument, giveFile, nameOf, printOf } from '../file/save.ts';
+import { dataOf, giveDocument, giveMade, nameOf, printOf } from '../file/save.ts';
 import type { Entries, Option } from '../kit/control.ts';
 import { ask } from '../kit/form.ts';
 import type { WordUi } from './ui.ts';
@@ -112,7 +112,7 @@ export class Merging {
   }
   async giveOne(format: 'pdf' | 'docx'): Promise<void> {
     const document = await this.#joined();
-    if (document) await giveDocument(this.#ui, document, format, this.#name);
+    if (document) await giveDocument(this.#ui, document, format, 'letters');
   }
   async giveEach(format: 'pdf' | 'docx'): Promise<void> {
     const { rows } = this.list, template = this.#ui.document, digits = String(rows.length).length;
@@ -120,10 +120,9 @@ export class Merging {
       const name = nameOf(document, `${String(row + 1).padStart(digits, '0')} ${rowName(rows[row]!, template)}`);
       return { name: `${name}.${format}`, data: await dataOf(this.#ui, document, format, name) };
     });
-    if (files) giveFile(this.#ui, { name: `${this.#name}.zip`, type: 'application/zip', data: writeZip(files) });
+    if (files) giveMade(this.#ui, 'letters', 'zip', 'application/zip', writeZip(files));
   }
 
-  get #name(): string { return `${nameOf(this.#ui.document as AnyDocument, this.#ui.options.fileName)} letters`; }
   async #joined(): Promise<WordDocument | undefined> {
     const letters = await this.#all(({ document }) => document);
     return letters && joinDocuments(letters);

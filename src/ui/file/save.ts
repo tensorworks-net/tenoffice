@@ -56,11 +56,14 @@ export async function download(ui: FileUi, { format, type }: Offered): Promise<v
   const file = await patiently(ui, async (document, name) => ({ name: `${name}.${format}`, type, data: await dataOf(ui, document, format, name) }));
   giveFile(ui, file);
 }
-// Of a document that was made from the one that is open, or of several.
+// Of what was made out of the document that is open: 'Report compared.docx'.
 export const typeOf = (kind: Kind, format: string): string => OFFERED[kind].find((offered) => offered.format === format)!.type;
-export async function giveDocument(ui: FileUi, document: AnyDocument, format: string, name: string): Promise<void> {
-  giveFile(ui, { name: `${name}.${format}`, type: typeOf(document.kind, format), data: await dataOf(ui, document, format, name) });
+export type Made = NonNullable<OfficeFile['made']>;
+export const giveMade = (ui: FileUi, made: Made, format: string, type: string, data: Uint8Array<ArrayBuffer>): void => { giveFile(ui, { name: `${madeName(ui, made)}.${format}`, type, data, made }); };
+export async function giveDocument(ui: FileUi, document: AnyDocument, format: string, made: Made): Promise<void> {
+  giveMade(ui, made, format, typeOf(document.kind, format), await dataOf(ui, document, format, madeName(ui, made)));
 }
+const madeName = ({ document, options }: FileUi, made: Made): string => `${nameOf(document, options.fileName)} ${made}`;
 export const giveFile = ({ options }: Pick<FileUi, 'options'>, file: OfficeFile): void => { (options.onFile ?? downloaded)(file); };
 
 export async function dataOf({ view: { web }, index = 0 }: FileUi, document: AnyDocument, format: string, title: string): Promise<Uint8Array<ArrayBuffer>> {
