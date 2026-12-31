@@ -72,8 +72,10 @@ export function textStyle(props: CharacterProps, box: Rect | undefined, environm
   const raised = props.baseline ?? (props.script === 'super' ? 0.3 : props.script === 'sub' ? -0.25 : 0);
   const underline = isLink && (props.underline ?? 'none') === 'none' ? 'single' : props.underline ?? 'none'; // no "none" helps against that of links, not even their own
   const under = props.underlineColor ?? (props.underlineLine?.fill?.type === 'solid' ? props.underlineLine.fill.color : undefined);
+  // In PowerPoint altLang can also be a second Western language. Only an East Asian one takes precedence for these letters.
+  const eastAsian = environment.lineBreakRules?.byLanguage === 'powerPoint' && props.languageEastAsian && /^(?:ja|ko|zh)\b/i.test(props.languageEastAsian) ? props.languageEastAsian : undefined;
   return {
-    font: themeFonts({ ...FONTS, ...props.font }, theme, props.language), size, fill, lines: 'drawing', ...look,
+    font: themeFonts({ ...FONTS, ...props.font }, theme, props.language, eastAsian), size, fill, lines: 'drawing', ...look,
     ...(props.sizeComplex !== undefined && { sizeComplex: props.sizeComplex }),
     ...(props.bold && { bold: true }),
     ...(props.italic && { italic: true }),
@@ -88,6 +90,7 @@ export function textStyle(props: CharacterProps, box: Rect | undefined, environm
     ...(props.kerning !== undefined && { kerning: props.kerning > 0 && size >= props.kerning }),
     ...(props.rtl !== undefined && { rtl: props.rtl }),
     ...(props.language && { language: props.language }),
+    ...(eastAsian && { languageEastAsian: eastAsian }),
     ...((props.link?.url ?? props.link?.anchor) !== undefined && { link: { ...(props.link!.url && { url: props.link!.url }), ...(props.link!.anchor && { anchor: props.link!.anchor }) } }),
   };
 }
@@ -104,11 +107,11 @@ const ROLES: Readonly<Record<string, readonly ['major' | 'minor', keyof Pick<The
 };
 
 // Without the names that say nothing. A theme often leaves the font for other letters to the language of the text.
-export function themeFonts(names: FontNames, theme: DrawingEnvironment['theme'], language?: string): TextStyle['font'] {
+export function themeFonts(names: FontNames, theme: DrawingEnvironment['theme'], language?: string, alternate?: string): TextStyle['font'] {
   const named = (name: string | undefined): string | undefined => {
     const [font, slot] = (name !== undefined && entryOf(ROLES, name)) || [];
     if (!font || !slot) return name || undefined;
-    return (theme && (slot === 'latin' ? theme[font].latin : themeFace(theme[font], slot, language))) || undefined;
+    return (theme && (slot === 'latin' ? theme[font].latin : themeFace(theme[font], slot, slot === 'eastAsian' ? alternate ?? language : language))) || undefined;
   };
   const eastAsian = named(names.eastAsian), complex = named(names.complex), symbol = named(names.symbol);
   return { latin: named(names.latin) ?? 'Calibri', ...(eastAsian && { eastAsian }), ...(complex && { complex }), ...(symbol && { symbol }) };
@@ -158,7 +161,7 @@ const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], ma
   ...(props.tabs?.length && { tabs: props.tabs }),
   ...(props.verticalAlign && { verticalAlign: props.verticalAlign }),
   ...(props.eastAsianLineBreak !== undefined && { eastAsianLineBreak: props.eastAsianLineBreak }),
-  ...(lineBreakRules && props.eastAsianLineBreak !== false && { lineBreakRules }),
+  ...(lineBreakRules && { lineBreakRules }),
   ...(props.wordWrap !== undefined && { wordWrap: props.wordWrap }),
   ...(props.hangingPunctuation !== undefined && { hangingPunctuation: props.hangingPunctuation }),
   ...(hyphenate && props.suppressHyphens === false && { hyphenate, hyphenation: { word: LEAST_WORD, room: 'letter' } as const }),

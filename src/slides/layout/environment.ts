@@ -36,13 +36,12 @@ export function environmentFor(sheet: Sheet, environment: SlideEnvironment, numb
   const keys = [layout, master, theme, colorMap, background, defaultText, tableStyles, media, paragraphSpace, legacyTextOverflow, lineBreakRules, width, height, slide === undefined, environment, number, title, count, name];
   return environments.get([notesMaster ?? layout ?? master ?? theme, ...keys], () => {
     const { fonts, hyphenate, now, images = (id: string) => sizeOf(entryOf(media, id)) } = environment, fill = background && backgroundFill(background, theme);
-    // PowerPoint retains Korean lists in the file but leaves the line breaks of Korean runs to its word wrapping rules.
     const custom = lineBreakRules?.custom;
     const own: DrawingEnvironment = {
       fonts, theme, colors: { theme: theme.colors, map: colorMap }, images, ...(hyphenate && { hyphenate }),
       ...paintingWith(environment, media, CHARTS),
       powerPointFit: true, ...(paragraphSpace && { paragraphSpace }), ...(legacyTextOverflow && { legacyTextOverflow }),
-      ...(lineBreakRules && { lineBreakRules: { byLanguage: true, strict: lineBreakRules.strict && custom?.language !== 'ja-JP', ...(custom?.language !== 'ko-KR' && custom) } }),
+      ...(lineBreakRules && { lineBreakRules: { byLanguage: 'powerPoint', strict: lineBreakRules.strict && custom?.language !== 'ja-JP', ...custom } }),
       ...(fill && { background: { fill: title ? around(title, fill, width, height, environment.printing) : fill, box: { x: 0, y: 0, width, height } } }),
       tableStyle: (id) => entryOf(tableStyles, id),
       paragraphs: (text, { drawing, cell, defaults, box, width, colors }) => shapeParagraphs(text, {

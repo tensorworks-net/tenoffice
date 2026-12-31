@@ -52,6 +52,28 @@ test('strict and custom line breaks follow the language of each run, as measured
   expect(starts({ strict: false, custom: { ...lists, language: 'ko-KR' } })).toBe('44434443444344444444');
 });
 
+test('PowerPoint prefers an East Asian alternate language and wraps Korean words and syllables separately', () => {
+  const first = (text: string, language: string, languageEastAsian: string, wordWrap = true, eastAsianLineBreak = true) => {
+    const p = withShapes(box('2', {
+      frame: { x: 0, y: 0, width: 103, height: 85 }, body: { insetLeft: 0, insetRight: 0 },
+      text: richText([paragraph([run(text, { language, languageEastAsian, size: 24 })], { eastAsianLineBreak, hangingPunctuation: false, wordWrap })]),
+    }));
+    return lineStarts(sheetOf(p, slideOf(p)), ['slides', 0, 'shapes', 0, 'text'], 0, 100, environment)[0];
+  };
+  expect(first('日月火水ぁ木金', 'en-US', 'ja-JP')).toBe(3);
+  expect(first('日月火水ぁ木金', 'ja-JP', 'en-US')).toBe(3);
+  expect(first('日月火水ぁ木金', 'ja-JP', 'zh-CN')).toBe(4);
+  expect(first('日月火水々木金', 'en-US', 'zh-SG')).toBe(3);
+  expect(first('日月火水々木金', 'en-US', 'zh-HK')).toBe(4);
+  expect(first('가 나다라마바', 'en-US', 'ko-KR')).toBe(2);
+  expect(first('가 나다라마바', 'en-US', 'ko-KR', false)).toBe(4);
+  expect(first('가 나다라마바', 'ko-KR', 'en-US', true, false)).toBe(2);
+  expect(first('가 나다라마바', 'en-US', 'ja-JP', true, false)).toBe(4);
+  expect(first('ab abcdefg', 'en-US', 'ko-KR', false)).toBe(3);
+  expect(first('ab abcde-fg', 'en-US', 'en-US', false)).toBe(8);
+  expect(first('ab abcde!fg', 'en-US', 'ja-JP', false)).toBe(7);
+});
+
 test('a slide is its background, what it shows of master and layout, and its own shapes', () => {
   const master = blank.masterOrder[0]!, layout = layoutNamed('Blank');
   const presentation: Presentation = {

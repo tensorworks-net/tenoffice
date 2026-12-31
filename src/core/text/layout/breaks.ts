@@ -8,7 +8,7 @@
 //   them. It may also have lists of its own.
 // - Thai, Lao, Khmer and Burmese use the browser's dictionary, except Thai in Word.
 import type { LayoutParagraph } from '../layout.ts';
-import { keepRules } from './kinsoku.ts';
+import { keepRules, LATE_BREAK } from './kinsoku.ts';
 import { isWide, LINE_CLASS, lineBreakClassOf, lineBreaks, MAY_BREAK, MUST_BREAK } from '../unicode/line-break.ts';
 
 const { CJ: SMALL_KANA, ID: IDEOGRAPH, SA: COMPLEX, CM: MARK, ZWJ: JOINER, CL, CP, EX, IS, NS, OP, H2, H3, JL, JV, JT, WJ } = LINE_CLASS;
@@ -24,10 +24,10 @@ const AFTER = /[\t\-\u00ad\u0f0b\u0f34\u1361\u1680\u2000-\u2006\u2008-\u200b\u20
 // scripts without spaces whose lines may end after any syllable, which Unicode knows: Balinese, Javanese, Cham
 const SYLLABLES = /[\u1b00-\u1bff\ua980-\ua9df\uaa00-\uaa5f]/;
 const DASH = /[-\u2010\u2012-\u2014]/;
-const EAST_ASIAN = /[\u2e80-\u9fff\uac00-\ud7a3\uf900-\ufaff\uff00-\uffef]/;
+const EAST_ASIAN = /[\u2e80-\u9fff\uac00-\ud7a3\ud840-\ud8bf\uf900-\ufaff\uff00-\uffef]/;
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u, DIGIT = /\d/;
 
-export const LATE_BREAK = 3;               // a line may end here if there is no other place in it: beside MAY_BREAK and MUST_BREAK
+export { LATE_BREAK };
 
 type Rules = Pick<LayoutParagraph, 'wordWrap' | 'eastAsianLineBreak' | 'lineBreakRules' | 'compatibility'>;
 type ClassOf = (code: number, index: number) => number;
@@ -48,9 +48,12 @@ function withOwnRules(classOf: ClassOf, { notAtStart, notAtEnd }: { notAtStart: 
 // the language of the letters of East Asia there.
 export function officeBreaks(text: string, rules: Rules, classOf: ClassOf = lineBreakClassOf, languageAt: LanguageAt = () => undefined): Uint8Array {
   const { notAtStart, notAtEnd, strict, byLanguage } = rules.lineBreakRules ?? {};
-  if (byLanguage && rules.lineBreakRules && rules.eastAsianLineBreak !== false && EAST_ASIAN.test(text)) {
-    const breaks = officeBreaks(text, { ...rules, lineBreakRules: undefined }, classOf);
-    keepRules(text, breaks, rules.lineBreakRules, classOf, languageAt);
+  const slides = byLanguage === 'powerPoint', freely = slides && rules.wordWrap === false && text.length > 0;
+  // PowerPoint's Korean option permits breaks between syllables and leaves Western words intact either way.
+  if (byLanguage && rules.lineBreakRules && (slides || rules.eastAsianLineBreak !== false) && (freely || EAST_ASIAN.test(text))) {
+    const korean = freely && /^ko-kr$/i.test(languageAt(0) ?? ''), { wordWrap = true, eastAsianLineBreak = true } = rules;
+    const breaks = officeBreaks(text, { wordWrap: korean || wordWrap, ...(rules.compatibility && { compatibility: rules.compatibility }) }, classOf);
+    keepRules(text, breaks, rules.lineBreakRules, classOf, languageAt, { wordWrap, eastAsianLineBreak, western: freely && !korean });
     return breaks;
   }
   if ((notAtStart ?? notAtEnd) !== undefined && EAST_ASIAN.test(text))

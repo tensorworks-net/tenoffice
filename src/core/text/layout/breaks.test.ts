@@ -81,6 +81,25 @@ describe('by the language of the text, as in Word', () => {
   });
 });
 
+describe('PowerPoint line break lists', () => {
+  const stops = (text: string, language: string, custom?: string): number[] => {
+    const lineBreakRules = { byLanguage: 'powerPoint' as const, ...(custom && { language: custom, notAtStart: '𠮷', notAtEnd: '𠮸' }) };
+    return Array.from(officeBreaks(text, { lineBreakRules, wordWrap: false }, undefined, () => language));
+  };
+  test('the rules differ from Word and a Chinese dot can be prohibited on both sides', () => {
+    expect(stops('日¢本℃月', 'ja-JP')).toEqual([0, 1, 1, 0, 1]);
+    expect(stops('日·本℃月', 'zh-CN')).toEqual([0, 0, 0, 1, 1]);
+    expect(stops('日·本℃月', 'zh-TW')).toEqual([0, 0, 1, 1, 1]);
+    expect(stops('日·本℃月', 'ko-KR')).toEqual([0, 1, 1, 0, 1]);
+  });
+  test('custom character lists include supplementary ideographs and apply to related locales', () => {
+    expect(stops('日𠮷𠮸月', 'zh-SG', 'zh-CN')).toEqual([0, 0, 0, 1, 0, 0]);
+    expect(stops('日𠮷𠮸月', 'zh-HK', 'zh-TW')).toEqual([0, 0, 0, 1, 0, 0]);
+    expect(stops('日𠮷𠮸月', 'zh-HK', 'zh-CN')).toEqual([0, 1, 0, 1, 0, 1]);
+    expect(stops('日𠮷𠮸月', 'ko-KR', 'ko-KR')).toEqual([0, 0, 0, 1, 0, 0]);
+  });
+});
+
 describe('in scripts that do not mark words', () => {
   test('Thai is cut by a dictionary', () => expect(cut('ภาษาไทยง่าย')).toBe('ภาษา|ไทย|ง่าย'));
   test('Thai in Word uses the spaces in the file, including zero-width ones', () => {

@@ -106,8 +106,8 @@ export interface LayoutParagraph {
   readonly eastAsianLineBreak?: boolean;   // default true
   // Characters that may not start or end a line in text of East Asia, instead of those that usually may not. `strict`:
   // small kana may not start one either. `byLanguage`: which these are goes by the language of the text, as in Word, where text
-  // in no language of East Asia has no such rules; the lists are then for text in `language`.
-  readonly lineBreakRules?: { readonly notAtStart?: string; readonly notAtEnd?: string; readonly strict?: boolean; readonly byLanguage?: boolean; readonly language?: string } | undefined;
+  // in no language of East Asia has no such rules. PowerPoint has its own lists for the same languages.
+  readonly lineBreakRules?: { readonly notAtStart?: string; readonly notAtEnd?: string; readonly strict?: boolean; readonly byLanguage?: boolean | 'powerPoint'; readonly language?: string } | undefined;
   readonly hangingPunctuation?: boolean;
   readonly compressPunctuation?: boolean;  // full-width punctuation gives up its empty half if a letter more fits into the line for it
   readonly autoSpaceLatin?: boolean;
