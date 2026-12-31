@@ -28,7 +28,7 @@ export class Toolbar<A> {
   readonly element = h('div', { class: 'to-row', role: 'toolbar' });
   readonly #desk: Desk<A>;
   readonly #isThere: (when: string) => boolean;
-  readonly #last: string | undefined;
+  readonly #first: string | undefined;
   readonly #watch: ResizeObserver;
   readonly #shown = new Map<string, Shown>();
   readonly #folds: boolean;
@@ -36,11 +36,11 @@ export class Toolbar<A> {
   #there = '';
   #room = 0;
 
-  // `last` is the control at the far end, which is always there: the menu with everything that is in no toolbar.
-  constructor(desk: Desk<A>, { label, isThere, last, folds = true }: { readonly label: string; readonly isThere: (when: string) => boolean; readonly last?: string; readonly folds?: boolean }) {
+  // `first` is the menu before the customizable groups, always in reach.
+  constructor(desk: Desk<A>, { label, isThere, first, folds = true }: { readonly label: string; readonly isThere: (when: string) => boolean; readonly first?: string; readonly folds?: boolean }) {
     this.#desk = desk;
     this.#isThere = isThere;
-    this.#last = last;
+    this.#first = first;
     this.#folds = folds;
     setAttribute(this.element, 'aria-label', label);
     this.element.addEventListener('keydown', (event) => { this.#keys(event); });
@@ -50,7 +50,7 @@ export class Toolbar<A> {
 
   set(bars: Toolbars): void {
     this.#desk.kit.closeAll();
-    this.#bars = this.#last ? [...bars, { id: '', label: '', items: [this.#last] }] : bars;
+    this.#bars = this.#first ? [{ id: '', label: '', items: [this.#first] }, ...bars] : bars;
     this.#shown.clear();
     this.element.replaceChildren();
     this.#there = '-';
@@ -79,7 +79,7 @@ export class Toolbar<A> {
   }
 
   #make(bar: Bar): Shown {
-    const views: [Control<never>, View][] = [], element = h('div', { class: 'to-bar', role: 'group', 'aria-label': bar.label || undefined, 'data-last': bar.id === '' });
+    const views: [Control<never>, View][] = [], element = h('div', { class: 'to-bar', role: 'group', 'aria-label': bar.label || undefined, 'data-pinned': bar.id === '' });
     for (const id of bar.items) {
       const control = this.#desk.controls.get(id);
       if (!control) continue;
@@ -111,7 +111,7 @@ export class Toolbar<A> {
       width += FOLDED - shown.width;
     }
     const between = all.length - 1;        // where even that is too wide they are closer to each other
-    setStyle(this.element, { gap: width > room && between ? `${clamp(GAP - Math.ceil((width - room) / between), 2, GAP)}px` : undefined });
+    setStyle(this.element, { '--to-gap': width > room && between ? `${clamp(GAP - Math.ceil((width - room) / between), 2, GAP)}px` : undefined });
     for (const shown of this.#shown.values()) this.#fold(shown, folded.has(shown));
   }
 

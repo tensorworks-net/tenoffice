@@ -17,9 +17,10 @@ export const STYLES = `
 .to-office [hidden], .to-office[data-read-only] :is(.to-top, .to-writes) { display: none !important; }
 
 .to-top { display: grid; gap: 8px; padding: 8px; min-width: 0; z-index: 2; }
-.to-row { display: flex; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.to-row { display: flex; --to-gap: 8px; gap: var(--to-gap); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.to-row:has(> [data-pinned]) { scroll-padding-left: calc(38px + var(--to-gap)); }
 .to-bar { display: flex; flex: none; border: 1px solid var(--to-line); border-radius: 8px; background: var(--to-surface); box-shadow: 0 10px 15px -3px #0000001a, 0 4px 6px -4px #0000001a; }
-.to-bar[data-last] { margin-left: auto; position: sticky; right: 0; z-index: 1; outline: 8px solid var(--to-canvas); } /* in reach, also where there is no room for all the others */
+.to-bar[data-pinned] { position: sticky; left: 0; z-index: 1; outline: var(--to-gap) solid var(--to-canvas); } /* in reach, also where there is no room for all the others */
 
 .to-b { display: flex; flex: none; position: relative; align-items: center; justify-content: center; gap: 6px; min-width: 36px; height: 36px; padding: 0 8px; border: 0; border-radius: 0; background: none; color: var(--to-ink);
   font-size: 12px; white-space: nowrap; cursor: pointer; outline: none; touch-action: manipulation; user-select: none; -webkit-user-select: none; }

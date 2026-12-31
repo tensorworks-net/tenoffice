@@ -17,8 +17,13 @@ const WRONG = `[...document.querySelectorAll('.to-flyout .to-item')].flatMap((ro
 // Every row that opens something beside the menu under ⋯, and that its arrow says to which side before it does.
 export async function arrows({ page, ask, check, press }: Trying): Promise<void> {
   const menu = page.locator('.to-flyout').first();
+  await check('More starts the toolbar beside the other tools', ['More', 0, 8], `(() => {
+    const row = document.querySelector('.to-top .to-row'), [first, next] = [...row.children].filter((bar) => !bar.hidden);
+    const box = first.getBoundingClientRect();
+    return [first.querySelector('button').getAttribute('aria-label'), box.left - row.getBoundingClientRect().left, next.getBoundingClientRect().left - box.right];
+  })()`);
   await page.locator('.to-top').getByRole('button', { name: 'More', exact: true }).click();
-  await check('arrows point to where menus open', 'matrix(-1, 0, 0, 1, 0, 0)', `getComputedStyle(document.querySelector('.to-flyout .to-way')).transform`);
+  await check('arrows point to where menus open', 'none', `getComputedStyle(document.querySelector('.to-flyout .to-way')).transform`);
   const seen: unknown[] = [], wrong: unknown[] = await ask(WRONG), rows = menu.locator('.to-item[aria-haspopup]:has(.to-way):not([disabled])');
   for (const row of await rows.all()) {
     const shown = await row.locator('.to-way').evaluate((arrow) => getComputedStyle(arrow).transform.startsWith('matrix(-1') ? 'left' : 'right');

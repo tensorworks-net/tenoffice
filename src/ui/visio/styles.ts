@@ -5,7 +5,7 @@ export const STYLES = `
 .to-charts > .to-top { grid-row: 1; grid-column: 1; align-self: start; pointer-events: none; }
 .to-charts .to-row { pointer-events: none; }
 .to-charts .to-top .to-bar { pointer-events: auto; }
-.to-charts .to-top .to-bar[data-last] { margin-left: 0; outline: 0; }
+.to-charts .to-top .to-bar[data-pinned] { outline: 0; }
 
 .to-chart > .to-bench { position: relative; overflow: clip; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .to-bench > canvas { position: absolute; top: 0; left: 0; pointer-events: none; }

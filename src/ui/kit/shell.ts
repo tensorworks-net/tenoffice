@@ -158,7 +158,7 @@ export class Shell<A> implements Desk<A> {
     for (const row of this.#rows) row.stop();
     this.#top.replaceChildren();
     this.#rows = numbers.map((number) => {
-      const row = new Toolbar<A>(this, { label: number < 0 ? 'Status' : label, isThere: (when) => (when === 'reading' ? this.#isReadOnly : isThere(when)), folds: number >= 0, ...(number === 0 && { last: 'more' }) });
+      const row = new Toolbar<A>(this, { label: number < 0 ? 'Status' : label, isThere: (when) => (when === 'reading' ? this.#isReadOnly : isThere(when)), folds: number >= 0, ...(number === 0 && { first: 'more' }) });
       if (number < 0) this.foot.replaceChildren(row.element);
       else this.#top.append(row.element);
       row.set(this.#bars.filter((bar) => (bar.row ?? 0) === number));

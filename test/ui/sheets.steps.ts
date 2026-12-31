@@ -149,14 +149,22 @@ export default async (trying: Trying): Promise<void> => {
   const radii = (of: string, ...corners: string[]): string => `[${corners.map((corner) => `getComputedStyle(document.querySelector('${of}')).border${corner}Radius`).join()}]`, row = flyout.getByRole('menuitem', { name: 'Rows and columns' });
   await button('More').click();
   await check('a button is square where its menu hangs from it', ['0px', '0px', '7px'], radii('[data-joined="0"]', 'BottomLeft', 'BottomRight', 'TopLeft'));
-  await check('the menu too, and round elsewhere', ['0px', '8px', '8px'], radii('.to-flyout', 'TopRight', 'TopLeft', 'BottomLeft'));
-  await check('and the corner between them curves in', ['top left'], `[...document.querySelectorAll('.to-curve')].map((curve) => curve.style.getPropertyValue('--around'))`);
+  await check('the menu too, and round elsewhere', ['0px', '8px', '8px'], radii('.to-flyout', 'TopLeft', 'TopRight', 'BottomLeft'));
+  await check('and the corner between them curves in', ['top right'], `[...document.querySelectorAll('.to-curve')].map((curve) => curve.style.getPropertyValue('--around'))`);
   await row.hover();
-  await check('a row is square where a menu goes on from it', ['0px', '0px', '4px'], radii('[data-joined="1"]', 'TopLeft', 'BottomLeft', 'TopRight'));
+  await check('a row is square where a menu goes on from it', ['0px', '0px', '4px'], radii('[data-joined="1"]', 'TopRight', 'BottomRight', 'TopLeft'));
   await press('Escape');
   await press('Escape');
   await check('and is what it was once that is closed', [0, 0], `['.to-curve', '[data-square]'].map((of) => document.querySelectorAll(of).length)`);
   await page.setViewportSize({ width: 330, height: 780 });
+  await button('More').focus();
+  await press('End');
+  await check('More stays at the left while the toolbar scrolls', true, `(() => {
+    const row = document.querySelector('.to-top .to-row');
+    return row.scrollLeft > 0 && row.firstElementChild.getBoundingClientRect().left === row.getBoundingClientRect().left;
+  })()`);
+  await press('Home', 'ArrowRight');
+  await check('the next button is clear of More', true, `document.activeElement.getBoundingClientRect().left > document.querySelector('.to-top [aria-label="More"]').getBoundingClientRect().right`);
   await button('More').click();
   await row.hover();
   await page.waitForTimeout(100);
