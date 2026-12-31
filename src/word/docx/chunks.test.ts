@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import type { Warning } from '../../core/document/document.ts';
 import { isParagraph, type Paragraph, type RichText } from '../../core/text/text.ts';
 import type { SectionProps, WordDocument } from '../model.ts';
+import { resolveParagraph, resolveRun } from '../resolve/index.ts';
 import { withChunks, type Within } from './chunks.ts';
 import { read } from './read.ts';
 import { bodyOf, fileOf, partOf, readPackage, written } from './testing.ts';
@@ -52,17 +53,46 @@ const inner = () => bytes(p('inner', HEADING) + p('other', '<w:pStyle w:val="Own
 const outer = (matchSrc = ''): [string, Chunks, Parameters<typeof fileOf>[1]] => [p('outer', HEADING) + chunk('a', matchSrc) + p('x'), { a: [DOCX, inner()] }, { styles: styles(style('H', 'heading 1', red)) }];
 const colorsOf = ({ body, styles }: WordDocument): unknown[] => body.blocks.slice(0, 3).map((block) => (isParagraph(block) ? styles[block.props.style!]!.character?.color : undefined));
 
-test('what looks otherwise in a Word document looks so here, though the styles are those of this one', async () => {
+test('matched paragraphs use host styles, and styles brought in with them retain the source defaults', async () => {
   const other = styles(style('H', 'heading 1', blue), style('Own', 'Own', blue)).replaceAll('"Calibri"', '"Times New Roman"').replaceAll('w:val="22"', 'w:val="28"').replace(/<w:pPrDefault>.*<\/w:pPrDefault>/, '<w:pPrDefault><w:pPr><w:spacing w:after="240"/></w:pPr></w:pPrDefault>');
   const sheet = { styles: other }, main = { styles: styles(style('H', 'heading 1', red)) };
   const text = p('a') + p('b', HEADING) + p('c', '<w:pStyle w:val="Own"/>') + p('d'), { body, styles: here } = await open(chunk('a') + p('x'), { a: [DOCX, bytes(text, {}, sheet)] }, main);
   const look = { font: { latin: 'Times New Roman' }, size: 14 }, [a, b, c, d] = body.blocks as Paragraph[];
-  expect([a, b, d].map((paragraph) => paragraph!.content[0]!.props)).toMatchObject([look, { ...look, color: { rgb: '0000FF' } }, look]);
-  expect([a, b, c, d].map((paragraph) => paragraph!.props.spaceAfter)).toEqual([12, 12, undefined, undefined]); // the last mark is that of the text around it
+  expect([a, b, d].map((paragraph) => paragraph!.content[0]!.props)).toEqual([{}, {}, {}]);
+  expect([a, b, c, d].map((paragraph) => paragraph!.props.spaceAfter)).toEqual([undefined, undefined, undefined, undefined]);
+  expect(here['H']!.character?.color).toEqual({ rgb: 'FF0000' });
   expect(c!.content[0]!.props).toEqual({});
   expect(here['Own']).toMatchObject({ character: look, paragraph: { spaceAfter: 12 } });
+  const different = { styles: other.replace('w:val="Normal"', 'w:val="Body Default"') };
+  const own = await open(chunk('a') + p('x'), { a: [DOCX, bytes(p('a') + p('b'), {}, different)] }, main);
+  const [one, two] = own.body.blocks as Paragraph[];
+  expect([one, two].map((paragraph) => paragraph!.content[0]!.props)).toMatchObject([look, look]);
+  expect([one, two].map((paragraph) => paragraph!.props.spaceAfter)).toEqual([12, undefined]);
   const parted = await open(chunk('a') + p('x'), { a: [DOCX, bytes(p('a', '<w:sectPr/>') + p('b'), {}, sheet)] }, main);
   expect((parted.body.blocks[1] as Paragraph).content[0]!.props).toEqual({});
+});
+
+test('matchSrc keeps the default typeface and size, but ends in the host paragraph spacing', async () => {
+  const data = bytes(p('first') + p('last'), {}, { styles: styles().replace(/<w:docDefaults>.*<\/w:docDefaults>/,
+    '<w:docDefaults><w:rPrDefault/><w:pPrDefault><w:pPr><w:spacing w:after="240"/></w:pPr></w:pPrDefault></w:docDefaults>') });
+  const file = await open(chunk('a', '<w:altChunkPr><w:matchSrc/></w:altChunkPr>') + p('after'), { a: [DOCX, data] });
+  for (const doc of [file, readPackage(written(file))]) {
+    const looks = (doc.body.blocks as Paragraph[]).map(({ props, content }) => {
+      const paragraph = resolveParagraph(doc, props), { style } = resolveRun(doc, content[0]!.props, paragraph);
+      return [style.font.latin, style.size, paragraph.props.spaceAfter];
+    });
+    expect(looks).toEqual([['Times New Roman', 10, 12], ['Times New Roman', 10, 8], ['Calibri', 11, 8]]);
+  }
+});
+
+test('matchSrc follows the host theme for explicit theme fonts', async () => {
+  const theme = (face: string) => `<a:theme name="T"><a:themeElements><a:fontScheme name="F"><a:majorFont><a:latin typeface="Arial"/></a:majorFont><a:minorFont><a:latin typeface="${face}"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>`;
+  const data = bytes('<w:p><w:r><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi"/></w:rPr><w:t>themed</w:t></w:r></w:p>', {}, { theme: theme('Cambria') });
+  const file = await open(chunk('a', '<w:altChunkPr><w:matchSrc/></w:altChunkPr>') + p('x'), { a: [DOCX, data] }, { theme: theme('Calibri') });
+  for (const doc of [file, readPackage(written(file))]) {
+    const { props, content } = doc.body.blocks[0] as Paragraph;
+    expect(resolveRun(doc, content[0]!.props, resolveParagraph(doc, props)).style.font.latin).toBe('Calibri');
+  }
 });
 
 test('of styles that are called the same those of the document count, unless the file is to keep its look', async () => {

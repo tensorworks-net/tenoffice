@@ -42,7 +42,7 @@ export async function withChunks(document: WordDocument, options: ReadOptions, w
       }
       brought.add(source);
       importedHeaders ||= Object.keys(source.document.headers).length > 0;
-      found.set(block, allowedAt(path, host.take(keepLook ? source.document : withLook(source, document), keepLook)).blocks);
+      found.set(block, allowedAt(path, host.take(keepLook ? sourceLook(source, document) : withLook(source, document), keepLook)).blocks);
     }
   }
   const put = <T>(value: T): T => rewrite(value, (value) => {
@@ -161,13 +161,28 @@ async function readSource({ type, data }: { readonly type: string; readonly data
 
 // ---- how they look ----
 
-// Pages and RTF do not know of the usual style here, and in a Word document those that are called the same may look otherwise. What
-// theirs says otherwise, Word says of each paragraph that has it, and in the styles that come along and are based on it. Seen in its
-// PDFs of word-imported-styles.docx and word-stops-imported.docx: it leaves out text that has a style of its own and the last mark,
-// and a document of several sections, which takes on the look of the one that it comes into.
+// With matchSrc the source's unspoken defaults matter too. The last paragraph
+// ends in the host, which supplies its space below (AC3g, AS9, IM2a and IM2b).
+// Explicit references to a theme font use the host's theme (AS8).
+function sourceLook({ document: source, look }: Source, host: WordDocument): WordDocument {
+  if (look !== 'word') return source;
+  const { defaults, body } = source, { font, size } = completeRun(defaults.character);
+  const last = body.blocks.at(-1), after = resolveParagraph(host, NONE).props.spaceAfter ?? 0;
+  const changed = last && isParagraph(last) && last.props.spaceAfter === undefined
+    && (resolveParagraph(source, last.props).props.spaceAfter ?? 0) !== after;
+  return { ...source, theme: { ...source.theme, major: host.theme.major, minor: host.theme.minor },
+    defaults: { ...defaults, character: { ...defaults.character, ...(font && { font }), ...(size && { size }) } },
+    ...(changed && { body: { ...body, blocks: body.blocks.with(-1, { ...last, props: { ...last.props, spaceAfter: after } }) } }) };
+}
+
+// Without matchSrc a paragraph that names a style from the host uses that style directly
+// (word-imported-documents AC3a, b, c, e and k). Imported styles based on that same style
+// still need their own defaults (word-imported-styles AS1 to AS5). Pages and RTF also
+// carry their own defaults, and a document of several sections uses the host's.
 function withLook({ document: source, look }: Source, document: WordDocument): WordDocument {
   if (!look || (look === 'word' && source.body.blocks.some((block) => isParagraph(block) && block.props.section))) return source;
-  const { chain } = styleSheet(source), last = look === 'word' ? source.body.blocks.at(-1) : undefined, looks = new Map<string | undefined, Look | undefined>();
+  const { chain, paragraphStyle } = styleSheet(source), last = look === 'word' ? source.body.blocks.at(-1) : undefined, looks = new Map<string | undefined, Look | undefined>();
+  const matching = new Set<string | undefined>();
   const over = (character: CharacterProps, own: CharacterProps = NONE, styled: readonly Style[] = []): CharacterProps => {
     const below = omit(character, ...styled.flatMap(({ character = NONE }) => Object.keys(character) as (keyof CharacterProps)[])), font = { ...below.font, ...own.font };
     return { ...below, ...own, ...(Object.keys(font).length && { font }) };
@@ -175,8 +190,9 @@ function withLook({ document: source, look }: Source, document: WordDocument): W
   // Of a style that is not taken along, because there is one here for it.
   const lookOf = (style: string | undefined): Look | undefined => {
     if (looks.has(style)) return looks.get(style);
-    const there = style === undefined ? undefined : entryOf(source.styles, style), isUsual = style === undefined || there?.default === true;
-    const here = look === 'word' && there && !isUsual ? Object.entries(document.styles).find(([, style]) => isCalled(style, there))?.[0] : undefined;
+    const id = style ?? paragraphStyle, there = id === undefined ? undefined : entryOf(source.styles, id), isUsual = style === undefined || there?.default === true;
+    const here = look === 'word' && there ? Object.entries(document.styles).find(([, style]) => isCalled(style, there))?.[0] : undefined;
+    if (here !== undefined) matching.add(style);
     const result = look === 'typewriter' ? { character: { font: TYPEWRITER }, paragraph: NONE } : isUsual || here !== undefined ? differenceOf([source, style], [document, here]) : undefined;
     looks.set(style, result);
     return result;
@@ -190,7 +206,7 @@ function withLook({ document: source, look }: Source, document: WordDocument): W
   };
   const body = rewrite(source.body, (value) => {
     const { type, props, content, mark } = value as unknown as Paragraph, at = type === 'paragraph' && content ? lookOf(props.style) : undefined;
-    if (!at) return value;
+    if (!at || matching.has(props.style)) return value;
     return { ...value, props: value === last as unknown ? props : { ...at.paragraph, ...props }, content: content.map((inline) => ({ ...inline, props: run(at, inline.props) })), mark: run(at, mark ?? NONE) };
   }) as RichText;
   if (look === 'typewriter') return { ...source, body };
