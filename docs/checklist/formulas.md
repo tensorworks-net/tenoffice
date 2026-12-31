@@ -284,7 +284,12 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   [FORECAST.ETS.STAT](https://support.microsoft.com/en-us/excel/functions/forecast-ets-stat-function) uses the
   recent forecast errors, scaled against earlier steps. Forecasts within the series use the fitted model in Excel
   and the supplied samples in Calc
-- [~] The initial seasons use a moving average over two full cycles. The automatic period and the smoothing weights
+- [x] Calc's [ETS functions](https://www.mail-archive.com/libreoffice%40lists.freedesktop.org/msg158764.html)
+  estimate a period from repeated changes, with separate additive and multiplicative models. With the same
+  monthly observations, Calc gives 1481.629616. The XLSX writer provides a native editable additive formula
+  for Excel, which uses its own calculation. A cell marker restores the Calc function on return while the visible
+  expression is unchanged. Excel has no native counterpart for the multiplicative forecast
+- [~] In Excel, the initial seasons use a moving average over two full cycles. The automatic period and the smoothing weights
   remain estimates. Excel's weights are chosen from observed combinations by minimizing squared errors here.
   Forecasts, statistics and confidence intervals can differ, particularly on noisy series and outliers
 - [x] GETPIVOTDATA (`functions/pivot.ts`): fields and items, grand totals, subtotals, several values, items that are dates or numbers, groups of dates, numbers and items. What the pivot

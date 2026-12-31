@@ -250,6 +250,7 @@ statistical/fods/fdist.fods
 statistical/fods/finv.fods
 statistical/fods/fisher.fods
 statistical/fods/fisherinv.fods
+statistical/fods/forecast.ets.add.fods
 statistical/fods/ftest.fods
 statistical/fods/gamma.dist.fods
 statistical/fods/gamma.inv.fods

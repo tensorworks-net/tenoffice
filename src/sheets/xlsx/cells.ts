@@ -7,6 +7,7 @@ import {
 import { isEmpty, isRichText, plainText, type RichText } from '../../core/text/text.ts';
 import { internFormat } from '../format.ts';
 import { toSerial } from '../formula/dates.ts';
+import { forecastNames } from '../formula/forecast-names.ts';
 import { DUMMY } from '../formula/readable.ts';
 import { copier } from '../formula/rewrite.ts';
 import type { Grid, GridBuilder } from '../grid.ts';
@@ -14,7 +15,7 @@ import type { Cell, CellFont, CellFormat, CellPicture, CellValue, DataTable, Err
 import { cellName, columnName, parseCell } from '../refs.ts';
 import { escape, flag, isYes, needsSpace, number, readFields, refs, unescape, writeFields, type Fields } from './fields.ts';
 import { needsArrayEntry, readFormula, writeReadable } from './formula.ts';
-import { backup, recover } from './formula-backup.ts';
+import { backup, forecastMarker, recover, savedForecast } from './formula-backup.ts';
 import { QuickCell } from './quick-cell.ts';
 import { readPhonetics, readText } from './strings.ts';
 import { LONGEST_TEXT, visibleText } from '../text-limit.ts';
@@ -284,7 +285,8 @@ class CellReader {
 
   #readFormula(cell: Mutable<Cell>, attributes: Attributes, row: number, column: number): void {
     const { t: type, ref, si = '' } = attributes, formula = unescape(own(this.#source));
-    const text = (this.extensions && recover(this.extensions, formula)) ?? (formula && readFormula(formula, this.#sink.date1904));
+    const read = (this.extensions && recover(this.extensions, formula)) ?? (formula && readFormula(formula, this.#sink.date1904));
+    const text = this.extensions && savedForecast(this.extensions, formula) ? forecastNames(read, true) : read;
     if (type === 'dataTable') cell.table = readDataTable(attributes);
     else if (type === 'shared') {
       if (text && ref !== undefined) this.#shared.set(si, { row, column, copy: copier(text) });
@@ -428,8 +430,11 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
   if (table) content = `<f${writeDataTable(table)}${always}/>`;
   else if (formula !== undefined) {
     if (isRichText(value)) value = plainText(value);
-    let shown = writeReadable(formula, { ...source, table: source.tableAt(row, column) });
+    const visible = forecastNames(formula, false);
+    let shown = writeReadable(visible, { ...source, table: source.tableAt(row, column) });
     if (shown !== formula && shown.startsWith(DUMMY + '(')) ({ shown, extension } = backup(formula, shown, value));
+    else if ((source.fromOdf && forecastNames(visible, true) !== visible) ||
+      (formula !== visible && forecastNames(visible, true) === formula)) extension = forecastMarker(shown);
     const text = escape(shown),
       filled = array ?? (cell.dynamic || (source.fromOdf && needsArrayEntry(formula)) ? cellName(row, column) : undefined);
     content = `<f${filled === undefined ? '' : ` t="array" ref="${escapeAttribute(refs.write(filled))}"`}${always}${spaceOf(text)}>${escapeText(text)}</f>`;

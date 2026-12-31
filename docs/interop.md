@@ -172,7 +172,7 @@ use B3 of the first sheet to summarize checks in the workbook. The release run c
 results in memory and recalculates all 1,169 workbooks on import and after each save. The JSON report records the
 actual B3 values at each stage and counts workbooks returning TRUE or 1 throughout. A lost B3 formula,
 failed calculation run or change from success to failure on save blocks a release.
-[349 current workbooks](../test/interop/calc-expected.txt) and [414 older versions](../test/interop/calc-release-expected.txt)
+[350 current workbooks](../test/interop/calc-expected.txt) and [415 older versions](../test/interop/calc-release-expected.txt)
 have established agreement and must pass from the first read. The aggregate count includes two versions of
 `fake_test_file.fods`, which compare blank cells. Both are outside the required set.
 
@@ -182,6 +182,11 @@ including formulas with Calc's infix AND syntax. The [Excel cases](../test/inter
 The add-in tests check both the converted formula and the unchanged Excel expression on the original data.
 For instance, Calc's matrix `BIN2DEC(G1:G2)` gives 7 and 5 for 111 and 101. Excel returns `#VALUE!`
 unless the range is passed as values, as in `BIN2DEC(+G1:G2)`.
+For [tdf#165777](https://www.mail-archive.com/libreoffice-bugs%40lists.freedesktop.org/msg1082402.html),
+the [forecast tests](../src/sheets/formula/functions/forecast.test.ts) check the two applications' results
+on the same monthly observations. The generated XLSX uses Excel's native formula. The
+[round-trip tests](../src/sheets/ods/ods.test.ts) also edit that formula to verify that a change supersedes
+the original Calc interpretation.
 Calc and Excel return different positions for FIND after a character outside the Basic Multilingual Plane.
 The [database examples](../test/interop/sheets-database.ts) exercise 12 functions with both the original Calc
 regular expressions and an edited Excel wildcard. In the DSUM workbook, Excel finds no names for `[E,I].*`.

@@ -306,6 +306,7 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/fdist.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/finv.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/fisher.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/fisherinv.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/forecast.ets.add.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/ftest.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/gamma.dist.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/gamma.inv.fods

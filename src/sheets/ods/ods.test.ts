@@ -960,3 +960,29 @@ test('Calc add-in matrix formulas remain editable through ODS and XLSX', async (
     expect([edited.value(0, 1, 1), edited.value(0, 1, 2)]).toEqual([6, '6']);
   }
 });
+
+test('Calc forecasts keep their model through XLSX while Excel gets an editable native formula', async () => {
+  const args = '{2;4;7;8;11};{1;2;3;4;5}';
+  const formulas = [`FORECAST.ETS(6;${args})`, `FORECAST.ETS.STAT(${args};1)`, `FORECAST.ETS.SEASONALITY(${args})`];
+  const table = '<table:table-row>' + formulas.map((fx) => `<table:table-cell table:formula="of:=COM.MICROSOFT.${fx}"/>`).join('') + '</table:table-row>';
+  const original = await read({ table }), file = await xlsx.write!(original), parts = readZip(file);
+  const path = 'xl/worksheets/sheet1.xml', content = new TextDecoder().decode(parts.get(path)!.read());
+  expect(content).toContain('_xlfn.FORECAST.ETS(6,');
+  expect(content).toContain('_xlfn.FORECAST.ETS.SEASONALITY(');
+  expect(content).not.toContain('FORECAST.ETS.ADD');
+  const imported = await xlsx.read!(file);
+  for (const copy of [original, imported, await xlsx.read!(await xlsx.write!(imported)), await again(imported)]) {
+    const calculation = new Calculation(copy, { all: true });
+    await calculation.finish();
+    expect([0, 1, 2].map((c) => calculation.value(0, 0, c))).toEqual([12.5, 1, 2]);
+    expect(copy.sheets[0]!.grid.cell(0, 0)?.formula).toBe('FORECAST.ETS.ADD(6,{2,4,7,8,11},{1,2,3,4,5})');
+  }
+
+  // Excel keeps the extension on save. A change to the visible formula invalidates its marker.
+  const changed = content.replace('_xlfn.FORECAST.ETS(6,', '_xlfn.FORECAST.ETS(7,');
+  const edited = await xlsx.read!(writeZip([...parts.values()].map((entry) => ({
+    name: entry.name, data: entry.name === path ? new TextEncoder().encode(changed) : entry.read(),
+  }))));
+  expect(edited.sheets[0]!.grid.cell(0, 0)?.formula).toBe('FORECAST.ETS(7,{2,4,7,8,11},{1,2,3,4,5})');
+  expect(edited.sheets[0]!.grid.cell(0, 1)?.formula).toContain('FORECAST.ETS.STAT.ADD(');
+});

@@ -30,6 +30,18 @@ export function backup(formula: string, replacement: string, value: Scalar | und
   return { shown, extension: '<extLst><ext uri="' + ID + '">' + payload + '</ext></extLst>' };
 }
 
+// The marker contains only the visible formula. Edits in Excel invalidate it.
+// No executable expression is taken from this extension on import.
+export function forecastMarker(shown: string): string {
+  const payload = '<calcForecast xmlns="' + NS + '" shown="' + escapeAttribute(escape(shown)) + '"/>';
+  return '<extLst><ext uri="' + ID + '">' + payload + '</ext></extLst>';
+}
+export function savedForecast(extensions: XmlElement, shown: string): boolean {
+  const ext = elements(extensions, 'x:ext').find((item) => item.attributes.uri === ID);
+  const marker = child(ext, 'calcForecast');
+  return marker?.attributes.xmlns === NS && unescape(marker.attributes.shown ?? '') === shown;
+}
+
 export function recover(extensions: XmlElement, shown: string): string | undefined {
   const ext = elements(extensions, 'x:ext').find((item) => item.attributes.uri === ID);
   const payload = child(ext, 'formula');

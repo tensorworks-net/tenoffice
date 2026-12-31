@@ -117,3 +117,43 @@ test('a fitted model follows edits to either range and stays separate from other
     expect(book.range('D1', 'E4')).toEqual(fresh.range('D1', 'E4'));
   }
 });
+
+test('Calc and Excel have different starting conditions and weights on the same tdf#165777 history', async () => {
+  const known = `${row(EARNINGS)},${row(EARNINGS.map((_, i) => month(2015, i)))},`;
+  const next = month(2017, 4);
+  const cases = {
+    A1: `=FORECAST.ETS(${next},${known}1)`, A2: `=FORECAST.ETS.MULT(${next},${known}1)`,
+    A3: `=FORECAST.ETS.STAT(${known}1)`, A4: `=FORECAST.ETS.STAT(${known}2)`,
+    A5: `=FORECAST.ETS.STAT(${known}3)`, A6: `=FORECAST.ETS.STAT(${known}8)`,
+    A7: `=FORECAST.ETS.STAT(${known}9)`, A8: `=FORECAST.ETS.STAT(${known}6)`,
+  };
+  const calc = await Bench.of({ S: cases }, { dialect: 'opendocument' });
+  expect(calc.at('A1')).toBeCloseTo(1481.62961647727, 9);
+  expect(calc.at('A2')).toBeCloseTo(1471.31616005407, 9);
+  expect(calc.range('A3', 'A7').flat()).toEqual([0, 0.125, 0.81640625, 1, 11]);
+  expect(calc.at('A8')).toBeCloseTo(77.7346775042088, 9);
+});
+
+test('Calc uses whole periods of differences, seasonal effects and independent trend and seasonal gains', async () => {
+  const known = '{2,4,7,8,11},{1,2,3,4,5}';
+  expect(await value(`FORECAST.ETS.ADD(6,${known})`)).toBe(12.5);
+  expect(await value(`FORECAST.ETS.ADD(6,${known},0)`)).toBe(13.25);
+  expect(await value(`FORECAST.ETS.MULT(6,${known})`)).toBeCloseTo(11.908196123559, 11);
+  expect(await value(`FORECAST.ETS.STAT.MULT(${known},2)`)).toBe(0.3818359375);
+  expect(await value(`FORECAST.ETS.STAT.ADD(${known},9)`)).toBe(2);
+  expect(await value('FORECAST.ETS.STAT.ADD({3,5,7,11},{1,2,3,4},1,0)')).toBe(0.2548828125);
+  expect(await value('FORECAST.ETS.ADD(5,{3,5,7,11},{1,2,3,4},0)')).toBeCloseTo(13.3191026865194, 11);
+  expect(await value('FORECAST.ETS.ADD(5,{1,2},{1,2})')).toBe('#VALUE!');
+  expect(await value('FORECAST.ETS.ADD(5,{1,-1,1,-1},{1,2,3,4},2)')).toBe('#DIV/0!');
+  expect(await value('FORECAST.ETS.STAT.ADD({4,6,5,7,8},{2,4,3,5,6},8,0)')).toBe(1);
+  expect(await value('FORECAST.ETS.STAT.ADD({2,4,5,6,7},{2,4,5,6,7},8,0)')).toBe(1);
+});
+
+test('Calc double smoothing interpolates confidence widths without walking the timeline', async () => {
+  const known = '{3,5,7,11},{1,2,3,4}';
+  expect(await value(`FORECAST.ETS.PI.ADD(5,${known},0.95,0)`)).toBeCloseTo(1.60651357050233, 11);
+  expect(await value(`FORECAST.ETS.PI.ADD(6.25,${known},0.95,0)`)).toBeCloseTo(2.92270941481646, 11);
+  expect(await value(`FORECAST.ETS.PI.MULT(100,${known},0.95,0)`)).toBeCloseTo(132.352123797043, 9);
+  expect(await value(`FORECAST.ETS.PI.ADD(1E30,${known},0.95,0)`)).toBeGreaterThan(1e30);
+  expect(await value('FORECAST.ETS.PI.ADD(49,{3,5,7,11},{6,12,18,24},0.95,0)')).toBeCloseTo(6.52069947873916, 11);
+});
