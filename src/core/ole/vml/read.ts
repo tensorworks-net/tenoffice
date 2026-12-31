@@ -118,7 +118,7 @@ export class VmlReader {
     const id = this.#idOf(element), common = { ...describe(element, style), id, frame };
     if (element.name === 'v:group') return { type: 'group', ...common, inner: innerOf(frame), children: depth > DEEPEST ? [] : this.#readChildren(element, frame, depth + 1) } satisfies Group;
     const type = this.#types.get((attribute(element, 'type') ?? '').replace(/^#/, '')), source: Source = { element, ...(type && { type }) };
-    const kind = typeOf(source), props = propsOf(source, style, (attributes) => this.#pictureOf(attributes)), look = this.#lookOf(source, kind, props, frame);
+    const kind = typeOf(source), props = propsOf(source, style, (attributes) => this.#pictureOf(attributes), frame), look = this.#lookOf(source, kind, props, frame);
     if (props.pib !== undefined || kind === PICTURE) {
       const image = readImage(props, this.#look), { geometry, fill, line, ...rest } = look, plain = geometry && 'preset' in geometry && geometry.preset === 'rect';
       return {
@@ -164,7 +164,7 @@ export class VmlReader {
     return {
       ...(points ? { geometry: throughPoints(points, element.name === 'v:curve') } : readGeometry(source, frame)),
       fill: filled ? readFill(props, this.#look) : { type: 'none' }, line: lined ? readLine(props, this.#look) : { fill: { type: 'none' } },
-      ...(props.fShadow && { effects: readShadow(props, this.#look) }), ...(depth && { scene3d: depth }), ...(mode && { blackWhite: mode }),
+      ...(props.fShadow && truth(way('shadowok')) !== false && { effects: readShadow(props, this.#look) }), ...(depth && { scene3d: depth }), ...(mode && { blackWhite: mode }),
     };
   }
 

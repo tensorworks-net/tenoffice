@@ -38,6 +38,25 @@ test('handles go sideways, or about a point', () => {
   expect(handles('position="#1,#0" polar="10800,10800" radiusrange="0,10800"')).toMatchObject([{ type: 'polar', radius: { adjust: 'adj2', max: 10800 }, angle: { adjust: 'adj1' } }]);
 });
 
+test('WordArt embossing, double and projected shadows from AllShadows-O12-Word-OartTextEffects', () => {
+  const shadow = (text: string) => one(`<v:rect style="width:80pt;height:40pt"><v:shadow on="t" ${text}/></v:rect>`).effects!.outerShadow!;
+  expect(shadow('type="double" color="#868686" opacity=".5" color2="shadow add(102)" offset="-3pt,-3pt" offset2="-6pt,-6pt"')).toMatchObject({
+    preset: 13, color: { rgb: '868686', changes: [['alpha', 0.5]] }, distance: 4.24, direction: 225,
+  });
+  expect(shadow('type="emboss" color="lineOrFill darken(153)" color2="shadow add(102)" offset="1pt,1pt"')).toMatchObject({ preset: 17, distance: 1.41, direction: 45 });
+  expect(shadow('type="perspective" origin="-.5,.5" offset="0,0" matrix=",92680f,,,,-95367431641e-17"').preset).toBe(11);
+  expect(shadow('type="perspective" origin=".5,.5" offset="0,0" matrix=",-92680f,,-1,,-95367431641e-17"').preset).toBe(16);
+  expect(shadow('type="perspective" origin=",.5" offset="0,0" matrix=",56756f,,-.5"')).toMatchObject({ skewX: expect.closeTo(40.893, 3), scaleY: -0.5 });
+});
+
+test('a VML shadow takes percentage offsets from the shape and respects its path and toggle', () => {
+  const rect = (content: string) => one(`<v:rect style="width:80pt;height:40pt">${content}</v:rect>`).effects?.outerShadow;
+  expect(rect('<v:shadow on="" offset="50%,-25%"/>')).toMatchObject({ distance: 41.23, direction: 345.96 });
+  expect(rect('<v:shadow on="t" offset="32768f,0"/>')).toMatchObject({ distance: 40, direction: 0 });
+  expect(rect('<v:path shadowok="f"/><v:shadow on="t"/>')).toBeUndefined();
+  expect(rect('<v:shadow offset="5pt,2pt"/>')).toBeUndefined();
+});
+
 test('fills and lines, from the shape and from the elements in it', () => {
   const shape = one('<v:rect style="width:10pt;height:10pt" fillcolor="#4f81bd [3204]" strokecolor="red" strokeweight="2pt"><v:fill opacity="32768f"/><v:stroke dashstyle="dash" endarrow="block" endarrowwidth="wide"/></v:rect>');
   expect(shape.fill).toEqual({ type: 'solid', color: { rgb: '4F81BD', changes: [['alpha', 0.5]] } });

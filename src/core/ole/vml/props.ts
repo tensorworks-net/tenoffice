@@ -1,8 +1,10 @@
 // The attributes and elements of a VML shape as properties of the binary drawings (../art), of which VML is the XML form:
 // what fills, lines, shadows and WordArt are in our model is worked out there for both.
+import type { Frame } from '../../drawing/model.ts';
 import { entryOf } from '../../entries.ts';
 import { type XmlElement, attribute, child } from '../../package/xml.ts';
 import { fromEmu } from '../../units.ts';
+import { EMBOSS } from '../art/line.ts';
 import type { ArtArray, ArtProps } from '../art/properties.ts';
 import { degrees, fraction, length, list, number, pair, readColor, readStyle, truth, type Style } from './values.ts';
 
@@ -22,8 +24,8 @@ export const partOf = ({ element, type }: Source, ...path: readonly string[]): A
 // Numbers stand for pictures in the properties, from 1.
 export type PictureNumber = (attributes: Attributes) => number | undefined;
 
-export const propsOf = (source: Source, style: Style, picture: PictureNumber): ArtProps => compact({
-  ...fillProps(source, picture), ...lineProps(source, picture), ...shadowProps(source), ...depthProps(source), ...imageProps(source, picture), ...textProps(source, style), ...wordArtProps(source),
+export const propsOf = (source: Source, style: Style, picture: PictureNumber, frame: Frame): ArtProps => compact({
+  ...fillProps(source, picture), ...lineProps(source, picture), ...shadowProps(source, frame), ...depthProps(source), ...imageProps(source, picture), ...textProps(source, style), ...wordArtProps(source),
 });
 
 type Loose = { readonly [Name in keyof ArtProps]?: ArtProps[Name] | undefined };
@@ -106,13 +108,27 @@ function lineProps(source: Source, picture: PictureNumber): Loose {
   };
 }
 
-function shadowProps(source: Source): Loose {
-  const shadow = partOf(source, 'v:shadow'), [x, y] = pair(shadow('offset'), length), [originX, originY] = pair(shadow('origin'), fraction);
-  const [xx, yx, xy, yy] = list(shadow('matrix')).map(fraction);
+const SHADOW = oneOf('single double perspective shaperelative drawingrelative emboss');
+
+// Word writes the last two entries of the projection in 1/EMU. OfficeArt uses a 16.16 value in units 256 times as large.
+const perspective = (n: number | undefined): number | undefined => n === undefined ? undefined : Math.round(n * 16777216) / 65536;
+
+function shadowOffset(text: string | undefined, side: number): number | undefined {
+  const ratio = text && /[%f]$/i.test(text) ? fraction(text) : undefined;
+  return whole(ratio === undefined ? length(text) : ratio * side);
+}
+
+function shadowProps(source: Source, frame: Frame): Loose {
+  const shadow = partOf(source, 'v:shadow');
+  if (!truth(shadow('on'))) return {}; // absent is off in Office, blank is on (MS-OI29500 2.1.1807)
+  const [x, y] = pair(shadow('offset'), (value) => value), [originX, originY] = pair(shadow('origin'), fraction);
+  const [xx, yx, xy, yy, px, py] = list(shadow('matrix')).map(fraction), type = SHADOW(shadow('type'));
   return {
-    fShadow: truth(shadow('on')), shadowColor: readColor(shadow('color')), shadowOpacity: fraction(shadow('opacity')),
-    shadowOffsetX: whole(x), shadowOffsetY: whole(y), shadowOriginX: originX, shadowOriginY: originY,
+    fShadow: true, shadowType: type, shadowColor: readColor(shadow('color')), shadowOpacity: fraction(shadow('opacity')),
+    shadowHighlight: readColor(shadow('color2')), ...(type === 5 && { pictureDblCrMod: EMBOSS }),
+    shadowOffsetX: shadowOffset(x, frame.width), shadowOffsetY: shadowOffset(y, frame.height), shadowOriginX: originX, shadowOriginY: originY,
     shadowScaleXToX: xx, shadowScaleYToX: yx, shadowScaleXToY: xy, shadowScaleYToY: yy,
+    shadowPerspectiveX: perspective(px), shadowPerspectiveY: perspective(py),
   };
 }
 
