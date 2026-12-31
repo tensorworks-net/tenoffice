@@ -25,12 +25,11 @@ export interface XmlHandler {
   take?(source: string, at: number, namespace: string | undefined): number;
 }
 
-const RETURN = 13, SPACE = 32, BANG = 33, QUOTE = 34, AMPERSAND = 38, APOSTROPHE = 39, SLASH = 47,
+const SPACE = 32, BANG = 33, QUOTE = 34, AMPERSAND = 38, APOSTROPHE = 39, SLASH = 47,
   LESS = 60, EQUALS = 61, GREATER = 62, QUESTION = 63;
 
 // Calls back for each tag and text of a document, until its root element ends. Large sheets are read with this, so it
-// looks at every character once, and takes names out of a table instead of the source. That end tags have the right name
-// is not checked.
+// scans the tags once and takes names out of a table instead of the source. End tag names are not checked.
 //
 // The document may come in pieces that are cut anywhere (see `decodePieces`), which changes nothing in what is called back.
 // What is read is a text or tag that is known to be there as a whole: up to the last < there is so far. Should a tag turn
@@ -51,18 +50,17 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
       at = 0;
       continue;
     }
-    const textStart = at;
-    let coded = false, code = 0;
-    for (; at < length && (code = source.charCodeAt(at)) !== LESS; at++) if (code === AMPERSAND || code === RETURN) coded = true;
-    if (at > textStart && open.length) {
-      const text = source.slice(textStart, at);
-      handler.text?.(coded ? decodeText(text) : text);
+    // Use the engine's string search for text. Embedded images can be tens of megabytes long.
+    if (source.charCodeAt(at) !== LESS) {
+      const start = at, stop = source.indexOf('<', at + 1);
+      at = stop < 0 ? length : stop;
+      if (open.length) handler.text?.(decodeText(source.slice(start, at)));
+      if (at >= whole) continue;
     }
-    if (at >= whole) continue;
 
     const tag = at, next = source.charCodeAt(at + 1);
     if (next === SLASH) {
-      const name = open.at(-1);
+      const name = open[open.length - 1];
       if (name === undefined) throw new XmlError(`Unexpected end tag at ${pieces.before + tag}`);
       at += 2 + name.raw.length; // it is the same name, or else whatever it is
       if (source.charCodeAt(at) !== GREATER) at = source.indexOf('>', tag);
@@ -91,7 +89,7 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
     }
 
     // A start tag: a name, then attributes.
-    let hash = 0;
+    let hash = 0, code = 0;
     for (at++; at < length && !isSpace(code = source.charCodeAt(at)) && code !== GREATER && code !== SLASH; at++) hash = (Math.imul(hash, 31) + code) | 0;
     const nameEnd = at, nameHash = hash, around = scope;
     let attributes = NOTHING, declared = false, empty = false, problem = '';
@@ -116,7 +114,8 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
       do code = source.charCodeAt(++at); while (isSpace(code));
       if (code !== QUOTE && code !== APOSTROPHE) { problem = 'Bad attribute'; break; }
       const quote = code, valueStart = ++at;
-      for (coded = false; at < length && (code = source.charCodeAt(at)) !== quote; at++) if (code === AMPERSAND || code < SPACE) coded = true;
+      let coded = false;
+      for (; at < length && (code = source.charCodeAt(at)) !== quote; at++) if (code === AMPERSAND || code < SPACE) coded = true;
       if (at >= length) { problem = 'Unfinished attribute'; break; }
       if (!name.declares) {
         const text = source.slice(valueStart, at), value = coded ? decodeAttribute(text) : text;
@@ -310,7 +309,7 @@ export function parseXml(source: string | Uint8Array | Iterable<string>, pieces?
     text(text) {
       if (!current) return;
       const last = current.children.length - 1;
-      if (typeof current.children[last] === 'string') current.children[last] += text;
+      if (last >= 0 && typeof current.children[last] === 'string') current.children[last] += text;
       else current.children.push(text);
     },
   });
@@ -364,7 +363,7 @@ export function writeXmlPieces(root: XmlElement, options: WriteXmlOptions = {}):
   const used = new Set<string>(options.declare);
   const strip = bare ? `${bare}:` : undefined;
   const out: string[] = [];
-  writeNode(root, out, strip, used);
+  const qualified = writeNode(root, out, strip, used);
   let xmlns = '';
   for (const prefix of used) {
     if (prefix === 'xml' || prefix.startsWith('xmlns')) continue;
@@ -372,17 +371,9 @@ export function writeXmlPieces(root: XmlElement, options: WriteXmlOptions = {}):
     const uri = entryOf(namespaces, prefix) ?? (used.has(`xmlns:${prefix}`) ? undefined : `urn:unknown:${prefix}`);
     if (!uri) continue;
     if (prefix === bare) xmlns += ` xmlns="${uri}"`;
-    if (prefix !== bare || attributesUse(root, prefix)) xmlns += ` xmlns:${prefix}="${uri}"`;
+    if (prefix !== bare || qualified) xmlns += ` xmlns:${prefix}="${uri}"`;
   }
   out[0] += xmlns;
   if (declaration) out[0] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${out[0]}`;
   return out;
-}
-
-// Attributes never have a default namespace, so a bare prefix still has to be declared if an attribute uses it.
-function attributesUse(node: XmlNode, prefix: string): boolean {
-  if (typeof node === 'string') return false;
-  if ('raw' in node) return node.raw.includes(`${prefix}:`);
-  for (const name in node.attributes) if (name.startsWith(`${prefix}:`)) return true;
-  return node.children.some((inner) => attributesUse(inner, prefix));
 }

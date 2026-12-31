@@ -142,6 +142,25 @@ test('building and writing', () => {
   expect(textContent(child(back, 'x:c'))).toBe('x & y\r');
 });
 
+test('the default namespace also gets a prefix when a nested attribute uses it', () => {
+  const write = (one: ReturnType<typeof xml> | { raw: string }) =>
+    writeXml(xml('x:sheet', null, xml('x:row', null, one), xml('x:tail')), { prefix: 'x', declaration: false });
+  expect(write(xml('x:c', { t: 'é.中' }))).not.toContain('xmlns:x=');
+  for (const tag of [xml('x:c', { 'x:id': 2 }), { raw: '<c x:id="2"/>' }]) {
+    const result = write(tag);
+    expect(result).toContain('xmlns:x=');
+    expect(child(parseXml(result), 'x:row', 'x:c')?.attributes['x:id']).toBe('2');
+  }
+});
+
+test('long text in pieces keeps entities, escaped attributes and carriage returns', () => {
+  const content = 'A'.repeat(100_000), title = '«表» = 5%\r\n<>&"\t';
+  const node = xml('a', { title }, xml('b', null, content + ' &\r' + content));
+  const encoded = writeXml(node, { declaration: false });
+  expect(parseXml([encoded.slice(0, 30), encoded.slice(30, 100_000), encoded.slice(100_000)])).toEqual(node);
+  expect(textContent(node)).toBe(content + ' &\r' + content);
+});
+
 test('prefixes that nothing is known of are declared, for the text has to be well-formed', () => {
   expect(writeXml(xml('a', { 'ex:one': 1 }), { declaration: false })).toBe('<a xmlns:ex="urn:unknown:ex" ex:one="1"/>');
   expect(writeXml(xml('a', null, { raw: '<b xmlns:ex="urn:ex" ex:one="1"/> not: this' }), { declaration: false })).toBe('<a><b xmlns:ex="urn:ex" ex:one="1"/> not: this</a>');

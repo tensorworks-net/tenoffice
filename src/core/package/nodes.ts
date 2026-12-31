@@ -46,7 +46,8 @@ export const attribute = (element: XmlElement | undefined, name: string): string
 export function textContent(node: XmlNode | undefined): string {
   if (node === undefined) return '';
   if (typeof node === 'string') return node;
-  return 'children' in node ? node.children.map(textContent).join('') : '';
+  if (!('children' in node) || !node.children.length) return '';
+  return node.children.length === 1 ? textContent(node.children[0]) : node.children.map(textContent).join('');
 }
 
 // ---- writing ----
@@ -87,36 +88,44 @@ export function serialize(node: XmlNode): string {
   return out.join('');
 }
 
-export function writeNode(node: XmlNode, out: string[], strip: string | undefined, used: Set<string>): void {
+// Attributes have no default namespace. Report any that still need the stripped prefix while
+// visiting their element, so that writing a document only takes one walk of the tree.
+export function writeNode(node: XmlNode, out: string[], strip: string | undefined, used: Set<string>): boolean {
   if (typeof node === 'string') {
     out.push(escapeText(node));
-    return;
+    return false;
   }
   if ('raw' in node) {
     if (node.prefixes) for (const prefix of node.prefixes) used.add(prefix);
     else for (const [, element, declared, attribute] of node.raw.matchAll(/<\/?([\w-]+):|\s(xmlns:[\w.-]+)\s*=|\s([\w-]+):[\w.-]+\s*=/g)) used.add((element ?? declared ?? attribute)!);
     out.push(node.raw);
-    return;
+    return !!strip && node.raw.includes(strip);
   }
   const colon = node.name.indexOf(':');
   if (colon > 0) used.add(node.name.slice(0, colon));
   const name = strip && node.name.startsWith(strip) ? node.name.slice(strip.length) : node.name;
-  out.push(`<${name}`); // on its own, so that writeXml can add the namespaces to the first
-  let tag = '';
+  // Only the root needs its name on its own, for writeXml to insert the namespace declarations.
+  const first = out.length === 0;
+  if (first) out.push(`<${name}`);
+  let tag = first ? '' : `<${name}`, qualified = false;
   for (const key in node.attributes) {
     const at = key.indexOf(':');
-    if (at > 0) used.add(key.startsWith('xmlns') ? key : key.slice(0, at));
+    if (at > 0) {
+      used.add(key.startsWith('xmlns') ? key : key.slice(0, at));
+      if (strip && key.startsWith(strip)) qualified = true;
+    }
     // A list of prefixes, which have to be declared too: Office gives up a file in which one is not.
     if (key === 'Requires' ? node.name === 'mc:Choice' : key === 'mc:Ignorable' || key === 'mc:MustUnderstand') for (const prefix of entryOf(node.attributes, key)!.split(/\s+/)) if (prefix) used.add(prefix);
     tag += ` ${key}="${escapeAttribute(entryOf(node.attributes, key)!)}"`;
   }
   if (!node.children.length) {
     out.push(`${tag}/>`);
-    return;
+    return qualified;
   }
   out.push(`${tag}>`);
-  for (const inner of node.children) writeNode(inner, out, strip, used);
+  for (const inner of node.children) if (writeNode(inner, out, strip, used)) qualified = true;
   out.push(`</${name}>`);
+  return qualified;
 }
 
 // Characters XML 1.0 has no way to say are dropped.
@@ -126,8 +135,8 @@ const ESCAPED = /[\0-\x08\x0b-\x1f&<>\ud800-\udfff\ufffe\uffff]/; // or perhaps:
 export const escapeText = (text: string): string => !ESCAPED.test(text) ? text :
   text.replace(FORBIDDEN, '').replace(/[&<>\r]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&#13;'));
 
-const PLAIN = /^[\w .,:;#%()+*/=-]*$/;     // as nearly all attributes are, in drawings hundreds of thousands
-export const escapeAttribute = (text: string): string => PLAIN.test(text) ? text :
+const SPECIAL = /[\0-\x1f&<>"\ud800-\udfff\ufffe\uffff]/;
+export const escapeAttribute = (text: string): string => !SPECIAL.test(text) ? text :
   text.replace(FORBIDDEN, '').replace(/[&<>"\t\n\r]/g, (c) =>
     c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '"' ? '&quot;' : `&#${c.charCodeAt(0)};`);
 
