@@ -10,7 +10,7 @@ import { contentsAt, placeIn, putCell } from './context.ts';
 
 // Leave strings, bracketed names and references qualified by another page, master or style alone.
 // Only local Sheet.5! and 'Sheet.5'! tokens capture a number. A quote after a number can be an inch or a foot.
-const REFERENCES = /(?<!\d)"(?:[^"]|"")*"|\[[^\]]*\]|!\s*(?:Sheet\.\d+!|'Sheet\.\d+'!)|(?<![\p{L}\p{M}\p{N}_.])Sheet\.(\d+)!|'Sheet\.(\d+)'!|(?<!\d)'(?:[^']|'')*'/giu;
+const REFERENCES = /(?<!\d)"(?:[^"]|"")*"|\[(?:"(?:[^"]|"")*"|'(?:[^']|'')*'|[^\]]*)(?:\]|$)|!\s*(?:Sheet\.\d+!|'Sheet\.\d+'!)|(?<![\p{L}\p{M}\p{N}_.])Sheet\.(\d+)!|'Sheet\.(\d+)'!|(?<!\d)'(?:[^']|'')*'/giu;
 
 export function mentions(formula: string): string[] {
   const ids: string[] = [];

@@ -203,10 +203,16 @@ class Parser {
       const words = this.#text[this.#at] === '\'' ? [this.#quoted('\'')] : this.#words();
       const word = words[0]!, lower = word.toLowerCase();
       if (words.length === 1 && (lower === 'pages' || lower === 'masters') && this.#text[this.#at] === '[') {
-        const end = this.#text.indexOf(']', this.#at);
-        if (end < 0) throw errorOf('#NAME?');
-        const name = this.#text.slice(this.#at + 1, end).replace(/^"(.*)"$|^'(.*)'$/, '$1$2');
-        this.#at = end + 1;
+        const quote = this.#text[++this.#at];
+        let name: string;
+        if (quote === '"' || quote === "'") name = this.#quoted(quote);
+        else {
+          const end = this.#text.indexOf(']', this.#at);
+          if (end < 0) throw errorOf('#NAME?');
+          name = this.#text.slice(this.#at, end);
+          this.#at = end;
+        }
+        this.#expect(']');
         this.#expect('!');
         sheet = lower === 'pages' ? { page: name } : { master: name };
         continue;

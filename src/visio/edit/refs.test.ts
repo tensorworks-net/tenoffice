@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { Draft } from '../../core/drawing/edit/draft.ts';
+import { parseFormula } from '../formula/parse.ts';
 import { drawingOf, shapeOf } from '../testing.ts';
 import { letGo, mentions, renumbered, renumberFormula } from './refs.ts';
 
@@ -27,4 +28,12 @@ it('removing a shape only releases formulas that actually refer to it', () => {
   expect(cells['Width']?.formula).toBe(other);
   expect(cells['Name']?.formula).toBe(text);
   expect(cells['Height']).toEqual({ value: 2 });
+});
+
+it('respects brackets and doubled quotes in a page or master name', () => {
+  const other = "Pages['O''Brien] Sheet.2!']!Sheet.5!Width", master = 'Masters["A ""box""] Sheet.4!"]!Sheet.9!Height';
+  expect(parseFormula(other)).toMatchObject({ sheet: { page: "O'Brien] Sheet.2!", shape: 'Sheet.5' } });
+  expect(parseFormula(master)).toMatchObject({ sheet: { master: 'A "box"] Sheet.4!', shape: 'Sheet.9' } });
+  expect(mentions(other + '+' + master + '+Sheet.7!Width')).toEqual(['7']);
+  expect(mentions('Pages[' + '['.repeat(10000) + 'Sheet.7!Width')).toEqual([]);
 });
