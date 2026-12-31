@@ -11,7 +11,7 @@
 // The part itself is the reader's to keep, in the document's `media` or `kept`, and the writer's to put back.
 import { entryOf, setEntry } from '../entries.ts';
 import type { Package, Relationship } from './opc.ts';
-import { isElement, parseXml, serialize, type XmlElement } from './xml.ts';
+import { isElement, parseXml, serialize, type XmlElement, type XmlNode } from './xml.ts';
 
 const isReference = (name: string): boolean => name.startsWith('r:') || name === 'o:relid';
 
@@ -64,11 +64,15 @@ function mapReferences(element: XmlElement, change: (value: string) => string): 
     const old = entryOf(element.attributes, name)!, value = change(old);
     if (value !== old) setEntry(attributes ??= { ...element.attributes }, name, value);
   }
-  let changed = attributes !== undefined;
-  const children = element.children.map((node) => {
-    const mapped = isElement(node) ? mapReferences(node, change) : node;
-    if (mapped !== node) changed = true;
-    return mapped;
-  });
-  return changed ? { ...element, attributes: attributes ?? element.attributes, children } : element;
+  let children: XmlNode[] | undefined;
+  for (let i = 0; i < element.children.length; i++) {
+    const node = element.children[i]!, mapped = isElement(node) ? mapReferences(node, change) : node;
+    // A hyperlink can still jump to the next slide without its click sound. The sound and a list of
+    // tags, however, each require a real relationship, even if that was already lost in the source.
+    const omit = isElement(mapped) && ((mapped.name === 'a:snd' && !mapped.attributes['r:embed'])
+      || (mapped.name === 'p:tags' && !mapped.attributes['r:id']) || (mapped.name === 'p:custDataLst' && !mapped.children.length));
+    if (omit || mapped !== node) children ??= element.children.slice(0, i);
+    if (!omit) children?.push(mapped);
+  }
+  return attributes || children ? { ...element, attributes: attributes ?? element.attributes, children: children ?? element.children } : element;
 }

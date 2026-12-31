@@ -23,6 +23,16 @@ test('addresses have no spaces, which Office takes for damage', () => {
   expect(Package.read(pack.write()).relationships('/a.xml').map(({ target }) => target)).toEqual(['https://example.com/power%20cut.gif', 'file:///C:\\My%20files\\a.doc', '?a=[1]']);
 });
 
+test('cached file names with brackets are escaped once, preserving IPv6 hosts and query syntax', () => {
+  const pack = new Package();
+  pack.set('/a.xml', 'application/xml', '<x/>');
+  for (const target of ['file:///D:\\Talks\\seg2[1].mpg', 'image[1]', 'https://[::1]:9000/file[2]?a=[3]#part[4]', '//[::1]/already%5B1%5D'])
+    pack.relate('/a.xml', 'image', target, { external: true });
+  expect(Package.read(Package.read(pack.write()).write()).relationships('/a.xml').map(({ target }) => target)).toEqual([
+    'file:///D:\\Talks\\seg2%5B1%5D.mpg', 'image%5B1%5D', 'https://[::1]:9000/file%5B2%5D?a=[3]#part[4]', '//[::1]/already%5B1%5D',
+  ]);
+});
+
 test('only the last @ separates the host, leaving paths and mail addresses alone', () => { // 888246.rtf
   const pack = new Package();
   pack.set('/a.xml', 'application/xml', '<x/>');

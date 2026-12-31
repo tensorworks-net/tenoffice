@@ -7,6 +7,7 @@ import { MAIN_TARGET, separateKeptParts, writeKeptParts } from '../../core/docum
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import { everyDrawing } from '../../core/drawing/edit/ids.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
+import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import { writeColor } from '../../core/drawing/ooxml/color.ts';
 import { forPart, MediaWriter, type WriteContext } from '../../core/drawing/ooxml/context.ts';
 import { isControl, writeControls } from '../../core/drawing/ooxml/controls.ts';
@@ -95,8 +96,8 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
     for (let i = 1; written.has(name); i++) name = `theme${i}`; // two masters may not share one
     written.add(name);
     const part = `/ppt/theme/${name}.xml`, theme = entryOf(themes, id) ?? Object.values(themes)[0];
-    if (!theme) return;
-    file.set(part, `${TYPE}theme+xml`, writeTheme(theme, forPart(context, part)));
+    if (!theme) warn('Missing master themes are replaced with the Office theme');
+    file.set(part, `${TYPE}theme+xml`, writeTheme(theme ?? OFFICE_THEME, forPart(context, part)));
     file.relate(owner, 'theme', part);
   };
   let overrides = 0;

@@ -56,6 +56,24 @@ test('a reversed line keeps its direction as a PowerPoint connector', async () =
   expect(line).toMatchObject({ geometry: { preset: 'straightConnector1' }, frame: { flipV: true } });
 });
 
+test('a connector keeps the end on a shape later in a group and releases just the missing end', async () => {
+  const start = { shape: '2', site: 1 }, frame = { x: 10, y: 20, width: 100, height: 50 };
+  const line: Shape = { type: 'shape', id: '4', frame, geometry: { preset: 'straightConnector1' }, connector: { start, end: { shape: '5', site: 2 } } };
+  const group: Group = { type: 'group', id: '3', frame, inner: frame, children: [box('2')] };
+  const [saved] = (await back(withSlide({ shapes: [line, group] }))).slides[0]!.shapes;
+  expect(saved).toMatchObject({ frame });
+  expect((saved as Shape).connector).toEqual({ start });
+  expect(line.connector?.end).toBeDefined();
+});
+
+test('a master missing its only theme gets the same fallback as the slide renderer', async () => {
+  const file = await parts({ ...blank, themes: {} });
+  const master = '/ppt/slideMasters/slideMaster1.xml', theme = file.related(master, 'theme');
+  expect(theme).toBeDefined();
+  expect(file.xml(theme!)?.name).toBe('a:theme');
+  expect(Object.keys((await pptx.read!(file.write())).themes)).toHaveLength(1);
+});
+
 test('themes of different masters may have the same filename in different folders', async () => {
   const master = blank.masters[blank.masterOrder[0]!]!, theme = blank.themes[master.theme]!;
   const ocean = { ...theme, name: 'Ocean', colors: { ...theme.colors, accent1: { rgb: '00BBDD' } } };
@@ -247,6 +265,17 @@ test('an impossible font family is ignored while signed charsets survive', async
   const saved = xmlOf(await parts(await pptx.read!(file.write())), part);
   expect(saved).toContain('<a:latin typeface="Tahoma" charset="-128"/>');
   expect(saved).toContain('<a:buFont typeface="Tahoma" charset="-128"/>');
+});
+
+test('PowerPoint can open a legacy paragraph with more than 32 tab stops', async () => {
+  const tabs = Array.from({ length: 40 }, (_, i) => ({ at: 8 * (i + 1), align: i === 3 ? 'clear' as const : 'start' as const }));
+  const text = richText([paragraph([{ text: 'Head\tTail', props: {} }], { tabs })]), warnings: string[] = [];
+  const file = await pptx.write!(withSlide({ shapes: [{ ...box('7'), text }] }), { onWarning: ({ message }) => warnings.push(message) });
+  expect(warnings).toContainEqual(expect.stringContaining('32 tab stops'));
+  expect((await pptx.read!(file)).slides[0]!.shapes[0]).toMatchObject({
+    text: { blocks: [{ props: { tabs: tabs.filter(({ align }) => align !== 'clear').slice(0, 32) } }] },
+  });
+  expect(tabs).toHaveLength(40);
 });
 
 test('the normal view keeps both pane sizes in thousandths of a percent', async () => {

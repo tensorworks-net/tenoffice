@@ -1,6 +1,6 @@
 // What PowerPoint asks to repair, put right before a presentation is written. Files that are damaged or come from other
 // programs have such things; what PowerPoint itself has made passes as it is.
-import { mapDrawings, newGuid } from '../../core/drawing/edit/ids.ts';
+import { everyDrawing, mapDrawings, newGuid } from '../../core/drawing/edit/ids.ts';
 import type { Warning } from '../../core/document/document.ts';
 import type { Drawing, Frame, ListStyle, Placeholder, Shape } from '../../core/drawing/model.ts';
 import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/list-style.ts';
@@ -66,6 +66,7 @@ function role(type: Placeholder['type'], page: DrawingPage): Placeholder['type']
 // DrawingML permits larger coordinates, but PowerPoint refuses the whole file
 // if even one transform, including a group's child box, exceeds signed EMUs.
 export function allowedDrawings(shapes: readonly Drawing[], page: DrawingPage, warn?: (warning: Warning) => void): readonly Drawing[] {
+  let ids: Set<string> | undefined;
   const limit = (value: number, low: number): number => {
     const units = fromEmu(value);
     return units >= low && units <= 0x7fffffff ? value : emu(Math.min(0x7fffffff, Math.max(low, units || 0)));
@@ -80,6 +81,17 @@ export function allowedDrawings(shapes: readonly Drawing[], page: DrawingPage, w
     const frame = drawing.frame && box(drawing.frame);
     let result = frame && frame !== drawing.frame ? { ...drawing, frame } : drawing;
     if (result.type === 'group') result = { ...result, inner: box(result.inner) };
+    if (result.type === 'shape' && result.connector) {
+      // A dangling end must remain at its position, without allocating a number for a shape that no longer exists.
+      const { start, end } = result.connector;
+      if (start || end) {
+        ids ??= new Set(Array.from(everyDrawing(shapes), ({ id }) => id));
+        if ((start && !ids.has(start.shape)) || (end && !ids.has(end.shape))) {
+          warn?.({ message: 'Connector ends at missing shapes are left unattached' });
+          result = { ...result, connector: { ...(start && ids.has(start.shape) && { start }), ...(end && ids.has(end.shape) && { end }) } };
+        }
+      }
+    }
     if (!result.placeholder) return result;
     const type = role(result.placeholder.type, page);
     if (type === result.placeholder.type) return result;

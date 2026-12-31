@@ -264,7 +264,14 @@ function decodeName(name: string): string {
 
 // Office has no spaces and the like in addresses, and takes a file that has some for a damaged one.
 function encodeAddress(address: string): string {
-  const uri = address.replace(/[\s"<>^`{|}]/g, encodeURIComponent);
+  let uri = address.replace(/[\s"<>^`{|}]/g, encodeURIComponent);
+  // Cached images and movies from older presentations often have "[1]" in their names. Brackets in
+  // the path must be quoted, unlike the ones around an IPv6 address. Leave query and fragment syntax alone.
+  if (uri.includes('[') || uri.includes(']')) {
+    const start = /^(?:[a-z][a-z0-9+.\-]*:)?\/\/[^/?#]*/i.exec(uri)?.[0].length ?? 0;
+    const end = uri.search(/[?#]/), path = uri.slice(start, end < 0 ? undefined : end);
+    uri = uri.slice(0, start) + path.replace(/[[\]]/g, encodeURIComponent) + uri.slice(start + path.length);
+  }
   // OpenOffice puts the archive's URL in the authority of a package link. Literal colons there would introduce a port.
   const archive = /^(vnd\.sun\.star\.pkg:\/\/)([^/?#]*:[^/?#]*)/i.exec(uri);
   if (archive) return archive[1]! + archive[2]!.replaceAll(':', '%3A') + uri.slice(archive[0].length);

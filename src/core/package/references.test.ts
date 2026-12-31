@@ -32,6 +32,15 @@ test('a reference that led nowhere does not come to mean something else', () => 
   expect(keep('<q r:id="rId99"/>')).toBe('<q r:id=""/>');
 });
 
+test('orphaned click sounds and tags disappear without taking the action or other data with them', () => {
+  const click = '<a:hlinkClick r:id="" action="ppaction://hlinkshowjump?jump=nextslide"';
+  expect(keep(`<q>${click}><a:snd r:embed="rId9"/></a:hlinkClick><p:custDataLst><p:tags r:id="rId8"/></p:custDataLst></q>`)).toBe(`<q>${click}/></q>`);
+  const kept = keep('<q><p:custDataLst><p:custData r:id="rId5"/><p:tags r:id="rId3"/></p:custDataLst></q>');
+  expect(restoreReferences(kept, new Package(), '/a.xml', (part) => part.includes('tags') ? undefined : part)).toBe(
+    '<q><p:custDataLst><p:custData r:id="rId1"/></p:custDataLst></q>');
+  expect(restoreReferences(kept, new Package(), '/a.xml')).toContain('<p:tags r:id="rId2"/>');
+});
+
 test('written into another part, they are ids of relationships there', () => {
   const to = new Package(), source = '/ppt/slides/slide7.xml';
   to.relate(source, 'slideLayout', '/ppt/slideLayouts/slideLayout1.xml');

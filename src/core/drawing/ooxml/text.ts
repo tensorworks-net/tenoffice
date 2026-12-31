@@ -246,6 +246,12 @@ export function writeParagraphProps(props: ParagraphProps, name: string, context
   const left = toLength(props.indentStart), right = toLength(props.indentEnd), first = toLength(props.indentFirst);
   const marL = limited(left), marR = limited(right), indent = first === undefined ? undefined : limited(first + ((left ?? 0) - (marL ?? 0)), -MARGIN);
   if (left !== marL || right !== marR || first !== indent) context.warn?.({ message: 'Paragraph margins and indents outside DrawingML limits are adjusted' });
+  // CT_TextTabStopList. PowerPoint refuses to open a presentation with even one paragraph over the limit.
+  const tabs = props.tabs?.filter((tab) => tab.align !== 'clear');
+  if (tabs && tabs.length > 32) {
+    context.warn?.({ message: 'DrawingML keeps the first 32 tab stops of a paragraph' });
+    tabs.length = 32;
+  }
   const written = xml(kindOf(name), {
     marL, marR, lvl: props.level || undefined, indent,
     algn: ALIGN.write(props.align === 'start' ? (props.rtl ? 'right' : 'left') : props.align === 'end' ? (props.rtl ? 'left' : 'right') : props.align as 'left' | undefined),
@@ -256,7 +262,7 @@ export function writeParagraphProps(props: ParagraphProps, name: string, context
     writeSpacing('a:spcBef', props.spaceBefore),
     writeSpacing('a:spcAft', props.spaceAfter),
     props.bullet && writeBullet(props.bullet, context),
-    props.tabs && xml('a:tabLst', null, props.tabs.filter((tab) => tab.align !== 'clear').map((tab) =>
+    tabs && xml('a:tabLst', null, tabs.map((tab) =>
       xml('a:tab', { pos: toLength(tab.at), algn: tab.align === 'bar' ? undefined : TAB.write(tab.align as 'start' | undefined) }))),
     defaults);
   return { ...withExtra(written, props.extra, context), name };
