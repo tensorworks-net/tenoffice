@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { dice } from '../../../../test/dice.ts';
 import { gridOf, MAX_ROWS } from '../../grid.ts';
 import { internFormat } from '../../format.ts';
 import { axisOf } from '../axis.ts';
@@ -44,6 +45,34 @@ test('lines are filled into pages', () => {
 
 test('repeated lines take their room on the pages after them', () => {
   expect([...breakAxis(axisOf(100, 10, []), 0, 9, 50, [], [0, 0])]).toEqual([{ from: 0, to: 4 }, { from: 5, to: 8, titles: [0, 0] }, { from: 9, to: 9, titles: [0, 0] }]);
+});
+
+test('pages without anything are passed over, and the others begin where they did', () => {
+  for (let seed = 1; seed <= 400; seed++) {
+    const roll = dice(seed), count = 50 + roll(3000), usual = 5 + roll(40) / 3, room = usual * (1 + roll(12)) + roll(3) * 2.5;
+    const stretches = roll(3) ? [] : [[roll(count), 1 + roll(9), roll(2) ? 0 : 1 + roll(60)] as const];
+    const breaks = roll(4) ? [] : [1 + roll(count), 1 + roll(count)], titles = roll(4) ? undefined : [0, roll(2)] as const;
+    const filled = new Uint8Array(count), taller = new Map<number, number>();
+    for (let i = roll(6); i >= 0; i--) filled[roll(count)] = 1;
+    if (!roll(3)) for (let i = roll(4); i >= 0; i--) taller.set(roll(count), usual + 1 + roll(50));
+    const pagesBy = (passing: boolean) => {
+      // The height of a row is known only once somebody has asked for its place.
+      const axis = axisOf(count, usual, stretches);
+      let measured = 0;
+      const reach = (place: number): void => {
+        for (; measured < count && axis.start(measured) <= place; measured++) if (taller.has(measured) && axis.size(measured)) axis.resize(measured, taller.get(measured)!);
+      };
+      return [...breakAxis(axis, 0, count - 1, room, breaks, titles, reach, 0, passing ? (from) => filled.indexOf(1, from) : undefined)];
+    };
+    expect(pagesBy(true), `seed ${seed}`).toEqual(pagesBy(false).filter(({ from, to }) => filled.subarray(from, to + 1).includes(1)));
+  }
+});
+
+test('the way to the last row of a sheet is not gone page by page', () => {
+  const reach = vi.fn(), last = MAX_ROWS - 1, axis = axisOf(MAX_ROWS, 15);
+  const found = [...breakAxis(axis, 0, last, 100, [], undefined, reach, 0, (from) => (from ? last : 0))];
+  expect(found.map(({ from }) => from)).toEqual([0, last - last % 6]);
+  expect(reach.mock.calls.length).toBeLessThan(10);
 });
 
 test('Excel scales cell text about an origin eight printer dots below the top margin', () => {

@@ -83,8 +83,8 @@ export class SheetContents implements ShownPages, Ends {
     return this.#bottom < 0 || this.#right < 0 ? undefined : { top: 0, left: 0, bottom: this.#bottom, right: this.#right };
   }
 
-  hasRows(from: number, to: number): boolean {
-    return this.#rows.subarray(from, to + 1).includes(1);
+  nextRow(from: number): number {
+    return this.#rows.indexOf(1, from);
   }
   hasColumns(from: number, to: number): boolean {
     return this.#columns.subarray(from, to + 1).includes(1);

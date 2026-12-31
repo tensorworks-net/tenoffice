@@ -49,6 +49,11 @@ export class Axis {
     return this.start(this.count);
   }
 
+  // True only when all lines are known to have the same size.
+  get uniform(): boolean {
+    return this.#sizes.size.length === 1 && !this.#changes.size;
+  }
+
   // 0: hidden.
   size(index: number): number {
     return this.#sizes.size[last(this.#sizes.from, index)]! + (this.#changes.get(Math.floor(index / BLOCK))?.[index % BLOCK] ?? 0);

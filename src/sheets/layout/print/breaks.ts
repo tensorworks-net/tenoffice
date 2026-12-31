@@ -20,12 +20,17 @@ const SPARE = 1.002;                       // the scales that Excel has saved le
 // One direction: rows down the pages, or columns across them. `reach` makes sure that the lines up to a place have been measured.
 export function* breakAxis(
   axis: Axis, first: number, last: number, room: number, breaks: readonly number[] = [], titles?: Stretch, reach?: (place: number) => void, afterTitles = 0,
+  nextShown?: (from: number) => number,
 ): Generator<PageStretch> {
   const forced = new Set(breaks);
   const titleSize = titles ? axis.end(titles[1]) - axis.start(titles[0]) + afterTitles : 0;
   const repeats = titles !== undefined && titleSize > 0 && titleSize < room;
-  let from = axis.visible(first, 1);
+  let from = axis.visible(first, 1), wanted = -1;
   while (from !== undefined && from <= last) {
+    if (nextShown && wanted < from) {
+      wanted = nextShown(from);
+      if (wanted < 0 || wanted > last) return;
+    }
     const titled = repeats && from > titles[1], space = room - (titled ? titleSize : 0), begin = axis.start(from);
     reach?.(begin + space + SLACK);
     // The last one that still fits: the one at the place where the page would end, or the one before it.
@@ -34,7 +39,19 @@ export function* breakAxis(
     to = Math.max(to, from);
     const next = nextForced(forced, from, to);
     if (next !== undefined) to = next - 1;
-    yield { from, to, ...(titled && { titles }) };
+    if (wanted <= to) yield { from, to, ...(titled && { titles }) };
+    else if (!repeats && !forced.size && axis.uniform) {
+      // Skip whole empty pages. The next measurement can change the heights,
+      // in which case the intervening breaks have to be found the usual way.
+      const count = to + 1 - from, jump = from + Math.floor((wanted - from) / count) * count;
+      if (jump > to + 1) {
+        reach?.(axis.start(jump));
+        if (axis.uniform) {
+          from = jump;
+          continue;
+        }
+      }
+    }
     from = axis.visible(to + 1, 1);
   }
 }
@@ -63,9 +80,10 @@ export interface PageCells {
   readonly columns: PageStretch;
 }
 
-type Broken = (area: Area, room: Room, scale: number, own: boolean) => Iterable<PageStretch>;
-const down: Broken = ({ rows, range, titles, breaks, reach }, { height }, scale, own) =>
-  breakAxis(rows, range.top, range.bottom, height / scale, own ? breaks.rows : [], titles.rows, reach, titles.afterRows);
+type Broken = (area: Area, room: Room, scale: number, own: boolean, shown?: ShownPages) => Iterable<PageStretch>;
+const down: Broken = ({ rows, range, titles, breaks, reach }, { height }, scale, own, shown) =>
+  breakAxis(rows, range.top, range.bottom, height / scale, own ? breaks.rows : [], titles.rows, reach, titles.afterRows,
+    shown && ((from) => shown.nextRow(from)));
 const across: Broken = ({ columns, range, titles, breaks }, { width }, scale, own) =>
   breakAxis(columns, range.left, range.right, width / scale, own ? breaks.columns : [], titles.columns);
 
@@ -105,7 +123,7 @@ export function fittingScale(printed: Printed, { fitWidth = 0, fitHeight = 0 }: 
 
 // Which pages have something on them. Whole rows and columns of pages without anything are left out first.
 export interface ShownPages {
-  hasRows(from: number, to: number): boolean;
+  nextRow(from: number): number;           // -1 when no later row has anything on it
   hasColumns(from: number, to: number): boolean;
   hasPage(range: CellRange): boolean;
 }
@@ -119,7 +137,7 @@ export interface Ends {
 export const rangeOfPage = ({ rows, columns }: PageCells): CellRange => ({ top: rows.from, left: columns.from, bottom: rows.to, right: columns.to });
 
 export function* pagesOfArea(area: Area, room: Room, scale: number, fitted: boolean, order: PageSetup['order'], shown?: ShownPages, ends?: Ends): Generator<PageCells> {
-  const rows = kept(filtered(down(area, room, scale, !fitted), ({ from, to }) => shown?.hasRows(from, to) ?? true));
+  const rows = kept(down(area, room, scale, !fitted, shown));
   const columns = kept(filtered(across(area, room, scale, !fitted), ({ from, to }) => shown?.hasColumns(from, to) ?? true));
   const isShown = (page: PageCells): boolean => shown?.hasPage(rangeOfPage(page)) ?? true;
   if (order === 'overThenDown') {
