@@ -8,8 +8,8 @@ import { minOf } from '../../../core/lists.ts';
 import type { CellError } from '../../model.ts';
 import { fromSerial, daysInMonth } from '../dates.ts';
 import { normalQuantile } from '../numeric/special.ts';
-import { type Book, type Functions, fnAt, fn, logical, matrix, number, omittable, optional } from '../signature.ts';
-import { DIV0, isError, Matrix, NUM, VALUE, type Value } from '../values.ts';
+import { type At, type Book, type Functions, fnAt, fn, logical, matrix, number, omittable, onceAgain, optional, type Param } from '../signature.ts';
+import { type Area, DIV0, isError, Matrix, NUM, Reference, span, VALUE, type Value } from '../values.ts';
 import { numbersOf } from './linear.ts';
 import * as series from './series.ts';
 
@@ -229,9 +229,26 @@ function bestModel(values: readonly number[], length: number, multiply: boolean,
 }
 
 interface Forecast { readonly timeline: Timeline; readonly model: Model; readonly length: number; at(steps: number): number }
-interface Wishes { readonly book: Book; readonly multiply: boolean; readonly season?: number | undefined; readonly fill?: number | undefined; readonly aggregate?: number | undefined }
+interface Wishes { readonly at: At; readonly multiply: boolean; readonly season?: number | undefined; readonly fill?: number | undefined; readonly aggregate?: number | undefined }
 
-function forecastOf(values: Matrix, times: Matrix, { book, multiply, season = 1, fill = 1, aggregate = 1 }: Wishes): Forecast | CellError {
+// A row of future dates often uses the same history. Keep references until we know whether the model is already
+// fitted. The combined range invalidates both inputs together, even if only timestamps have been edited.
+type History = Matrix | Area;
+const history: Param<History> = {
+  takes: 'array',
+  convert: (result, at) => result instanceof Reference && result.areas.length === 1 ? result.areas[0]! : matrix.convert(result, at),
+};
+function forecastOf(values: History, times: History, wishes: Wishes): Forecast | CellError {
+  const { at, multiply, season = 1, fill = 1, aggregate = 1 } = wishes;
+  const read = (input: History) => input instanceof Matrix ? input : at.book.matrix(input);
+  const make = () => fit(read(values), read(times), wishes);
+  if (values instanceof Matrix || times instanceof Matrix || values.sheet !== times.sheet) return make();
+  const key = (area: Area) => `${area.top},${area.left},${area.bottom},${area.right}`;
+  const what = `ets:${key(values)}:${key(times)}:${multiply},${season},${fill},${aggregate}`;
+  return onceAgain(at, span(values, times), what, make) ?? make();
+}
+
+function fit(values: Matrix, times: Matrix, { at: { book }, multiply, season = 1, fill = 1, aggregate = 1 }: Wishes): Forecast | CellError {
   const timeline = timelineOf(values, times, book, fill, aggregate);
   if (isError(timeline)) return timeline;
   if (!Number.isInteger(season) || season < 0 || season > 8760) return NUM;
@@ -251,8 +268,8 @@ function forecastOf(values: Matrix, times: Matrix, { book, multiply, season = 1,
   return { timeline, model, length, at };
 }
 
-const ets = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable(number), omittable(number), omittable(number)], ({ book }, targets, values, times, season, fill, aggregate) => {
-  const forecast = forecastOf(values, times, { book, multiply, season, fill, aggregate });
+const ets = (multiply: boolean) => fnAt([matrix, history, history, omittable(number), omittable(number), omittable(number)], (at, targets, values, times, season, fill, aggregate) => {
+  const forecast = forecastOf(values, times, { at, multiply, season, fill, aggregate });
   if (isError(forecast)) return forecast;
   return onlyValue(targets.map((target) => {
     if (typeof target !== 'number') return isError(target) ? target : VALUE;
@@ -261,10 +278,10 @@ const ets = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable(numbe
   }));
 });
 // How far off a forecast may be with this confidence, growing with every step ahead.
-const interval = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable(number), omittable(number), omittable(number), omittable(number)],
-  ({ book }, targets, values, times, confidence = 0.95, season, fill, aggregate) => {
+const interval = (multiply: boolean) => fnAt([matrix, history, history, omittable(number), omittable(number), omittable(number), omittable(number)],
+  (at, targets, values, times, confidence = 0.95, season, fill, aggregate) => {
     if (confidence < 0 || confidence >= 1) return NUM;
-    const forecast = forecastOf(values, times, { book, multiply, season, fill, aggregate });
+    const forecast = forecastOf(values, times, { at, multiply, season, fill, aggregate });
     if (isError(forecast)) return forecast;
     const { model, length } = forecast, { alpha, beta, gamma } = model, usual = squares(model) / model.errors.length;
     return onlyValue(targets.map((target) => {
@@ -281,8 +298,8 @@ const interval = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable(
     }));
   });
 // The weights, and how well the last season was forecast: its errors against the steps from value to value before it.
-const statistic = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable(number), omittable(number), omittable(number)], ({ book }, values, times, kinds, season, fill, aggregate) => {
-  const forecast = forecastOf(values, times, { book, multiply, season, fill, aggregate });
+const statistic = (multiply: boolean) => fnAt([history, history, matrix, omittable(number), omittable(number), omittable(number)], (at, values, times, kinds, season, fill, aggregate) => {
+  const forecast = forecastOf(values, times, { at, multiply, season, fill, aggregate });
   if (isError(forecast)) return forecast;
   const { timeline: { values: known, step }, model: { alpha, beta, gamma, errors }, length } = forecast;
   // Excel scores the last two seasons, bounded by a fifth and two fifths of the series.

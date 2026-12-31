@@ -34,6 +34,17 @@ const typed = (row: number, column: number, value: number): readonly Op[] => [{ 
 const rowAbove = (book: Workbook): readonly Op[] => insertLines(book, select(0, [{ top: 0, left: 0, bottom: 0, right: 0 }]), 'rows').ops;
 const HUNDRED = 100_000, MILLION = 1_000_000;
 const CASES: Readonly<Record<string, Case>> = {
+  'editing inputs to 240 FORECAST.ETS dates': {
+    book: () => {
+      const cells: [number, number, Cell][] = [];
+      for (let i = 0; i < 1000; i++) {
+        cells.push([i, 0, { value: i + 1 }], [i, 1, { value: i ? i * 2 + [0, 5, 1, 3][i % 4]! : 9 }]);
+        if (i < 240) cells.push([i, 2, { formula: `ROUND(FORECAST.ETS(${1001 + i},B1:B1000,A1:A1000,4),6)` }]);
+      }
+      return workbookOf([{ name: 'Sheet1', id: '1', grid: gridOf({ cells }) }]);
+    },
+    ops: () => typed(0, 1, 0), at: [239, 2], shows: 2481,
+  },
   'typing in 100,000 repeated FORECAST.ETS samples': {
     book: () => bookOf(HUNDRED, (r) => r === 1 ? ['FORECAST.ETS.STAT(A1:A100000,B1:B100000,8,0)'] : []),
     ops: () => typed(0, 0, 5), at: [0, 2], shows: 1,

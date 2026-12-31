@@ -100,3 +100,20 @@ test('the error statistics use the recent tail on long series and all samples on
   expect(await value(`FORECAST.ETS.STAT(${known},7,0)`)).toBeCloseTo(338.57752171794516, 9);
   expect(await value('FORECAST.ETS.STAT({1,3,9,3,2,1,5,10},{1,2,3,4,5,6,7,8},6,0)')).toBeCloseTo(2.2809498649161735, 9);
 });
+
+test('a fitted model follows edits to either range and stays separate from other options and sheets', async () => {
+  const data = {
+    A1: 1, A2: 2, A3: 3, A4: 4, B1: 3, B2: 5, B3: 7, B4: 11, C1: 5,
+    D1: '=FORECAST.ETS(C1,B1:B4,A1:A4,0)', D2: '=FORECAST.ETS(C1+1,B1:B4,A1:A4,0)',
+    D3: '=FORECAST.ETS.CONFINT(C1,B1:B4,A1:A4,0.95,0)', D4: '=FORECAST.ETS.STAT(B1:B4,A1:A4,1,0)',
+    E1: '=FORECAST.ETS(C1,B1:B4,A1:A4,0,0)', E2: '=FORECAST.ETS(C1,B1:B4,T!A1:A4,0)',
+    E3: '=FORECAST.ETS(C1,A1:A4,B1:B4,0)', E4: '=FORECAST.ETS(C1,B1:B4,A1:A4,2)',
+  };
+  const book = await Bench.of({ S: data, T: { A1: 1, A2: 2, A3: 3, A4: 4 } });
+  expect(book.at('D1')).toBeCloseTo(13.254873910071428, 11);
+  for (const [sheet, cells] of [[0, { B4: 9 }], [0, { C1: 6, A4: 5 }], [1, { A4: 5 }], [0, { B2: 25 }]] as const) {
+    await book.set(cells, sheet);
+    const fresh = await Bench.of(book.workbook.sheets);
+    expect(book.range('D1', 'E4')).toEqual(fresh.range('D1', 'E4'));
+  }
+});
