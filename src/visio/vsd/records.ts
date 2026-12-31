@@ -3,6 +3,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import { readGuid } from '../../core/package/cfb.ts';
 import { languageTag } from '../../core/text/languages.ts';
 import { INHERITED, type Cell, type Cells, type Row, type Section, type Sheet } from '../model.ts';
+import { currencyOf, currencyText } from '../formula/currency.ts';
 import { fieldPicture } from '../formula/format.ts';
 import { cellValue } from '../formula/value.ts';
 import { FONT_CELLS, LANGUAGE_CELLS } from '../vdx/names.ts';
@@ -27,7 +28,7 @@ const NOTHING: Value = {};
 
 // ---- values ----
 
-const TEXT_UNIT = 0xe8, YES_OR_NO = 0x61, OBJECT_UNIT = 0xe9, COLOR_UNIT = 0xfb, NO_TEXT = -4, OWN_COLOR = 255, SHARE = 10_000;
+const CURRENCY = 0x6e, TEXT_UNIT = 0xe8, YES_OR_NO = 0x61, OBJECT_UNIT = 0xe9, COLOR_UNIT = 0xfb, NO_TEXT = -4, OWN_COLOR = 255, SHARE = 10_000;
 const text = (value: string): Value => ({ value, unit: 'STR' });
 const number = (value: number): Value => (Number.isFinite(value) ? { value } : NOTHING);
 
@@ -38,10 +39,18 @@ function textAt(which: number, texts: Texts): Value {
 
 const hexAt = (view: DataView, at: number): string => [0, 1, 2].map((i) => view.getUint8(at + i).toString(16).padStart(2, '0')).join('');
 
-function valueAt(field: Field, view: DataView, texts: Texts, isOld: boolean): Value {
+function valueAt(field: Field, view: DataView, texts: Texts, isOld: boolean, formula?: string): Value {
   const { kind, at, bit } = field;
   if (kind === 'd') {
     const unit = view.getUint8(at);
+    if (unit === CURRENCY) {
+      // In a cached cost the last byte is the currency ID, not part of a double. Use a literal CY amount
+      // when present. So far the only confirmed encoding of the amount itself is seven zero bytes.
+      const literal = /^CY\((-?[\d.]+(?:e[+-]?\d+)?),/i.exec(formula ?? '')?.[1];
+      const amount = literal ?? ((view.getBigUint64(at + 1, true) & 0x00ff_ffff_ffff_ffffn) === 0n ? 0 : undefined);
+      const cached = amount !== undefined && currencyOf(amount, view.getUint8(at + 8));
+      return cached ? { value: currencyText(cached), unit: 'CY' } : { unit: 'CY' };
+    }
     if (unit === TEXT_UNIT) return textAt(isOld ? view.getInt16(at + 1, true) : view.getInt32(at + 1, true), texts);
     if (unit === OBJECT_UNIT) return NOTHING; // which a block has: see objectIn
     if (unit === YES_OR_NO) return { value: view.getInt32(at + 1, true) ? 1 : 0, unit: 'BOOL' };
@@ -122,8 +131,8 @@ function cellsOf({ data }: Chunk, { fields, mask, blocks }: Layout, texts: Texts
     if (!field) continue;
     const block = formulas[i], tokens = typeof block === 'string' ? undefined : block, constant = tokens && constantIn(tokens, reader.names);
     const isOwn = block !== undefined || ((data[mask + (i >> 3)] ?? 0) >> (i & 7) & 1) === 1;
-    const stored = objectIn(objects[i]) ?? valueAt(field, view, texts, isOld), said = stored.value === undefined && constant ? (typeof constant.value === 'string' ? text(constant.value) : withUnit(constant.value, constant.unit)) : stored;
     const own = typeof block === 'string' ? block : tokens && !constant ? readFormula(tokens, reader.names) : undefined;
+    const stored = objectIn(objects[i]) ?? valueAt(field, view, texts, isOld, own), said = stored.value === undefined && constant ? (typeof constant.value === 'string' ? text(constant.value) : withUnit(constant.value, constant.unit)) : stored;
     const formula = !isOwn && reader.inherits ? INHERITED : own;
     const value = named(field.cell, said.value === undefined ? pictureIn(own) : said, reader);
     if (value.value !== undefined || (formula !== undefined && formula !== INHERITED)) setEntry(cells, field.cell, formula === undefined ? value : { ...value, formula });

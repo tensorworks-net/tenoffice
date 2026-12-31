@@ -117,6 +117,13 @@ describe('cells', () => {
     expect(found).toMatchObject({ PinX: { formula: 'Width*1' }, PinY: { formula: 'Height*1' }, LocPinX: { formula: 'Width*1IN' }, LocPinY: { formula: 'Height+1' }, Angle: { formula: 'PinY*1' } });
   });
 
+  test('the currency ID in a stencil cost is not part of its amount', () => {
+    const cy = formula((out) => out.u8(0x20).f64(0).u8(0x60).u8(3).utf16('USD\0').u8(0x81).u32(2).u32(0x40000097));
+    const data = cells(11, 0xb4, { Value: [0x6e, 0] }, { Value: cy });
+    data[8] = 11;
+    expect(user(data)).toEqual({ value: '0.0000USD', formula: 'CY(0,"USD")', unit: 'CY' });
+  });
+
   test('hidden timeline properties follow the document setting when recalculated', () => {
     const setting = holder(0x67, 0, [record(0xc9, -1, names([0, 1])), record(0xb4, 1, cells(11, 0xb4, { Value: 0 }))]);
     const document = stream(0x31, holder(0x31, 0, [holder(0x4f, 0, [setting])]));
