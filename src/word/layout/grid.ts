@@ -14,6 +14,7 @@ export interface TableGrid {
 }
 
 const WIDEST = 1000;                       // columns that a cell covers. Another person's program may say anything
+export const gapColumns = (count = 0): number => Math.max(0, Math.min(count, WIDEST));
 const grids = new WeakMap<Table, TableGrid['cells']>();
 const inRows = new WeakMap<TableRow, readonly GridCell[]>(); // the last seen of each
 
@@ -42,7 +43,7 @@ function withMerged(table: Table): readonly (readonly GridCell[])[] {
     const above = open, isPlain = row.cells.every(({ props }) => !props.merge), known = isPlain && inRows.get(row);
     if (above.size || !isPlain) open = new Map();
     if (known) return known;
-    let column = Math.max(0, Math.min(row.props.columnsBefore ?? 0, WIDEST));
+    let column = gapColumns(row.props.columnsBefore);
     return row.cells.map(({ props }) => {
       const span = Math.max(1, Math.min(props.span ?? 1, WIDEST));
       const from = props.merge === 'continue' ? above.get(column) : undefined;
@@ -60,7 +61,7 @@ export function columnCount(table: Table, cells: TableGrid['cells']): number {
   let count = counts.get(cells);
   if (count === undefined) {
     count = Math.max(1, cells.reduce((most, row, i) => Math.max(most, row.reduce((sum, cell) => Math.max(sum, cell.column + cell.span), 0)
-      + Math.min(table.rows[i]!.props.columnsAfter ?? 0, WIDEST)), 0));
+      + gapColumns(table.rows[i]!.props.columnsAfter)), 0));
     counts.set(cells, count);
   }
   return count;

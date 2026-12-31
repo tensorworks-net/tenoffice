@@ -33,6 +33,25 @@ test('columns are as wide as their text, and in a wider table all grow by the sa
   expect(fitted([[[33, 33], TWO_WORDS, THREE]], { width: { percent: 1 } })).toEqual(near([81.7, 144.2, 225.4]));
 });
 
+test('an empty cell narrower than its own margins still has finite edges', () => {
+  expect(fitted([[[MARGINS, MARGINS], [MARGINS, MARGINS]]], {}, 5)).toEqual([MARGINS, MARGINS]);
+});
+
+test('a gap beyond the grid limit ends at the same column as the grid does', () => {
+  const rows: Row[] = [
+    { cells: [[24, 24]], props: { columnsAfter: 50_000, widthAfter: 1000 } },
+    { cells: [[12, 12]], props: { columnsBefore: 50_000 } },
+  ];
+  const matched: Row[] = [{ ...rows[0]!, props: { columnsAfter: 1000, widthAfter: 1000 } }, { ...rows[1]!, props: { columnsBefore: 1000 } }];
+  expect(fitted(rows, {}, 5000)).toEqual(fitted(matched, {}, 5000));
+});
+
+test('the row count of a long table is independent of the maximum argument count', () => {
+  const start = formatOf([[ONE]]), rows = 140_000;
+  const format = { ...start, rows: Array(rows).fill(start.rows[0]), table: { ...start.table, rows: Array(rows).fill(start.table.rows[0]) } };
+  expect(fittedEdges(format, PAGE, PAGE, () => ({ min: 20, max: 34, around: MARGINS, space: 0 }))).toEqual([0, 34]);
+});
+
 test('a table with nothing in it has the width it asks for, as far as there is room', () => { // n780563.docx
   expect(fitted([[[0, 0], [0, 0]]], { width: 1440 }, 560)).toEqual([280, 280]);
   expect(fitted([[[0, 0]]], { width: 100 })).toEqual([100]);

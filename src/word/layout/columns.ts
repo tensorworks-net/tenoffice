@@ -7,7 +7,7 @@
 import type { ContentWidth } from '../../core/text/layout.ts';
 import type { TableWidth } from '../model.ts';
 import type { TableFormat } from './format.ts';
-import { columnCount, gridCells, type TableGrid } from './grid.ts';
+import { columnCount, gapColumns, gridCells, type TableGrid } from './grid.ts';
 
 // What a cell needs: `min` for its longest word and `max` for its longest paragraph in one line, both with its margins and
 // with the space between it and its neighbors.
@@ -27,6 +27,11 @@ const points = (width: TableWidth | undefined, whole: number): number | undefine
   width === undefined || width === 'auto' ? undefined : typeof width === 'number' ? width || undefined : width.percent * whole || undefined;
 
 const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
+function sumBetween(values: readonly number[], from: number, to: number): number {
+  let total = 0;
+  for (let i = from; i < to; i++) total += values[i]!;
+  return total;
+}
 function edgesOf(widths: readonly number[]): readonly number[] {
   const edges = [0];
   for (const width of widths) edges.push(edges.at(-1)! + width);
@@ -99,7 +104,7 @@ function columnNeeds(format: TableFormat, whole: number, needsOf: NeedsOf): Colu
   const { table, rows } = format, cells = gridCells(table), count = columnCount(table, cells), none = Array.from({ length: count }, () => 0);
   const min = none.slice(), max = none.slice(), around = none.slice(), asked: (number | undefined)[] = none.map(() => undefined);
   let space: number[] | undefined, kept: number[] | undefined;
-  const wide: { readonly columns: readonly number[]; readonly own: number | undefined; readonly needs: CellNeeds }[] = [];
+  const wide: { readonly from: number; readonly to: number; readonly own: number | undefined; readonly needs: CellNeeds }[] = [];
   // With this compatibility option a later span (or gap) ending inside an earlier fitted cell does
   // not set its width. Its text still needs room (0330-doc.doc, and measured in Word 2021).
   const inside = format.autofitToFirstFixedWidthCell ? new Uint8Array(count) : undefined;
@@ -107,7 +112,10 @@ function columnNeeds(format: TableFormat, whole: number, needsOf: NeedsOf): Colu
     if (inside && span > 1 && needs !== NOTHING && (width === 'auto' || width === undefined)) inside.fill(1, column + 1, column + span);
     const crosses = inside && (span > 1 || needs === NOTHING) && (inside[column] || inside[column + span]);
     const own = crosses ? undefined : points(width, whole) ?? needs.keep, all = own === undefined ? undefined : own + needs.space;
-    if (span > 1) { wide.push({ columns: none.map((_, i) => i).slice(column, column + span), own: all, needs }); return; }
+    if (span > 1) {
+      if (all !== undefined || needs.min || needs.max) wide.push({ from: column, to: Math.min(count, column + span), own: all, needs });
+      return;
+    }
     if (needs.space) {
       space ??= none.slice();
       space[column] = Math.max(space[column]!, needs.space);
@@ -122,38 +130,52 @@ function columnNeeds(format: TableFormat, whole: number, needsOf: NeedsOf): Colu
     around[column] = Math.max(around[column]!, needs.around);
   };
   // Columns that no row has a cell in take no room, whatever the rows say is left out there (asked of Word 2021 with a table of one row).
-  const from = Math.min(...cells.map((row) => row[0]?.column ?? 0)), to = Math.max(...cells.map((row) => { const last = row.at(-1); return last ? last.column + last.span : count; }));
+  let from = count, to = 0;
+  for (const row of cells) {
+    const last = row.at(-1);
+    from = Math.min(from, row[0]?.column ?? 0);
+    to = Math.max(to, last ? last.column + last.span : count);
+    if (!from && to === count) break;
+  }
   for (const [r, row] of cells.entries()) {
-    const { columnsBefore = 0, columnsAfter = 0, widthBefore, widthAfter } = rows[r]!.props;
+    const { columnsBefore: before, columnsAfter: after, widthBefore, widthAfter } = rows[r]!.props;
+    const columnsBefore = gapColumns(before), columnsAfter = gapColumns(after);
     if (columnsBefore && from === 0) add(0, columnsBefore, widthBefore, NOTHING);
     for (const [c, { column, span, rows: covered }] of row.entries()) add(column, span, rows[r]!.cells[c]!.props.width, covered ? needsOf(r, c) : NOTHING);
     if (columnsAfter && to === count) add(count - columnsAfter, columnsAfter, widthAfter, NOTHING);
   }
   const wanted = min.map((least, i) => Math.max(asked[i] ?? max[i]!, least));
   // Then cells across several columns, from row to row.
-  for (const { columns, own, needs } of wide) {
-    const set = (into: number[], widths: readonly number[]): void => columns.forEach((column, i) => { into[column] = widths[i]!; });
-    const of = (from: readonly number[]): readonly number[] => columns.map((column) => from[column]!);
-    if (sum(of(min)) < needs.min) {
-      const least = of(min), wants = of(wanted), weights = least.map((width, i) => width + wants[i]!);
+  for (const { from, to, own, needs } of wide) {
+    const set = (into: number[], widths: readonly number[]): void => {
+      for (let i = from; i < to; i++) into[i] = widths[i - from]!;
+    };
+    if (needs.min && sumBetween(min, from, to) < needs.min) {
+      const least = min.slice(from, to), wants = wanted.slice(from, to), weights = least.map((width, i) => width + wants[i]!);
       set(min, sum(wants) >= needs.min ? raised(needs.min, weights, least, wants) : shared(needs.min, weights, least));
-      set(wanted, columns.map((column) => Math.max(wanted[column]!, min[column]!)));
+      for (let i = from; i < to; i++) wanted[i] = Math.max(wanted[i]!, min[i]!);
     }
+    const total = sumBetween(wanted, from, to);
     if (own === undefined) {
-      if (sum(of(wanted)) < needs.max) set(wanted, shared(needs.max, of(wanted), of(wanted)));
+      if (total < needs.max) {
+        const widths = wanted.slice(from, to);
+        set(wanted, shared(needs.max, widths, widths));
+      }
       continue;
     }
     // Columns that nobody has asked a width for share what the others leave, else the last one gets what is missing. Those
     // that have no cell of their own are as wide as they were the last time.
-    const open = columns.filter((column) => asked[column] === undefined), rest = own - sum(of(wanted)) + sum(open.map((column) => wanted[column]!));
+    const open: number[] = [];
+    for (let i = from; i < to; i++) if (asked[i] === undefined) open.push(i);
+    const rest = own - total + sum(open.map((column) => wanted[column]!));
     if (open.length) {
       const has = open.map((column) => wanted[column]!), weights = sum(has) ? has : open.map((column) => table.columns[column] ?? 0);
       const widths = shared(rest, weights, open.map((column) => min[column]!));
       open.forEach((column, i) => { asked[column] = wanted[column] = widths[i]!; });
-    } else if (rest > 0) asked[columns.at(-1)!] = wanted[columns.at(-1)!]! += rest;
+    } else if (rest > 0) asked[to - 1] = wanted[to - 1]! += rest;
     if (needs.keep) {
       kept ??= none.slice();
-      const least = columns.map((i) => Math.max(kept![i]!, min[i]!)), most = of(wanted);
+      const least = kept.slice(from, to).map((width, i) => Math.max(width, min[from + i]!)), most = wanted.slice(from, to);
       if (sum(least) < own) set(kept, shared(own, most, least, most));
     }
   }
@@ -173,11 +195,13 @@ function fitted({ min, wanted, asked, around, space, kept }: ColumnNeeds, whole:
   // With nothing in any of its cells a table does not stand out of its room, and all columns have the same (n780563.docx).
   if (!total) return wanted.map(() => Math.min(whole ?? 0, room) / wanted.length);
   const limit = whole ?? Math.min(total, room);
-  if (limit >= total) {
+  if (limit === total) return wanted;
+  if (limit > total) {
     // Columns that asked for a width keep it as long as there are others to grow.
     const basis = space ? resizable(wanted, space) : wanted;
-    const free = basis.map((width, i) => (asked[i] === undefined ? width : 0)), growing = sum(free) ? free : basis;
-    return wanted.map((width, i) => width + ((limit - total) * growing[i]!) / sum(growing));
+    const free = basis.map((width, i) => (asked[i] === undefined ? width : 0)), weight = sum(free), growing = weight ? free : basis;
+    const divisor = weight || sum(basis);
+    return wanted.map((width, i) => width + ((limit - total) * growing[i]!) / divisor);
   }
   if (limit >= least) {
     // As they do if there is room for them beside the longest words of the others.
@@ -194,16 +218,17 @@ function fitted({ min, wanted, asked, around, space, kept }: ColumnNeeds, whole:
   }
   // The longest words have their way until the page is full. Then they are broken, all by the same part.
   const most = Math.max(limit, room), margins = sum(around);
-  if (least <= most) return min;
+  if (least <= most || least === margins) return min;
   return min.map((width, i) => around[i]! + ((width - around[i]!) * Math.max(0, most - margins)) / (least - margins));
 }
 
 // How Word makes columns wider that have room to spare, for a long word across them: each in turn takes its part of what is
 // still missing then, and what remains is the same for all.
 function raised(whole: number, weights: readonly number[], least: readonly number[], most: readonly number[]): readonly number[] {
+  const total = sum(weights);
   let missing = whole - sum(least);
   const first = least.map((width, i) => {
-    const more = Math.min((missing * weights[i]!) / sum(weights), most[i]! - width);
+    const more = Math.min((missing * weights[i]!) / total, most[i]! - width);
     missing -= more;
     return width + more;
   });
