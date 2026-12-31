@@ -45,6 +45,32 @@ it('recalculates page names, positions and counts in labels, with their saved fo
   expect([shown(renamed, 0), shown(moved, 0), shown(added, 2), shown(background, 2)]).toEqual(['Renamed', '001', '004', '004']);
 });
 
+it('reads the target of a page link without resolving its drawing, and still follows renaming and reordering', () => {
+  const list = { ...newPage('0', 'Directory'), shapes: [
+    label('Pages[Map]!ThePage!PAGENAME()', 'Carte'),
+    { ...label('Pages[Map]!ThePage!PAGENUMBER()', 2, '000'), id: '2' },
+  ] };
+  const target = { ...newPage('1', 'Carte'), universalName: 'Map', shapes: [shapeOf('1')] };
+  const start = drawingOf([], { pages: [list, target] }), links = sheets(start);
+  expect(links.get('1')!.string({ key: 'Field.0.Value', section: 'Field', row: '0', cell: 'Value' })).toBe('Carte');
+  expect(links.common.pages.has(target)).toBe(false);
+  const edited = done(start, { selection: undefined, ops: [{ path: ['pages', 1, 'shapes', 0, 'cells', 'Width'], set: { value: 10 } }] });
+  expect(sheets(edited).get('1')!.identity).toBe(links.get('1')!.identity);
+  const renamed = done(edited, renamePage(edited, undefined, 1, 'Plan'));
+  const moved = done(renamed, movePage(renamed, undefined, 1, 0));
+  expect(shown(renamed, 0)).toBe('Plan');
+  expect((embedAt(moved.pages[1]!.shapes[1]!.text!, 0) as VisioField).text).toBe('001');
+});
+
+it('a formula that also reads content of a named page updates when its name has not changed', () => {
+  const start = drawingOf([], { pages: [
+    { ...newPage('0', 'Label'), shapes: [label('Pages[Map]!ThePage!PAGENAME()&Pages[Map]!Sheet.1!Width', 'Map2')] },
+    { ...newPage('1', 'Map'), shapes: [shapeOf('1')] },
+  ] });
+  const edited = done(start, { selection: undefined, ops: [{ path: ['pages', 1, 'shapes', 0, 'cells', 'Width'], set: { value: 3 } }] });
+  expect(shown(edited, 0)).toBe('Map3');
+});
+
 it('shows the foreground page in a background label, including universal names and compound fields', () => {
   const front = { ...newPage('0', 'Carte'), universalName: 'Map', behind: '1' };
   const back = { ...newPage('1', 'Back'), background: true as const, shapes: [
@@ -96,6 +122,47 @@ it('updates a local reference when a previously missing shape appears', () => {
   expect(sheets(before).get('2')!.number('Width')).toBe(3);
   const after = { ...before, pages: [{ ...before.pages[0]!, shapes: [reader, shapeOf('1')] }] };
   expect(sheets(after).get('2')!.number('Width')).toBe(2);
+});
+
+it('recalculates direct and nested copies, named master references and their readers when a master changes', () => {
+  const small = { ...newPage('7', 'Part'), shapes: [shapeOf('5', { Width: 2, Height: [4, 'Width*2'] })] };
+  const nested = { ...newPage('8', 'Assembly'), shapes: [shapeOf('6', {}, { master: '7' })] };
+  const first = { ...newPage('0', 'Copies'), shapes: [
+    shapeOf('1', {}, { master: '8' }), shapeOf('2', { Height: [5, 'Sheet.1!Height+1'] }),
+    shapeOf('3', {}, { type: 'group', shapes: [shapeOf('4', {}, { master: '7' })] }),
+  ] };
+  const named = { ...newPage('1', 'By name'), shapes: [shapeOf('1', { Width: [2, 'Masters[Part]!Sheet.5!Width'], Height: [5, 'Pages[Copies]!Sheet.2!Height'] })] };
+  const before = drawingOf([], { masters: [small, nested], pages: [first, named] }), past = sheets(before);
+  expect(past.get('1')!.number('Height')).toBe(4);
+  const after = done(before, { selection: undefined, ops: [{ path: ['masters', 0, 'shapes', 0, 'cells', 'Width'], set: { value: 6 } }] });
+  const now = sheets(after, 0, false), other = sheets(after, 1, false).get('1')!;
+  expect(['1', '2', '4'].map((id) => now.get(id)!.number('Height'))).toEqual([12, 13, 12]);
+  expect([other.number('Width'), other.number('Height')]).toEqual([6, 13]);
+  expect(past.get('1')!.number('Height')).toBe(4);
+  expect(sheets({ ...after, masters: [after.masters[1]!] }).get('1')!.value('Width')).toBeUndefined();
+});
+
+it('keeps the values of readers of unchanged cells, and follows indirect changes and deletions', () => {
+  const start = drawingOf([
+    shapeOf('1', { Width: [3, 'ThePage!PageWidth'], Height: [1, 'ThePage!PageHeight'] }),
+    shapeOf('2', { Width: [6, 'Sheet.1!Width*2'] }),
+    shapeOf('3', { Height: [2, 'Sheet.1!Height*2'] }),
+  ]);
+  const page = start.pages[0]!, withSize = (width: number, height: number) => ({ ...start, pages: [{ ...page, sheet: { cells: cellsOf({ PageWidth: width, PageHeight: height }), sections: {} } }] });
+  const before = sheets(withSize(3, 1)), wider = sheets(withSize(4, 1)), taller = sheets(withSize(4, 3));
+  expect(wider.get('3')!.identity).toBe(before.get('3')!.identity);
+  expect(taller.get('2')!.identity).toBe(wider.get('2')!.identity);
+  expect([before, wider, taller].map((set) => [set.get('2')!.number('Width'), set.get('3')!.number('Height')])).toEqual([[6, 2], [8, 2], [8, 6]]);
+  const removed = sheets({ ...start, pages: [{ ...page, shapes: page.shapes.slice(1) }] });
+  expect(removed.get('2')!.number('Width')).toBe(6);
+  expect(removed.get('3')!.number('Height')).toBe(2);
+});
+
+it('a formula shared across different sections has a separate address in each', () => {
+  const section = { rows: { 0: { cells: cellsOf({ Value: [2, 'Width'] }) } } };
+  const start = drawingOf([shapeOf('1', PLACED, { sections: { Property: section, User: section } })]);
+  const after = done(start, { selection: undefined, ops: [{ path: ['pages', 0, 'shapes', 0, 'cells', 'Width'], set: { value: 5 } }] });
+  expect(Object.values(after.pages[0]!.shapes[0]!.sections).map((one) => one.rows[0]!.cells.Value!.value)).toEqual([5, 5]);
 });
 
 it('keeps circular page references bounded even when looking up both ends after a change', () => {

@@ -9,6 +9,7 @@ import { settled } from '../../src/visio/edit/settle.ts';
 import { placeOf } from '../../src/visio/formula/parse.ts';
 import { holdableAt } from '../../src/visio/input/places.ts';
 import { hitTest, paintPage } from '../../src/visio/layout/index.ts';
+import type { VisioDocument } from '../../src/visio/model.ts';
 import { jumpsOn } from '../../src/visio/layout/jumps.ts';
 import { sizeOf } from '../../src/visio/resolve/pages.ts';
 import { membersOf } from '../../src/visio/resolve/relations.ts';
@@ -51,6 +52,23 @@ bench('Move one box and repaint', () => {
   working = applyAll(working, settled(working, change).ops);
   return paintPage(working, working.pages[0]!, env).length;
 });
+
+// A page option can change one shape without moving all those whose size depends on the same
+// page. Each shape comes from one master in a library of otherwise unrelated masters.
+const masters = Array.from({ length: 100 }, (_, i) => ({
+  id: String(i), name: 'Item ' + i, sheet: { cells: {}, sections: {} },
+  shapes: [shapeOf('5', { Width: [2, 'ThePage!PageWidth/4'], Height: [1, 'Width/2'], HideText: [0, 'LockTextEdit'] })],
+}));
+let options: VisioDocument = drawingOf(Array.from({ length: count }, (_, i) =>
+  shapeOf(String(i + 1), { PinX: [1, 'Width/2'], PinY: [0.5, 'Height/2'] }, { master: String(i % masters.length) })), { masters });
+let toggle = 0;
+function switchOption(path: (string | number)[]): number {
+  const { ops } = settled(options, { selection: undefined, ops: [{ path, set: { value: ++toggle % 2 } }] });
+  options = applyAll(options, ops);
+  return ops.length;
+}
+bench('Change unrelated page option', () => switchOption([...page, 'sheet', 'cells', 'PrintGrid']));
+bench('Toggle text in one master', () => switchOption(['masters', 0, 'shapes', 0, 'cells', 'LockTextEdit']));
 
 const rows = Object.fromEntries(Array.from({ length: count }, (_, i) => [i, { name: 'Port' + i, cells: { X: { value: i } } }]));
 const ports = drawingOf([shapeOf('1', {}, { sections: { Connection: { rows } } })]);

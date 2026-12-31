@@ -15,7 +15,7 @@ import { errorOf, FormulaError, isPoint, numberOf, textOf, unknown, type Value }
 import { NO_FORMULA, THEMED, type Cell, type Contents, type Master, type ShapeImage, type Sheet, type StyleSheet, type VisioDocument, type VisioPage, type VisioShape } from '../model.ts';
 import { findCell, hasRow, rowKeys, rowType, sectionNames, type Found, type Levels, type Styles } from './cascade.ts';
 import { drawingColor } from './colors.ts';
-import { isEvent, lookAround, readsPages, readsPagesInStyles } from './formulas.ts';
+import { isEvent, lookAround, pageReaders, sameSettings } from './formulas.ts';
 import { callAbout, sheetFound } from './shape-functions.ts';
 import { themeValue } from './theme.ts';
 
@@ -120,9 +120,6 @@ export class PageSheets {
 
 // What the page was before the last change, for what can be kept of it. Two pages have the same past if all that they share
 // with others is still the same.
-export const isSameBehind = (a: VisioDocument, b: VisioDocument): boolean =>
-  a.masters === b.masters && a.styles === b.styles && a.themeParts === b.themeParts && a.sheet === b.sheet && a.colors === b.colors && a.properties === b.properties;
-
 export function pageSheets(drawing: VisioDocument, contents: Contents, anew: Way = false): PageSheets {
   const common = commonOf(drawing, anew), { pasts } = knownFor(anew), known = common.pages.get(contents);
   if (known) return known;
@@ -132,7 +129,7 @@ export function pageSheets(drawing: VisioDocument, contents: Contents, anew: Way
   const before = past.get(key)?.deref(), sheets = new PageSheets(common, contents);
   // A formula can lead back to this page while the preceding version's dependencies are being resolved.
   common.pages.set(contents, sheets);
-  if (before && isSameBehind(before.common.drawing, drawing)) {
+  if (before && sameSettings(before.common.drawing, drawing)) {
     // Stored values can still be inherited formulas. Resolve their dependencies before sharing a cache,
     // otherwise a late read of the new version may write a different value into the old version.
     lookAround(before);
@@ -143,27 +140,48 @@ export function pageSheets(drawing: VisioDocument, contents: Contents, anew: Way
 }
 
 function keepValues(before: PageSheets, now: PageSheets): void {
-  const { drawing } = now.common, pagesChanged = before.common.drawing.pages !== drawing.pages;
-  const global = pagesChanged && (readsPagesInStyles(drawing) || drawing.sheet && readsPages(drawing.sheet));
-  const changed = new Set<string>(), readers = new Map<string, string[]>();
+  const { drawing } = now.common, mastersChanged = before.common.drawing.masters !== drawing.masters;
+  const pagesChanged = mastersChanged || before.common.drawing.pages !== drawing.pages;
+  const reads = pagesChanged ? pageReaders(before.common.drawing, drawing) : undefined, global = reads?.global(drawing);
+  const changed = new Set<string>(), readers = new Map<string, SheetView[]>();
   const check = (old: SheetView | undefined, view: SheetView): void => {
-    if (!old || !old.isSameAs(view) || old.readsElsewhere || global || (pagesChanged && view.levels.some(readsPages))) {
+    if (!old || !old.isSameAs(view) || old.readsElsewhere || global || (reads && view.levels.some(reads.sheet))
+      || mastersChanged && (old.copied?.master !== view.copied?.master || old.levels.length !== view.levels.length || old.levels.some((level, i) => i > 0 && level !== view.levels[i]))) {
       changed.add(view.id);
       return;
     }
-    if (old.reads) for (const one of old.reads) {
+    if (old.reads) for (const one of old.reads.keys()) {
       const list = readers.get(one);
-      if (list) list.push(view.id); else readers.set(one, [view.id]);
+      if (list) list.push(old); else readers.set(one, [old]);
     }
   };
   check(before.sheet, now.sheet);
   for (const view of now.all()) check(before.get(view.id), view);
   if (readers.size) {
     for (const old of before.all()) if (!now.get(old.id)) changed.add(old.id);
-    for (const id of changed) for (const reader of readers.get(id) ?? []) changed.add(reader); // it grows as this goes on
+    for (const id of changed) { // it grows as this goes on
+      const old = id ? before.get(id) : before.sheet, view = id ? now.get(id) : now.sheet;
+      for (const reader of readers.get(id) ?? []) {
+        if (changed.has(reader.id)) continue;
+        const cells = reader.reads!.get(id)!;
+        if (!old || !view || cells === true || !sameValues(old, view, cells)) changed.add(reader.id);
+      }
+    }
   }
   if (!changed.has('')) now.sheet.takeOver(before.sheet);
   for (const view of now.all()) if (!changed.has(view.id)) view.takeOver(before.get(view.id)!);
+}
+
+// A group can have hundreds of parts that read its size. Toggling a label or a page option does
+// not invalidate those parts if the values they actually use are unchanged.
+function sameValues(old: SheetView, view: SheetView, cells: ReadonlySet<CellPlace>): boolean {
+  try {
+    for (const cell of cells) if (old.read(cell) !== view.read(cell)) return false;
+    return true;
+  } catch (error) {
+    if (error instanceof FormulaError) return false;
+    throw error;
+  }
 }
 
 // ---- shapes ----
@@ -211,7 +229,7 @@ export class SheetView {
   readonly levels: Levels;
   readonly copied: Copied | undefined;     // the master that this, or the group it is in, is a copy of
   readonly shapes: readonly SheetView[];   // of a group
-  reads: Set<string> | undefined;          // the ids of other sheets of the page that values came from
+  reads: Map<string, Set<CellPlace> | true> | undefined; // true for a dependency on the whole sheet
   readsElsewhere = false;                  // on other pages, or a lookup that could not yet be resolved
   // The previous version usually supplies the values. Avoid allocating two empty collections per
   // shape for every pointer move, including shapes whose cells are never evaluated.
@@ -387,10 +405,15 @@ export class SheetView {
   }
 
   // Notes that something here came from there.
-  uses(other: SheetView): SheetView {
+  uses(other: SheetView, cell?: CellPlace): SheetView {
     if (other === this) return other;
     if (other.page !== this.page) this.readsElsewhere = true;
-    else if (other.shape || other === this.page.sheet) (this.reads ??= new Set()).add(other.id);
+    else if (other.shape || other === this.page.sheet) {
+      const reads = this.reads ??= new Map(), known = reads.get(other.id);
+      if (!cell) reads.set(other.id, true);
+      else if (!known) reads.set(other.id, new Set([cell]));
+      else if (known !== true) known.add(cell);
+    }
     return other;
   }
 }
@@ -431,7 +454,9 @@ export class Place implements Scope {
   }
 
   cell(node: CellNode): Value {
-    const value = (node.sheet ? this.sheet(node.sheet) : this.view).read(this.#local(node));
+    const ref = node.sheet, place = this.#local(node);
+    const target = ref ? this.view.uses(this.#sheet(ref), ref.of === 'page' || /^sheet\.\d+$/i.test(ref.shape ?? '') ? place : undefined) : this.view;
+    const value = target.read(place);
     return typeof value === 'string' && isLanguage(node.cell) ? languageId(value) ?? value : value;
   }
 
@@ -444,6 +469,15 @@ export class Place implements Scope {
 
   // The sheet that a formula calls so.
   sheet(reference: SheetReference): SheetView { return this.view.uses(this.#sheet(reference)); }
+
+  page(reference?: SheetReference): VisioPage {
+    if (!reference) return this.front ?? this.view.page.contents;
+    if (reference.of !== 'page' || reference.shape || reference.found || reference.master !== undefined) return this.sheet(reference).page.contents;
+    if (reference.page === undefined) return this.view.page.contents;
+    const page = named(this.view.page.common.drawing.pages, reference.page);
+    if (!page) throw errorOf('#REF!');
+    return page;
+  }
 
   #sheet({ shape, of, page: pageName, master, found }: SheetReference): SheetView {
     if (found) return sheetFound(found, this);

@@ -118,7 +118,7 @@ function pageNumbers(place: Place): ReadonlyMap<VisioPage, number> {
   if (!known) numbers.set(pages, known = new Map(pages.filter(({ background }) => !background).map((page, i) => [page, i + 1])));
   return known;
 }
-const pageOf = (node: CallNode, place: Place): VisioPage => (!node.sheet && place.front) || sheetOf(node, place).page.contents as VisioPage;
+const pageOf = (node: CallNode, place: Place): VisioPage => place.page(node.sheet);
 const timestamp = (key: 'created' | 'modified' | 'printed'): About => (_, place) => {
   const saved = place.view.page.common.drawing.properties[key], date = saved && daysOf(saved);
   if (date === undefined || date === '') throw unknown(); // Keep the saved field when metadata is missing.
