@@ -387,6 +387,10 @@ export class Place implements Scope {
     return (node.sheet ? this.sheet(node.sheet) : this.view).read(node);
   }
 
+  unit(node: CellNode): string | undefined {
+    return (node.sheet ? this.sheet(node.sheet) : this.view).find(node)?.cell.unit;
+  }
+
   color(index: number): string { return drawingColor(this.view.page.common.drawing, index); }
   call(node: CallNode): Value | undefined { return callAbout(node, this); }
 
