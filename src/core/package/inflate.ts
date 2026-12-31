@@ -52,8 +52,8 @@ export class Inflater {
   #isLast = 0;
   #hold = 0;
   #bits = 0;
-  readonly #literals = new Int32Array(tableSize(LITERAL_BITS, 288));
-  readonly #distances = new Int32Array(tableSize(DISTANCE_BITS, 32));
+  #literals = FIXED_LITERAL_TABLE;
+  #distances = FIXED_DISTANCE_TABLE;
 
   // It may come to `most` bytes: more is an attempt to use up the memory.
   constructor(source: Uint8Array, at: number, size?: number, most = mostFrom(source.length)) {
@@ -189,8 +189,8 @@ export class Inflater {
   }
 
   #useFixedCodes(): void {
-    buildTable(this.#literals, LITERAL_BITS, FIXED_LITERALS, LITERALS);
-    buildTable(this.#distances, DISTANCE_BITS, FIXED_DISTANCES, DISTANCES);
+    this.#literals = FIXED_LITERAL_TABLE;
+    this.#distances = FIXED_DISTANCE_TABLE;
   }
 
   // The lengths of the block's codes, which are themselves in a Huffman code.
@@ -198,7 +198,8 @@ export class Inflater {
     const literalCount = this.#take(5) + 257, distanceCount = this.#take(5) + 1, codeLengthCount = this.#take(4) + 4;
     const codeLengths = new Uint8Array(19);
     for (let i = 0; i < codeLengthCount; i++) codeLengths[CODE_LENGTH_ORDER[i]!] = this.#take(3);
-    const codes = this.#distances; // not in use yet, and large enough
+    // Dynamic blocks need their own writable tables. Reuse the distance table for the code lengths first.
+    const codes = this.#distances === FIXED_DISTANCE_TABLE ? new Int32Array(1 << DISTANCE_BITS) : this.#distances;
     buildTable(codes, CODE_LENGTH_BITS, codeLengths, CODE_LENGTHS);
 
     const lengths = new Uint8Array(literalCount + distanceCount);
@@ -211,8 +212,8 @@ export class Inflater {
       if (code === 16) lengths.fill(lengths[i - 1]!, i, i + times);
       i += times;
     }
-    buildTable(this.#literals, LITERAL_BITS, lengths.subarray(0, literalCount), LITERALS);
-    buildTable(this.#distances, DISTANCE_BITS, lengths.subarray(literalCount), DISTANCES);
+    this.#literals = buildTable(this.#literals === FIXED_LITERAL_TABLE ? undefined : this.#literals, LITERAL_BITS, lengths.subarray(0, literalCount), LITERALS);
+    this.#distances = buildTable(codes, DISTANCE_BITS, lengths.subarray(literalCount), DISTANCES);
   }
 
   // The bytes and matches of a block, until there are so many bytes or the block ends, which it tells. Everything is in local
@@ -312,16 +313,16 @@ export function steps(symbol: number, group: number): [base: number, extra: numb
 export const FIXED_LITERALS = Uint8Array.from({ length: 288 }, (_, symbol) => (symbol < 144 ? 8 : symbol < 256 ? 9 : symbol < 280 ? 7 : 8));
 export const FIXED_DISTANCES = new Uint8Array(32).fill(5);
 
-// Room for the index and for the tables of the longer codes behind it, of which there is at most one for two symbols.
-function tableSize(index: number, symbols: number): number {
-  return (1 << index) + ((symbols / 2 + 1) << (15 - index));
-}
-
 // Fills a table for the canonical Huffman code that has these code lengths.
-function buildTable(table: Int32Array, index: number, lengths: Uint8Array, meanings: Int32Array): void {
+function buildTable(table: Int32Array | undefined, index: number, lengths: Uint8Array, meanings: Int32Array): Int32Array {
   const next = firstCodes(lengths);
-  const longest = Math.max(...lengths);
+  let longest = 0;
+  for (let i = 0; i < lengths.length; i++) longest = Math.max(longest, lengths[i]!);
   const size = 1 << index, rest = longest - index;
+  // Most small parts have no long codes at all. Otherwise there is at most one secondary table per two
+  // symbols, plus a possibly incomplete last one.
+  const needed = size + (rest > 0 ? (lengths.length / 2 + 1) << rest : 0);
+  if (!table || table.length < needed) table = new Int32Array(needed);
   const missing = meanings === DISTANCES ? 1 : (BAD << 8) | 1;
   table.fill(missing, 0, size);
   let used = size;
@@ -342,27 +343,39 @@ function buildTable(table: Int32Array, index: number, lengths: Uint8Array, meani
     const inner = (table[start]! >>> 8) & 0x7fffff;
     for (let i = bits >> index; i < 1 << rest; i += 1 << (length - index)) table[inner + i] = entry;
   }
+  return table;
 }
 
 // Canonical codes count up through the symbols of each length, shorter ones first: these are where each length starts.
 export function firstCodes(lengths: Uint8Array): Uint16Array {
-  const counts = new Uint16Array(16), first = new Uint16Array(16);
-  for (const length of lengths) if (length) counts[length]!++;
+  const first = new Uint16Array(16);
+  for (let i = 0; i < lengths.length; i++) first[lengths[i]!]!++;
+  first[0] = 0;
   let code = 0;
   for (let length = 1; length < 16; length++) {
-    code = (code + counts[length - 1]!) << 1;
+    const count = first[length]!;
     first[length] = code;
-    if (code + counts[length]! > 1 << length) throw new InflateError('Not deflated data');
+    code += count;
+    if (code > 1 << length) throw new InflateError('Not deflated data');
+    code <<= 1;
   }
   return first;
 }
 
-// Codes are in the stream with their first bit first, other numbers with their last.
-export function reverse(code: number, length: number): number {
+// Codes are in the stream with their first bit first, other numbers with their last. A code fits in two bytes.
+const REVERSED = Uint8Array.from({ length: 256 }, (_, byte) => {
   let result = 0;
-  for (; length; length--, code >>= 1) result = (result << 1) | (code & 1);
+  for (let i = 0; i < 8; i++, byte >>= 1) result = (result << 1) | (byte & 1);
   return result;
+});
+
+export function reverse(code: number, length: number): number {
+  return ((REVERSED[code & 255]! << 8) | REVERSED[code >>> 8]!) >>> (16 - length);
 }
+
+// Shared by every fixed block. Stored blocks need no table allocation either.
+const FIXED_LITERAL_TABLE = buildTable(undefined, LITERAL_BITS, FIXED_LITERALS, LITERALS);
+const FIXED_DISTANCE_TABLE = buildTable(undefined, DISTANCE_BITS, FIXED_DISTANCES, DISTANCES);
 
 // ---- wrappers ----
 

@@ -50,6 +50,19 @@ for (const [name, data] of Object.entries(samples)) {
   });
 }
 
+test('interleaved streams keep fixed and dynamic codes separate across block and piece boundaries', () => {
+  const fixed = bytes('an entry in a slide'.repeat(10000)), dynamic = samples['sheet']!.subarray(0, 205000);
+  const head = deflateRawSync(fixed, { strategy: constants.Z_FIXED, finishFlush: constants.Z_SYNC_FLUSH });
+  const body = deflateRawSync(dynamic, { finishFlush: constants.Z_SYNC_FLUSH }), end = deflateRawSync(fixed, { strategy: constants.Z_FIXED });
+  expect([head, body, end].map((part) => (part[0]! >> 1) & 3)).toEqual([1, 2, 1]);
+  const packed = Buffer.concat([head, body, end]), expected = Buffer.concat([fixed, dynamic, fixed]);
+  same(inflateRawSync(packed), expected);
+  const paused = new Inflater(end, 0).pieces(), first = paused.next().value!.slice();
+  same(together(new Inflater(packed, 0).pieces()), expected);
+  same(Buffer.concat([first, together(paused)]), fixed);
+  same(inflate(packed), expected);
+});
+
 test('matches in unaligned views may end at any byte of a word, including the last byte in the view', () => {
   const buffer = make(1024, (i) => i % 251);
   for (const offset of [1, 2, 3]) for (const length of [4, 5, 6, 7, 8, 13, 14, 15, 16, 249, 250]) {
