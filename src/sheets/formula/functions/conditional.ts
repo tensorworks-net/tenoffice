@@ -3,6 +3,7 @@ import { MAX_ROWS } from '../../grid.ts';
 import type { CellError } from '../../model.ts';
 import { cellName, prefixName } from '../../refs.ts';
 import { sameText, toText } from '../coerce.ts';
+import { sameArea } from '../graph.ts';
 import { any, type At, type Functions, fnAt, onceAgain, optional, type Param, range, reference, variadicAt } from '../signature.ts';
 import { tokenize } from '../tokens.ts';
 import { columnCounts } from '../totals.ts';
@@ -71,6 +72,8 @@ function matching(at: At, conditions: readonly Condition[], target?: Target): nu
     if (found) {
       const { offsets, length } = found, height = heightOf(area);
       if (!target && !others.length) return length;
+      if (target && !others.length && area.left === area.right && length >= STEP && target.area.sheet < at.book.workbook.sheets.length)
+        return runningTarget(at, target, found);
       for (let i = 0; i < length; i++) {
         const offset = offsets[i]!;
         if (accept(offset % height, Math.floor(offset / height))) break;
@@ -101,10 +104,10 @@ function insert(index: Index, key: string | undefined, offset: number): void {
   else index.set(key, [offset]);
 }
 
-function indexed(at: At, area: Area, key: string): Indexed | undefined {
+function indexed(at: At, area: Area, key: string, strict = false): Indexed | undefined {
   const { book } = at, height = heightOf(area);
   if (area.left === area.right && height >= 64 && area.sheet < book.workbook.sheets.length) {
-    const columns = book.remember({ ...area, top: 0, bottom: MAX_ROWS - 1 }, 'conditional columns', (): ColumnIndex[] => []);
+    const columns = book.remember({ ...area, top: 0, bottom: MAX_ROWS - 1 }, strict ? 'typed columns' : 'conditional columns', (): ColumnIndex[] => []);
     const column = columns.find(({ top }) => top === area.top);
     if (!column) {
       // On the first search a direct scan will do. Bound storage when a sliding window changes its first row.
@@ -114,7 +117,8 @@ function indexed(at: At, area: Area, key: string): Indexed | undefined {
     }
     if (column.bottom < area.bottom) {
       book.each({ ...area, top: column.bottom + 1 }, (value, row) => {
-        insert(column.index, keyOf(value, book.date1904), row - area.top);
+        const entry = strict && typeof value === 'string' ? 't' + value.toLowerCase() : keyOf(value, book.date1904);
+        insert(column.index, entry, row - area.top);
         column.bottom = row; // a later pending cell can interrupt this scan
       });
       column.bottom = area.bottom;
@@ -130,6 +134,7 @@ function indexed(at: At, area: Area, key: string): Indexed | undefined {
     }
     return { offsets, length: low };
   }
+  if (strict) return undefined;
   const index = onceAgain(at, area, 'cells', () => {
     const index: Index = new Map();
     book.each(area, (value, row, column) => {
@@ -140,6 +145,71 @@ function indexed(at: At, area: Area, key: string): Indexed | undefined {
   if (!index) return undefined;
   const offsets = index.get(key) ?? [];
   return { offsets, length: offsets.length };
+}
+
+// A running SUMIF can have thousands of matches per row. Keep checkpoints in
+// their original order. A target edit drops the column cache. An edit of the
+// conditions replaces the offsets array, so it also starts a fresh series.
+const STEP = 64;
+interface ResultSoFar { readonly length: number; readonly count: number; readonly total: number; readonly least: number; readonly greatest: number }
+interface Series {
+  readonly top: number;
+  readonly blocks: ResultSoFar[];
+  latest: ResultSoFar;
+  failure?: { readonly at: number; readonly value: CellError };
+}
+
+function runningTarget({ book }: At, { area: { sheet, top, left }, statistic }: Target, { offsets, length }: Indexed): number | CellError {
+  const cache = book.remember({ sheet, left, right: left, top: 0, bottom: MAX_ROWS - 1 }, 'conditional totals', () => new WeakMap<readonly number[], Series>());
+  let series = cache.get(offsets);
+  if (!series || series.top !== top) {
+    const initial = { length: 0, count: 0, total: 0, least: Infinity, greatest: -Infinity };
+    series = { top, blocks: [initial], latest: initial };
+    cache.set(offsets, series);
+  }
+  if (series.failure && series.failure.at < length) return series.failure.value;
+  const block = series.blocks[Math.floor(length / STEP)] ?? series.blocks.at(-1)!;
+  const start = series.latest.length <= length && series.latest.length >= block.length ? series.latest : block;
+  let { count, total, least, greatest } = start;
+  for (let i = start.length; i < length; i++) {
+    const value = book.read(sheet, top + offsets[i]!, left);
+    if (isError(value)) {
+      series.failure = { at: i, value };
+      return value;
+    }
+    if (typeof value === 'number') {
+      total += value;
+      count++;
+      if (value < least) least = value;
+      if (value > greatest) greatest = value;
+    }
+    if (i + 1 === series.blocks.length * STEP) series.blocks.push({ length: i + 1, count, total, least, greatest });
+  }
+  series.latest = { length, count, total, least, greatest };
+  if (statistic === 'max') return count ? greatest : 0;
+  if (statistic === 'min') return count ? least : 0;
+  return statistic === 'average' ? count ? total / count : DIV0 : total;
+}
+
+// Equal inclusive bounds ask for one numeric value, excluding numeric strings.
+// A literal numeric prefix and matching length select its exact text spelling.
+// Neither test can use the ordinary COUNTIF index, which combines the two.
+function pairedCount(at: At, pairs: readonly (Reference | Value)[]): number | undefined {
+  const [a, one, b, two] = pairs;
+  if (!(a instanceof Reference) || !(b instanceof Reference) || a.areas.length !== 1 || b.areas.length !== 1 ||
+      typeof one !== 'string' || typeof two !== 'string') return undefined;
+  const area = a.areas[0]!;
+  if (area.left !== area.right || heightOf(area) < STEP || !sameArea(area, b.areas[0]!)) return undefined;
+  let key: string | undefined;
+  if (((one.startsWith('>=') && two.startsWith('<=')) || (one.startsWith('<=') && two.startsWith('>='))) && one.slice(2) === two.slice(2)) {
+    key = keyOf(one.slice(2), at.book.date1904);
+    if (!key?.startsWith('n')) return undefined;
+  } else {
+    const [prefix, size] = one.endsWith('*') ? [one, two] : [two, one];
+    if (prefix.length !== size.length + 1 || !/^[0-9.+-]+\*$/.test(prefix) || !/^\?+$/.test(size)) return undefined;
+    key = 't' + prefix.slice(0, -1);
+  }
+  return indexed(at, area, key, true)?.length;
 }
 
 function conditionsOf(at: At, pairs: readonly (Reference | Value)[]): Condition[] | CellError {
@@ -169,6 +239,10 @@ const many = (statistic: Statistic) => variadicAt([reference], pair, (at, what, 
   return matching(at, conditions, { area, statistic });
 });
 const count = (at: At, pairs: readonly (Reference | Value)[]): Value => {
+  if (pairs.length === 4) {
+    const paired = pairedCount(at, pairs);
+    if (paired !== undefined) return paired;
+  }
   const [where, test] = pairs;
   if (pairs.length === 2 && where instanceof Reference && where.areas.length === 1 && (test === '=' || test === '<>' || test === '')) {
     const area = where.areas[0]!, known = columnCounts(at.book, area);

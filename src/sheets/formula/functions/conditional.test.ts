@@ -98,3 +98,38 @@ test('a whole-column database query follows edits to early and late records', as
   await bench.set({ C2: 'I*' });
   expect(bench.range('D1', 'D2')).toEqual([[8], [1]]);
 });
+
+test('inclusive bounds and fixed-length prefixes keep numbers and their text spellings separate', async () => {
+  const values = Object.fromEntries(Array.from({ length: 300 }, (_, i) => ['A' + (i + 1), [1, '1', '01', true, '1x'][i % 5]!]));
+  const bench = await Bench.of({
+    S: {
+      A1: '=COUNTIFS(Data!A1:A80,">=1",Data!A1:A80,"<=1")', A2: '=COUNTIFS(Data!A1:A300,"<=1",Data!A1:A300,">=1")',
+      A3: '=COUNTIFS(Data!A1:A150,"1*",Data!A1:A150,"?")', A4: '=COUNTIFS(Data!A1:A300,"??",Data!A1:A300,"01*")',
+      A5: '=COUNTIF(Data!A1:A300,1)', A6: '=COUNTIFS(Data!A1:A300,"1*",Data!A1:A300,"??")',
+      A7: '=COUNTIFS(Data!A1:A300,">=1",Data!A1:A300,"<=2")', A8: '=COUNTIFS(Data!A1:A149,">=1",Data!A2:A150,"<=1")',
+    }, Data: values,
+  });
+  const totals = () => bench.range('A1', 'A8').flat();
+  expect(totals()).toEqual([16, 60, 30, 60, 180, 60, 60, 0]);
+  await bench.set({ A1: '01', A2: 2, A3: 1 }, 1);
+  expect(totals()).toEqual([16, 60, 29, 60, 179, 60, 61, 1]);
+});
+
+test('running SUMIF, AVERAGEIF and extrema follow edits in either column and errors after a shorter request', async () => {
+  const keys = Object.fromEntries(Array.from({ length: 300 }, (_, i) => ['A' + (i + 1), 1]));
+  const targets = Object.fromEntries(Array.from({ length: 300 }, (_, i) => ['B' + (i + 1), i + 1]));
+  const bench = await Bench.of({
+    S: {
+      A1: '=SUMIF(Keys!A1:A80,1,Data!B1)', A2: '=SUMIF(Keys!A1:A300,1,Data!B1)',
+      A3: '=AVERAGEIF(Keys!A1:A200,1,Data!B1)', A4: '=MAXIFS(Data!B1:B300,Keys!A1:A300,1)',
+      A5: '=MINIFS(Data!B1:B150,Keys!A1:A150,1)', A6: '=SUMIF(Keys!A1:A100,1,Data!B101)',
+      A7: '=SUMIF(Keys!A1:A150,1,Data!B1)', A8: '=SUMIF(Keys!A1:A200,1,Data!B1)',
+    }, Keys: keys, Data: targets,
+  });
+  const totals = () => bench.range('A1', 'A8').flat();
+  expect(totals()).toEqual([3240, 45150, 100.5, 300, 1, 15050, 11325, 20100]);
+  await bench.set({ B1: -10, B195: { error: '#N/A' } }, 2);
+  expect(totals()).toEqual([3229, '#N/A', '#N/A', '#N/A', -10, '#N/A', 11314, '#N/A']);
+  await bench.set({ A195: 2, A100: 2, A95: 2 }, 1);
+  expect(totals()).toEqual([3229, 44749, 19699 / 197, 300, -10, 14655, 11119, 19699]);
+});
