@@ -82,11 +82,11 @@ them, and damages files; 698 public drawings and libraries came out as they went
 ## Looks (`visio/resolve`, `visio/layout`)
 
 - [x] Oblique shadows project about the bottom of the painted shape on the page, even inside a rotated group. Scale stops at 200%. An outline with no fill casts its label too. Checked against [Visio 16 shadow measurements](https://github.com/christophervr/ooxml/blob/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__/shadow-kinds-native.json).
-
 - [x] What a shape has from its master, its styles and the theme, with quick styles and variants
 - [x] Geometries: lines, arcs, ellipses, elliptical arcs, splines, NURBS, polylines, infinite lines, relative rows; several in one shape, with and without fill or line
 - [x] Fills: colors, the 23 hatchings and 16 shadings from before 2013, gradients; transparency
-- [x] Lines: 23 patterns, widths, compound lines, caps, rounded corners, gradient stops from the theme or the shape, the 45 things that stand at ends, in seven sizes
+- [x] Line patterns, widths and gradient stops from the theme or the shape. Dashes start on the closing edge of a single closed figure. The bands of a compound pen share round caps and follow the same dashes around corners. Below 1.125 pt or above 20,000 dashes or one million drawing commands per outline a single pen is used. Checked against [Visio 16 line measurements](https://github.com/christophervr/ooxml/blob/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__/line-outlines-native.json).
+- [x] The 45 built-in arrowheads in seven sizes
 - [x] Shadows on a whole group or on its members according to `ShapeShdwShow`, glows, soft edges, reflections. VDX keeps which shadows are visible and warns when it drops inner shadows or blurs
 - [x] Texts: rows for letters, paragraphs and tabs, bullets, margins, turned blocks, fields that say what is so now, a background behind the text
 - [x] Pictures, among them metafiles; what an embedded object shows

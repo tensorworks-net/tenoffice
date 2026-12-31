@@ -3,6 +3,7 @@
 import type { Line, LineEnd } from '../model.ts';
 import { flatten, offsetPolyline, pathOf, pointAlong, reversed, subpaths, trimStart, type Point, type Subpath } from '../geometry/path.ts';
 import type { Item, PathData, Rect, Stroke } from '../../paint/scene.ts';
+import { entryOf } from '../../entries.ts';
 import { ellipticalArc } from '../geometry/arc.ts';
 import type { PaintEnvironment } from './environment.ts';
 import { lineStroke } from './line.ts';
@@ -15,10 +16,12 @@ const COMPOUNDS: Readonly<Record<string, readonly (readonly [middle: number, wid
   triple: [[1 / 12, 1 / 6], [0.5, 1 / 3], [11 / 12, 1 / 6]],
 };
 
+export const compoundBands = (kind: Line['compound']) => entryOf(COMPOUNDS, kind ?? '');
+
 export function lineItems(paths: readonly PathData[], line: Line | undefined, environment: PaintEnvironment, box: Rect, rotation = 0): Item[] {
   const stroke = lineStroke(line, environment, box, rotation);
   if (!line || !stroke) return [];
-  const parts = COMPOUNDS[line.compound ?? ''];
+  const parts = compoundBands(line.compound);
   const drawn = (path: PathData): Item[] => (parts ? flatten(path).flatMap((polyline) => parts.map(([middle, width]): Item => ({
     type: 'path', path: offsetPolyline(polyline, (middle - 0.5) * stroke.width), stroke: { ...stroke, width: stroke.width * width },
   }))) : [{ type: 'path', path, stroke }]);

@@ -6,14 +6,37 @@ import { solid, type Item, type Matrix, type Paint, type PathCommand, type PathD
 // ---- patterns ----
 
 // Dashes and gaps by the width of the line. From 9 on they are the same once more, closer together, and from 16 on wider apart.
-const D = 6, L = 15;
+const D = 8, L = 20;
 const PATTERNS: readonly (readonly number[])[] = [[D], [1], [D, 1], [D, 1, 1], [D, D, 1], [L, D], [L, D, D]];
 
 export function dashOf(pattern: number, width: number, cap: Stroke['cap']): readonly number[] | undefined {
-  if (pattern < 2 || pattern > 23) return undefined;
-  const [dash, gap] = pattern === 23 ? [1, 1] : pattern < 9 ? [1, 3] : pattern < 16 ? [0.5, 2] : [2, 6];
+  if (!Number.isInteger(pattern) || pattern < 2 || pattern > 23) return undefined;
+  const [dash, gap] = pattern === 23 ? [1, 1] : pattern < 9 ? [1, 4] : pattern < 16 ? [0.5, 2] : [2, 8];
   const row = pattern === 23 ? [1] : PATTERNS[(pattern - 2) % 7]!, ends = cap === 'butt' ? 0 : 1; // a round end is not to fill the gap
-  return row.flatMap((length) => [Math.max(0.01, (length === 1 ? 1 : length * dash) - ends) * width, (gap + ends) * width]);
+  return row.flatMap((length) => [Math.max(0.001, (length === 1 ? 1 : length * dash) - ends) * width, (gap + ends) * width]);
+}
+
+// Only a section made of one closed figure joins its ends. Its dash pattern
+// begins on the closing edge, just before the first vertex. A curved edge
+// starts with the last piece of the turn (about 1/64 of a circle).
+export function closedStroke(path: PathData, stroke: Stroke, rounded: boolean): { path: PathData; stroke: Stroke } {
+  if (path.at(-1)?.[0] !== 'Z' || path.some(([kind], i) => kind === 'M' && i > 0)) {
+    return { path: subpaths(path).flatMap(({ segments }) => pathOf({ segments, closed: false })), stroke };
+  }
+  if (!stroke.dash) return { path, stroke };
+  const piece = subpaths(path)[0];
+  if (!piece) return { path, stroke };
+  // Rounding turns the first vertex into the curve which completes the outline.
+  const first = rounded && piece.segments[0]!.length > 2;
+  const segments = first ? piece.segments.slice(1) : piece.segments.slice(0, -1), last = piece.segments.at(first ? 0 : -1)!;
+  if (last.length === 2) segments.unshift(last);
+  else {
+    const [before, after] = splitSegment(last, 15 / 16);
+    segments.unshift(after);
+    segments.push(before);
+  }
+  const delay = stroke.cap === 'round' ? stroke.width : stroke.cap === 'square' ? stroke.width / 2 : 0;
+  return { path: pathOf({ segments, closed: true }), stroke: delay ? { ...stroke, dashOffset: -delay } : stroke };
 }
 
 // ---- ends ----

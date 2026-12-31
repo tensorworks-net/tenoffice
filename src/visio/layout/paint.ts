@@ -4,7 +4,6 @@ import { resolveColor, type Rgba } from '../../core/color.ts';
 import type { Space } from '../../core/drawing/paint/depth/space.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { fillItem, fillPaint } from '../../core/drawing/paint/fill.ts';
-import { lineItems } from '../../core/drawing/paint/outline.ts';
 import { layoutText, paintText, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { outlineBounds } from '../../core/drawing/geometry/path.ts';
 import { safeLink } from '../../core/links.ts';
@@ -31,6 +30,7 @@ import { fillOf, gradientOf, lineColorOf } from './fills.ts';
 import { jumpsOn, withJumps, type Jumps } from './jumps.ts';
 import { patternedLine } from './line-patterns.ts';
 import { dashOf, lineWithEnds } from './lines.ts';
+import { sectionLines } from './strokes.ts';
 import { shadowOf } from './shadows.ts';
 import { inked, motifOf, patternedEnd, patternedFill, type Motif } from './patterns.ts';
 
@@ -128,7 +128,7 @@ export function strokeOf(view: SheetView, environment: DrawingEnvironment, box: 
   const paint = (gradient && fillPaint(gradient, box, environment, Math.atan2(linear[1], linear[0]) * 180 / Math.PI)) ?? solid(lineColorOf(view));
   if (paint.type === 'solid' && !paint.color[3]) return undefined;
   const width = Math.max(0, view.number('LineWeight') * INCH), cap = (['round', 'butt', 'square'] as const)[view.number('LineCap')] ?? 'round', dash = dashOf(pattern, Math.max(width, 0.25), cap);
-  return { paint, width, cap, join: view.number('Rounding') > 0 || cap === 'round' ? 'round' : 'miter', ...(dash && { dash }) };
+  return { paint, width, cap, join: cap === 'round' ? 'round' : 'miter', miterLimit: 2, ...(dash && { dash }) };
 }
 
 // A master is painted once per document, environment and print mode. Its shapes do not
@@ -152,8 +152,6 @@ function patternFor(view: SheetView, name: PatternCell, around: Around, color: R
   const paper = name === 'FillPattern' ? resolveColor(colorAt(view, 'FillForegnd', 'FillForegndTrans') ?? { rgb: 'FFFFFF' }) : undefined;
   return inked(pattern, color, paper);
 }
-
-const COMPOUNDS = [undefined, 'double', 'thickThin', 'thinThick', 'triple'] as const;
 
 // Only what is closed is filled. Outlines that lie in one another make holes.
 function closedParts(outlines: readonly Outline[], clip = false): PathData {
@@ -193,8 +191,8 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
   const stroke = strokeOf(view, environment, box, linear);
   if (stroke && onBoard) items.push(...linesOnBoard(view, outlines, stroke, hand));
   else if (stroke) {
-    const begin = view.number('BeginArrow'), end = view.number('EndArrow'), compound = COMPOUNDS[view.number('CompoundType')], over = jumps.get(view.id);
-    const beginSize = view.number('BeginArrowSize', 2), endSize = view.number('EndArrowSize', 2);
+    const begin = view.number('BeginArrow'), end = view.number('EndArrow'), compound = view.number('CompoundType'), over = jumps.get(view.id);
+    const beginSize = view.number('BeginArrowSize', 2), endSize = view.number('EndArrowSize', 2), rounded = !!stroke.dash && view.number('Rounding') > 0;
     const pattern = view.number('LinePattern') === CUSTOM && patternFor(view, 'LinePattern', around, lineColorOf(view));
     const first = begin === CUSTOM && patternFor(view, 'BeginArrow', around, lineColorOf(view));
     const last = end === CUSTOM && patternFor(view, 'EndArrow', around, lineColorOf(view));
@@ -205,12 +203,9 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
     };
     for (const { path, lined } of outlines) {
       if (!lined) continue;
-      if (compound && !pattern && !ends.begin && !ends.end) items.push(...lineItems([path], { fill: { type: 'solid', color: colorAt(view, 'LineColor', 'LineColorTrans') ?? { rgb: '000000' } }, width: stroke.width, compound }, environment, box));
-      else {
-        const drawn = lineWithEnds(path, stroke, ends), jumped = over ? withJumps(drawn, stroke, over) : drawn;
-        const line = pattern ? patternedLine(jumped, stroke, page, pattern) : jumped;
-        items.push(...(hand ? sketched(line, hand) : line));
-      }
+      const drawn = lineWithEnds(path, stroke, ends), jumped = over ? withJumps(drawn, stroke, over) : drawn;
+      const line = pattern ? patternedLine(jumped, stroke, page, pattern) : sectionLines(jumped, stroke, compound, rounded);
+      items.push(...(hand ? sketched(line, hand) : line));
     }
   }
   let painted = items;
