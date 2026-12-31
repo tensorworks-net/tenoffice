@@ -74,6 +74,28 @@ export function onLockedLayer(view: SheetView): boolean {
   return result;
 }
 
+// Snap and Glue control whether other shapes can attach here. Shapes on
+// these layers can still move and snap to targets on other layers.
+const excluded = { Snap: new WeakMap<PageSheets, ReadonlySet<string>>(), Glue: new WeakMap<PageSheets, ReadonlySet<string>>() };
+const eligible = { Snap: new WeakMap<SheetView, boolean>(), Glue: new WeakMap<SheetView, boolean>() };
+export function layerAllows(view: SheetView, action: 'Snap' | 'Glue'): boolean {
+  const { page } = view;
+  if (!page.contents.sheet.sections['Layer']) return true;
+  let off = excluded[action].get(page);
+  if (!off) {
+    const { sheet } = page;
+    excluded[action].set(page, off = new Set(sheet.rows('Layer').filter((id) => sheet.number(placeOf(action, 'Layer', id), 1) === 0)));
+  }
+  if (!off.size) return true;
+  let result = eligible[action].get(view);
+  if (result === undefined) {
+    const own = layersOf(view);
+    result = (!own.length || own.some((id) => !off.has(id))) && (!view.parent || layerAllows(view.parent, action));
+    eligible[action].set(view, result);
+  }
+  return result;
+}
+
 export function isHidden(view: SheetView, hidden: ReadonlySet<string>, printing = false): boolean {
   if (printing ? view.is('NonPrinting') : hidesMembers(view)) return true;
   if (!hidden.size) return false;

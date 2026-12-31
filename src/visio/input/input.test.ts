@@ -14,6 +14,7 @@ import { applyAll } from '../../core/document/op.ts';
 import { settled } from '../edit/settle.ts';
 import { CLIP_TYPE, readClip } from './clipboard.ts';
 import type { ChartTool } from './drag.ts';
+import { guidesOn, holdableAt } from './places.ts';
 import { shapesIn } from './selection.ts';
 import { Person } from './testing.ts';
 
@@ -141,6 +142,19 @@ describe('dragging', () => {
     expect(me.frame(0)).toEqual([140, 103, 100, 60]);
   });
 
+  test('a layer with Snap off cannot be used to align other shapes but can still snap to them', () => {
+    const drawing = drawn({ shapes: [A, B] }), layer = addLayer(drawing, undefined, path(), { name: 'Revisions', snap: false });
+    const page = applyAll(drawing, layer.ops), members = applyAll(page, setShapeLayers(page, selectShapes(path(1)), [layer.id]).ops);
+    const me = new Person(members, environment, { snap: () => ({}) });
+    me.drag([[110, 110], [150, 113]]);
+    expect(me.frame(0)).toEqual([140, 103, 100, 60]);
+    me.drag([[410, 110], [430, 111]]);
+    expect(me.frame(1)).toEqual([420, 103, 100, 60]);
+    me.other((before) => setLayer(before, undefined, path(), layer.id, { snap: true }));
+    me.drag([[150, 113], [170, 110]]);
+    expect(me.frame(0)).toEqual([160, 103, 100, 60]);
+  });
+
   test('a corner makes it larger, the handle beyond a corner turns it', () => {
     const me = at({ shapes: [A] });
     me.click([110, 110]);
@@ -174,6 +188,36 @@ describe('lines', () => {
     me.pointer.tool = tool;
     me.drag([[200, 130], [300, 300]]);
     expect([held(me, 3, 'Begin')?.startsWith('0.'), held(me, 3, 'End'), me.ends(3).slice(2)]).toEqual([true, undefined, [300, 300]]);
+  });
+
+  test('a layer can refuse new connections while existing lines stay attached', () => {
+    const drawing = drawn({ shapes: [A, B], lines: [LINE] }), layer = addLayer(drawing, undefined, path(), { name: 'Revisions', glue: false });
+    const page = applyAll(drawing, layer.ops), members = applyAll(page, setShapeLayers(page, selectShapes(path(1)), [layer.id]).ops);
+    const me = new Person(members, environment);
+    me.click([410, 110]);
+    me.click([500 + 22, 130]);
+    expect(me.count).toBe(3);
+    me.pointer.tool = tool;
+    me.drag([[150, 130], [450, 130]]);
+    expect([held(me, 2, 'End'), held(me, 3, 'Begin'), held(me, 3, 'End')]).toEqual(['1', '0', undefined]);
+    me.other((before) => setLayer(before, undefined, path(), layer.id, { glue: true, snap: false }));
+    me.pointer.tool = tool;
+    me.drag([[150, 130], [450, 130]]);
+    expect([held(me, 4, 'Begin'), held(me, 4, 'End')]).toEqual(['0', '1']);
+  });
+
+  test('layer settings apply to ruler guides and to the shapes inside a group', () => {
+    const base = drawn({ shapes: [A, B] }), first = base.pages[0]!;
+    const guide = { ...base, pages: [{ ...first, shapes: [{ ...first.shapes[0]!, type: 'guide' as const }] }] };
+    const group = grouped(base, 0, 1);
+    const apply = (drawing: VisioDocument, snap: boolean, glue: boolean): VisioDocument => {
+      const layer = addLayer(drawing, undefined, path(), { name: 'Revisions', snap, glue }), page = applyAll(drawing, layer.ops);
+      return applyAll(page, setShapeLayers(page, selectShapes(path(0)), [layer.id]).ops);
+    };
+    expect(guidesOn(apply(guide, false, true), path())).toEqual([]);
+    expect(guidesOn(apply(guide, true, false), path())).toHaveLength(1);
+    expect(holdableAt(apply(group, false, true), path(), [150, 130], 4)?.path).toEqual(path(0, 0));
+    expect(holdableAt(apply(group, true, false), path(), [150, 130], 4)).toBeUndefined();
   });
 
   test('its end is taken elsewhere, and with Alt it holds on to nothing', () => {

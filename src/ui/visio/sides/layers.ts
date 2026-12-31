@@ -39,7 +39,8 @@ function row(ui: ChartUi, layer: Layer, hasShapes: boolean, isOn: boolean): HTML
   onPress(more, () => {
     const { left, bottom } = more.getBoundingClientRect();
     ui.shell.openMenu({ clientX: left, clientY: bottom } as MouseEvent, [
-      { label: 'Printed', on: layer.print, run: change({ print: !layer.print }) }, { label: 'For what is new', off: layer.locked, on: layer.active, run: change({ active: !layer.active }) }, '-',
+      { label: 'Printed', on: layer.print, run: change({ print: !layer.print }) }, { label: 'For what is new', off: layer.locked, on: layer.active, run: change({ active: !layer.active }) },
+      { label: 'Snap to shapes', on: layer.snap, run: change({ snap: !layer.snap }) }, { label: 'Glue to shapes', on: layer.glue, run: change({ glue: !layer.glue }) }, '-',
       { label: 'Select what is on it', off: layer.locked, run: () => {
         const candidates = standingOn(ui.document, [...ui.path]).filter(({ view }) => !view.is('LockSelect') && layersOf(view).includes(id));
         ui.select(selectShapes(...pickedIn(ui.document, { shapes: candidates }).map(({ path }) => path)));

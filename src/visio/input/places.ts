@@ -7,7 +7,7 @@ import { contentsAt, pathTo, type ShapeSelection } from '../edit/context.ts';
 import { frameOf, isLine } from '../edit/frames.ts';
 import { sitesOf, type EndPlace, type Site } from '../edit/glue.ts';
 import type { VisioDocument } from '../model.ts';
-import { hiddenLayers, isHidden, sizeOf, type PageSize } from '../resolve/pages.ts';
+import { hiddenLayers, isHidden, layerAllows, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 
 export interface Standing { readonly path: Path; readonly view: SheetView; readonly frame: Frame; readonly box: Rect; readonly isLine: boolean }
@@ -39,8 +39,9 @@ export function pageOf(drawing: VisioDocument, page: Path): PageSize | undefined
 export function guidesOn(drawing: VisioDocument, page: Path): { readonly direction: 'horizontal' | 'vertical'; readonly at: number }[] {
   const contents = contentsAt(drawing, page);
   if (!contents) return [];
-  const size = sizeOf(drawing, contents);
-  return pageSheets(drawing, contents).shapes.filter(({ type }) => type === 'guide').map((view) => {
+  const size = sizeOf(drawing, contents), sheets = pageSheets(drawing, contents);
+  let hidden: ReadonlySet<string> | undefined;
+  return sheets.shapes.filter((view) => view.type === 'guide' && layerAllows(view, 'Snap') && !isHidden(view, hidden ??= hiddenLayers(sheets))).map((view) => {
     const isUpright = Math.abs(Math.sin(view.number('Angle'))) > 0.5; // one that lies has no angle
     return isUpright ? { direction: 'vertical', at: view.number('PinX') * size.scale } : { direction: 'horizontal', at: size.height - view.number('PinY') * size.scale };
   });
@@ -56,7 +57,7 @@ function holdableShapes(sheets: PageSheets, size: PageSize): readonly Candidate[
   const all: Candidate[] = [], hidden = hiddenLayers(sheets);
   const visit = (views: readonly SheetView[]): void => {
     for (const view of views) {
-      if (view.index === undefined || view.type === 'guide' || isHidden(view, hidden)) continue;
+      if (view.index === undefined || view.type === 'guide' || isHidden(view, hidden) || !layerAllows(view, 'Glue')) continue;
       if (!isLine(view)) {
         const frame = frameOf(view, size);
         all.push({ view, frame, area: frame.width * frame.height });

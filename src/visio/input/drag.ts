@@ -19,7 +19,7 @@ import type { Side } from '../edit/route.ts';
 import { deleteShapes, dropMasters, insertShapes, moveEnd, type FromStencil } from '../edit/shapes.ts';
 import { moveBend } from '../edit/ways.ts';
 import type { VisioDocument } from '../model.ts';
-import { sizeOf } from '../resolve/pages.ts';
+import { layerAllows, sizeOf } from '../resolve/pages.ts';
 import { endAt, holdableAt, standingOn, type Holdable } from './places.ts';
 
 export type { Held };
@@ -93,7 +93,7 @@ function holding(drawing: VisioDocument, at: Point, { free }: Held, { page, tole
 
 const besides = (drawing: VisioDocument, { shapes }: ShapeSelection, page: Path): Rect[] => {
   const own = new Set(shapes.map(({ path }) => path.slice(0, 4).join('/')));
-  return standingOn(drawing, page).filter(({ path, isLine }) => !isLine && !own.has(path.join('/'))).map(({ box }) => box);
+  return standingOn(drawing, page).filter(({ path, isLine, view }) => !isLine && !own.has(path.join('/')) && layerAllows(view, 'Snap')).map(({ box }) => box);
 };
 
 function moving(drawing: VisioDocument, selection: ShapeSelection, from: Point, to: Point, { straight, copies, free }: Held, options: DragOptions): Dragged {
@@ -176,7 +176,7 @@ const BESIDE: Readonly<Record<Side, Point>> = { top: [0, -1], right: [1, 0], bot
 
 function growing(drawing: VisioDocument, selection: ShapeSelection, side: Side, from: Point, to: Point, held: Held, options: DragOptions): Dragged {
   const [first] = pickedIn(drawing, selection), { page, tolerance, line } = options;
-  if (!first) return { edit: nothing(selection) };
+  if (!first || !layerAllows(first.view, 'Glue')) return { edit: nothing(selection) };
   if (distance(from, to) >= tolerance) {
     const { end, ...seen } = holding(drawing, held.straight ? inSteps(from, to) : to, held, options, first.shape.id);
     return { edit: insertShapes(drawing, page, [{ ...line, from: { shape: first.shape.id }, to: end }]), ...seen };
@@ -198,7 +198,7 @@ function nextTo(drawing: VisioDocument, page: Path, box: Rect, side: Side, own: 
   const isAcross = side === 'left' || side === 'right', sign = side === 'left' || side === 'top' ? -1 : 1;
   let best = 2 * GAP, found: string | undefined;
   for (const { box: other, isLine, path, view } of standingOn(drawing, page)) {
-    if (isLine || path.join('/') === own.join('/')) continue;
+    if (isLine || path.join('/') === own.join('/') || !layerAllows(view, 'Glue')) continue;
     const overlaps = isAcross ? other.y < box.y + box.height && box.y < other.y + other.height : other.x < box.x + box.width && box.x < other.x + other.width;
     const gap = isAcross ? (sign > 0 ? other.x - box.x - box.width : box.x - other.x - other.width) : sign > 0 ? other.y - box.y - box.height : box.y - other.y - other.height;
     if (overlaps && gap >= 0 && gap < best) { best = gap; found = view.id; }

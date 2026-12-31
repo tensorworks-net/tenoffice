@@ -10,7 +10,7 @@ import { controlsOf } from '../edit/controls.ts';
 import { endsOf, frameOf, isLine } from '../edit/frames.ts';
 import { holdOf } from '../edit/glue.ts';
 import type { VisioDocument } from '../model.ts';
-import { sizeOf, type PageSize } from '../resolve/pages.ts';
+import { layerAllows, sizeOf, type PageSize } from '../resolve/pages.ts';
 import type { Side } from '../edit/route.ts';
 import { bendsOf } from '../edit/ways.ts';
 
@@ -71,7 +71,7 @@ export const AWAY = 4.4;                   // times the tolerance
 // there a line is dragged to what is there already.
 export function growthsOf(drawing: VisioDocument, selection: ShapeSelection, { tolerance }: GripOptions): Growth[] {
   const picked = pickedIn(drawing, selection), [first] = picked;
-  if (!first || picked.length > 1 || isLine(first.view) || first.path.length > 4) return [];
+  if (!first || picked.length > 1 || isLine(first.view) || first.path.length > 4 || !layerAllows(first.view, 'Glue')) return [];
   const { x, y, width, height, rotation = 0 } = frameOf(first.view, sizeOf(drawing, first.view.page.contents));
   return (['top', 'right', 'bottom', 'left'] as const).map((side) => {
     const [u, v] = OUT[side], place = (by: number): Point => { const [dx, dy] = turn([u * (width / 2 + by), v * (height / 2 + by)], rotation); return [x + width / 2 + dx, y + height / 2 + dy]; };
