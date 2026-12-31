@@ -99,14 +99,19 @@ function freshShape(view: SheetView, around: Around): GroupItem | undefined {
   const inner = view.shapes.flatMap((shape) => paintShape(shape, { ...around, turned: linear, mirrored: flips, deep: around.deep + 1 }) ?? []);
   const source: ShapeSource = { page: view.page.contents.id, shape: view.id };
   let items: Scene = mode === 1 ? [...own, ...inner] : [...inner, ...own];
+  let effects: Effect[] | undefined;
+  if (glow > 0 && items.length) effects = [glowOf(view, glow, !!space)];
   if (space) {
+    if (effects) {
+      // A tilted group carries its glow in the plane of the drawing.
+      items = [{ type: 'group', items, effects }];
+      effects = undefined;
+    }
     items = space.place(items, solid?.edges ?? [], undefined, around.environment);
     if (flat && !above && label.length) items = [...items, ...label];
   }
   if (!items.length && !above) return undefined;
   const bounds = { x: 0, y: 0, width: view.number('Width') * page.scale, height: view.number('Height') * page.scale }, link = linkOf(view, bounds);
-  let effects: Effect[] | undefined;
-  if (glow > 0 && items.length) effects = [glowOf(view, glow)];
   if (above) {
     // The group's own title sits over the glow, while titles on its members contribute to it.
     if (effects) items = [{ type: 'group', effects, items }];
@@ -247,7 +252,7 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
   if (!painted.length) return painted;
   const effects: Effect[] = [], glow = view.type === 'group' ? 0 : view.number('GlowSize') * INCH, soft = view.number('SoftEdgesSize') * INCH;
   const cast = shadow && shadowOf(view, page, linear, painted);
-  if (soft > 0) effects.push({ type: 'softEdge', radius: soft });
+  if (soft > 0) effects.push({ type: 'softEdge', radius: soft, spread: 0.86 * soft, threshold: 0.125 });
   if (glow > 0) effects.push(glowOf(view, glow));
   // An outer shadow includes the glow, with both outside the softened body.
   if (cast && cast.type === 'shadow' && glow > 0) {
@@ -261,7 +266,8 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
 
 const see = (view: SheetView, color: string, clear: string): Rgba => resolveColor(colorAt(view, color, clear) ?? { rgb: '000000' });
 
-const glowOf = (view: SheetView, radius: number): Effect => ({ type: 'glow', radius, color: see(view, 'GlowColor', 'GlowColorTrans') });
+const glowOf = (view: SheetView, radius: number, turnedGroup = false): Effect =>
+  ({ type: 'glow', radius, threshold: 0.01, ...(turnedGroup && { spread: 0.37 * radius }), color: see(view, 'GlowColor', 'GlowColorTrans') });
 
 // ---- its text ----
 

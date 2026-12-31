@@ -119,6 +119,17 @@ test('a soft edge leaves the middle of what is translucent alone', () => {
   expect(at(20, 20)[3]! / 255).toBeCloseTo(0.5, 1);
 });
 
+test('a thin translucent pen casts a solid glow, narrowed by the same transform as the pen', () => {
+  const stroke = box(4, 19.5, 32, 1, solid([255, 0, 0, 0.35]));
+  const effect = { type: 'glow', color: BLACK, radius: 16, threshold: 0.01 } as const;
+  const glow = (y: number) => painted([{ type: 'group', items: [stroke], effects: [effect], transform: [1, 0, 0, y, 0, 20 * (1 - y)] }]);
+  const straight = glow(1), tilted = glow(0.5);
+  expect(straight(20, 22)[3]).toBeGreaterThan(220);
+  expect(straight(20, 26)[3]).toBeGreaterThan(100);
+  expect(tilted(20, 22)[3]).toBeGreaterThan(150);
+  expect(tilted(20, 26)[3]).toBeLessThan(65);
+});
+
 test('an effect takes no more canvas than there is to see of it, and nothing is left of what is all soft edge', () => {
   const largest = (width: number, effect: Effect): number => {
     let most = 0;

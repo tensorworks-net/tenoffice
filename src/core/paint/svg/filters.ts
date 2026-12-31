@@ -75,7 +75,9 @@ export function effectFilters(effects: readonly Effect[], content: Rect): Effect
     if (effect.type === 'innerShadow') {
       next(...silhouette(inverted(result), effect.color, effect, effect.blur / 2), element('feComposite', { operator: 'atop', in2: result }));
     } else if (effect.type === 'softEdge') {
-      next(...blurred([...inverted(result, 8), ...spread(undefined, effect.radius * SOFT_EDGE.by)], (effect.radius * SOFT_EDGE.blur) / 2),
+      const by = effect.spread ?? effect.radius * SOFT_EDGE.by;
+      const outside = effect.threshold === undefined ? [...inverted(result, 8), ...spread(undefined, by)] : expanded(result, by, effect.threshold, true);
+      next(...blurred(outside, (effect.radius * SOFT_EDGE.blur) / 2),
         element('feComposite', { operator: 'out', in: result, in2: 'mask' }));
     }
   }
@@ -91,6 +93,16 @@ const spread = (name: string | undefined, by: number): Element[] => [
   element('feComponentTransfer', {}, [element('feFuncA', { type: 'linear', slope: 10, intercept: 0.5 - 10 * 0.159 })]),
 ];
 
+// Binary silhouettes can include fine strokes and isolated dots. These
+// disappear if blurred before growing, so expand the mask directly.
+function expanded(name: string, by: number, threshold: number, invert = false): Element[] {
+  const slope = invert ? -255 : 255;
+  return [
+    element('feComponentTransfer', { in: name }, [element('feFuncA', { type: 'linear', slope, intercept: (invert ? 1 : 0) - slope * threshold })]),
+    element('feMorphology', { operator: 'dilate', radius: by }),
+  ];
+}
+
 // Each ends in what the next element takes up. A half transparent place is half outside, and a shadow lies over it as much
 // (as in PowerPoint); with `times` 8 it counts as inside.
 const inverted = (name: string, times = 1): Element[] => [element('feComponentTransfer', { in: name }, [element('feFuncA', { type: 'linear', slope: -times, intercept: 1 })])];
@@ -103,7 +115,11 @@ const silhouette = (shape: readonly Element[], tint: Rgba, offset: { dx: number;
 
 function copyFor(effect: Effect, content: Rect): Copy[] {
   const region = union(content, effectBounds(effect, content)); // beyond it a filter does not see anything either
-  if (effect.type === 'glow') return [{ look: filter(region, silhouette(spread(undefined, effect.radius * GLOW.by), effect.color, undefined, (effect.radius * GLOW.blur) / 2)) }];
+  if (effect.type === 'glow') {
+    const by = effect.spread ?? effect.radius * GLOW.by;
+    const mask = effect.threshold === undefined ? spread(undefined, by) : expanded('SourceAlpha', by, effect.threshold);
+    return [{ look: filter(region, silhouette(mask, effect.color, undefined, (effect.radius * GLOW.blur) / 2)) }];
+  }
   if (effect.type === 'shadow' && !effect.transform) {
     return [{ look: filter(region, silhouette([element('feOffset', { dx: effect.dx, dy: effect.dy })], effect.color, undefined, effect.blur / 2)) }];
   }

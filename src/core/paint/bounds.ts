@@ -117,7 +117,7 @@ export const GLOW = { by: 0.45, blur: 1 / 3 }, SOFT_EDGE = { by: 0.9, blur: 2 / 
 export function effectBounds(effect: Effect, content: Rect): Rect {
   switch (effect.type) {
     case 'shadow': return translated(inflate(transformRect(effect.transform ?? IDENTITY, content), effect.blur * 2), effect.dx, effect.dy);
-    case 'glow': return inflate(content, effect.radius * (GLOW.by + 2 * GLOW.blur));
+    case 'glow': return inflate(content, (effect.spread ?? effect.radius * GLOW.by) + effect.radius * 2 * GLOW.blur);
     case 'blur': return inflate(content, effect.radius * 2);
     case 'reflection': return inflate(transformRect(effect.transform, content), effect.blur * 2);
     case 'innerShadow':
@@ -132,7 +132,7 @@ export function effectSource(effect: Effect, visible: Rect): Rect {
     case 'innerShadow': return translated(inflate(visible, effect.blur * 2), -effect.dx, -effect.dy);
     case 'reflection': return transformRect(invertMatrix(effect.transform), inflate(visible, effect.blur * 2));
     case 'blur': return inflate(visible, effect.radius * 2);
-    case 'glow': return inflate(visible, effect.radius * (GLOW.by + 2 * GLOW.blur));
-    case 'softEdge': return inflate(visible, effect.radius * (SOFT_EDGE.by + 2 * SOFT_EDGE.blur));
+    case 'glow': return inflate(visible, (effect.spread ?? effect.radius * GLOW.by) + effect.radius * 2 * GLOW.blur);
+    case 'softEdge': return inflate(visible, (effect.spread ?? effect.radius * SOFT_EDGE.by) + effect.radius * 2 * SOFT_EDGE.blur);
   }
 }

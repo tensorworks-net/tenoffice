@@ -6,6 +6,7 @@ import { effectBounds, effectSource, GLOW, intersection, SOFT_EDGE, transformRec
 import { type Effect, invertMatrix, type Matrix, multiply, type Rect } from '../scene.ts';
 import { contextOf, type Layer, newLayer, scaled } from './layer.ts';
 import { type Context, matrixOf, type Painter, scaleOf } from './painter.ts';
+import { expandMask } from './silhouette.ts';
 import { cssColor, styleOf } from './style.ts';
 
 type EffectOf<T extends Effect['type']> = Extract<Effect, { type: T }>;
@@ -25,7 +26,7 @@ export function applyEffects(painter: Painter, layer: Layer, content: Rect, effe
 
   for (const effect of effects) {
     if (effect.type === 'innerShadow') addInnerShadow(painter, layer, effect, matrix);
-    else if (effect.type === 'softEdge') softenEdge(painter, layer, effect.radius * scale);
+    else if (effect.type === 'softEdge') softenEdge(painter, layer, effect, scale);
   }
   for (const effect of effects) {
     if (effect.type === 'blur') layer = blurred(painter, layer, effect.radius * scale, onto(effect, ...effects.filter((other) => other !== effect)));
@@ -33,7 +34,7 @@ export function applyEffects(painter: Painter, layer: Layer, content: Rect, effe
   for (const effect of effects) {
     if (effect.type === 'shadow') drawShadow(painter, layer, effect, matrix);
     else if (effect.type === 'reflection') drawReflection(painter, layer, content, effect, matrix);
-    else if (effect.type === 'glow') drawGlow(painter, layer, effect, scale, onto(effect, effect)); // the glow is a blur of what is drawn there
+    else if (effect.type === 'glow') drawGlow(painter, layer, effect, matrix, onto(effect, effect));
   }
   return layer;
 }
@@ -124,10 +125,52 @@ function drawShadow(painter: Painter, layer: Layer, { dx, dy, blur, color, trans
   context.restore();
 }
 
-function drawGlow(painter: Painter, layer: Layer, { radius, color }: EffectOf<'glow'>, scale: number, area: Rect): void {
-  const { context, createCanvas } = painter, blur = radius * scale * GLOW.blur, most = scaleFor(layer, blur), spread = newLayer(createCanvas, area, undefined, most);
+function expanded(target: Layer, source: Layer, by: number, threshold: number, invert = false): boolean {
+  const { canvas, x, y, scale } = source, { context } = target;
+  context.drawImage(canvas, x, y, canvas.width / scale, canvas.height / scale);
+  let image: ImageData;
+  try {
+    image = context.getImageData(0, 0, context.canvas.width, context.canvas.height);
+  } catch (error) {
+    // A browser can paint a cross-origin picture without letting us read it.
+    if (!(error instanceof Error) || error.name !== 'SecurityError') throw error;
+    context.clearRect(x, y, canvas.width / scale, canvas.height / scale);
+    return false;
+  }
+  expandMask(image, by * target.scale, threshold * 255, invert);
+  context.putImageData(image, 0, 0);
+  return true;
+}
+
+function drawGlow(painter: Painter, layer: Layer, effect: EffectOf<'glow'>, matrix: Matrix, area: Rect): void {
+  const { radius, color, threshold } = effect, scale = scaleOf(matrix);
+  if (!(scale > 0 && color[3] > 0)) return;
+  const { context, createCanvas } = painter, blur = radius * scale * GLOW.blur, most = scaleFor(layer, blur);
+  const by = (effect.spread ?? radius * GLOW.by) * scale;
+  // A circular spread and blur in the plane of a turned shape can be
+  // very narrow on the page. Work at equal scale along the two axes.
+  const [a, b, c, d] = matrix;
+  const ratio = (a * a + b * b + c * c + d * d) / (scale * scale);
+  if (threshold !== undefined && ratio > 2.001 && ratio < 100) {
+    const place: Matrix = [a / scale, b / scale, c / scale, d / scale, 0, 0], back = invertMatrix(place);
+    const bounds = transformRect(back, area), mask = newLayer(createCanvas, bounds, undefined, most);
+    if (mask) {
+      mask.context.transform(...back);
+      if (expanded(mask, layer, by, threshold)) {
+        const result = newLayer(createCanvas, bounds, undefined, most);
+        if (!result) return;
+        castSilhouette(result.context, mask, color, blur);
+        context.save();
+        context.setTransform(...place);
+        context.drawImage(result.canvas, result.x, result.y, result.canvas.width / result.scale, result.canvas.height / result.scale);
+        context.restore();
+        return;
+      }
+    }
+  }
+  const spread = newLayer(createCanvas, area, undefined, most);
   if (!spread) return;
-  drawSpread(spread.context, smaller(painter, layer, most), radius * scale * GLOW.by);
+  if (threshold === undefined || !expanded(spread, layer, by, threshold)) drawSpread(spread.context, smaller(painter, layer, most), by);
   context.save();
   context.setTransform(1, 0, 0, 1, 0, 0);
   drawSilhouette(painter, spread, color, blur);
@@ -166,17 +209,23 @@ function addInnerShadow(painter: Painter, layer: Layer, { dx, dy, blur, color }:
   });
 }
 
-function softenEdge(painter: Painter, layer: Layer, radius: number): void {
+function softenEdge(painter: Painter, layer: Layer, effect: EffectOf<'softEdge'>, zoom: number): void {
+  const radius = effect.radius * zoom, by = (effect.spread ?? effect.radius * SOFT_EDGE.by) * zoom;
   const { canvas, context, x, y, scale } = layer;
   // Of what is no wider than its edges nothing is left.
   if (radius * scale >= Math.min(canvas.width, canvas.height)) return onLayer(layer, () => context.clearRect(x, y, canvas.width / scale, canvas.height / scale));
-  const outside = complement(painter, layer, 2 * radius, 8);
-  const spread = outside && newLayer(painter.createCanvas, { x: x - radius, y: y - radius, width: canvas.width / scale + 2 * radius, height: canvas.height / scale + 2 * radius });
+  const most = effect.threshold === undefined ? 1 : scaleFor(layer, radius * SOFT_EDGE.blur * 0.5);
+  const spread = newLayer(painter.createCanvas, { x: x - radius, y: y - radius, width: canvas.width / scale + 2 * radius, height: canvas.height / scale + 2 * radius }, undefined, most);
   if (!spread) return;
-  drawSpread(spread.context, outside, radius * SOFT_EDGE.by);
+  if (effect.threshold === undefined || !expanded(spread, layer, by, effect.threshold, true)) {
+    const outside = complement(painter, layer, 2 * radius, 8);
+    if (!outside) return;
+    drawSpread(spread.context, outside, by);
+  }
   onLayer(layer, () => {
     layer.context.globalCompositeOperation = 'destination-out';
-    castSilhouette(layer.context, spread, BLACK, radius * SOFT_EDGE.blur); // exactly, or a trace of what goes is left
+    if (effect.threshold !== undefined && most < 1) drawSilhouette({ ...painter, context: layer.context }, spread, BLACK, radius * SOFT_EDGE.blur);
+    else castSilhouette(layer.context, spread, BLACK, radius * SOFT_EDGE.blur); // exactly, or a trace of what goes is left
   });
 }
 

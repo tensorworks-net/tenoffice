@@ -181,12 +181,14 @@ export interface Tag {
 // Lengths are the group's own. `blur` is a radius as CSS has it, twice the standard deviation. A glow and a soft edge
 // fade over their radius, outwards and inwards. Shadow, glow and reflection lie behind the group; they are those of what
 // the other effects made of it. An inner shadow is that of what is around the group, moved by so much.
+// A threshold treats opacity above it as solid when growing or shrinking a
+// silhouette. The spread is the distance to grow or shrink before blurring.
 export type Effect =
   | { readonly type: 'shadow'; readonly dx: number; readonly dy: number; readonly blur: number; readonly color: Rgba; readonly transform?: Matrix } // the transform skews and scales
   | { readonly type: 'innerShadow'; readonly dx: number; readonly dy: number; readonly blur: number; readonly color: Rgba }
-  | { readonly type: 'glow'; readonly radius: number; readonly color: Rgba }
+  | { readonly type: 'glow'; readonly radius: number; readonly color: Rgba; readonly threshold?: number; readonly spread?: number }
   | { readonly type: 'blur'; readonly radius: number }
-  | { readonly type: 'softEdge'; readonly radius: number }
+  | { readonly type: 'softEdge'; readonly radius: number; readonly threshold?: number; readonly spread?: number }
   // Turned over by `transform`. It fades from one height in the group to another.
   | { readonly type: 'reflection'; readonly transform: Matrix; readonly blur: number; readonly from: number; readonly to: number; readonly startOpacity: number; readonly endOpacity: number };
 
