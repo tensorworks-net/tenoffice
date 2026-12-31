@@ -60,7 +60,7 @@ function bidiLevels(text: string, rtl: boolean): Uint8Array {
 }
 
 export const compatibility: LineCompatibility = {
-  lineHeight: 'visio', bidiLevels, typographicAscent: (font) => faceOf(font.family, font)?.ascent ?? 0.75,
+  lineHeight: 'visio', bidiLevels, stretchesEastAsian: false, typographicAscent: (font) => faceOf(font.family, font)?.ascent ?? 0.75,
   verticalType: (font) => faceOf(font.family, font) ?? unknown,
 };
 

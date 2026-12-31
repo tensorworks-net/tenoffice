@@ -4,6 +4,7 @@ import { paintText } from '../../src/core/drawing/paint/text.ts';
 import type { Fonts } from '../../src/core/fonts/fonts.ts';
 import { IDENTITY, multiply, transformPoint, type Matrix, type Scene } from '../../src/core/paint/scene.ts';
 import { read, write } from '../../src/visio/files.ts';
+import { placeOf } from '../../src/visio/formula/parse.ts';
 import { environmentFor } from '../../src/visio/layout/environment.ts';
 import { measuring } from '../../src/visio/layout/measure.ts';
 import { shapeText } from '../../src/visio/layout/paint.ts';
@@ -90,7 +91,7 @@ function origins(scene: Scene, fonts: Fonts, matrix: Matrix = IDENTITY): Positio
     const { font, spacing = 0, wordSpacing = 0, scale = 1, rtl } = item;
     let left = item.x + (rtl ? item.width : 0);
     for (const letter of item.text) {
-      const width = fonts.width(letter, font, item) * scale + spacing + (letter === ' ' ? wordSpacing : 0);
+      const width = fonts.width(letter, font, item) * scale + spacing + (letter === ' ' || letter === '\u00a0' ? wordSpacing : 0);
       if (rtl) left -= width;
       if (letter.trim()) result.push([letter, ...transformPoint(matrix, left, item.y)]);
       if (!rtl) left += width;
@@ -126,4 +127,43 @@ export async function checkVertical(data: Uint8Array, expected: Columns): Promis
   }
   assert.equal(vertical, 255 * 3);
   console.log({ vertical });
+}
+
+type Mixed = { pages: Record<string, [word: string, x: number][][]> };
+export async function checkMixed(data: Uint8Array, { pages }: Mixed): Promise<void> {
+  const original = await read(data), environment = { fonts: officeFonts() }, measure = measuring(environment);
+  const controls = Object.entries(pages), width = placeOf('Value', 'User', 'W'), height = placeOf('Value', 'User', 'H');
+  let mixed = 0;
+  for (const drawing of [original, await read(await write(original)), await read(await write(original, 'vdx'))]) {
+    assert.equal(drawing.pages.length, controls.length);
+    const paint = environmentFor(drawing, environment);
+    for (const [index, page] of drawing.pages.entries()) {
+      const [name, lines] = controls[index]!, size = sizeOf(drawing, page);
+      const source = pageSheets(original, original.pages[index]!).shapes[0]!, view = pageSheets(drawing, page, measure).shapes[0]!;
+      for (const cell of [width, height]) {
+        const wanted = Number(source.find(cell)!.cell.value), actual = view.number(cell);
+        assert.ok(Math.abs(actual - wanted) * size.scale < 0.01, `${name} ${cell.key} ${actual} vs ${wanted}`);
+      }
+      const layout = shapeText(view, size, paint)!;
+      const placed = origins(paintText(layout, textBody(view), paint), environment.fonts);
+      let at = 0, last = -Infinity;
+      for (const line of lines) {
+        const top = placed[at]![2];
+        assert.ok(top > last, name);
+        for (const [word, x] of line) {
+          const letters = placed.slice(at, at + word.length);
+          assert.equal(letters.map(([c]) => c).join(''), word, name);
+          assert.ok(letters.every(([, , y]) => y === top), name);
+          const left = Math.min(...letters.map(([, x]) => x));
+          assert.ok(Math.abs(left - x) < 0.35, `${name} ${word} at ${left} vs ${x}`);
+          at += word.length;
+          mixed++;
+        }
+        last = top;
+      }
+      assert.equal(placed.length, at, name);
+    }
+  }
+  assert.equal(mixed, 212 * 3);
+  console.log({ mixed, measurements: controls.length * 6 });
 }

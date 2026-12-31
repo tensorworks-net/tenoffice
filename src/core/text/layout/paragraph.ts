@@ -10,7 +10,7 @@ import { roomOfBorder } from '../strokes.ts';
 import { analyze, frameOf, hangs as hangsAtEnd, hasEmphasis, type Analysis, type Item, type Piece } from './analyze.ts';
 import { Filler, TOLERANCE, type Cursor, type Filled, type Placed } from './fill.ts';
 import { fontExtent, isOnSlide, isWords, lineBox, type Extent, type LineBox } from './height.ts';
-import { countSpaces, graphemes, letterCount } from './characters.ts';
+import { countSpaces, graphemes, letterCount, PLAIN } from './characters.ts';
 import { labelText } from './label.ts';
 import { partJoined } from './joining.ts';
 import { settingOf, symbolFamily } from './setting.ts';
@@ -395,7 +395,7 @@ class ParagraphLayouter {
       // The last spaces of a Visio paragraph count for TEXTWIDTH even
       // though they hang outside the line when it is aligned.
       const tail = this.mode === 'visio' && filled.ends === 'paragraph' && filled.placed.at(-1);
-      const advance = tail ? Math.max(used, tail.x + tail.width - from) : used;
+      const advance = parts.justified && this.mode === 'visio' ? length : tail ? Math.max(used, tail.x + tail.width - from) : used;
       this.widest = Math.max(this.widest, from + Math.max(0, advance) + (paragraph.indentEnd ?? 0));
     }
     const fragments = (paragraph.rtl ? groups.reverse() : groups).flat();
@@ -408,7 +408,8 @@ class ParagraphLayouter {
   // Spaces at the end of a line hang out of it, but those that end a paragraph may count.
   private endOf({ placed, end, ends }: Filled): number {
     const last = placed.at(-1);
-    return ends && last && this.paragraph.compatibility?.trailingSpaces === 'count' ? Math.max(end, last.x + last.width) : end;
+    const count = (this.mode === 'visio' && this.paragraph.rtl) || (ends && this.paragraph.compatibility?.trailingSpaces === 'count');
+    return count && last ? Math.max(end, last.x + last.width) : end;
   }
 
   private shiftOf(room: number, justified: boolean, ends: Line['ends']): number {
@@ -426,30 +427,43 @@ class ParagraphLayouter {
   private partsOf(filled: Filled, from: number, limit: number, ends: Line['ends']): Parts {
     const { baseLevel } = this.analysis;
     let { placed } = filled, trailing = placed.length;        // from `trailing` on there are only spaces
-    while (trailing > 0 && isBlank(placed[trailing - 1]!)) trailing--;
+    const visio = this.mode === 'visio', countTail = visio && baseLevel;
+    while (trailing > 0 && isBlank(placed[trailing - 1]!) && !(countTail && placed[trailing - 1]!.piece.space)) trailing--;
     const squeezed = filled.end > limit ? filled.squeezed : undefined;
     // Word puts the room gained from a hanging mark in a space if it can (EA6b).
     const inSpaces = squeezed || (filled.halfOutside && placed.some(({ piece }, i) => i < trailing && piece.space));
     const stretch = inSpaces ? 'spaces' : this.stretchOf(ends, placed);
-    if (stretch && trailing && this.stretchesLetters(placed[trailing - 1]!, stretch)) {
-      const count = placed.length;
-      placed = this.withLastLetterAlone(placed, trailing - 1);
-      trailing += placed.length - count;
+    let spread: Spread | undefined;
+    if (stretch && trailing) {
+      if (visio && (baseLevel || placed.some(({ piece }) => piece.item.level % 2))) {
+        const mixed = this.mixedSpread(placed, trailing, limit - this.endOf(filled), stretch);
+        spread = mixed.spread;
+        trailing += mixed.placed.length - placed.length;
+        placed = mixed.placed;
+      } else {
+        const last = placed[trailing - 1]!;
+        const pair = this.stretchesLetters(last, stretch) && this.splitLast(last);
+        if (pair) {
+          placed = placed.toSpliced(trailing - 1, 1, ...pair);
+          trailing++;
+        }
+        spread = this.spread(placed, trailing, limit - filled.end, stretch, squeezed);
+      }
     }
-    const spread = stretch && this.spread(placed, trailing, limit - filled.end, stretch, squeezed);
 
     const list: Part[] = [];
     for (let i = 0; i < placed.length; ) {
       const { piece: { item, start }, tab } = placed[i]!, hangs = i >= trailing;
       let stop = i + 1, width = placed[i]!.width;
       while (stop < placed.length && placed[stop]!.piece.item === item && stop >= trailing === hangs && stop !== spread?.last && stop !== spread?.from
-        && !standsAlone(placed[stop - 1]!, placed[stop]!)) width += placed[stop++]!.width;
+        && !spread?.fixed?.has(stop) && !standsAlone(placed[stop - 1]!, placed[stop]!)) width += placed[stop++]!.width;
       const end = placed[stop - 1]!.piece.end;
-      const extra = spread && i >= spread.from && i !== spread.last && !hangs
+      const extra = spread && i >= spread.from && i !== spread.last && !hangs && !spread.fixed?.has(i)
         ? this.spreadOver(item, start, end, spread) : undefined;
       const inUnit = item.unit ? this.besideLetter(item, start, end, width) : 0;
       const inset = inUnit && this.paragraph.grid?.snap !== false ? inUnit / 2 : 0;
-      const lead = inset + placed[i]!.x - (i ? placed[i - 1]!.x + placed[i - 1]!.width : from);
+      const lead = inset + placed[i]!.x - (i ? placed[i - 1]!.x + placed[i - 1]!.width : from)
+        + (spread?.before && i === spread.from ? spread.each : 0);
       const part = this.partOf(item, start, end, width - inset + (extra?.width ?? 0), hangs ? baseLevel : item.level,
         inUnit ? { width: 0, spacing: inUnit } : extra, tab);
       list.push({ ...part, ...(hangs && !filled.ends && { fragment: { ...part.fragment, hangs } }), ...(Math.abs(lead) > 0.001 && { lead }) });
@@ -521,14 +535,58 @@ class ParagraphLayouter {
   private isStretched = ({ eastAsian }: Item): boolean => eastAsian && this.paragraph.compatibility?.stretchesEastAsian !== false;
 
   // Nothing is added after the last letter, so it must not be in one part with those before it.
-  private withLastLetterAlone(placed: readonly Placed[], index: number): readonly Placed[] {
-    const { piece, x, width, ...rest } = placed[index]!,
-      letters = [...graphemes(this.analysis.shown.slice(piece.start, piece.end))];
-    if (letters.length < 2) return placed;
-    const at = piece.end - letters.at(-1)!.length, hyphen = rest.hyphen ? this.filler.hyphenWidth(piece.item) : 0;
+  private splitLast({ piece, x, width, ...rest }: Placed): [Placed, Placed] | undefined {
+    if (piece.end - piece.start < 2) return undefined;
+    const text = this.analysis.shown.slice(piece.start, piece.end);
+    let length = 1;
+    if (!PLAIN.test(text)) for (const letter of graphemes(text)) length = letter.length;
+    const at = piece.end - length, hyphen = rest.hyphen ? this.filler.hyphenWidth(piece.item) : 0;
+    if (at <= piece.start) return undefined;
     const last = this.analysis.measure(piece.item, at, piece.end) + hyphen;
     const before = { ...rest, hyphen: false, piece: { ...piece, end: at }, x, width: width - last };
-    return placed.toSpliced(index, 1, before, { ...rest, piece: { ...piece, start: at }, x: x + width - last, width: last });
+    return [before, { ...rest, piece: { ...piece, start: at }, x: x + width - last, width: last }];
+  }
+
+  // In Visio a distributed line never separates the letters of a Hebrew
+  // or Arabic word. A Latin letter touching it stays beside it too. A
+  // space between words can still expand. Only text after the last tab
+  // participates, and the tab or a line break can get a share of its own.
+  private mixedSpread(placed: readonly Placed[], trailing: number, room: number, stretch: 'spaces' | 'letters'):
+    { placed: readonly Placed[]; spread?: Spread } {
+    if (room <= 0) return { placed };
+    let from = 0;
+    for (let i = 0; i < trailing; i++) if (placed[i]!.piece.item.kind === 'tab') from = i + 1;
+    if (from >= trailing) return { placed };
+    const { text, shown, baseLevel } = this.analysis, letters = stretch === 'letters';
+    const result = placed.slice(0, from), fixed = new Set<number>();
+    let places = 0, mixed = false;
+    for (let i = from; i < trailing; i++) {
+      const one = placed[i]!, { piece: { item, start, end } } = one;
+      if (item.level % 2) {
+        mixed = true;
+        fixed.add(result.length);
+      } else if (item.kind === 'text') {
+        const last = text[end - 1]!, space = last === ' ' || last === '\u00a0';
+        const joined = i + 1 < trailing && placed[i + 1]!.piece.item.level % 2 && !space;
+        const count = letters ? letterCount(shown.slice(start, end)) : countSpaces(text.slice(start, end));
+        places += count;
+        if (count && (letters || space) && (joined || i + 1 === trailing)) {
+          places--;
+          const pair = this.splitLast(one);
+          if (pair) result.push(pair[0]);
+          fixed.add(result.length);
+          result.push(pair ? pair[1] : one);
+          continue;
+        }
+      }
+      result.push(one);
+    }
+    const before = !!baseLevel && mixed && (from > 0 || text[placed[from]!.piece.start - 1] === '\v');
+    if (before) places++;
+    if (baseLevel && placed[trailing - 1]!.piece.item.level % 2) places++;
+    if (places <= 0) return { placed };
+    for (let i = trailing; i < placed.length; i++) result.push(placed[i]!);
+    return { placed: result, spread: { from, last: -1, each: room / places, letters, before, fixed } };
   }
 
   // How much goes to each place where the line can be stretched. Only what is after the last tab is.
@@ -560,7 +618,15 @@ class ParagraphLayouter {
 
 interface Placement { readonly x: number; readonly end: number; readonly extent: Extent; readonly part: Part }
 // `last`: the letter nothing is added to
-interface Spread { readonly from: number; readonly last: number; readonly each: number; readonly letters: boolean; readonly onlyGiving?: true }
+interface Spread {
+  readonly from: number;
+  readonly last: number;
+  readonly each: number;
+  readonly letters: boolean;
+  readonly onlyGiving?: true;
+  readonly before?: boolean;
+  readonly fixed?: ReadonlySet<number>;
+}
 interface Extra { readonly width: number; readonly spacing?: number; readonly wordSpacing?: number }
 
 function raiseOf({ kind, style: { shift } }: Item, { ascent }: Extent): number {

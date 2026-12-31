@@ -38,8 +38,10 @@ const sizes = new class {
   }
 }();
 
-// Visio leaves 1/20000 inch after the paragraph mark and below the last line.
-const WIDEST = 100_000, ROOM = 72 / 20_000;
+// The temporary text box is 52 inches wide. A justified line ending at
+// a hard break and distributed lines can take up all of it. Visio leaves
+// 1/20000 inch after the paragraph mark and below the last line.
+const WIDEST = 52 * 72, ROOM = 72 / 20_000;
 
 export const measuring = (environment: VisioEnvironment): Measure => (view, width) => {
   const { scale } = sizeOf(view.page.common.drawing, view.page.contents), key = sameAs(view, width, scale, environment), known = key && sizes.get(view.id, key);
@@ -57,7 +59,7 @@ function measure(view: SheetView, width: number | undefined, scale: number, envi
   const { insetLeft = 0, insetRight = 0, insetTop = 0, insetBottom = 0, direction } = body;
   const margins = direction ? { insetTop: insetLeft, insetBottom: insetRight, insetLeft: insetTop, insetRight: insetBottom } : undefined;
   const box = direction ? { width: 0, height: across, matrix: IDENTITY } : { width: across, height: 0, matrix: IDENTITY };
-  const { block } = layoutText(text, { ...body, ...margins, wrap: width !== undefined }, box, { drawing: { type: 'shape', id: view.id }, defaults: {} }, environmentFor(drawing, environment)) ?? {};
+  const { block } = layoutText(text, { ...body, ...margins, wrap: true }, box, { drawing: { type: 'shape', id: view.id }, defaults: {} }, environmentFor(drawing, environment)) ?? {};
   let wide = 0;
   for (const { layout } of block?.parts ?? []) {
     // Paragraph width is measured before alignment. A distributed line can be as
