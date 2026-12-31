@@ -5,7 +5,7 @@ import { transformPath } from '../../core/drawing/geometry/transform.ts';
 import { invertMatrix, transformPoint, type Item, type PathCommand, type PathData, type Stroke } from '../../core/paint/scene.ts';
 import { isBoard } from '../board.ts';
 import { outlinesOf } from '../resolve/geometry.ts';
-import { inPaintOrder, matrixOnPage, type PageSize } from '../resolve/pages.ts';
+import { inPaintOrder, matrixOnPage, type PageSize, type Printing } from '../resolve/pages.ts';
 import type { PageSheets, SheetView } from '../resolve/sheets.ts';
 
 type Point = readonly [x: number, y: number];
@@ -28,10 +28,10 @@ const WIDE = 0.125, FACTOR = 2 / 3;        // inches between lines, and what par
 interface Piece { readonly line: Line; readonly a: Point; readonly b: Point; readonly isFirst: boolean; readonly isLast: boolean }
 interface Line { readonly view: SheetView; readonly order: number; readonly code: number; readonly pieces: readonly Piece[]; readonly isStraight: boolean }
 
-const NONE: ReadonlyMap<string, Jumps> = new Map(), known = new WeakMap<PageSheets, { readonly hidden: ReadonlySet<string>; readonly printing: boolean; readonly jumps: ReadonlyMap<string, Jumps> }>();
+const NONE: ReadonlyMap<string, Jumps> = new Map(), known = new WeakMap<PageSheets, { readonly hidden: ReadonlySet<string>; readonly printing: Printing; readonly jumps: ReadonlyMap<string, Jumps> }>();
 
 // By the ids of the lines that jump.
-export function jumpsOn(sheets: PageSheets, page: PageSize, hidden: ReadonlySet<string>, printing = false): ReadonlyMap<string, Jumps> {
+export function jumpsOn(sheets: PageSheets, page: PageSize, hidden: ReadonlySet<string>, printing: Printing = false): ReadonlyMap<string, Jumps> {
   const before = known.get(sheets);
   if (before?.hidden === hidden && before.printing === printing) return before.jumps;
   const jumps = findJumps(sheets, page, hidden, printing);
@@ -51,7 +51,7 @@ function waysOnPage(view: SheetView, page: PageSize): Ends {
 
 // For a page that already stores jumps, find the crossings of the original
 // routes, before the arcs interrupted them. These temporary paths are local.
-export function findJumps(sheets: PageSheets, page: PageSize, hidden: ReadonlySet<string>, printing: boolean, routes?: ReadonlyMap<string, readonly Point[]>): ReadonlyMap<string, Jumps> {
+export function findJumps(sheets: PageSheets, page: PageSize, hidden: ReadonlySet<string>, printing: Printing, routes?: ReadonlyMap<string, readonly Point[]>): ReadonlyMap<string, Jumps> {
   const { sheet, contents } = sheets, pageCode = sheet.number('LineJumpCode', ACROSS), lines: Line[] = [];
   if (isBoard(contents)) return NONE;
   const add = (view: SheetView): void => {

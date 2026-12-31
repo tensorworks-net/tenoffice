@@ -8,6 +8,7 @@ import { read, write } from '../files.ts';
 import type { VisioDocument, VisioShape } from '../model.ts';
 import { cellsOf, drawingOf, PLACED, rowsOf, shapeOf } from '../testing.ts';
 import { paintPage } from './index.ts';
+import { standingOn } from '../input/places.ts';
 
 const env = { fonts: fixedFonts() };
 const box = (id: string, LayerMember: string, more: Record<string, number> = {}): VisioShape => shapeOf(id, {
@@ -70,4 +71,23 @@ test('a group does not recolor members, and edits refresh both screen and printe
     const cleared = applyAll(changed, setLayer(changed, undefined, ['pages', 0], '0', { color: null }).ops);
     expect(inks(cleared)).toEqual([...original, ...original]);
   }
+});
+
+// Visio 16 print-flags-native. Visible and Print may each be supplied by
+// a different layer. Missing layer ids do not change either answer.
+test('SVG, bitmap and paper output check the applicable layer flags independently', () => {
+  let doc = drawing(box('1', '0'), box('2', '6'), box('3', '0;6'), box('4', '6;40'), box('5', '40'), box('6', '2', { NonPrinting: 1 }));
+  doc = applyAll(doc, setLayer(doc, undefined, ['pages', 0], '0', { print: false }).ops);
+  const shown = (printing: boolean | 'picture') => paintPage(doc, doc.pages[0]!, { ...env, printing }).map(({ source }) => (source as { shape: string }).shape);
+  expect(shown(false)).toEqual(['1', '3', '5', '6']);
+  expect(shown(true)).toEqual(['2', '3', '4', '5']);
+  expect(shown('picture')).toEqual(['3', '5']);
+});
+
+test('hidden layers spare nested members while a NonPrinting group suppresses them on paper', () => {
+  const inside: VisioShape = { ...box('2', '6'), type: 'group', shapes: [box('3', ''), box('4', '6;40')] };
+  const doc = drawing({ ...box('1', '6', { NonPrinting: 1 }), type: 'group', shapes: [inside] });
+  expect(inks(doc)).toEqual(original);
+  expect(inks(doc, true)).toEqual([]);
+  expect(standingOn(doc, ['pages', 0])).toEqual([]);
 });

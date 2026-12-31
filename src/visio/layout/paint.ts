@@ -16,7 +16,7 @@ import type { Contents, VisioDocument, VisioField, VisioPage, VisioShape } from 
 import { findCell } from '../resolve/cascade.ts';
 import { colorAt, drawingColor } from '../resolve/colors.ts';
 import { filledArea, outlinesOf, type Outline } from '../resolve/geometry.ts';
-import { boardOf, fieldText, heightOf, hiddenLayers, INCH, isHidden, matrixFrom, matrixOf, matrixOnPage, pagesBehind, sizeOf, type PageSize } from '../resolve/pages.ts';
+import { boardOf, fieldText, heightOf, hiddenByLayer, hiddenLayers, hiddenWithMembers, INCH, matrixFrom, matrixOf, matrixOnPage, pagesBehind, sizeOf, type PageSize, type Printing } from '../resolve/pages.ts';
 import { CUSTOM, patternIn, type PatternCell } from '../resolve/patterns.ts';
 import { pictureIds } from '../resolve/pictures.ts';
 import { castsMembers, showsShadow } from '../resolve/shadows.ts';
@@ -52,7 +52,7 @@ interface Around {
   readonly environment: DrawingEnvironment;
   readonly hidden: ReadonlySet<string>;
   readonly paints: LayerPaints;
-  readonly printing: boolean;
+  readonly printing: Printing;
   readonly front: VisioPage | undefined;   // for a page behind another: the one that is looked at
   readonly turned: Matrix;                 // of all groups around it, without where they are
   readonly mirrored: readonly [across: boolean, down: boolean];
@@ -82,9 +82,20 @@ function paintShape(view: SheetView, around: Around): GroupItem | undefined {
   // The image id can stay the same when its fallback changes.
   if (view.shapes.length || view.image) key.push(pictureIds(view.page.common.drawing.media));
   if (!around.pattern && known && isSame(known.key, key)) return known.item;
-  const item = isHidden(view, hidden, printing) || view.type === 'guide' || deep > DEEPEST ? undefined : freshShape(view, around);
+  const item = view.type === 'guide' || deep > DEEPEST || hiddenWithMembers(view, printing) ? undefined
+    : hiddenByLayer(view, hidden, printing) ? membersOnly(view, around) : freshShape(view, around);
   if (!around.pattern) paintings.set(view.identity, { key, item });
   return item;
+}
+
+// A hidden layer suppresses only this group's own geometry and label.
+// The group's coordinate system still positions any visible descendants.
+function membersOnly(view: SheetView, around: Around): GroupItem | undefined {
+  if (!view.shapes.length) return undefined;
+  const matrix = matrixOf(view, around.page), turned = multiply(around.turned, [matrix[0], matrix[1], matrix[2], matrix[3], 0, 0]);
+  const mirrored: Around['mirrored'] = [around.mirrored[0] !== view.is('FlipX'), around.mirrored[1] !== view.is('FlipY')];
+  const inside = { ...around, turned, mirrored, deep: around.deep + 1 }, items = view.shapes.flatMap((shape) => paintShape(shape, inside) ?? []);
+  return items.length ? { type: 'group', transform: matrix, items } : undefined;
 }
 
 function freshShape(view: SheetView, around: Around): GroupItem | undefined {
@@ -159,17 +170,17 @@ function strokeOf(view: SheetView, environment: DrawingEnvironment, outlines: re
 
 // A master is painted once per document, environment and print mode. Its shapes do not
 // themselves use more patterns, so broken or circular masters cannot recurse.
-const motifs = [new WeakMap<PageSheets, WeakMap<DrawingEnvironment, Motif | null>>(), new WeakMap<PageSheets, WeakMap<DrawingEnvironment, Motif | null>>()] as const;
+const motifs = Array.from({ length: 3 }, () => new WeakMap<PageSheets, WeakMap<DrawingEnvironment, Motif | null>>());
 function patternFor(view: SheetView, name: PatternCell, around: Around, color: Rgba, layer?: LayerPaint): Motif | undefined {
   if (around.pattern) return undefined;
   const formula = view.find(placeOf(name))?.formula, master = formula && patternIn(around.drawing.masters, name, formula);
   if (!master) return undefined;
-  const { drawing, environment, printing } = around, sheets = pageSheets(drawing, master), cache = motifs[printing ? 1 : 0];
+  const { drawing, environment, printing } = around, sheets = pageSheets(drawing, master), cache = motifs[printing === 'picture' ? 2 : printing ? 1 : 0]!;
   let painted = cache.get(sheets);
   if (!painted) cache.set(sheets, painted = new WeakMap());
   let pattern = painted.get(environment);
   if (pattern === undefined) {
-    const page = sizeOf(drawing, master), hidden = hiddenOn(sheets, printing);
+    const page = sizeOf(drawing, master), hidden = hiddenLayers(sheets, printing);
     const context: Around = { drawing, page, environment, hidden, paints: layerPaints(sheets), printing, front: undefined, turned: IDENTITY, mirrored: [false, false], deep: 0, pattern: true, jumps: new Map() };
     const items = sheets.shapes.flatMap((shape) => paintShape(shape, context) ?? []);
     painted.set(environment, pattern = motifOf(sheets, page, items) ?? null);
@@ -357,17 +368,9 @@ function behindText(view: SheetView, layout: TextLayout, layer?: LayerPaint): It
 
 // ---- pages ----
 
-const hiddenSets = [new WeakMap<object, ReadonlySet<string>>(), new WeakMap<object, ReadonlySet<string>>()] as const;
-function hiddenOn(sheets: PageSheets, printing: boolean): ReadonlySet<string> {
-  const sets = hiddenSets[printing ? 1 : 0], key = sheets.sheet.identity;
-  let known = sets.get(key);
-  if (!known) sets.set(key, known = hiddenLayers(sheets, printing));
-  return known;
-}
-
 // The shapes of one page, without what lies behind it.
 export function paintContents(drawing: VisioDocument, contents: Contents, environment: VisioEnvironment, front?: VisioPage): Scene {
-  const sheets = pageSheets(drawing, contents), { printing = false } = environment, page = sizeOf(drawing, contents), hidden = hiddenOn(sheets, printing);
+  const sheets = pageSheets(drawing, contents), { printing = false } = environment, page = sizeOf(drawing, contents), hidden = hiddenLayers(sheets, printing);
   const around: Around = { drawing, page, environment: environmentFor(drawing, environment), hidden, paints: layerPaints(sheets), printing, front, turned: IDENTITY, mirrored: [false, false], deep: 0, jumps: jumpsOn(sheets, page, hidden, printing) };
   const isCut = hasFrames(sheets);
   const scene: Item[] = [];

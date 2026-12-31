@@ -45,9 +45,33 @@ export const boardOf = ({ page: { contents } }: SheetView): VisioPage['board'] =
 
 // ---- layers ----
 
-// A shape is on some layers, or on none. It is seen if one of them is.
-export function hiddenLayers({ sheet }: PageSheets, printing = false): ReadonlySet<string> {
-  return new Set(sheet.rows('Layer').filter((row) => sheet.number(placeOf('Visible', 'Layer', row), 1) === 0 || (printing && sheet.number(placeOf('Print', 'Layer', row), 1) === 0)));
+// Visio uses visibility for the screen and SVG, printing for paper and PDF,
+// and both independently for bitmap export. The two flags can come from
+// different layers on the same shape.
+export type Printing = boolean | 'picture';
+interface Layers {
+  readonly ids: ReadonlySet<string>;
+  readonly screen: ReadonlySet<string>;
+  readonly paper: ReadonlySet<string>;
+  readonly picture: ReadonlySet<string>;
+}
+const visibility = new WeakMap<object, Layers>();
+function layerFlags({ sheet }: PageSheets): Layers {
+  const before = visibility.get(sheet.identity);
+  if (before) return before;
+  const ids = new Set(sheet.rows('Layer')), screen = new Set<string>(), paper = new Set<string>();
+  for (const id of ids) {
+    if (!sheet.number(placeOf('Visible', 'Layer', id), 1)) screen.add(id);
+    if (!sheet.number(placeOf('Print', 'Layer', id), 1)) paper.add(id);
+  }
+  const layers = { ids, screen, paper, picture: screen.size && paper.size ? new Set([...screen, ...paper]) : screen.size ? screen : paper };
+  visibility.set(sheet.identity, layers);
+  return layers;
+}
+
+export function hiddenLayers(page: PageSheets, printing: Printing = false): ReadonlySet<string> {
+  const all = layerFlags(page);
+  return printing === 'picture' ? all.picture : printing ? all.paper : all.screen;
 }
 export const layersOf = (view: SheetView): string[] => view.string('LayerMember').split(';').map((id) => id.trim()).filter((one) => /^\d+$/.test(one));
 
@@ -96,19 +120,30 @@ export function layerAllows(view: SheetView, action: 'Snap' | 'Glue'): boolean {
   return result;
 }
 
-export function isHidden(view: SheetView, hidden: ReadonlySet<string>, printing = false): boolean {
-  if (printing ? view.is('NonPrinting') : hidesMembers(view)) return true;
+// A page layer controls a group's own drawing. NonPrinting and a hidden
+// group with a collective effect can instead remove the entire subtree.
+export function hiddenWithMembers(view: SheetView, printing: Printing = false): boolean {
+  return (printing !== false && view.is('NonPrinting')) || (printing !== true && hidesMembers(view));
+}
+
+export function hiddenByLayer(view: SheetView, hidden: ReadonlySet<string>, printing: Printing = false): boolean {
   if (!hidden.size) return false;
-  const own = layersOf(view);
-  return own.length > 0 && own.every((layer) => hidden.has(layer));
+  const flags = layerFlags(view.page), own = layersOf(view).filter((id) => flags.ids.has(id));
+  if (!own.length) return false;
+  if (printing === 'picture') return own.every((id) => flags.screen.has(id)) || own.every((id) => flags.paper.has(id));
+  return own.every((id) => hidden.has(id));
+}
+
+export function isHidden(view: SheetView, hidden: ReadonlySet<string>, printing: Printing = false): boolean {
+  return hiddenWithMembers(view, printing) || hiddenByLayer(view, hidden, printing);
 }
 
 // Walk in paint order. A group's own drawing can sit behind its members, sit above them, or be hidden.
-export function inPaintOrder(sheets: PageSheets, hidden: ReadonlySet<string>, printing: boolean, add: (view: SheetView) => void): void {
+export function inPaintOrder(sheets: PageSheets, hidden: ReadonlySet<string>, printing: Printing, add: (view: SheetView) => void): void {
   const visit = (views: readonly SheetView[]): void => {
     for (const view of views) {
-      if (view.type === 'guide' || isHidden(view, hidden, printing)) continue;
-      const mode = view.type === 'group' ? view.number('DisplayMode', 2) : 1;
+      if (view.type === 'guide' || hiddenWithMembers(view, printing)) continue;
+      const mode = hiddenByLayer(view, hidden, printing) ? 0 : view.type === 'group' ? view.number('DisplayMode', 2) : 1;
       if (mode === 1) add(view);
       if (view.shapes.length) visit(view.shapes);
       if (mode && mode !== 1) add(view);

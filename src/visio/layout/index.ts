@@ -19,6 +19,7 @@ export { hiddenLayers, layersOf, matrixOnPage, pagesBehind, sizeOf, type PageSiz
 // Always the same one for an environment, or everything would be painted anew each time.
 const papers = new WeakMap<VisioEnvironment, VisioEnvironment>();
 function paperFor(environment: VisioEnvironment): VisioEnvironment {
+  if (environment.printing !== undefined) return environment;
   let paper = papers.get(environment);
   if (!paper) papers.set(environment, paper = { ...environment, printing: true });
   return paper;

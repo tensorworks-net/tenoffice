@@ -7,7 +7,7 @@ import { inflate, intersection, isNowhere, itemBounds, NOWHERE, transformRect, u
 import { invertMatrix, multiply, type Effect, type Matrix, type Rect, type Scene } from '../../core/paint/scene.ts';
 import { colorAt } from '../resolve/colors.ts';
 import { outlinesOf } from '../resolve/geometry.ts';
-import { INCH, isHidden, matrixOf, type PageSize } from '../resolve/pages.ts';
+import { hiddenByLayer, hiddenWithMembers, INCH, matrixOf, type PageSize, type Printing } from '../resolve/pages.ts';
 import type { SheetView } from '../resolve/sheets.ts';
 
 // The conservative bounds for culling include e.g. a possible miter that
@@ -80,16 +80,17 @@ export function shadowOf(view: SheetView, page: PageSize, linear: Matrix, items:
 // Visio places the mirror in page coordinates, against the outlines
 // including half the line weight, even for a pen with no visible ink.
 // A label and the effects can show up in the reflection without moving it.
-export function reflected(view: SheetView, page: PageSize, linear: Matrix, items: Scene, size: number, hidden: ReadonlySet<string>, printing: boolean): Scene {
+export function reflected(view: SheetView, page: PageSize, linear: Matrix, items: Scene, size: number, hidden: ReadonlySet<string>, printing: Printing): Scene {
   let bounds = NOWHERE, ends = false;
   const include = (shape: SheetView, matrix: Matrix, depth: number): void => {
-    if (depth && (shape.type === 'guide' || isHidden(shape, hidden, printing))) return;
+    if (depth && (shape.type === 'guide' || hiddenWithMembers(shape, printing))) return;
+    const hiddenHere = depth && hiddenByLayer(shape, hidden, printing);
     const half = Math.max(0, shape.number('LineWeight')) * INCH / 2;
-    for (const outline of shape.type === 'group' && !shape.number('DisplayMode', 2) ? [] : outlinesOf(shape, page.scale)) {
+    for (const outline of hiddenHere || shape.type === 'group' && !shape.number('DisplayMode', 2) ? [] : outlinesOf(shape, page.scale)) {
       const box = outlineBounds(transformPath(outline.path, matrix));
       bounds = union(bounds, inflate(box, half));
     }
-    if (shape.is('BeginArrow') || shape.is('EndArrow')) ends = true;
+    if (!hiddenHere && (shape.is('BeginArrow') || shape.is('EndArrow'))) ends = true;
     if (depth < 50) for (const child of shape.shapes) include(child, multiply(matrix, matrixOf(child, page)), depth + 1);
   };
   include(view, linear, 0);
