@@ -161,6 +161,13 @@ describe('masters', () => {
   const masters = (...of: readonly (Node | undefined)[]): readonly Node[] => [list(0x32, [words(11, 'Zero'), words(11, 'One'), words(11, 'Two')]), list(0x1d, [...of, part(0xc9, names([1, 0]))])];
   const master = list(0x1e, [stream(0x46, holder(0x46, 0, [], head())), stream(0x48, shape(5, [place(11), rows(1, 2)], { of: head(-1, -1, [3, 4, 5]) }))]);
 
+  test('the stencil order can differ from the master numbers (tdf#60639)', () => {
+    const stencil = list(0x1d, [master, undefined, master, master], { order: [2, 1, 2, 0] });
+    const { drawing: { masters: all }, warnings } = opened(drawing(11, [], [stencil]));
+    expect(all.map(({ id }) => id)).toEqual(['2', '0', '3']);
+    expect(warnings).toEqual([]);
+  });
+
   test('a copy has what is its own, and says which rows of its master it has not', () => {
     const { drawing: { masters: all, pages: [first] }, warnings } = opened(drawing(11, [stream(0x15, page(11, [shape(1, [rows(2)], { of: head(0, 5) })]))], masters(master)));
     expect(all).toMatchObject([{ id: '0', name: 'One', shapes: [{ id: '5', fillStyle: '3', lineStyle: '4', textStyle: '5', sections: { User: { rows: { One: {}, Two: {} } } } }] }]);

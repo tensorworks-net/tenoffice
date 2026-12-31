@@ -84,7 +84,7 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
   }), colors = colorsOf(list(COLORS)), settings = settingsOf(root.data, names.isOld);
   if (lost > told) warn({ message: 'Some of what the drawing refers to could not be found' });
   const { drawing, comments } = commentsIn({
-    kind: 'visio', pages, masters, styles, media: reader.pictures.media, properties: file ? readOleProperties(readStream(file, SUMMARY), readStream(file, DOCUMENT_SUMMARY)) : {},
+    kind: 'visio', pages, masters: inStencilOrder(masters, masterList?.order), styles, media: reader.pictures.media, properties: file ? readOleProperties(readStream(file, SUMMARY), readStream(file, DOCUMENT_SUMMARY)) : {},
     ...(sheet && { sheet }), ...(Object.keys(colors).length > 0 && { colors }), ...(settings && { settings }),
   });
   checkCopies(drawing);
@@ -95,6 +95,18 @@ const BEHIND_AT = 8, BUILT_IN = ['No Style', 'Text Only', 'None', 'Normal']; // 
 
 const titled = (named: NamedRow | undefined, fallback: string): { readonly name: string; readonly universalName?: string } =>
   (named ? { name: named.local, ...(named.name !== named.local && { universalName: named.name }) } : { name: fallback });
+
+// Read masters in storage order for the copies that refer to them, then put them in the order shown in the stencil.
+// Keep a master even if its position is missing, and ignore positions that refer to a deleted master.
+function inStencilOrder(masters: Master[], order: readonly number[] = []): Master[] {
+  if (!order.some((id, i) => id !== Number(masters[i]?.id))) return masters;
+  const rest = new Map(masters.map((master) => [Number(master.id), master])), result: Master[] = [];
+  for (const id of order) {
+    const master = rest.get(id);
+    if (master) { result.push(master); rest.delete(id); }
+  }
+  return result.concat([...rest.values()]);
+}
 
 function byId(shapes: readonly VisioShape[]): ReadonlyMap<string, VisioShape> {
   const all = new Map<string, VisioShape>(), add = (list: readonly VisioShape[]): void => { for (const one of list) { all.set(one.id, one); if (one.shapes) add(one.shapes); } };
