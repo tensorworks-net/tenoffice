@@ -135,7 +135,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Custom fills from a master (`USE("…")`), tiled, centered or stretched to the outline, with the drawing scale and pattern color
 - [x] Line ends made from masters, at the pin, in line or upright, fixed to scale or sized with the line
 - [x] Master line patterns that bend, tile rigidly, stretch along the path, or leave the line behind the copies. Text and pictures inside a bent tile stay on its tangent. Very small patterns fall back to a regular line above 20,000 copies or one million drawing commands per outline
-- [ ] Data graphics are shown as the shapes that they are, and do not follow the data
+- [~] Existing data graphics driven by ShapeSheet formulas follow edits to shape data and size. The native test checks 15 labels, bars and icons on five [stencil shapes and groups](https://github.com/ChristopherVR/ooxml/blob/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__/data-graphic-owners-native.md) before and after both saves. Creating and applying a data graphic from a template remains open.
 
 ## Editing (`visio/edit`)
 
