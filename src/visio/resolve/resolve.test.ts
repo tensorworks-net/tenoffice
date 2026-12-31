@@ -128,6 +128,14 @@ describe('outlines', () => {
     expect(way.slice(1).every(([kind]) => kind === 'C')).toBe(true);
   });
 
+  test('a loop ending in a spline closes before the next move and at the end of the geometry', () => {
+    const loop: Rows = [['MoveTo', { X: 0, Y: 0 }], ['SplineStart', { X: 0, Y: 1, A: 0, B: 0, C: 1, D: 3 }], ['SplineKnot', { X: 2, Y: 1, A: 0 }], ['SplineKnot', { X: 0, Y: 0, A: 0 }]];
+    const closed = [['M', 0, 72], ['C', 0, 0, 144, 0, 0, 72], ['Z']];
+    expect(paths(...loop, ...loop)).toEqual([[...closed, ...closed]]);
+    expect(paths(['RelMoveTo', { X: 0, Y: 0 }], ['RelCubBezTo', { X: 0, Y: 0, A: 0, B: 1, C: 1, D: 1 }])).toEqual([closed]);
+    expect(paths(...loop.slice(0, -1), ['SplineKnot', { X: 0.25, Y: 0, A: 0 }])[0]!.at(-1)![0]).toBe('C');
+  });
+
   test('adjacent knots still have finite exact cubic tangents (tdf#165700)', () => {
     const [way] = paths(['MoveTo', { X: 0, Y: 0 }], ['NURBSTo', { X: 2, Y: 1, A: 1, B: 1, C: 1, D: 1, E: 'NURBS(1.0000000000000002,3,1,1,0,1,1,1,2,0,1,1)' }]);
     expect(way).toEqual([['M', 0, 72], ['C', 0, 0, 144, 72, 144, 0]]);

@@ -15,7 +15,7 @@ export interface Outline {
 }
 
 const FAR = 200;                           // inches: how long lines without an end are drawn
-const MOST_KNOTS = 5000, MAX_DEGREE = 25; // MS-VSDX 2.4.2, SplineStart.D                   // of a spline
+const MOST_KNOTS = 5000, MAX_DEGREE = 25;  // MS-VSDX 2.4.2, SplineStart.D
 const PIECES = 4;                          // that a spline is drawn in between two knots
 
 const isNear = (a: Point, b: Point): boolean => Math.hypot(a.x - b.x, a.y - b.y) < 1e-7;
@@ -25,11 +25,18 @@ class Pen {
   readonly #height: number;
   readonly #size: number;
   at: Point = { x: 0, y: 0 };
+  #start = this.at;
 
   constructor(height: number, size: number) { this.#height = height; this.#size = size; }
 
   #to({ x, y }: Point): [number, number] { return [x * this.#size, (this.#height - y) * this.#size]; }
-  move(to: Point): void { this.path.push(['M', ...this.#to(to)]); this.at = to; }
+  move(to: Point): void { this.path.push(['M', ...this.#to(to)]); this.#start = this.at = to; }
+  // A single cubic can enclose an area too. A spline is one run of rows and
+  // only acquires its final point when the run is flushed.
+  closeIfBack(): void {
+    const end = this.path.at(-1)?.[0];
+    if ((end === 'C' || end === 'L' && this.path.at(-2)?.[0] !== 'M') && isNear(this.at, this.#start)) this.path.push(['Z']);
+  }
   get isClosed(): boolean { return this.path.at(-1)?.[0] === 'Z'; }
   #begin(): void { if (!this.path.length || this.isClosed) this.move(this.at); }
   line(to: Point): void {
@@ -155,7 +162,7 @@ export function outlinesOf(view: SheetView, size: number, isSharp = false): Outl
 
 function pathOf(view: SheetView, section: string, width: number, height: number, size: number): PathCommand[] {
   const pen = new Pen(height, size);
-  let knotted: { degree: number; last: number; points: Point[]; knots: number[] } | undefined, start: Point = pen.at;
+  let knotted: { degree: number; last: number; points: Point[]; knots: number[] } | undefined;
   const finish = (): void => {
     if (!knotted) return;
     const { degree, last, points, knots } = knotted;
@@ -163,13 +170,14 @@ function pathOf(view: SheetView, section: string, width: number, height: number,
     const order = Math.max(1, Math.min(MAX_DEGREE, degree, points.length - 1));
     while (knots.length < points.length + order + 1) knots.push(last);
     spline(pen, { degree: order, points, weights: [], knots });
+    pen.closeIfBack();
   };
   for (const row of view.rows(section)) {
     const type = view.rowType(section, row) ?? 'LineTo', at = (cell: string): number => view.number(placeOf(cell, section, row));
     const isRelative = type.startsWith('Rel'), spot = (x: string, y: string): Point => (isRelative ? { x: at(x) * width, y: at(y) * height } : { x: at(x), y: at(y) }), to = spot('X', 'Y');
     if (type !== 'SplineKnot') finish();
     switch (type) {
-      case 'MoveTo': case 'RelMoveTo': pen.move(to); start = to; break;
+      case 'MoveTo': case 'RelMoveTo': pen.move(to); break;
       case 'LineTo': case 'RelLineTo': pen.line(to); break;
       case 'ArcTo': arcTo(pen, to, at('A')); break;
       case 'EllipticalArcTo': case 'RelEllipticalArcTo': ellipticalTo(pen, to, spot('A', 'B'), at('C'), at('D')); break;
@@ -202,8 +210,7 @@ function pathOf(view: SheetView, section: string, width: number, height: number,
       }
       default: pen.line(to);
     }
-    // One that comes back to where it began is closed, so that its last corner looks like the others
-    if (pen.path.length > 2 && !pen.isClosed && pen.path.at(-1)![0] !== 'M' && type !== 'SplineStart' && type !== 'SplineKnot' && isNear(pen.at, start)) pen.path.push(['Z']);
+    if (!knotted) pen.closeIfBack();
   }
   finish();
   return pen.path;
