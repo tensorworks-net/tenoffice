@@ -123,8 +123,9 @@ class Reader {
 
   #paragraph(fragment: ParagraphFragment, within: Within, pairs: readonly Pair[]): ListedNode {
     const { area, start } = within;
-    const { x, y, width, textTop, format: { props }, layout, first, last } = fragment, lines = layout.lines.slice(first, last), top = lines[0]!, bottom = lines.at(-1)!;
-    const box: Rect = { x, y: y + textTop, width, height: bottom.top + bottom.height - top.top }, { block } = fragment.format;
+    const { x, y, width, textTop, format: { props }, layout, first, last } = fragment, lines = layout.lines.slice(first, last);
+    const top = lines.at(area.fragment.fromLeft ? -1 : 0)!, bottom = lines.at(area.fragment.fromLeft ? 0 : -1)!;
+    const box: Rect = { x, y: y + textTop + (top.top - lines[0]!.top), width, height: bottom.top + bottom.height - top.top }, { block } = fragment.format;
     const language = languageOf(layout), marks = marksOf(block, start, pairs, { document: this.#layout.document, words: this.#words });
     this.#language ??= language;
     const own = language === this.#language ? undefined : language;
@@ -135,7 +136,7 @@ class Reader {
       this.#commented.set(refers, { box: { x: left, y: down, width: 1, height: line.height }, about: lettersOf(block).slice(from, to).replace(/[\u2060\ufffc]/g, '') });
     }
     const { outlineLevel: level = 9, rtl, list } = props, isHeading = level < 9 && children.length > 0, label = layout.paragraph.label?.text;
-    const node: AccessNode = { role: isHeading ? 'heading' : 'paragraph', start: start + top.start, box, tag: paragraphTag(block), ...(first > 0 && { continued: true }), children, ...(isHeading && { level: level + 1 }), ...(rtl && { rtl }), ...(own && { language: own }) };
+    const node: AccessNode = { role: isHeading ? 'heading' : 'paragraph', start: start + lines[0]!.start, box, tag: paragraphTag(block), ...(first > 0 && { continued: true }), children, ...(isHeading && { level: level + 1 }), ...(rtl && { rtl }), ...(own && { language: own }) };
     const place: ListPlace | undefined = !isHeading && list && label !== undefined ? { list: list.id, level: list.level, ordered: isNumber(label) } : undefined;
     return { node, ...(place && { place }) };
   }

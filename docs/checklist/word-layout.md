@@ -128,6 +128,8 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] `through`: text goes into the holes of the polygon too
 - [x] Shapes, groups, charts, pictures and text effects are drawn by `core/drawing/paint`: see drawing.md. After an edit they are the same items of the scene, also further down the page, as long as they, their size and the text in them are the same
 - [x] Text in shapes, turned, aligned, growing the shape; linked text boxes. The margins are measured from the inside of the outline, also of one that is invisible but has a width: seen in the heights of about 30 boxes, and taken to be the same at the sides
+- [x] In Word boxes `mongolianVert`, `wordArtVert` and `wordArtVertRtl` turn the lines clockwise and progress from the left.
+  Checked the three anchors, unequal margins, line breaks and multiple paragraphs in Word 2021, including the direction in `tdf149551_mongolianVert.docx`.
 - [x] What does not fit into a shape is cut off above and below its margins, but not at the sides of them, and text in the middle or at the bottom never begins above the top, as the
   clips and places in Word's own EMF thumbnails say
 - [x] Letters filled with gradients and pictures, with dashed outlines, shadows, glow and reflections (`w14`), as in shapes; the 3D of a text box as a whole
@@ -210,7 +212,7 @@ tdf58944-repeating-table-header and floattable-wrap-on-all-pages. Both rules wer
 - [ ] For unstyled tables with no explicit indent, Word may supply a different indent when the margins or spacing change.
 - [ ] Other probes: stops-tables RW6 (48 pages for 52), stops-rows2 (33 for 36), rules2 Q5 to Q7 (23 for 24), notes-across-pages (8 for 10), watertight-stops (39 for 42), table-widths TW11 to TW15, KE8b, KE9a, HD4b, HD7 to HD9a, CO1a, GT1, VM4, VM8, VM14, NT21, GR13
 - [ ] Without a common cause: 0047-docx.docx, 0075-docx.docx, 435413.docx, 45690.docm, "Merged table.docx", test_segfault_while_save.docx, tdf115719b.docx, 236054, 409409, 649344
-- [ ] Lines of `mongolianVert` run left to right in Word, ours right to left (tdf149551_mongolianVert.docx); syncfusion Find-and-replace-text-with-page-break/Data/Input.docx: Word's first page ends after "Mountain-200"
+- [ ] syncfusion Find-and-replace-text-with-page-break/Data/Input.docx: Word's first page ends after "Mountain-200"
 - [ ] Older documents: a floating table's border is one cell margin further left (0960-doc.doc); a shape placed by the column beside a picture (003646.doc); automatic space of exactly 5 and 10 points with `doNotUseHTMLParagraphAutoSpacing` (0785-doc.doc)
 - [ ] Without pages, OpenDocument-v1.4 part 2 is 1.5 points off after edits
 - [ ] Rules settled by Word's PDFs that have no test of their own: endnotes in balanced columns, room for what goes on of them, a multiple of the line height at the bottom of a page, notes on the grid of their section, a merged cell cut at the foot of a page, `adjustLineHeightInTable`

@@ -84,9 +84,16 @@ export function caretAt(layout: ParagraphLayout, offset: number, fonts: Fonts, s
 // The offset nearest to a place, which may be outside of the text.
 export function offsetAt(layout: ParagraphLayout, x: number, y: number, fonts: Fonts): TextPoint {
   const { lines } = layout;
-  let index = 0;
-  while (index < lines.length - 1 && y >= lines[index]!.top + lines[index]!.height) index++;
-  return offsetInLine(lines[index]!, x, fonts);
+  // The lines are in reading order. In a Mongolian text box this takes us from the last row up to the first
+  // before the whole box is turned on its side.
+  let low = 0, high = lines.length - 1;
+  const backwards = lines[0]!.top > lines[high]!.top;
+  while (low < high) {
+    const middle = (low + high) >> 1, line = lines[middle]!;
+    if (backwards ? y < line.top : y >= line.top + line.height) low = middle + 1;
+    else high = middle;
+  }
+  return offsetInLine(lines[low]!, x, fonts);
 }
 
 function offsetInLine(line: Line, x: number, fonts: Fonts): TextPoint {

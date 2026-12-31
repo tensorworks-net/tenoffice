@@ -87,12 +87,19 @@ class Painter implements DrawingPainter {
     return items.length ? [{ type: 'group', items, transform: turn ? multiply(at, turnMatrix(turn, width, height)) : at }] : [];
   }
 
-  #text({ blocks, x, y }: StoryFragment, body = false): Scene {
+  #text({ blocks, x, y, fromLeft }: StoryFragment, body = false): Scene {
     return blocks.flatMap((block, i) => {
       if (block.type === 'empty') return [];
       if (block.type === 'table') return this.#table(block, x, y);
-      const next = block.joinsBelow ? blocks.find((one, k) => k > i && one.type !== 'empty') : undefined, below = next?.type === 'paragraph' ? next.gapAbove ?? 0 : 0;
-      const under = this.#box(block, below, x + block.x, y + block.y), items = this.#paragraph(block, x, y, body);
+      let below = 0;
+      if (block.joinsBelow) {
+        let index = i + 1;
+        while (blocks[index]?.type === 'empty') index++;
+        const next = blocks[index];
+        if (next?.type === 'paragraph') below = next.gapAbove ?? 0;
+      }
+      const box = this.#box(block, below, x + block.x, y + block.y), items = this.#paragraph(block, x, y, body);
+      const under: Scene = fromLeft && box.length ? [{ type: 'group', items: box, transform: [1, 0, 0, -1, 0, 2 * (y + block.y) + block.height] }] : box;
       return [...under, ...(items.length ? [{ type: 'group', items, tag: paragraphTagOf(block) } as const] : [])];
     });
   }

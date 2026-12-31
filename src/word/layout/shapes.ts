@@ -3,13 +3,14 @@
 import type { Drawing, Frame, Shape, TextBody } from '../../core/drawing/model.ts';
 import { DEFAULT_LINE_WIDTH } from '../../core/drawing/geometry/reach.ts';
 import { IDENTITY, type Matrix, type Rect } from '../../core/paint/scene.ts';
+import type { ParagraphLayout } from '../../core/text/layout.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { Context, Vertical } from './context.ts';
 import { layStory, type Flowed } from './flow.ts';
 import type { PageFacts, Story } from './format.ts';
 import type { LinkedBox } from './linked.ts';
 import { storyWidth } from './measure-table.ts';
-import type { Cursor, StoryFragment } from './types.ts';
+import type { BlockFragment, Cursor, StoryFragment } from './types.ts';
 
 export interface Size {
   readonly width: number;
@@ -25,9 +26,6 @@ const SIDE = 7.2, ABOVE = 3.6;             // the margins of a text box that nam
 type Turn = 'across' | 'down' | 'up';
 const TURNS: Readonly<Record<string, Turn>> = { rotated90: 'down', eastAsian: 'down', mongolian: 'down', stacked: 'down',
   stackedRtl: 'down', rotated270: 'up' };
-
-const VERTICALS: Readonly<Record<string, Vertical>> = { eastAsian: 'eastAsian', mongolian: 'eastAsian', stacked: 'stacked',
-  stackedRtl: 'stacked' };
 
 // Word measures the margins from the inside of the outline, half of which is in the shape, also if the outline is
 // invisible: then as wide as the file says, and nothing if it does not.
@@ -62,15 +60,19 @@ export const framed = ({ frame }: Drawing, { x, y, width, height }: Rect): Frame
 
 // The room for the text as it sees it: along its lines, and across them.
 function roomFor(context: Context, shape: Shape, { width, height }: Size) {
-  const margins = insets(context, shape), { left, top, right, bottom } = margins, turn = turnOf(shape.body ?? {});
+  const margins = insets(context, shape), { left, top, right, bottom } = margins, { direction } = shape.body ?? {}, turn = turnOf(shape.body ?? {});
   const [along, across] = turn === 'across' ? [width - left - right, height - top - bottom] : [height - top - bottom, width - left - right];
-  return { margins, turn, along, across, vertical: VERTICALS[shape.body?.direction ?? ''] };
+  // In Word text boxes both WordArt directions behave like mongolianVert. PowerPoint stacks the letters instead.
+  const stacked = direction === 'stacked' || direction === 'stackedRtl', writer = context.document.settings.textRules === 'writer';
+  const vertical: Vertical = direction === 'eastAsian' ? 'eastAsian' : stacked && writer ? 'stacked' : undefined;
+  const fromLeft = direction === 'mongolian' || (stacked && (!writer || direction === 'stacked'));
+  return { margins, turn, along, across, vertical, fromLeft };
 }
 
 export function shapeText(context: Context, shape: Shape, size: Size, facts: PageFacts): ShapeText | undefined {
   const { body = {}, textFlow } = shape, boxes = context.source.linked(shape), text = textFlow ? boxes[0]?.shape.text : shape.text;
   if (!text) return undefined;
-  const { width, height } = size, { turn, along, across, vertical, margins: { left, top, right, bottom } } = roomFor(context, shape, size);
+  const { width, height } = size, { turn, along, across, vertical, fromLeft, margins: { left, top, right, bottom } } = roomFor(context, shape, size);
   const story = context.source.textOf(boxes[0]?.shape ?? shape, text);
   const flowed = textFlow
     ? linkedParts(context, boxes, text, facts)[boxes.findIndex((box) => box.shape.textFlow === textFlow)]
@@ -79,17 +81,43 @@ export function shapeText(context: Context, shape: Shape, size: Size, facts: Pag
   const { fragment } = flowed, free = across - fragment.height;
   const share = body.anchor === 'center' ? 0.5 : body.anchor === 'bottom' ? 1 : 0;
   // Text too high for its box starts at its top, also in the middle. The space after the last paragraph is of its height.
-  const shift = Math.max(0, free * share);
-  const [x, y] = turn === 'across' ? [left, top + shift] : turn === 'down' ? [top, right + shift] : [bottom, left + shift];
+  const shift = Math.max(0, free * share), down = fromLeft ? free - shift : shift;
+  const [x, edge] = turn === 'across' ? [left, top] : turn === 'down' ? [top, right] : [bottom, left];
+  const content = { ...(fromLeft ? reverseColumns(fragment) : fragment), x, y: edge + down };
   const matrix: Matrix = turn === 'across' ? IDENTITY : turn === 'down' ? [0, 1, -1, 0, width, 0] : [0, -1, 1, 0, 0, height];
   // Word cuts off what is above and below the margins, but not beside them, as its own pictures of documents show.
-  return { content: { ...fragment, x, y }, matrix, seen: { x: 0, y: y - shift, width: turn === 'across' ? width : height, height: across } };
+  return { content, matrix, seen: { x: 0, y: edge, width: turn === 'across' ? width : height, height: across } };
+}
+
+// A quarter turn puts the first line at the right. Move the boxes, then the lines within them, keeping each
+// line itself and the order of the text. A paragraph can run through several linked boxes.
+const columns = new WeakMap<StoryFragment, StoryFragment>();
+const reversed = new WeakMap<ParagraphLayout, ParagraphLayout>();
+function reverseColumns(story: StoryFragment): StoryFragment {
+  const known = columns.get(story);
+  if (known) return known;
+  const blocks = story.blocks.map((block): BlockFragment => {
+    if (block.type === 'empty') return { ...block, y: story.height - block.y };
+    const y = story.height - block.y - block.height;
+    if (block.type === 'table') return { ...block, y };
+    const { layout, first, textTop, height } = block;
+    let turned = reversed.get(layout);
+    if (!turned) {
+      const lines = layout.lines.map((line) => ({ ...line, top: layout.height - line.top - line.height }));
+      reversed.set(layout, (turned = { ...layout, lines }));
+    }
+    return { ...block, y, layout: turned, textTop: height - textTop - layout.lines[first]!.height };
+  });
+  const floats = story.floats.map((box) => ({ ...box, y: story.height - box.y - box.height }));
+  const result = { ...story, fromLeft: true, blocks, floats };
+  columns.set(story, result);
+  return result;
 }
 
 // Text that only breaks where it is told to needs the room of its longest line, in which the shorter ones are aligned.
 function lineWidth(context: Context, { wrap, direction }: TextBody = {}, story: Story, along: number, facts: PageFacts): number {
   if (wrap !== false) return Math.max(along, 1);
-  return Math.max(along, direction?.startsWith('stacked') ? WIDE : storyWidth(context, story, facts).max + 0.1);
+  return Math.max(along, direction?.startsWith('stacked') && context.document.settings.textRules === 'writer' ? WIDE : storyWidth(context, story, facts).max + 0.1);
 }
 const WIDE = 10_000; // more than letters that stand on each other need
 

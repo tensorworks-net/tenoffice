@@ -32,6 +32,16 @@ test('a paragraph is one text in as many pieces as it has lines, each in its pla
   expect(box).toMatchObject({ x: 0, y: 0, height: 20 });
 });
 
+test('a vertical paragraph is read in its own order, with the first line at the left after turning', () => {
+  const drawing = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 60, height: 70 },
+    text: richText([paragraph('ab\vcd\vef')]), body: { direction: 'mongolian' } };
+  const page = read([paragraph([marker('drawing', { drawing })])]);
+  const inside = all(page, 'paragraph').at(-1)!;
+  expect(inside.box).toMatchObject({ y: 0, height: 30 });
+  expect(inside.children!.filter(({ text }) => text && text !== '\n').map(({ text, start, box }) => [text, start, box!.y]))
+    .toEqual([['ab', 0, 20], ['cd', 3, 10], ['ef', 6, 0]]);
+});
+
 test('lists are lists in lists, with the bullets that are shown', () => {
   const levels = [{ format: 'bullet', text: '\uf0b7' }, { format: 'decimal', text: '%2.', start: 1 }].map((level) => ({ ...level, paragraph: { indentStart: 10, indentFirst: -10 } }));
   const item = (text: string, level: number) => paragraph(text, { list: { id: '1', level } });

@@ -146,6 +146,23 @@ test('text that is turned in its cell', () => {
   expect(positionAt(layout, 0, 35, 20.1)).toMatchObject({ path, offset: 2 });
 });
 
+test.each(['mongolian', 'stacked', 'stackedRtl'])('vertical text from the left in a Word box (%s)', (direction) => {
+  const path = ['body', 0, 'drawing', 'text'];
+  const box = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 90, height: 60 },
+    text: richText([paragraph('ab\vcd\vef'), paragraph('gh')]),
+    body: { direction, insetLeft: 15, insetRight: 5, insetTop: 8, insetBottom: 4 } };
+  const layout = lay(wordDocument([paragraph([embedded({ type: 'drawing', drawing: box } as never)])]));
+  for (const [row, offset] of [0, 3, 6, 9].entries()) {
+    const x = 35 + 10 * row;
+    expect(caret(layout, { path, offset })).toMatchObject({ x, y: 18, angle: 90 });
+    expect(positionAt(layout, 0, x - 5, 23)).toMatchObject({ path, offset: offset + 1 });
+  }
+  expect(moveLine(layout, { path, offset: 1 }, 1)).toMatchObject({ path, offset: 4 });
+  expect(moveLine(layout, { path, offset: 10 }, -1)).toMatchObject({ path, offset: 7 });
+  const [selected] = selectionRects(layout, path, 0, 11);
+  expect(selected!.rects.map(({ x, y }) => transformPoint(selected!.matrix, x, y))).toEqual([[35, 18], [45, 18], [55, 18], [65, 18]]);
+});
+
 test('which part of a chart is under the pointer', () => {
   const chart = { type: 'chart', id: '1', frame: { x: 0, y: 0, width: 80, height: 60 }, chart: { ...newChart('column'), title: { text: richText('T') } } };
   const layout = lay(wordDocument([paragraph('x'), paragraph([embedded({ type: 'drawing', drawing: chart } as never)])])), found = drawingAt(layout, 0, 50, 24)!;
@@ -223,6 +240,24 @@ test('the caret goes through boxes that are linked as through one text', () => {
   expect([down.path, down.offset, down.page]).toEqual([FIRST, 9, 1]);
   expect(moveLine(layout, { path: FIRST, offset: 9 }, -1)).toMatchObject({ path: FIRST, offset: 5, page: 0 });
   expect(selectionRects(layout, FIRST, 5, 10).map(({ page, rects }) => [page, rects.length])).toEqual([[0, 1], [1, 1]]);
+});
+
+test('a paragraph in two linked vertical boxes starts on the left in both', () => {
+  const path = ['body', 0, 'drawing', 'text'];
+  const blocks = [0, 1].map((part) => {
+    const drawing = { type: 'shape', id: String(part), frame: { x: 0, y: 0, width: 20, height: 60 }, textFlow: { id: 'f', part },
+      ...(part === 0 && { text: richText([paragraph('ab\vcd\vef\vgh')]) }),
+      body: { direction: 'mongolian', insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 } };
+    return paragraph([embedded({ type: 'drawing', drawing } as never)], { pageBreakBefore: part === 1 });
+  });
+  const layout = lay(wordDocument(blocks));
+  expect([0, 3, 6, 9].map((offset) => {
+    const { page, x } = caret(layout, { path, offset })!;
+    return [page, x];
+  })).toEqual([[0, 20], [0, 30], [1, 20], [1, 30]]);
+  expect(moveLine(layout, { path, offset: 4 }, 1)).toMatchObject({ path, offset: 7, page: 1 });
+  expect(moveLine(layout, { path, offset: 7 }, -1)).toMatchObject({ path, offset: 4, page: 0 });
+  expect(selectionRects(layout, path, 3, 8).map(({ page, rects }) => [page, rects.length])).toEqual([[0, 1], [1, 1]]);
 });
 
 test('into a shape and out of it, also where its text is that of another', () => {

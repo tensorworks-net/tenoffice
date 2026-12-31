@@ -29,7 +29,8 @@ interface Piece {
 
 // Boxes and offsets count from where the first of these lines begins, x being that of the text area.
 export function textNodes(lines: readonly Line[], options: TextOptions = {}): readonly AccessNode[] {
-  const { marks = [] } = options, { top = 0, start = 0 } = lines[0] ?? {}, pieces: Piece[] = [];
+  const { marks = [] } = options, start = lines[0]?.start ?? 0, pieces: Piece[] = [];
+  const top = lines.length ? Math.min(lines[0]!.top, lines.at(-1)!.top) : 0;
   for (const line of lines) for (const piece of piecesOf(line, line.top - top, options)) pieces.push(...cutAt(piece, marks));
   if (start) for (const [i, piece] of pieces.entries()) if (piece.node.start !== undefined) pieces[i] = { ...piece, node: { ...piece.node, start: piece.node.start - start } };
   return nested(pieces.length && !marks.length && pieces.every(({ link }) => !link) ? pieces : pieces.map((piece) => ({ ...piece, around: around(piece, marks) })));

@@ -28,6 +28,13 @@ describe('the caret', () => {
   });
   test('after a line break there is only the next line',
     () => expect(caretAt(layout('ab\vcd'), 3, fonts, -1)).toMatchObject({ x: 0, line: 1 }));
+  test('a hit in lines in either order, on their edges and beyond them', () => {
+    const result = layout('a\vb\vc\vd'), ys = [-1, 0, 9, 10, 19, 20, 29, 30, 45];
+    const reversed = { ...result, lines: result.lines.map((line) => ({ ...line, top: 30 - line.top })) };
+    const read = (paragraph: ParagraphLayout) => ys.map((y) => offsetAt(paragraph, 0, y, fonts).offset);
+    expect(read(result)).toEqual([0, 0, 0, 2, 2, 4, 4, 6, 6]);
+    expect(read(reversed)).toEqual([6, 6, 6, 4, 4, 2, 2, 0, 0]);
+  });
   test.each([[false, 61, 13], [true, 36, 17]])('is in the text behind a picture, not in spaces from before it that reach there (right to left: %s)', (rtl, x, offset) => {
     const mark = style, inlines = [{ text: `abcde${' '.repeat(8)}fghij`, style }], spans = [{ x: 0, width: 40 }, { x: 60, width: 40 }];
     const result = layoutParagraph({ inlines, mark, rtl, align: rtl ? 'right' : 'left' }, { fonts, width: 100, region: () => ({ spans }) });

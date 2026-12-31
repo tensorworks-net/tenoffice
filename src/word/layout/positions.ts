@@ -75,19 +75,26 @@ function rootOf(area: TextArea): TextArea {
 }
 
 function positionIn(layout: WordLayout, area: TextArea, x: number, y: number): PlacedPosition | undefined {
-  const { fragment, path } = area, placed = fragment.blocks.map((block, i) => ({ block, i })).filter(({ block }) => block.type !== 'empty');
-  const { block, i } = placed.findLast((entry) => entry.block.y <= y) ?? placed[0] ?? {};
-  if (!block) return { path, offset: blockStarts(fragment.text)[Math.min(fragment.from.block, fragment.text.blocks.length - 1)]!, side: 1 };
+  const { fragment, path } = area, { blocks, fromLeft } = fragment;
+  let i = -1;
+  for (let index = blocks.length - 1; index >= 0; index--) {
+    const block = blocks[index]!;
+    if (block.type === 'empty') continue;
+    i = index;
+    if (fromLeft ? y < block.y + block.height : block.y <= y) break;
+  }
+  const block = blocks[i];
+  if (!block || block.type === 'empty') return { path, offset: blockStarts(fragment.text)[Math.min(fragment.from.block, fragment.text.blocks.length - 1)]!, side: 1 };
   if (block.type === 'table') {
     const table = [...tablesOf(area)].find((entry) => entry.table === block)!, [pageX, pageY] = transformPoint(area.matrix, x, y);
     const cell = nearest([...cellsOf(table, area)], pageX, pageY);
     return cell && positionIn(layout, cell, ...toArea(cell, pageX, pageY));
   }
-  const paragraph = block as ParagraphFragment, { lines } = paragraph.layout, first = lines[paragraph.first]!,
-    last = lines[paragraph.last - 1]!;
-  const down = Math.min(Math.max(y - paragraph.y - paragraph.textTop + first.top, first.top), last.top + last.height - 0.01);
-  const { offset, side } = offsetAt(paragraph.layout, x - paragraph.x, down, layout.context.fonts);
-  return { path, offset: blockStarts(fragment.text)[fragment.from.block + i!]! + offset, side };
+  const { lines } = block.layout, first = lines[block.first]!, last = lines[block.last - 1]!;
+  const top = fromLeft ? last : first, bottom = fromLeft ? first : last;
+  const down = Math.min(Math.max(y - topOf(block), top.top), bottom.top + bottom.height - 0.01);
+  const { offset, side } = offsetAt(block.layout, x - block.x, down, layout.context.fonts);
+  return { path, offset: blockStarts(fragment.text)[fragment.from.block + i]! + offset, side };
 }
 
 // The paragraph a position is in, as it is laid out, and the matrix from there to the page. core/math finds places within
@@ -213,8 +220,9 @@ export function selectionRects(layout: WordLayout, path: Path, from: number, to:
         const { lines } = block.layout, first = lines[block.first]!, last = lines[block.last - 1]!, top = topOf(block);
         const low = Math.max(from - start, first.start), high = Math.min(to - start, block.last === lines.length ? Infinity : last.end);
         if (low >= high) continue;
+        const above = fragment.fromLeft ? last : first, below = fragment.fromLeft ? first : last;
         for (const rect of rectsOf(block.layout, low, high, layout.context.fonts)) {
-          if (rect.y >= first.top - 0.01 && rect.y < last.top + last.height) rects.push({ ...rect, x: block.x + rect.x, y: top + rect.y });
+          if (rect.y >= above.top - 0.01 && rect.y < below.top + below.height) rects.push({ ...rect, x: block.x + rect.x, y: top + rect.y });
         }
       }
       if (rects.length) found.push({ page: page.index, matrix, rects });
@@ -269,11 +277,12 @@ export function moveLine(layout: WordLayout, position: TextPosition, direction: 
   let area = found.area;
   while (area.parent && area.kind === 'cell') area = area.parent; // cells are left for the row below; shapes and frames are not
   const goal = toArea(area, x ?? from.x, from.y), [, top] = toArea(area, from.x, from.y), here = found;
-  let y = direction > 0 ? top + from.height + 1 : top - 1;
+  const before = area.fragment.fromLeft ? area.fragment.height - top - from.height : top;
+  let y = direction > 0 ? before + from.height + 1 : before - 1;
   for (let current: AreaOnPage | undefined = { area, page: found.page }; current;) {
-    const { height } = current.area.fragment;
+    const { height, fromLeft } = current.area.fragment;
     for (; y > -STEP && y < height + STEP; y += direction * STEP) {
-      const next = positionIn(layout, current.area, goal[0], Math.min(Math.max(y, 0), height));
+      const next = positionIn(layout, current.area, goal[0], Math.min(Math.max(fromLeft ? height - y : y, 0), height));
       if (!next) break;
       const at = find(layout, next, next.side, current.page.index);
       const same = at && at.line === here.line && at.paragraph === here.paragraph, ahead = at && isAhead(here, at, direction);

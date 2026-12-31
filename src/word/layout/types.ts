@@ -33,6 +33,7 @@ export const START: Cursor = { block: 0 };
 export interface StoryFragment extends Rect {
   readonly text: RichText;
   readonly from: Cursor;
+  readonly fromLeft?: boolean;             // vertical columns in reading order go from left to right
   readonly blocks: readonly BlockFragment[]; // one for each block of the text, in order, from `from.block` on
   readonly floats: readonly FloatFragment[];
 }

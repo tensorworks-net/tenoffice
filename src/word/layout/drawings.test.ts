@@ -117,6 +117,16 @@ test('text in the middle has the space after it in its height, and is never abov
   expect([baseline(10) - baseline(0), baseline(20) - baseline(0), baseline(99) - baseline(0)]).toEqual([-5, -10, -10]);
 });
 
+test('Mongolian lines start on the left and move right, even if they overflow', () => { // tdf149551_mongolianVert.docx
+  const placed = (anchor: string, letters: string) => textIn({ direction: 'mongolian', anchor, insetLeft: 5, insetRight: 1 }, [paragraph(letters)]);
+  // Before the quarter turn: the left of the shape is y = 40. The two lines leave 14 points to share.
+  const first = (anchor: string) => firstLetter(placed(anchor, 'a\vb'))[1];
+  expect([first('top') - first('center'), first('center') - first('bottom')]).toEqual([7, 7]);
+  const overflow = placed('center', 'a\vb\vc\vd');
+  expect(firstLetter(overflow)[1]).toEqual(first('top'));
+  expect(overflow.clip).toEqual(rectPath({ x: 0, y: 1, width: 34, height: 34 }));
+});
+
 test('text that does not wrap is in the middle of the shape, however narrow that is', () => { // stress015.docx
   expect(firstLetter(textIn({ wrap: false }, [paragraph('abcd', { align: 'center' })]))[0]).toBeCloseTo(10);
 });
