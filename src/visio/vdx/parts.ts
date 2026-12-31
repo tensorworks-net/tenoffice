@@ -141,8 +141,13 @@ function parsed(part: KeptPart, warn: Warning): XmlElement | undefined {
 export function inlineLists({ kept }: OfficeDocument, warn: Warning): XmlElement[] {
   const result: XmlElement[] = [];
   if (!kept) return result;
+  let customXml = false;
   for (const file of Object.values(kept.parts)) {
     const { from } = file;
+    if (from?.type === 'customXml' && !customXml) {
+      customXml = true;
+      warn('The custom XML data store cannot be included in a Visio 2003 XML drawing');
+    }
     if (from?.source !== DOCUMENT_PART || !['connections', 'recordsets', 'windows', 'validation', 'solutions'].includes(from.type)) continue;
     const list = parsed(file, warn);
     if (!list) continue;

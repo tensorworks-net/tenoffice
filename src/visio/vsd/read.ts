@@ -1,6 +1,7 @@
 // Reads Visio's binary drawings, stencils and templates of Visio 2 to 2010. container.ts finds the parts of a file, chunks.ts the
 // records in them, records.ts the cells in those. What is here is what the parts are: the pages, the masters, the styles, and what all of
 // them refer to by number.
+import { readCustomXml } from '../../core/document/custom-xml.ts';
 import type { ReadOptions } from '../../core/document/document.ts';
 import { DOCUMENT_SUMMARY, readOleProperties, readOleThumbnail, SUMMARY } from '../../core/document/ole-properties.ts';
 import { setEntry } from '../../core/entries.ts';
@@ -17,6 +18,7 @@ import { withoutInherited } from '../vdx/inherited.ts';
 import { keepLists, linkedPages } from '../vdx/parts.ts';
 import { asMetafile, Pictures } from '../vdx/pictures.ts';
 import { checkCopies } from '../vsdx/copies.ts';
+import { DOCUMENT_PART } from '../vsdx/names.ts';
 import { withThumbnail } from '../vsdx/thumbnail.ts';
 import { isOld, treeAt, type Chunk } from './chunks.ts';
 import { readContainer, viewOf, type Container, type Part, type Pointer } from './container.ts';
@@ -107,7 +109,8 @@ export function read(data: Uint8Array, { onWarning: warn = () => {}, first = Inf
     return chunk ? readSheet(chunk, { ...sheets, inherits: false }) : { cells: {}, sections: {} };
   }), colors = colorsOf(list(COLORS)), settings = settingsOf(root.data, names.isOld);
   const more = extensionsOf(container, (message) => warn({ message }));
-  const extra = more.length ? xml('vdx:VisioDocument', null, more) : undefined, kept = extra && keepLists(extra, undefined);
+  const parts = file && readCustomXml(file, DOCUMENT_PART, warn), custom = parts && Object.keys(parts).length ? { format: 'vsdx', parts } : undefined;
+  const extra = more.length ? xml('vdx:VisioDocument', null, more) : undefined, kept = extra ? keepLists(extra, custom) : custom;
   if (lost > told) warn({ message: 'Some of what the drawing refers to could not be found' });
   const summary = file && readStream(file, SUMMARY);
   const { drawing, comments } = commentsIn({
