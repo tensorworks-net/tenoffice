@@ -1,9 +1,12 @@
 import { expect, test } from 'vitest';
 import { toBase64 } from '../../core/base64.ts';
+import { little, u16, u32, u8 } from '../../core/image/testing.ts';
 import { plainText, richText } from '../../core/text/text.ts';
+import { createWorkbook } from '../create.ts';
+import { lostValue } from '../testing.ts';
 import { besideShape } from '../xls/write/newer.ts';
 import { xlsx } from '../xlsx/index.ts';
-import { readHtml } from './index.ts';
+import { html, readHtml } from './index.ts';
 
 const anchor = { from: { cell: 'B3', dx: 21, dy: 11 }, to: { cell: 'E7', dx: 15, dy: 1 } };
 const rectangle = {
@@ -13,6 +16,28 @@ const rectangle = {
 const image = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
 const preview = (ids: string) => `<![if !vml]><span style="mso-ignore:vglayout;margin-left:12px;margin-top:8px">
   <img width=44 height=20 src="${image}" v:shapes="${ids}"></span><![endif]>`;
+
+test('HTML keeps picture-only sheets, absolute positions, cell offsets and web links without downloading them', async () => {
+  const pixel = little('II', u16(42), u32(8), u16(6), u16(256, 3), u32(1, 1), u16(257, 3), u32(1, 1),
+    u16(258, 3), u32(1, 8), u16(262, 3), u32(1, 1), u16(273, 4), u32(1, 86), u16(279, 4), u32(1, 1), u32(0), u8(9));
+  const url = 'https://example.invalid/image.png', absolute = { x: 165, y: 112.5, width: 189, height: 114 };
+  const sheets = [
+    { name: 'Scan', drawings: [{ anchor: absolute, drawing: { type: 'picture', id: '1', image: { type: 'image', media: 'scan' } } }] },
+    { name: 'Link', drawings: [{ anchor: { from: { cell: 'B1', dx: 7, dy: 3 }, width: 32, height: 12 },
+      drawing: { type: 'picture', id: '2', image: { type: 'image', url } } }] },
+    { name: 'Missing', drawings: [{ anchor: absolute, drawing: { type: 'picture', id: '3', image: { type: 'image' } } }] },
+  ] as const;
+  const book = { ...createWorkbook({ sheets }), media: { scan: { type: 'image/tiff', data: pixel } } };
+  const warnings: string[] = [];
+  const page = await html.read!(await html.write!(book, { onWarning: ({ message }) => warnings.push(message) }));
+  expect(lostValue(book, page, 'html')).toBeUndefined();
+  expect(warnings).toEqual(['A picture has no displayable image']);
+  expect(Object.values(page.media).map(({ type }) => type)).toEqual(['image/png']);
+  expect(page.sheets[0]!.drawings).toMatchObject([
+    { anchor: absolute, drawing: { type: 'picture' } },
+    { anchor: { from: { cell: 'B4', dx: 7, dy: 3 }, width: 32, height: 12 }, drawing: { type: 'picture', image: { url } } },
+  ]);
+});
 
 test('an Excel web archive embeds an editable shape beside its picture, over the cell with the data', async () => {
   const data = toBase64(besideShape(rectangle, anchor, {})!).replace(/.{64}/g, '$&\n');

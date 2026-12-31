@@ -308,7 +308,12 @@ class SheetMaker {
           continue;
         }
         if (child.name === 'img') {
-          if (!this.#art?.replaces(child)) words.pictures.push({ element: child, styled: inner });
+          if (this.#art?.replaces(child)) continue;
+          const picture = { element: child, styled: inner };
+          if (this.#images.art && inner.own.position === 'absolute') {
+            const dx = cssLength(inner.own['margin-left']) ?? 0, dy = cssLength(inner.own['margin-top']) ?? 0;
+            this.#float(boxes, inCell ? around.element : undefined, (row, column) => this.#picture(picture, row, column, dx, dy));
+          } else words.pictures.push(picture);
           continue;
         }
         if (child.name === 'input') {
@@ -417,9 +422,11 @@ class SheetMaker {
       this.#images.ids.set(resource.data, id);
       setEntry(this.#images.media, id, { type: info?.type ?? resource.type, data: resource.data });
     }
+    const x = cssLength(styled.own.left), y = cssLength(styled.own.top);
     this.drawings.push({
-      anchor: { from: { cell: cellName(row, column), dx, dy }, width, height },
-      move: 'oneCell',
+      ...(styled.own.position === 'absolute' && x !== undefined && y !== undefined
+        ? { anchor: { x, y, width, height }, move: 'absolute' as const }
+        : { anchor: { from: { cell: cellName(row, column), dx, dy }, width, height }, move: 'oneCell' as const }),
       drawing: {
         type: 'picture',
         id: String(this.drawings.length + 1),

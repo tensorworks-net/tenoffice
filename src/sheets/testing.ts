@@ -1,6 +1,7 @@
 // For tests: whether a file in a format with few words still has every value of a workbook where it was.
 import { isRichText, plainText } from '../core/text/text.ts';
 import type { CellRange } from './grid.ts';
+import { asItLooked } from './looked.ts';
 import type { CellValue, Sheet, Workbook } from './model.ts';
 import { cellName, parseRange } from './refs.ts';
 
@@ -65,7 +66,7 @@ const isBehind = (range: CellRange | undefined, row: number, column: number): bo
 
 // Also a sheet with no more than a picture has a table there, and with two tables both have a heading.
 const isOnPage = ({ grid, merges = [], comments = [], drawings = [] }: Sheet): boolean =>
-  grid.used !== undefined || merges.length > 0 || comments.length > 0 || drawings.some(({ drawing }) => drawing.type === 'picture');
+  grid.used !== undefined || merges.length > 0 || comments.length > 0 || drawings.some((item) => asItLooked(item).type === 'picture');
 
 // A page leaves out what is hidden, and what is behind merged cells. What these hold is in the first of them that is seen.
 function onPage({ grid, merges }: Sheet): Map<string, string> {

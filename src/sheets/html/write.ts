@@ -73,7 +73,7 @@ function tableOf(
       top, left, bottom: Math.min(bottom, top + MOST_ROWS), right: Math.min(right, left + MOST_COLUMNS),
     })),
     said = wanted === undefined ? undefined : parseRange(wanted);
-  const pictures = picturesOf(workbook, sheet),
+  const pictures = picturesOf(workbook, sheet, onWarning),
     used = sheet.grid.used,
     beside = [...pictures.keys(), ...(sheet.comments ?? []).map(({ cell }) => cell)], // also at cells with nothing in them
     all = bounds([...(used ? [used] : []), ...around, ...beside.flatMap((cell) => parseRange(cell) ?? [])]);
@@ -325,26 +325,27 @@ function holdsForOthers(value: Scalar | undefined, code = 'General', isUnclear =
   };
 }
 
-function picturesOf(workbook: Workbook, sheet: Sheet): Map<string, XmlNode[]> {
+function picturesOf(workbook: Workbook, sheet: Sheet, warn: HtmlWriteOptions['onWarning']): Map<string, XmlNode[]> {
   const found = new Map<string, XmlNode[]>();
   for (const item of sheet.drawings ?? []) {
     const { anchor } = item, drawing = asItLooked(item);
-    const media =
-        drawing.type === 'picture' && drawing.image.media !== undefined
-          ? entryOf(workbook.media, drawing.image.media)
-          : undefined,
-      size = 'width' in anchor ? anchor : drawing.frame;
-    if (
-      !media ||
-      !('from' in anchor) ||
-      !/^image\/(?:png|jpeg|gif|svg\+xml|webp|bmp)/.test(media.type) ||
-      !parseCell(anchor.from.cell)
-    )
+    if (drawing.type !== 'picture') continue;
+    const cell = 'from' in anchor ? anchor.from.cell : 'A1';
+    if (!parseCell(cell)) continue;
+    const { media: id, url } = drawing.image, media = id && entryOf(workbook.media, id);
+    const src = media && /^image\/(?:png|jpeg|gif|svg\+xml|webp|bmp|tiff)$/i.test(media.type)
+      ? `data:${media.type};base64,${toBase64(media.data)}`
+      : url && /^https?:/i.test(url) ? url : undefined;
+    const list = found.get(cell) ?? [];
+    found.set(cell, list); // keep the sheet, even if all it contains is a missing picture
+    if (!src) {
+      warn?.({ message: 'A picture has no displayable image', where: `${sheet.name}!${cell}` });
       continue;
-    const style = `position:absolute;margin:${anchor.from.dy}pt 0 0 ${anchor.from.dx}pt${size ? `;width:${size.width}pt;height:${size.height}pt` : ''}`;
-    const list = found.get(anchor.from.cell) ?? [];
-    list.push(html('img', { src: `data:${media.type};base64,${toBase64(media.data)}`, alt: drawing.description ?? '', style }));
-    found.set(anchor.from.cell, list);
+    }
+    const position = 'from' in anchor ? `margin:${anchor.from.dy}pt 0 0 ${anchor.from.dx}pt` : `left:${anchor.x}pt;top:${anchor.y}pt`;
+    const size = 'width' in anchor ? anchor : drawing.frame;
+    const style = `position:absolute;${position}${size ? `;width:${size.width}pt;height:${size.height}pt` : ''}`;
+    list.push(html('img', { src, alt: drawing.description ?? '', style }));
   }
   return found;
 }
