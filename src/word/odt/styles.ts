@@ -15,7 +15,7 @@ import { child, elements, serialize, xml, type XmlElement } from '../../core/pac
 import type { CharacterProps, ParagraphProps, TabStop } from '../../core/text/properties.ts';
 import { isEmpty } from '../../core/text/text.ts';
 import type { Style, WordDocument } from '../model.ts';
-import { mergeCharacter } from '../resolve/merge.ts';
+import { mergeCharacter, mergeParagraph } from '../resolve/merge.ts';
 import { ListBook, OUTLINE } from './lists.ts';
 import { numbered, toOdfName, toWordName } from './names.ts';
 import { beyond, PLAIN, PLAIN_PARAGRAPH, takenBack } from '../../core/odf/plain.ts';
@@ -100,7 +100,8 @@ export class StyleReader {
     let below = this.#plain.get(look);
     if (!below) {
       const element = child(this.#styles.default('graphic'), TEXT), defaults = { ...PLAIN, ...this.character(element), ...this.character(child(this.#styles.default('paragraph'), TEXT)) }, standard = named ?? this.#styles.find('paragraph', this.#standard);
-      const usual = { ...PLAIN_PARAGRAPH, ...readParagraph(child(this.#styles.default('paragraph'), PARAGRAPH)) }, paragraph = Object.assign({}, usual, ...this.#styles.chain(standard).map(({ element }) => readParagraph(child(element, PARAGRAPH)))) as ParagraphProps;
+      const usual = mergeParagraph(PLAIN_PARAGRAPH, readParagraph(child(this.#styles.default('paragraph'), PARAGRAPH)));
+      const paragraph = this.#styles.chain(standard).reduce((props, { element }) => mergeParagraph(props, readParagraph(child(element, PARAGRAPH))), usual);
       const character = { ...defaults, ...look.below };
       this.#plain.set(look, (below = { character, paragraph, taken: named ? {} : takenBack(character, defaults), takenParagraph: named ? {} : { ...takenBack(paragraph, usual), ...(list && { list: null }) } }));
     }
@@ -112,7 +113,7 @@ export class StyleReader {
   #read(style: OdfStyle | undefined): ParagraphLook {
     const styles = this.#styles, chain = styles.chain(style), named = this.#named(style), byHand = chain.filter(({ automatic }) => automatic);
     const size = length(styles.attributes(named, TEXT, 'paragraph')['fo:font-size']);
-    const own = byHand.map(({ element }) => child(element, PARAGRAPH)), props = Object.assign({}, ...own.map(readParagraph)) as Mutable<ParagraphProps>;
+    const own = byHand.map(({ element }) => child(element, PARAGRAPH)), props: Mutable<ParagraphProps> = own.map(readParagraph).reduce(mergeParagraph, {});
     const character = byHand.map(({ element }) => this.character(child(element, TEXT), size)).reduce(mergeCharacter, {});
     const { hard, last } = { hard: Object.assign({}, ...own.map((element) => element?.attributes)) as Attributes, last: chain.findLast(({ element }) => element.attributes['style:master-page-name'] !== undefined) };
     delete props.pageBreakBefore;          // breaks are up to the text
@@ -270,7 +271,7 @@ export class StyleReader {
     const { pageBreakBefore: _, defaultTabSize: __, ...paragraph } = { ...base, ...(hyphens && { suppressHyphens: true }) };
     this.#known = result;
     // What an application has where a file says nothing is something else in Word.
-    return { styles: result, defaults: { character: { size: 12, ...this.character(child(fallback, TEXT)) }, paragraph: { widowControl: false, ...paragraph } } };
+    return { styles: result, defaults: { character: { size: 12, ...this.character(child(fallback, TEXT)) }, paragraph: mergeParagraph({ widowControl: false }, paragraph) } };
   }
 
   // The list that a style puts its paragraphs in, if any.

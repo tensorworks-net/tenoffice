@@ -176,6 +176,8 @@ export interface ParagraphProps {
   readonly keepLines?: boolean;
   readonly pageBreakBefore?: boolean;
   readonly widowControl?: boolean;
+  readonly widows?: number;             // minimum lines after a break, where it is counted separately
+  readonly orphans?: number;            // minimum lines before the break
   readonly suppressLineNumbers?: boolean;
   readonly suppressHyphens?: boolean;    // no words divided, in a Word document that has that done. false: divided in a shape, where that is only if asked for
   readonly borderTop?: BorderLine;

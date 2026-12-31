@@ -28,6 +28,15 @@ test('at least two lines of a paragraph stay together on both sides of a break',
   expect(texts([paragraph(lines(8, 'a')), paragraph(lines(3, 'b'))]).map((page) => page.length)).toEqual([8, 3]);
 });
 
+test('Writer counts the lines on either side of a page or frame break separately', () => {
+  const split = (above: number, count: number, widows: number, orphans: number): number[] =>
+    texts([paragraph(lines(above)), paragraph(lines(count), { widows, orphans })]).map((page) => page.length);
+  expect(split(9, 4, 2, 0)).toEqual([10, 3]); // the first line alone may fit at the bottom
+  expect(split(8, 5, 0, 3)).toEqual([8, 5]);
+  expect(split(3, 8, 0, 3)).toEqual([10, 1]);
+  expect(split(3, 8, 4, 2)).toEqual([7, 4]);
+});
+
 test('lines kept together move to the next page, unless they are more than a page', () => {
   expect(texts([paragraph(lines(5, 'a')), paragraph(lines(7, 'b'), { keepLines: true })]).map((page) => page.length)).toEqual([5, 7]);
   expect(texts([paragraph(lines(13), { keepLines: true, widowControl: false })]).map((page) => page.length)).toEqual([10, 3]);

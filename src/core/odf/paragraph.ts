@@ -160,11 +160,17 @@ const background: ParagraphCodec = {
 const widows: ParagraphCodec = {
   names: ['fo:widows', 'fo:orphans'],
   read(attributes, props) {
-    const lines = Math.max(integer(attributes['fo:widows']) ?? -1, integer(attributes['fo:orphans']) ?? -1);
-    if (lines >= 0) props.widowControl = lines > 1;
+    const after = integer(attributes['fo:widows']) ?? -1, before = integer(attributes['fo:orphans']) ?? -1;
+    if (after < 0 && before < 0) return;
+    props.widowControl = Math.max(after, before) > 1; // Word has one switch for both
+    if (after === before && (after === 0 || after === 2)) return;
+    if (after >= 0) props.widows = after;
+    if (before >= 0) props.orphans = before;
   },
-  write({ widowControl }, out) {
-    if (widowControl !== undefined) out['fo:widows'] = out['fo:orphans'] = widowControl ? '2' : '0';
+  write({ widowControl, widows, orphans }, out) {
+    if (widows !== undefined) out['fo:widows'] = String(widows);
+    if (orphans !== undefined) out['fo:orphans'] = String(orphans);
+    if (widows === undefined && orphans === undefined && widowControl !== undefined) out['fo:widows'] = out['fo:orphans'] = widowControl ? '2' : '0';
   },
 };
 

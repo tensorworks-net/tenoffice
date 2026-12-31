@@ -35,16 +35,16 @@ export function keepsWithNext(format: BlockFormat): boolean {
   return format.kind === 'table' && (format.props.floating !== undefined || frameAround(format) !== undefined);
 }
 
-// How many lines may stay when only those before `count` fit: two at least on each side of a break, all or none of a
+// How many lines may stay when only those before `count` fit: usually two at least on each side of a break, all or none of a
 // paragraph whose lines are kept together. If there is nothing above to go on without, they stay as they fit.
 export function breakableAt(format: ParagraphFormat, total: number, first: number, count: number, continued: boolean,
   occupied: boolean): number {
   if (count === total) return count;
-  const { keepLines, widowControl = true } = format.props;
+  const { keepLines, widowControl = true, widows = 2, orphans = 2 } = format.props;
   if (keepLines && occupied && !continued) return first;
   if (!widowControl) return count;
-  const kept = Math.min(count, total - 2);
-  if (kept >= first + (continued ? 1 : 2)) return kept;
+  const kept = Math.min(count, total - Math.max(1, widows));
+  if (kept >= first + (continued ? 1 : Math.max(1, orphans))) return kept;
   return occupied ? first : Math.max(count, first + 1);
 }
 

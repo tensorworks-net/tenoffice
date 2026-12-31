@@ -29,6 +29,15 @@ export function toggleCharacter(below: CharacterProps, style: CharacterProps, in
 export function mergeParagraph(below: ParagraphProps, above: ParagraphProps | undefined): ParagraphProps {
   if (!above || isEmpty(above)) return below;
   if (isEmpty(below)) return above;
+  // Writer can override one minimum and inherit the other. Word's single switch resets both.
+  if (above.widows !== undefined || above.orphans !== undefined) {
+    const usual = below.widowControl && below.widows === undefined && below.orphans === undefined ? 2 : 0;
+    const widows = above.widows ?? below.widows ?? usual, orphans = above.orphans ?? below.orphans ?? usual;
+    above = { ...above, widows, orphans, widowControl: Math.max(widows, orphans) > 1 };
+  } else if (above.widowControl !== undefined && (below.widows !== undefined || below.orphans !== undefined)) {
+    const { widows: _, orphans: __, ...other } = below;
+    below = other;
+  }
   return { ...below, ...above, ...(below.tabs && above.tabs && { tabs: mergeTabs(below.tabs, above.tabs) }) };
 }
 

@@ -127,6 +127,7 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Drawings that stand in the line go below the baseline as far as they say
 - [x] What documents of Word have and OpenDocument has no words for is said when they are saved (`word/odt/losses.ts`)
 - [x] Linked text frames (`draw:chain-next-name`) share their text in link order, including links across pages in OpenOffice's trifold brochure and within groups (`tdf73499`). A final frame with a minimum height can grow to fit the rest.
+- [x] Writer inherits and applies `fo:widows` and `fo:orphans` separately at each break. The trifold brochure retains all 1,981 words when saved and reopened in LibreOffice.
 - [~] Whether a drawing is anchored to a paragraph or to a character in it is not known afterwards. Columns in frames are one. Rotated and nonrectangular Word shapes keep their outlines instead of becoming linked frames.
 - [~] Image maps are kept, but a click does not follow them. Contours (`draw:contour-polygon`, 3 files of 2,578) are kept: text goes around the outline of the shape itself, not around that of the file
 - [x] Pictures in several forms (a PDF and a PNG of it): the first that can be drawn is shown, all are kept

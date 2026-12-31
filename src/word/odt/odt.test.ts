@@ -7,6 +7,7 @@ import { COLUMN_BREAK, isParagraph, paragraph, plainText, richText, type Block, 
 import { createDocument } from '../create.ts';
 import { updateFields } from '../fields/update.ts';
 import type { InlineDrawing, SectionProps, Table, TableCell, WordDocument } from '../model.ts';
+import { resolveParagraph } from '../resolve/index.ts';
 import { fodt, odt } from './index.ts';
 
 const again = async (document: WordDocument): Promise<WordDocument> => odt.read!(await odt.write!(document));
@@ -42,6 +43,21 @@ test('formatting of letters and paragraphs', async () => {
   const [one] = paragraphs(await again(withBody([paragraph([text('plain '), text('loud', letters)], lines)])));
   expect(one!.props).toMatchObject(lines);
   expect(one!.content).toMatchObject([{ text: 'plain ' }, { text: 'loud', props: letters }]);
+});
+
+test('Writer inherits widow and orphan counts separately, even when one is zero in the OpenOffice trifold brochure', async () => {
+  const styles = '<style:style style:name="Base" style:family="paragraph"><style:paragraph-properties fo:widows="2" fo:orphans="0"/></style:style>';
+  const automatic = ['fo:orphans="3"', 'fo:widows="0"', 'fo:widows="2" fo:orphans="2"'].map((props, i) =>
+    `<style:style style:name="P${i}" style:family="paragraph" style:parent-style-name="Base"><style:paragraph-properties ${props}/></style:style>`).join('');
+  const document = await flat(['Base', 'P0', 'P1', 'P2'].map((name) => `<text:p text:style-name="${name}">test</text:p>`).join(''), { styles, automatic });
+  for (const current of [document, await again(document), await fodt.read!(await fodt.write!(document))]) {
+    const [base, more, none, both] = paragraphs(current).map(({ props }) => resolveParagraph(current, props).props);
+    expect(base).toMatchObject({ widowControl: true, widows: 2, orphans: 0 });
+    expect(more).toMatchObject({ widowControl: true, widows: 2, orphans: 3 });
+    expect(none).toMatchObject({ widowControl: false, widows: 0, orphans: 0 });
+    expect(both?.widowControl).toBe(true);
+    expect(both?.orphans).toBeUndefined();
+  }
 });
 
 test('Writer frames carry a single text in link order across pages, including backwards links in the OpenOffice trifold brochure', async () => {
