@@ -83,19 +83,20 @@ function tableOf(
   if (!area) return undefined;
   const columns = shown(area.left, area.right, (at) => sheet.grid.column(at)?.hidden),
     isLarge = columns.length * (area.bottom - area.top + 1) > MOST_CELLS,
-    plain = !sheet.links?.length && ![...sheet.grid.columns()].some(([, , info]) => info.format),
+    plain = (columns.length > MOST_COLUMNS || area.bottom - area.top >= MOST_ROWS) &&
+      !sheet.links?.length && ![...sheet.grid.columns()].some(([, , info]) => info.format),
     compact = isLarge || (plain && area.bottom - area.top >= MOST_ROWS && ![...sheet.grid.rows()].some(([, , info]) => info.format)),
-    firsts = plain && columns.length > MOST_COLUMNS ? new Map<number, number>() : undefined,
-    ends = compact || firsts ? lastColumns(sheet, [...around, ...beside.flatMap((cell) => parseRange(cell) ?? [])], firsts) : undefined,
+    gaps = plain && columns.length > MOST_COLUMNS ? new Map<number, Gap[]>() : undefined,
+    ends = compact || gaps ? lastColumns(sheet, [...around, ...beside.flatMap((cell) => parseRange(cell) ?? [])], columns, gaps) : undefined,
     spans = new Map<number, number>(),
     every = compact && ends ? sparseRows(sheet, area, ends, spans) : shown(area.top, area.bottom, (at) => sheet.grid.row(at)?.hidden);
   // In a large sheet a row ends with its last cell, or one cell far to the right would leave no room for the rows below.
-  const endOf = (row: number): number => isLarge && ends ? place(columns, (ends.get(row) ?? -1) + 1) : columns.length;
-  const blanks = (row: number): number => firsts && !sheet.grid.row(row)?.format ? place(columns, firsts.get(row) ?? 0) : 0;
+  const endOf = (row: number): number => ends && (isLarge || (gaps && !sheet.grid.row(row)?.format))
+    ? place(columns, (ends.get(row) ?? -1) + 1) : columns.length;
   let room = MOST_CELLS;
   const full = columns.length * every.length > MOST_CELLS ? every.findIndex((row) => {
-    const skip = blanks(row);
-    return (room -= endOf(row) - skip + Math.ceil(skip / MOST_SPAN) + 1) < 0;
+    for (const { count } of gaps?.get(row) ?? []) room += count - Math.ceil(count / MOST_SPAN);
+    return (room -= endOf(row) + 1) < 0;
   }) : -1,
     rows = full < 0 ? every : every.slice(0, Math.max(1, full));
   if (rows.length < every.length) onWarning?.({ message: `Only ${rows.length} rows of a sheet are written`, where: sheet.name });
@@ -167,11 +168,15 @@ function tableOf(
       rows.map((row) => {
         const height = sheet.grid.row(row)?.height, count = spans.get(row);
         if (count) return html('tr', { style: `height:${(height ?? 15) * count}pt;mso-xlrowspan:${count}` }, html('td', {}));
-        const skip = blanks(row), cells: XmlNode[] = [];
-        for (let i = 0; i < skip; i += MOST_SPAN)
-          cells.push(html('td', { colspan: String(Math.min(MOST_SPAN, skip - i)), style: 'mso-ignore:colspan' }));
-        const end = endOf(row);
-        for (let i = skip; i < end; i++) cells.push(...cellAt(row, columns[i]!));
+        const cells: XmlNode[] = [], end = endOf(row);
+        let i = 0;
+        for (const { at, count } of gaps?.get(row) ?? []) {
+          while (i < at) cells.push(...cellAt(row, columns[i++]!));
+          for (let left = count; left > 0; left -= MOST_SPAN)
+            cells.push(html('td', { colspan: String(Math.min(MOST_SPAN, left)), style: 'mso-ignore:colspan' }));
+          i += count;
+        }
+        while (i < end) cells.push(...cellAt(row, columns[i++]!));
         return html(
           'tr',
           { ...(height !== undefined && { style: `height:${height}pt` }) },
@@ -204,15 +209,28 @@ function noteOf({ cell, author, text }: CellComment, number: number, looks: Look
   );
 }
 
-// The last column of each row with something in it, or in one of the ranges.
-function lastColumns({ grid }: Sheet, ranges: readonly CellRange[], firsts?: Map<number, number>): ReadonlyMap<number, number> {
+interface Gap { readonly at: number; readonly count: number }
+
+// The last column of each row with something in it, or in one of the ranges. On wide sheets,
+// use a single cell for a run of blanks, except where there are merges, pictures or comments.
+function lastColumns({ grid }: Sheet, ranges: readonly CellRange[], columns: readonly number[], gaps?: Map<number, Gap[]>): ReadonlyMap<number, number> {
   const last = new Map<number, number>();
-  const reach = (row: number, column: number, first = column): void => {
-    if (column > (last.get(row) ?? -1)) last.set(row, column);
-    if (firsts && first < (firsts.get(row) ?? Infinity)) firsts.set(row, first);
-  };
-  grid.scan((row, column) => reach(row, column));
-  for (const { top, bottom, left, right } of ranges) for (let row = top; row <= bottom; row++) reach(row, right, left);
+  grid.scan((row, column) => {
+    const from = (last.get(row) ?? -1) + 1;
+    if (gaps && column - from >= 3 && !grid.row(row)?.format) {
+      const at = place(columns, from), count = place(columns, column) - at;
+      if (count >= 3) {
+        const known = gaps.get(row);
+        if (known) known.push({ at, count });
+        else gaps.set(row, [{ at, count }]);
+      }
+    }
+    last.set(row, column);
+  });
+  for (const { top, bottom, right } of ranges) for (let row = top; row <= bottom; row++) {
+    if (right > (last.get(row) ?? -1)) last.set(row, right);
+    gaps?.delete(row);
+  }
   return last;
 }
 
