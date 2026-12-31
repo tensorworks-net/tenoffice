@@ -9,7 +9,7 @@ import { IDENTITY, multiply, type Matrix } from '../../core/paint/scene.ts';
 import { placeOf } from '../formula/parse.ts';
 import type { Connect, VisioDocument, VisioPage } from '../model.ts';
 import { fromCellOf } from '../resolve/connects.ts';
-import { hiddenLayers, isHidden, matrixOf, sizeOf, type PageSize } from '../resolve/pages.ts';
+import { hiddenByLayer, hiddenLayers, hiddenWithMembers, matrixOf, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { textIn } from '../resolve/shape-functions.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { environmentFor, type VisioEnvironment } from './environment.ts';
@@ -63,11 +63,13 @@ class Reader {
   }
 
   #shape(view: SheetView, path: Path | undefined): AccessNode | undefined {
-    if (view.type === 'guide' || isHidden(view, this.#hidden)) return undefined;
-    const matrix = matrixOf(view, this.#size), width = view.number('Width') * this.#size.scale, height = view.number('Height') * this.#size.scale, name = this.#nameOf(view), children = this.#shapes(view.shapes);
-    const key = [this.#size.scale, this.#environment, this.#words, name, path?.at(-1), width, height, ...matrix, ...children], known = shapes.get(view.identity);
+    if (view.type === 'guide' || hiddenWithMembers(view)) return undefined;
+    const hidden = hiddenByLayer(view, this.#hidden), children = this.#shapes(view.shapes);
+    if (hidden && !children.length) return undefined;
+    const matrix = matrixOf(view, this.#size), width = view.number('Width') * this.#size.scale, height = view.number('Height') * this.#size.scale, name = hidden ? undefined : this.#nameOf(view);
+    const key = [this.#size.scale, this.#environment, this.#words, hidden, name, path?.at(-1), width, height, ...matrix, ...children], known = shapes.get(view.identity);
     if (known && isSame(known.key, key)) return known.node;
-    const text = view.type === 'group' && !view.number('DisplayMode', 2) ? undefined : this.#text(view), at = { ...(path && { path }), ...placed(matrix, { width: Math.abs(width), height: Math.abs(height) }) }, all = [...children, ...(text ? [text] : [])];
+    const text = hidden || view.type === 'group' && !view.number('DisplayMode', 2) ? undefined : this.#text(view), at = { ...(path && { path }), ...placed(matrix, { width: Math.abs(width), height: Math.abs(height) }) }, all = [...children, ...(text ? [text] : [])];
     const role = view.type === 'picture' ? 'picture' : 'group', node: AccessNode = all.length ? { role, ...(name && { name }), ...at, children: all } : { role: 'picture', name: name ?? this.#thing(view), ...at };
     shapes.set(view.identity, { key, node });
     return node;

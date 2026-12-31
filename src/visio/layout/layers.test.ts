@@ -7,6 +7,7 @@ import { setLayer } from '../edit/cells.ts';
 import { read, write } from '../files.ts';
 import type { VisioDocument, VisioShape } from '../model.ts';
 import { cellsOf, drawingOf, PLACED, rowsOf, shapeOf } from '../testing.ts';
+import { accessPage } from './access.ts';
 import { paintPage } from './index.ts';
 import { standingOn } from '../input/places.ts';
 
@@ -90,4 +91,7 @@ test('hidden layers spare nested members while a NonPrinting group suppresses th
   expect(inks(doc)).toEqual(original);
   expect(inks(doc, true)).toEqual([]);
   expect(standingOn(doc, ['pages', 0])).toEqual([]);
+  const outer = accessPage(doc, doc.pages[0]!, env).children?.[0];
+  expect(outer?.children).toHaveLength(1);
+  expect(outer?.children?.[0]?.children?.map(({ path }) => path)).toEqual([['shapes', 0]]);
 });

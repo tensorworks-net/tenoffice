@@ -12,9 +12,9 @@ export interface WritePictureOptions extends Omit<PrintedOptions, 'range'>, Omit
 }
 
 export async function writePicture(document: AnyDocument, options: WritePictureOptions): Promise<Uint8Array<ArrayBuffer>> {
-  const { drawings, page: number = 1 } = options;
+  const { drawings, page: number = 1, type } = options;
   const { pages: [page], images, fonts } = await printed(document, options, async (options) => {
-    if (!drawings) return pagesToPrint(document, { ...options, range: String(number) });
+    if (!drawings) return pagesToPrint(document, { ...options, range: String(number), picture: type === 'svg' ? 'svg' : 'raster' });
     const page = await pageOf(document, new Set(drawings), options);
     return page ? [page] : [];
   }, options.type !== 'svg');
@@ -45,7 +45,7 @@ async function pageOf(document: AnyDocument, ids: ReadonlySet<string>, options: 
     case 'visio': {
       const { pages } = await import('./visio/layout/index.ts');
       let index = 0;
-      for (const page of pages(document, environment)) { const found = index++ === (options.on ?? index - 1) ? only(page.scene, isWanted) : undefined; if (found) return found; }
+      for (const page of pages(document, { ...environment, printing: options.type === 'svg' ? false : 'picture' })) { const found = index++ === (options.on ?? index - 1) ? only(page.scene, isWanted) : undefined; if (found) return found; }
       return undefined;
     }
     case 'word': {

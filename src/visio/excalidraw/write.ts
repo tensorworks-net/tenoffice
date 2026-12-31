@@ -12,7 +12,7 @@ import { holdOf } from '../edit/glue.ts';
 import { placeOf } from '../formula/parse.ts';
 import { seedOf } from '../layout/sketch.ts';
 import type { VisioDocument, VisioPage } from '../model.ts';
-import { hiddenLayers, isHidden, pagesBehind, sizeOf, type PageSize } from '../resolve/pages.ts';
+import { hiddenByLayer, hiddenLayers, hiddenWithMembers, pagesBehind, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { containersOf } from '../resolve/relations.ts';
 import { pageSheets, type SheetView } from '../resolve/sheets.ts';
 import { elementOf, groupsOf, idIn, isRecord, type Element, type Kind, type Raw, type Spot } from './elements.ts';
@@ -89,7 +89,11 @@ export function drawn(drawing: VisioDocument, onWarning?: WriteOptions['onWarnin
     const sheets = pageSheets(drawing, page), size = sizeOf(drawing, page), hidden = hiddenLayers(sheets);
     const go = (view: SheetView, groups: readonly string[]): void => {
       if (view.shape?.deleted || view.type === 'guide') return;
-      if (isHidden(view, hidden)) { warn('Shapes on hidden layers are not written'); return; }
+      if (hiddenWithMembers(view) || hiddenByLayer(view, hidden)) {
+        warn('Shapes on hidden layers are not written');
+        if (!hiddenWithMembers(view)) for (const child of view.shapes) go(child, groups);
+        return;
+      }
       const own = view.type === 'group' ? undefined : ownOf(view), was = own && elementOf(own.element), key = prefix + view.id;
       let inside = groups;
       if (view.type === 'group') {

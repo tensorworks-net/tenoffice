@@ -16,7 +16,7 @@ export interface PrintedOptions extends Omit<PagesOptions, 'fonts'> {
   readonly decode?: DecodeImage;           // reads pictures where there is no browser to do it
 }
 
-type Settled = PrintedOptions & { readonly fonts: Fonts };
+type Settled = PrintedOptions & { readonly fonts: Fonts; readonly picture?: 'svg' | 'raster' };
 
 export interface Printed {
   readonly pages: readonly Page[];
@@ -67,6 +67,9 @@ async function pagesFor(document: AnyDocument, options: Settled, parts: LivePart
       const [{ pages }, access, live] = await Promise.all([import('./slides/layout/index.ts'), parts && import('./slides/layout/access/index.ts'), isLive ? import('./slides/layout/live.ts') : undefined]);
       return pages(document, { ...environment, access: access?.accessSlide, live: live?.livePage(parts!) }, options.slides);
     }
-    case 'visio': return (await import('./visio/layout/index.ts')).pages(document, environment);
+    case 'visio': {
+      const { pages } = await import('./visio/layout/index.ts');
+      return pages(document, options.picture ? { ...environment, printing: options.picture === 'svg' ? false : 'picture' } : environment);
+    }
   }
 }
