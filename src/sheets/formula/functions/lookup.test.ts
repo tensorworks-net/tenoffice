@@ -217,3 +217,31 @@ test('Excel limits legacy search keys and criteria to 255 UTF-16 units', () => c
   'FIND(D1,A3)': 1, 'FINDB(D1,A3)': 1, 'XMATCH(D1,A1:A3,0)': 3, 'XLOOKUP(D1,A1:A3,B1:B3)': 3,
   'XMATCH(REPT("*",7900),A1:A3,2)': 1, 'XLOOKUP(REPT("a*",4000),A1:A3,B1:B3,0,2)': 2,
 }, { A1: 'abc', A2: 'a'.repeat(4000), A3: 'a'.repeat(256), B1: 1, B2: 2, B3: 3, D1: 'a'.repeat(256) }));
+
+test('Excel ignores overlong candidate text in legacy lookups, including wildcard searches', () => check({
+  'MATCH("z",A1:A3,1)': 1, 'MATCH("a*",A2:A3,0)': '#N/A', 'MATCH("a",A2:A3,-1)': '#N/A',
+  'VLOOKUP("a*",A2:B3,2,0)': '#N/A', 'VLOOKUP("z",A1:B3,2,1)': 1, 'LOOKUP("z",A1:A3,B1:B3)': 1,
+  'MATCH("bz",CHOOSE({1,2,3},"a",REPT("b",255),"z"),1)': 2,
+  'MATCH("bz",CHOOSE({1,2,3},"a",REPT("b",256),"z"),1)': 1,
+  'MATCH("b*",CHOOSE({1,2,3},"a",REPT("b",300),"z"),0)': '#N/A',
+  'XMATCH("a*",A2:A3,2)': 1, 'XLOOKUP("a*",A2:A3,B2:B3,,2)': 2, 'COUNTIF(A2:A3,"a*")': 2,
+}, { A1: 'abc', A2: 'a'.repeat(320), A3: 'a'.repeat(256), B1: 1, B2: 2, B3: 3 }));
+
+test('sparse approximate lookups retain positions, ties and the first or last unused cell', async () => {
+  const bench = await Bench.of({
+    S: {
+      A1: '=MATCH(2,Data!A1:A1000000,1)', A2: '=MATCH(2,Data!C1:C1000000,-1)', A3: '=VLOOKUP(2,Data!A1:B1000000,2,TRUE)',
+      A4: '=XMATCH(2,Data!A1:A1000000,1)', A5: '=XMATCH(2,Data!A1:A1000000,1,-1)',
+      A6: '=XMATCH(4,Data!A1:A1000000,1)', A7: '=XMATCH(4,Data!A1:A1000000,1,-1)',
+      A8: '=XMATCH(4,Data!A1:A900000,1,-1)', A9: '=XMATCH(1,Data!A1:A1000000,0,-1)',
+      A10: '=XLOOKUP(2,Data!A1:A1000000,Data!B1:B1000000,,1,-1)', A11: '=MATCH(2,Across!A1:XFD1,1)',
+      A12: '=XMATCH("a*",Data!D100:D1000000,2,-1)',
+    },
+    Data: { A1: 1, A5: 3, A900000: 3, B1: 11, B5: 55, B900000: 99, C1: 10, C900000: 1, D99: 'apple', D800000: 'apricot' },
+    Across: { A1: 1, XFD1: 4 },
+  });
+  const answers = () => bench.range('A1', 'A12').flat();
+  expect(answers()).toEqual([1, 1, 11, 5, 900000, 2, 1000000, 899999, 1, 99, 1, 799901]);
+  await bench.set({ A2: 2, B2: 22, A900000: null, C500000: 2, D800000: null }, 1);
+  expect(answers()).toEqual([2, 500000, 22, 2, 2, 3, 1000000, 900000, 1, 22, 1, '#N/A']);
+});

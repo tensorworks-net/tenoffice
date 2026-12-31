@@ -52,6 +52,25 @@ export class Blocks<T> {
     }
   }
 
+  // A backwards lookup must stop at its match before reading earlier cells,
+  // including any formula still waiting to be calculated.
+  backColumn(column: number, top: number, bottom: number, visit: (row: number) => boolean): void {
+    const pages = this.#columns[column];
+    if (!pages) return;
+    for (let p = Math.min(bottom >> PAGE_SHIFT, pages.length - 1); p >= top >> PAGE_SHIFT; p--) {
+      const page = pages[p];
+      if (!page) continue;
+      const start = p << PAGE_SHIFT, first = Math.max(0, (top - start) >> SHIFT);
+      for (let index = Math.min((bottom - start) >> SHIFT, page.length - 1); index >= first; index--) {
+        const block = page[index];
+        if (!block) continue;
+        const base = start + (index << SHIFT), from = Math.max(0, top - base);
+        for (let i = Math.min(MASK, bottom - base); i >= from; i--)
+          if (block[i] !== undefined && visit(base + i)) return;
+      }
+    }
+  }
+
   // Rows or columns came or went: what is in the others goes along.
   move(lines: Lines): void {
     const stretches = [...lines.stretches()], old = this.#columns.splice(0);

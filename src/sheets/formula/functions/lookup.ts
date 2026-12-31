@@ -10,7 +10,7 @@ import {
 } from '../signature.ts';
 import { type Area, beyond, heightOf, isError, Matrix, NA, Reference, REF, type Result, VALUE, type Value, widthOf } from '../values.ts';
 import { longKey } from './criteria.ts';
-import { findByHalving, findDescending, findExact, findNearest, findSorted, type Line, lineOf, scan, type Table, tableOf } from './finding.ts';
+import { findByHalving, findDescending, findExact, findNearest, findSorted, type Line, lineOf, scan, scanValues, type Table, tableOf } from './finding.ts';
 import { regex } from './regex.ts';
 
 const look: Param<Table> = { takes: 'range', convert: tableOf };
@@ -28,7 +28,7 @@ function inTable(at: At, value: Value, table: Table | undefined, wanted: Value, 
   if (isError(index)) return VALUE;        // it is not a number
   if (!table) return NA;                   // a number, where a table is asked for
   const line = lineOf(table, down);
-  const place = sorted ? findSorted(line, value) : findExact(line, value, at);
+  const place = sorted ? findSorted(line, value, at) : findExact(line, value, at, { legacy: true });
   if (place < 0) return NA;
   if (index < 1) return VALUE;
   if (index >= (down ? table.columns : table.rows) + 1) return REF;
@@ -56,7 +56,7 @@ function placeOf(at: At, value: Value, line: Line, match = 0, search = 1): numbe
   if (match === 2) return value === null ? -1 : findExact(line, value, at, { last });
   if (match === 3) {
     const pattern = regex(String(value ?? ''));
-    return isError(pattern) ? pattern : scan(line, (other) => typeof other === 'string' && pattern.test(other), last);
+    return isError(pattern) ? pattern : scanValues(line, at, (other) => typeof other === 'string' && pattern.test(other), last);
   }
   if (halving) {
     const { same, before } = findByHalving(line, value, search === -2);
@@ -65,7 +65,7 @@ function placeOf(at: At, value: Value, line: Line, match = 0, search = 1): numbe
     return place < line.length ? place : -1;
   }
   const exact = value === null ? -1 : findExact(line, value, at, { wild: false, last });
-  return exact >= 0 || match === 0 ? exact : findNearest(line, value, match === -1 ? -1 : 1, last);
+  return exact >= 0 || match === 0 ? exact : findNearest(line, value, match === -1 ? -1 : 1, at, last);
 }
 
 // Part of a range stays a reference, part of an array is an array.
@@ -152,7 +152,7 @@ export const functions: Functions = {
     if (isError(type)) return type;
     const line = onlyLine(table);
     if (!line) return NA;
-    const place = type === 0 ? findExact(line, value, at) : type < 0 ? findDescending(line, value) : findSorted(line, value);
+    const place = type === 0 ? findExact(line, value, at, { legacy: true }) : type < 0 ? findDescending(line, value, at) : findSorted(line, value, at);
     return place < 0 ? NA : place + 1;
   }),
   LOOKUP: fnAt([lookupKey, lookupVector(false), optional(lookupVector(true))], (at, value, table, results) => {
@@ -161,7 +161,7 @@ export const functions: Functions = {
     if (results && results.rows > 1 && results.columns > 1) return calc ? REF : NA;
     if (calc && value === null) return NA;
     const down = table.rows >= table.columns;
-    const place = findSorted(lineOf(table, down), value);
+    const place = findSorted(lineOf(table, down), value, at);
     if (place < 0) return NA;
     if (!results) return down ? table.at(place, table.columns - 1) : table.at(table.rows - 1, place);
     // A short reference continues into the next cells. Even a one-cell reference extends

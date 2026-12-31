@@ -223,6 +223,9 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   These functions all count text in cell ranges as zero
 - [x] In wildcard mode, literal criteria and exact lookups follow Calc’s tilde escapes, including a
   final tilde. [tdf#171682](https://bugs.documentfoundation.org/show_bug.cgi?id=171682), [tests](../../src/sheets/ods/ods.test.ts)
+- [x] MATCH, LOOKUP, VLOOKUP and HLOOKUP skip candidate text longer than 255 code units in Excel.
+  Sparse approximate and reverse lookups skip unused blocks and preserve the positions of blanks and ties.
+  [Tests](../../src/sheets/formula/functions/lookup.test.ts)
 - [x] Excel’s original lookup functions, conditional aggregates and SEARCH limit search keys to 255
   UTF-16 code units. FIND, XMATCH and XLOOKUP accept longer strings. [Tests](../../src/sheets/formula/functions/lookup.test.ts)
 - [x] Long wildcard patterns work in XMATCH, XLOOKUP and find-and-replace
