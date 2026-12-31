@@ -8,7 +8,7 @@ import type { Fonts } from '../../core/fonts/fonts.ts';
 import type { Pagination } from '../fields/context.ts';
 import type { WordDocument } from '../model.ts';
 import { layoutDocument, type WordLayout } from './layout.ts';
-import { pageForField } from './positions.ts';
+import { numberForField, pageForField } from './positions.ts';
 
 export const paginate = (fonts: Fonts) => (document: WordDocument): Pagination => paginationOf(layoutDocument(document, { fonts }));
 
@@ -21,7 +21,7 @@ export function paginationOf(layout: WordLayout): Pagination {
     pageOf(path, offset) {
       const at = pageForField(layout, path, offset);
       if (at === undefined) return undefined;
-      const { index, number: { value, text }, section } = pages[at]!;
+      const page = pages[at]!, { index, section } = page, { value, text } = numberForField(layout, page, path, offset);
       return { index, value, text, section: section.index + 1, sectionPages: bySection.get(section.index)! };
     },
     noteNumber: (note) => context.source.numberOf(note),

@@ -30,6 +30,7 @@ export interface InlineContext {
   readonly fieldCodes: boolean;
   readonly environment: Pick<PageEnvironment, 'now' | 'fileName' | 'fonts'>;
   readonly inCell?: boolean;               // of a table, where breaks of pages and columns are nothing: they do not even end a line
+  readonly bodyBlock?: number;             // for chapter numbers in fields
   style(props: CharacterProps, paragraph: number): { readonly style: TextStyle; readonly hidden: boolean };
   readonly ownNumber?: string;             // of the note this text is in
   // what fields that number say, by where they start in its content
@@ -86,7 +87,7 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
         continue;
       }
       if (embed.type === 'fieldStart') {
-        const shown = hidden ? undefined : fieldText(embed, context, facts, numbers?.get(place), style.language);
+        const shown = hidden ? undefined : fieldText(embed, context, facts, numbers?.get(place), index, style.language);
         open.push({ replaced: shown?.replaces === true, link: linkIn(embed) ?? leads });
         if (shown?.replaces) covered++;
         if (shown?.depends && RANK[shown.depends] > RANK[depends]) depends = shown.depends;
@@ -155,7 +156,7 @@ function oldLook({ instruction, form }: FieldStart, content: readonly Inline[], 
   return undefined;
 }
 
-function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts, number: string | undefined, language?: string): FieldText | undefined {
+function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts, number: string | undefined, index: number, language?: string): FieldText | undefined {
   if (context.fieldCodes) return { text: `{ ${field.instruction.trim()} }`, replaces: true };
   if (field.form && field.form.type !== 'text') return { text: chosen(field.form), replaces: true };
   if (number !== undefined) return { text: number, replaces: true };
@@ -168,8 +169,10 @@ function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts, 
   if (!depends || facts.endless || (depends === 'text' && !facts.styled)) return undefined;
   // In a header or footer Word updates PAGE and NUMPAGES even when locked.
   const locked = field.locked && !(facts.styled && (name === 'PAGE' || name === 'NUMPAGES'));
-  const text = locked ? undefined : pageField(name, field.instruction, facts, context.environment, language);
-  return { text: text ?? '', replaces: text !== undefined, depends };
+  const at = !locked && name === 'PAGE' && facts.chapterStart !== undefined && !facts.styled
+    ? facts.numberAt?.(field, context.bodyBlock === undefined ? undefined : context.bodyBlock + index) : undefined;
+  const text = locked ? undefined : pageField(name, field.instruction, facts, context.environment, language, at);
+  return { text: text ?? '', replaces: text !== undefined, depends: at ? 'text' : depends };
 }
 const PAGED: Readonly<Record<string, Dependence>> = { PAGE: 'page', SECTION: 'page', NUMPAGES: 'totals', SECTIONPAGES: 'totals',
   STYLEREF: 'text', FILENAME: 'page', DATE: 'nothing', TIME: 'nothing' };

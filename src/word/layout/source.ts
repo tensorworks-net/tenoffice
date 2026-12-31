@@ -5,12 +5,13 @@
 import type { Drawing, Shape, TextBody } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { TextStyle } from '../../core/text/layout.ts';
-import { isParagraph, type RichText } from '../../core/text/text.ts';
-import type { Note, SectionProps, WordDocument } from '../model.ts';
+import { isParagraph, locate, type RichText } from '../../core/text/text.ts';
+import type { FieldStart, Note, SectionProps, WordDocument } from '../model.ts';
 import { labelReference } from '../fields/numbers.ts';
+import { surveyOf } from '../fields/survey.ts';
 import { pageNumber } from '../resolve/sequences.ts';
 import {
-  formatNumber, labelsOf, placeWith, plainLinksOf, resolveParagraph, resolveRun, styleSheet, type Place, type TextLabels,
+  formatNumber, labelsOf, listOf, placeWith, plainLinksOf, resolveParagraph, resolveRun, styleSheet, type Place, type TextLabels,
 } from '../resolve/index.ts';
 import type { PageNumber, Story } from './format.ts';
 import { Formatter, linksStamp, notesStamp, stampOf, TextStory, type SourceOptions } from './formatter.ts';
@@ -21,6 +22,7 @@ import type { NoteReference } from './notes.ts';
 import { continues, sectionsOf, type Sections } from './sections.ts';
 import { onlySection } from './stretch.ts';
 import { turnOf, verticalOf, type Turn } from './turn.ts';
+import type { Cursor } from './types.ts';
 
 export class Source {
   readonly document: WordDocument;
@@ -33,6 +35,9 @@ export class Source {
   readonly #given: readonly Given[];
   readonly #labels: TextLabels;
   readonly #styled = new Map<string, readonly number[]>();
+  readonly #chapters = new Map<number, readonly number[]>();
+  readonly #chapterNumbers = new Map<number, string>();
+  #fields: WeakMap<FieldStart, number> | undefined;
   #lineNumberStyle: TextStyle | undefined;
   #linked: LinkedBoxes | undefined;
 
@@ -53,7 +58,8 @@ export class Source {
     this.#notes = alike ? previous.#notes : new NoteNumbers(document, this.sections, pageless !== undefined);
     this.#labels = labelsOf(document, document.body);
     this.#given = this.#givens();
-    this.body = new TextStory(this.formatter, document.body, { labels: this.#labels, given: this.#givenAt(), notes: this.#notes });
+    this.body = new TextStory(this.formatter, document.body, { labels: this.#labels, given: this.#givenAt(), notes: this.#notes,
+      ...(list.some(({ props }) => props.pageNumbers?.chapterStyle) && { chapters: true }) });
   }
 
   // What each section gives its text.
@@ -113,17 +119,24 @@ export class Source {
   }
 
   // The paragraphs of a style, by its name or, for headings, its level; by index.
-  styled(name: string): readonly number[] {
+  #styledBlocks(name: string): readonly number[] {
     let found = this.#styled.get(name);
     if (!found) {
       const { styles, body } = this.document, wanted = (/^[1-9]$/.test(name) ? `heading ${name}` : name).toLowerCase();
-      const ids = new Set(Object.keys(styles).filter((id) => entryOf(styles, id)!.type === 'paragraph'
-        && (id.toLowerCase() === wanted || entryOf(styles, id)!.name.toLowerCase() === wanted)));
+      const ids = new Set(Object.keys(styles).filter((id) => {
+        const style = entryOf(styles, id)!;
+        return style.type === 'paragraph' && (id.toLowerCase() === wanted || style.name.toLowerCase() === wanted
+          || (/^[1-9]$/.test(name) && id.toLowerCase() === `heading${name}`)
+          || style.aliases?.split(',').some((alias) => alias.trim().toLowerCase() === wanted));
+      }));
       found = body.blocks.flatMap((block, i) => (isParagraph(block) && ids.has(block.props.style ?? '')
         && block.content.some(({ text }) => text?.trim()) ? [i] : []));
       this.#styled.set(name, found);
     }
     return found;
+  }
+  styledBlock(name: string, from: number, to: Cursor, last: boolean): number | undefined {
+    return blockAt(this.#styledBlocks(name), from, to, last);
   }
   labelOf(index: number): string { return this.#labels.paragraphs.get(index)?.text ?? ''; }
   referenceTo(index: number, scope?: 'plain' | 'full', digitsOnly?: boolean): string {
@@ -142,18 +155,59 @@ export class Source {
   // Those that come after the last section, or after a section that has its own at its end.
   endnotes(section: number): readonly NoteReference[] { return this.#notes.endnotesAfter(section); }
 
-  // Of the page that begins with this block.
-  pageNumber(value: number, { pageNumbers: { format, chapterStyle, chapterSeparator } = {} }: SectionProps, block: number): PageNumber {
+  // In the text a number looks back from its block. In headers and footers it
+  // takes the first chapter on the page, once the end of the page is known.
+  pageNumber(value: number, { pageNumbers: { format, chapterStyle, chapterSeparator } = {} }: SectionProps, block: number, end?: Cursor): PageNumber {
     const show = this.document.settings.textRules === 'writer' ? formatNumber : pageNumber;
-    const text = format ? show(value, format) : String(value), chapter = chapterStyle ? this.#chapter(chapterStyle, block) : '';
+    const text = format ? show(value, format) : String(value), chapter = chapterStyle ? this.#chapter(chapterStyle, block, end) : '';
     return { value, text: chapter ? `${chapter}${entryOf(CHAPTER_SEPARATORS, chapterSeparator ?? 'hyphen') ?? '-'}${text}` : text };
   }
 
-  // The number of the heading the block is, or comes after: '2.1' of 'Section 2.1:'.
-  #chapter(level: number, block: number): string {
-    const heading = this.styled(String(level)).findLast((index) => index <= block);
-    return heading === undefined ? '' : /([\p{L}\p{N}](?:[^\s]*[\p{L}\p{N}])?)[^\p{L}\p{N}]*$/u.exec(this.labelOf(heading))?.[1] ?? '';
+  // A nested field is in the chapter of its containing table or text box.
+  fieldBlock(field: FieldStart): number | undefined {
+    if (!this.#fields) {
+      this.#fields = new WeakMap();
+      for (const { field, at } of surveyOf(this.document).fields) if (at.part === 'body' && typeof at.path[1] === 'number')
+        this.#fields.set(field, locate(this.document.body, at.path[1]).index);
+    }
+    return this.#fields.get(field);
   }
+
+  // Word looks for the heading style's own list and level. An unnumbered
+  // heading, a different list on the paragraph, or a fixed label such as
+  // "Appendix" does not begin a chapter (word-page-number-formats2 C12–C15).
+  #chapter(level: number, block: number, end?: Cursor): string {
+    let chapters = this.#chapters.get(level);
+    if (!chapters) {
+      const { document } = this;
+      chapters = this.#styledBlocks(String(level)).filter((index) => {
+        const paragraph = document.body.blocks[index]!, label = this.#labels.paragraphs.get(index);
+        if (!label || !isParagraph(paragraph) || !paragraph.props.style || !/%[1-9]/.test(label.level.text)) return false;
+        const list = listOf(document, { style: paragraph.props.style });
+        return label.list === list?.id && label.numbers.length === list.level + 1;
+      });
+      this.#chapters.set(level, chapters);
+    }
+    const heading = blockAt(chapters, block, end);
+    if (heading === undefined) return '';
+    let chapter = this.#chapterNumbers.get(heading);
+    if (chapter === undefined) this.#chapterNumbers.set(heading, (chapter = this.referenceTo(heading, 'plain')));
+    return chapter;
+  }
+}
+
+// First (or last) occurrence on the page, falling back to the one just
+// before it. A book can have thousands of headings and ask on every page.
+function blockAt(blocks: readonly number[], from: number, to?: Cursor, last = false): number | undefined {
+  const end = to ? to.block + (to.offset || to.row ? 1 : 0) : from + 1;
+  const before = last ? end : from;
+  let lo = 0, hi = blocks.length;
+  while (lo < hi) {
+    const middle = (lo + hi) >>> 1;
+    if (blocks[middle]! < before) lo = middle + 1;
+    else hi = middle;
+  }
+  return !last && lo < blocks.length && blocks[lo]! < end ? blocks[lo] : blocks[lo - 1];
 }
 
 const NONE = Object.freeze({});

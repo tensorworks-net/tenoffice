@@ -15,7 +15,9 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Even and odd section starts round the first number up to the required side. A document that begins
   on an even page has no leading blank. When numbering restarts, Word inserts a blank to keep the right side
   only for mirrored margins or different even and odd headers. Checked against 84 generated Word 2021 PDFs.
-- [x] Page numbers with the chapter in them (`chapStyle`): that of the heading the page begins with, or the last one before it
+- [x] With `chapStyle`, headers use the first matching numbered heading on the page, falling back to the preceding one.
+  Fields and bookmarks in the body take the chapter at their own position. Only the heading style's list counts.
+  Checked against Word's chapter cases C1 through C15, including an unnumbered heading and direct overrides.
 - [x] Headers and footers for the first page, even and other pages, from the section before if there are none; they push the text away when they grow. Where one is missing (a first page of its own without a header) it takes no room; LibreOffice keeps an empty line for it
 - [x] Page borders, measured from the page or the text, on all, the first or all but the first page, before or behind the text
 - [x] Page borders made of pictures (apples, hearts…), of motifs of our own (`core/drawing/border-art`), for Word's are Microsoft's and not in the file

@@ -88,6 +88,8 @@ export interface Edges {
 // What fields may want to know of the page they are on.
 export interface PageFacts {
   readonly number: PageNumber;
+  readonly chapterStart?: string;
+  numberAt?(field: FieldStart, block?: number): PageNumber;
   readonly pages: number | undefined;      // unknown until all have been laid out
   readonly section: number;
   readonly sectionPages: number | undefined;

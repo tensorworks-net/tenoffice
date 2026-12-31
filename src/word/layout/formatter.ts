@@ -32,6 +32,7 @@ export interface SourceOptions extends PageEnvironment {
 // Where a text is, as far as it matters to its formats.
 export interface Around {
   readonly labels: TextLabels | undefined;
+  readonly chapters?: true;                // the body, when its page numbers include chapter numbers
   readonly place?: Place | undefined;      // the cell it is in
   readonly fitText?: true;
   readonly given: (index: number) => Given;
@@ -99,6 +100,10 @@ export class Formatter {
     const given = around.given(index), { place, labels, notes } = around;
     const links = plainLinksOf(this.sheet.document, text);
     const stamps = group.map((one, i) => stampOf(one, index + i, labels) + linksStamp(links, index + i) + notesStamp(one, notes));
+    // The same paragraph object can occur both before and after a chapter heading.
+    // A field in the body can use this index directly, without walking all fields.
+    if (around.chapters && group.some((one) => isParagraph(one) && one.content.some(({ embed }) => embed?.type === 'fieldStart')))
+      stamps.push(`chapter ${index}`);
     const { before, after } = this.#beside(blocks, index, index + group.length, around.beside);
     const stamp = [around.ownNumber, around.fitText, given.key, before, after, ...stamps].join('\n');
     let known = this.#formats.get(block);
@@ -158,7 +163,7 @@ export class Formatter {
       && (embed ? TAKES_ROOM.has(embed.type) : !!text));
   }
 
-  #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels, beside, fitText }: Around, { grid: around, turn: turnAround }: Given,
+  #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels, beside, fitText, chapters }: Around, { grid: around, turn: turnAround }: Given,
     links: PlainLinks): ParagraphFormat {
     const { sheet, options } = this, { document } = sheet, { pageless } = options, inWord = document.settings.textRules !== 'writer';
     // Several shown as one look like the first in Word, with its indents, tabs, borders and the space above it
@@ -181,6 +186,7 @@ export class Formatter {
     const { equations, fonts } = options, math = document.settings.math;
     const context: InlineContext = {
       markup: options.markup, fieldCodes: options.fieldCodes, environment: options,
+      ...(chapters && { bodyBlock: index }),
       ...(place?.table && { inCell: true }), ...(ownNumber !== undefined && { ownNumber }),
       ...(labels?.fields.size && { numbers: (paragraph: number) => labels.fields.get(index + paragraph) }),
       ...(links.size && { plainLinks: (paragraph: number) => links.get(index + paragraph) }),
@@ -205,8 +211,12 @@ export class Formatter {
         paragraph = { ...base, inlines: built.inlines, ...(built.noIndent && { indentFirst: 0 }), ...(parts && { parts }) };
       const result = fitText && width > 0 ? fittedCellText(paragraph, width, fonts) : paragraph;
       depends = built.depends;
-      if (made.length >= REMEMBERED) made.shift();
-      made.push({ key: keyOf(depends, facts, width, fitText), text: result });
+      // Text references are never reused. Asking for a cache key would read
+      // the page totals and needlessly schedule another pass over every header.
+      if (depends !== 'text') {
+        if (made.length >= REMEMBERED) made.shift();
+        made.push({ key: keyOf(depends, facts, width, fitText), text: result });
+      }
       return result;
     };
     const { floats, notes, clears } = contentsOf(group, (own) => !own.hidden && isShown(own, options.markup));

@@ -261,6 +261,7 @@ test('a header repeats the heading of the page, or the one before, also after th
   const quoted = (layout: WordLayout) => layout.pages.map((page) => linesOf(page.header!.content)[0]!.split(' ')[1]);
   const layout = lay(document);
   expect(quoted(layout)).toEqual(['One', 'Two', 'Two', 'Three']);
+  expect(layout.pages.every(({ totals }) => totals === undefined)).toBe(true);
   const edited = replaced(document, (blocks) => { blocks[13] = heading('New'); });
   expect(quoted(layout.update(edited).finish())).toEqual(['One', 'New', 'New', 'Three']);
 });
@@ -298,8 +299,8 @@ test('a chapter quoted in a header uses the current heading, keeping the cache f
 });
 
 test('page numbers with the number of the chapter, also after chapters have moved', () => {
-  const styles = { H: { type: 'paragraph', name: 'heading 1' } } as const, listed = { list: { id: '1', level: 0 }, style: 'H',
-    pageBreakBefore: true };
+  const styles = { H: { type: 'paragraph', name: 'heading 1', paragraph: { list: { id: '1', level: 0 } } } } as const,
+    listed = { style: 'H', pageBreakBefore: true };
   const lists = { lists: { 1: { definition: 'a' } },
     listDefinitions: { a: { levels: [{ start: 1, format: 'upperLetter', text: 'Part %1.' }] } } };
   const section = { pageNumbers: { chapterStyle: 1, chapterSeparator: 'colon' } }, chapter = (text: string) => paragraph(text, listed);
@@ -309,6 +310,54 @@ test('page numbers with the number of the chapter, also after chapters have move
   expect(numbers(layout)).toEqual(['1', 'A:2', 'B:3']);
   const edited = replaced(document, (blocks) => { blocks[1] = paragraph('x', { pageBreakBefore: true }); });
   expect(numbers(layout.update(edited).finish())).toEqual(['1', '2', 'A:3']);
+});
+
+test('the first chapter on a page is in its header but body fields and bookmarks look back from their position', () => {
+  const styles = { H: { type: 'paragraph', name: 'heading 1', paragraph: { list: { id: '1', level: 0 } } } } as const;
+  const document = wordDocument([
+    paragraph('one', { style: 'H' }), paragraph([...bookmark('before'), run(' '), ...field('PAGE', '?')], { pageBreakBefore: true }),
+    paragraph('two', { style: 'H' }), paragraph([...field('PAGE', '?'), run('/'), ...field('PAGEREF before', '?')]),
+    paragraph('three', { style: 'H' }), paragraph(field('PAGE', '?')),
+  ], {
+    styles, headers: { h: richText([paragraph(field('PAGE', '?'))]) },
+    section: { headers: { default: 'h' }, pageNumbers: { chapterStyle: 1 } },
+    lists: { 1: { definition: 'd' } }, listDefinitions: { d: { levels: [{ start: 1, format: 'decimal', text: 'Ch %1.' }] } },
+  });
+  const layout = lay(document), page = layout.pages[1]!;
+  expect(page.number.text).toBe('2-2');
+  expect(linesOf(page.header!.content)[0]).toMatch(/ 2-2$/);
+  expect(bodiesOf(layout)[1]!.map((line) => line.split(' ').slice(1).join(' ')))
+    .toEqual(['target 1-2', expect.stringContaining('two'), '2-2/1-2', expect.stringContaining('three'), '3-2']);
+  const edited = replaced(document, (blocks) => { blocks[2] = paragraph('two'); });
+  const updated = layout.update(edited).finish();
+  expect(bodiesOf(updated)).toEqual(bodiesOf(lay(edited)));
+  expect(bodiesOf(updated)[1]![2]).toMatch(/ 1-2\/1-2$/);
+});
+
+test('only the heading style’s own counter starts a chapter, ignoring fixed text and paragraph overrides', () => {
+  const one = { id: '1', level: 0 }, other = { id: '2', level: 0 };
+  const blocks = [paragraph('one', { style: 'H' }), paragraph('skip', { style: 'H', list: null, pageBreakBefore: true }),
+    paragraph('other', { style: 'H', list: other, pageBreakBefore: true })];
+  const lists = { 1: { definition: 'd' }, 2: { definition: 'other' } }, section = { pageNumbers: { chapterStyle: 1 } };
+  const numbers = (text: string, assigned = true) => lay(wordDocument(blocks, {
+    lists, section, styles: { H: { type: 'paragraph', name: 'heading 1', ...(assigned && { paragraph: { list: one } }) } },
+    listDefinitions: { d: { levels: [{ start: 1, format: 'decimal', text }] }, other: { levels: [{ start: 5, format: 'decimal', text: '%1)' }] } },
+  })).pages.map((page) => page.number.text);
+  expect(numbers('Chapter %1')).toEqual(['1-1', '1-2', '1-3']);
+  expect(numbers('Appendix')).toEqual(['1', '2', '3']);
+  expect(numbers('%1', false)).toEqual(['1', '2', '3']);
+});
+
+test('one paragraph used twice can be in two chapters, including a localized heading name', () => {
+  const same = paragraph(field('PAGE', '?')), heading = paragraph('title', { style: 'Heading1' });
+  const document = wordDocument([same, heading, same], {
+    section: { pageNumbers: { chapterStyle: 1 } },
+    styles: { Heading1: { type: 'paragraph', name: 'Überschrift 1', paragraph: { list: { id: '1', level: 0 } } } },
+    lists: { 1: { definition: 'd' } }, listDefinitions: { d: { levels: [{ start: 2, format: 'decimal', text: '%1.' }] } },
+  });
+  const layout = lay(document);
+  expect(bodiesOf(layout)[0]).toEqual(['10,10 1', expect.stringContaining('title'), '10,30 2-1']);
+  expect(layout.pages[0]!.totals).toBeUndefined();
 });
 
 test('links in a table of contents do not look like links, also when the field begins elsewhere', () => {

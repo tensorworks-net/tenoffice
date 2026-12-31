@@ -7,7 +7,7 @@ import { format } from '../fields/pictures.ts';
 import { surveyOf, type BookmarkPlace } from '../fields/survey.ts';
 import type { FieldStart } from '../model.ts';
 import type { WordLayout } from './layout.ts';
-import { pageForField } from './positions.ts';
+import { numberForField, pageForField } from './positions.ts';
 
 export class PageReferences {
   readonly #answers = new Map<FieldStart, string>();
@@ -23,7 +23,7 @@ export class PageReferences {
         const index = pageForField(layout, at.path, start);
         if (index === undefined) continue;
         const page = pages[index]!, code = parseInstruction(field.instruction);
-        const value = kind === 'PAGE' ? pageValue(code, page.number) : kind === 'SECTION' ? page.section.index + 1
+        const value = kind === 'PAGE' ? pageValue(code, numberForField(layout, page, at.path, start)) : kind === 'SECTION' ? page.section.index + 1
           : sections[page.section.index]!;
         this.#answers.set(field, format(value, code, localeOf(document, props)));
         continue;
@@ -35,7 +35,7 @@ export class PageReferences {
       const index = targets.get(mark);
       if (index === undefined) continue;
       const own = code.switches.has('p') ? pageForField(layout, at.path, start) : undefined;
-      const value = pageReference(code, mark, place, { index, ...pages[index]!.number }, own);
+      const value = pageReference(code, mark, place, { index, ...numberForField(layout, pages[index]!, mark.at.path, mark.from) }, own);
       this.#answers.set(field, format(value, code, localeOf(document, props)));
     }
   }

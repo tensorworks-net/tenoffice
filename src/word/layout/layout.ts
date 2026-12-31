@@ -212,8 +212,9 @@ export class WordLayout {
   }
 
   // Whether what the headers of a page repeat of the text is still right, and the number of the chapter in its own.
-  #saysTheSame({ number, section, quoted = [], start, next = { ...start, at: { block: Infinity } } }: LaidPage): boolean {
-    return number.text === this.context.source.pageNumber(start.number, section.props, start.at.block).text
+  #saysTheSame({ number, facts, section, quoted = [], start, next = { ...start, at: { block: Infinity } } }: LaidPage): boolean {
+    return number.text === this.context.source.pageNumber(start.number, section.props, start.at.block, next.at).text
+      && (facts.chapterStart === undefined || facts.chapterStart === this.context.source.pageNumber(start.number, section.props, start.at.block).text)
       && quoted.every((quote) => quote.text === quoteOf(this.context, quote, start.at.block, next));
   }
 

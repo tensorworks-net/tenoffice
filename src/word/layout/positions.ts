@@ -11,6 +11,7 @@ import { blockStarts, locate } from '../../core/text/text.ts';
 import type { Note } from '../model.ts';
 import { areasOf, areasWith, cellColumns, cellsOf, rootsOf, tablesOf, type TextArea } from './areas.ts';
 import type { WordLayout } from './layout.ts';
+import type { PageNumber } from './format.ts';
 import type { LinkedBox } from './linked.ts';
 import type { Cursor, LaidPage, ParagraphFragment, StoryFragment } from './types.ts';
 
@@ -214,6 +215,14 @@ export function pageForField(layout: WordLayout, path: Path, offset: number): nu
   let next = locate(body, offset).index + 1;
   while (next < body.blocks.length && layout.context.source.body.format(next).kind === 'empty') next++;
   return next < body.blocks.length ? find(layout, { path, offset: blockStarts(body)[next]! }, 1)?.page.index : undefined;
+}
+
+// A field or bookmark before a chapter heading is still in the old chapter,
+// even if the page header already gives the new one.
+export function numberForField(layout: WordLayout, page: LaidPage, path: Path, offset: number): PageNumber {
+  if (!page.section.props.pageNumbers?.chapterStyle || path[0] !== 'body') return page.number;
+  const index = locate(layout.document.body, typeof path[1] === 'number' ? path[1] : offset).index;
+  return layout.context.source.pageNumber(page.number.value, page.section.props, Math.max(page.start.at.block, index));
 }
 
 // The boxes that show a text, if they are linked.

@@ -7,7 +7,7 @@ import type { PageFacts } from './format.ts';
 
 // Undefined for other fields, and as long as the answer is not known.
 export function pageField(name: string, instruction: string, facts: PageFacts, { fileName, now }: Pick<PageEnvironment, 'fileName' | 'now'>,
-  language = 'en-US'): string | undefined {
+  language = 'en-US', number = facts.number): string | undefined {
   switch (name) {
     case 'FILENAME': {
       // Word 2021 updates it only in headers and footers. A different text size there can move the page breaks.
@@ -21,7 +21,7 @@ export function pageField(name: string, instruction: string, facts: PageFacts, {
       const value = moment(now, name === 'DATE' ? 'day' : 'time', field.switches, locale);
       return value === undefined ? undefined : format(value, field, locale);
     }
-    case 'PAGE': return formatted(instruction, language, facts.number.value, facts.number.text);
+    case 'PAGE': return formatted(instruction, language, number.value, number.text);
     case 'NUMPAGES': return formatted(instruction, language, facts.pages);
     case 'SECTION': return formatted(instruction, language, facts.section);
     case 'SECTIONPAGES': return formatted(instruction, language, facts.sectionPages);

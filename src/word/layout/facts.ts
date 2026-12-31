@@ -10,7 +10,8 @@ import type { PageStart, Quoted, Totals } from './types.ts';
 
 // The page's own answers to fields, noting whether the number of pages was asked for.
 export class Facts implements PageFacts {
-  readonly number: PageNumber;
+  number: PageNumber;
+  readonly chapterStart?: string;
   readonly section: number;
   readonly notesByPage: boolean;
   readonly #context: Context;
@@ -26,6 +27,7 @@ export class Facts implements PageFacts {
   constructor(context: Context, { index, props }: Section, number: PageNumber, totals: Totals | undefined, start: PageStart) {
     this.#start = start;
     this.number = number;
+    if (props.pageNumbers?.chapterStyle) this.chapterStart = number.text;
     this.section = index + 1;
     this.#context = context;
     this.#totals = totals;
@@ -48,6 +50,11 @@ export class Facts implements PageFacts {
     return this.#totals?.references?.get(field);
   }
 
+  numberAt(field: FieldStart, block = this.#context.source.fieldBlock(field)): PageNumber {
+    const { source } = this.#context;
+    return block === undefined ? this.number : source.pageNumber(this.number.value, source.sections.list[this.section - 1]!.props, block);
+  }
+
   noteNumber(note: Note): string {
     if (note.type !== 'footnote' || !this.notesByPage || note.mark !== undefined) return this.#context.source.numberOf(note);
     if (!this.#here.includes(note)) this.#here.push(note);
@@ -59,9 +66,7 @@ export class Facts implements PageFacts {
 // What a page's headers repeat of its text.
 export function quoteOf({ source }: Context, { style, last, number, scope, digitsOnly }: Omit<Quoted, 'text'>, from: number, to: PageStart): string
   | undefined {
-  const all = source.styled(style), end = to.at.block + (to.at.offset || to.at.row ? 1 : 0),
-    before = all.findLastIndex((block) => block < end);
-  const first = all.findIndex((block) => block >= from), block = all[last || first < 0 || all[first]! >= end ? before : first];
+  const block = source.styledBlock(style, from, to.at, last);
   if (block === undefined) return undefined;
   return number ? source.referenceTo(block, scope, digitsOnly) : plainText({ blocks: [source.document.body.blocks[block]!] }).replace(/[\v\f\x0e]/g, ' ').trim();
 }

@@ -15,3 +15,14 @@ test('contents and references have the pages of the layout', () => {
   });
   expect(plainText(updateFields(document, { paginate: paginate(fixedFonts()) }).document.body)).toBe('One\t6\nTwo\t7\n\n7 of 3\nOne\nTwo\nhere'); // the end of a table of contents has a paragraph of its own, as in Word
 });
+
+test('field updates use the chapter at each bookmark even when the page contains a later chapter', () => {
+  const start = embedded({ type: 'bookmarkStart', id: '1', name: 'before' } as never), end = embedded({ type: 'bookmarkEnd', id: '1' } as never);
+  const document = wordDocument([heading('One'), paragraph([start, run('old'), end, ...field('PAGE')], { pageBreakBefore: true }),
+    paragraph('Two', { style: 'Heading1' }), paragraph([...field('PAGE'), run('/'), ...field('PAGEREF before')])], {
+    section: { pageNumbers: { chapterStyle: 1 } },
+    styles: { Heading1: { type: 'paragraph', name: 'heading 1', paragraph: { list: { id: '1', level: 0 } } } },
+    listDefinitions: { d: { levels: [{ start: 1, format: 'decimal', text: '%1.' }] } }, lists: { 1: { definition: 'd' } },
+  });
+  expect(plainText(updateFields(document, { paginate: paginate(fixedFonts()) }).document.body)).toBe('One\nold1-2\nTwo\n2-2/1-2');
+});

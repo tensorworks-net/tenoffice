@@ -68,12 +68,13 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
     || obstacles.dismiss()) obstacles.again();
   // Headers that repeat something of the text could not know it before.
   facts.reached = filled.next ?? { ...start, at: { block: Infinity } };
-  const [upper, lower] = facts.quoted.length ? layBoth() : [header, footer];
+  if (facts.chapterStart !== undefined) facts.number = context.source.pageNumber(start.number, props, start.at.block, facts.reached.at);
+  const [upper, lower] = facts.quoted.length || facts.number.text !== number.text ? layBoth() : [header, footer];
   // With the body and endnotes finished, a page of continued footnotes keeps its section's
   // headers, margins and columns. Word prints it on the next section's paper (forcepoint-3.rtf).
   const paper = start.endnotes?.index === Infinity ? sections.list[start.section + 1]?.props : undefined;
   return {
-    index, number, section, facts, width, height, body, start, ...(turn && { turn }),
+    index, number: facts.number, section, facts, width, height, body, start, ...(turn && { turn }),
     ...(upper && { header: { id: upper.id, content: upper.content, ...(upper.box && { box: upper.box }) } }),
     ...(lower && { footer: { id: lower.id, content: lower.content, ...(lower.box && { box: lower.box }) } }), ...filled,
     ...(paper && { width: paper.width, height: paper.height, reach: sections.starts[start.section + 2]! }),
