@@ -61,7 +61,7 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] Office 2010's corrections and artistic effects (`a14:imgLayer`): read and written with their numbers and the picture before them; it is drawn as it is saved, which has them applied. To change
   them see "Changing pictures" below
 - [x] SVG pictures whose style sheet names the theme's colors, as Office's icons do (`core/paint/themed.ts`): they take those of the slide
-- [ ] A picture in a cameo of `PresCameo.pptx` is cropped by PowerPoint to keep its proportions, and stretched here
+- [x] A PowerPoint cameo crops its poster to fill the frame without stretching it, as in both camera shapes in the thumbnail of `PresCameo.pptx`
 - [x] Sound and video: from the file or linked, trimmed, faded, with bookmarks and volume; captions kept
 - [~] A sound given as `a:wavAudioFile` is written as `a:audioFile`
 - [x] Links on click and hover: addresses, slides, places, actions, sounds kept

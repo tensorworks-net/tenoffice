@@ -8,7 +8,7 @@ import { layoutParagraph } from '../../text/layout.ts';
 import type { LineSpacing, ParagraphProps } from '../../text/properties.ts';
 import { embedded, paragraph, plainText, richText, run } from '../../text/text.ts';
 import { loadPresets } from '../geometry/presets.ts';
-import type { Drawing, DrawingTable, Fill, Frame, Group, Shape, TableFrame, TextBody } from '../model.ts';
+import type { Drawing, DrawingTable, Fill, Frame, Group, ImageFill, Shape, TableFrame, TextBody } from '../model.ts';
 import { OFFICE_THEME } from '../office-theme.ts';
 import { viewOf } from './depth/camera.ts';
 import { depthOf } from './depth/scene.ts';
@@ -131,6 +131,19 @@ test('a block of text at a side is as wide as its longest line', () => {
   const [wide, narrow, right, left] = starts() as [number, number, number, number], free = 2 * wide;
   expect(starts('left')).toEqual([0, narrow - free / 2, right - free, left]);
   expect(starts('right')).toEqual([free, narrow + free / 2, right, left + free]);
+});
+
+test('PowerPoint cameo posters fill the frame without distortion, including after a resize (PresCameo.pptx)', () => {
+  const extra = '<p:pic><p:nvPicPr><p:cNvPicPr><a:extLst><a:ext uri="{51228E76-BA90-4043-B771-695A4F85340A}"><alf:liveFeedProps xmlns:alf="http://schemas.microsoft.com/office/drawing/2021/livefeed"/></a:ext></a:extLst></p:cNvPicPr></p:nvPicPr></p:pic>';
+  const image = { type: 'image', media: 'still.png', svg: 'poster.svg' } as const;
+  const poster = (width: number, mark = extra, fill: ImageFill = image) =>
+    paint({ type: 'picture', id: '1', frame: { x: 0, y: 0, width, height: 90 }, image: fill, extra: mark },
+      { ...environment, images: (id) => id === 'still.png' ? { width: 1536, height: 864 } : undefined }).find((item) => item.type === 'image')!;
+  expect(poster(90).crop).toEqual({ x: 0.21875, y: 0, width: 0.5625, height: 1 });
+  expect(poster(320).crop).toEqual({ x: 0, y: 0.25, width: 1, height: 0.5 });
+  expect(poster(90, extra, { ...image, crop: { left: 0, right: 0.5, top: 0, bottom: 0 } }).crop?.x).toBe(0);
+  expect(poster(160).crop).toBeUndefined();
+  expect(poster(90, '').crop).toBeUndefined();
 });
 
 test('a film without a picture is dark, a sound shows nothing', () => {

@@ -8,6 +8,7 @@ import { invertMatrix, multiply, rectPath, solid, translation, type Effect, type
 import { drawingTag } from '../../paint/tags.ts';
 import { plainText, textLength } from '../../text/text.ts';
 import { drawnShapes } from '../diagram-shapes.ts';
+import { cropToFit } from '../crop.ts';
 import { outset } from '../geometry/path.ts';
 import { isPointed } from '../geometry/presets.ts';
 import { DEFAULT_LINE_WIDTH } from '../geometry/reach.ts';
@@ -66,7 +67,7 @@ function contentOf(drawing: Drawing, environment: DrawingEnvironment, frame: Fra
   const pictured = (image: ImageFill | undefined, look: ShapeLook = {}): Scene => (image ? paintLook(look, frame, environment, image) : []);
   switch (drawing.type) {
     case 'shape': return paintShape(drawing, frame, environment);
-    case 'picture': return [...(isDark(drawing) ? at([{ type: 'path', path: rectPath({ x: 0, y: 0, width, height }), fill: solid([67, 67, 67, 1]) }]) : []), ...pictured(drawing.image, drawing)];
+    case 'picture': return [...(isDark(drawing) ? at([{ type: 'path', path: rectPath({ x: 0, y: 0, width, height }), fill: solid([67, 67, 67, 1]) }]) : []), ...pictured(posterOf(drawing, frame, environment), drawing)];
     case 'group': return paintGroup(drawing, frame, environment);
     case 'chart': return at(environment.chart?.(drawing.chart, width, height, environment) ?? []);
     case 'table': return onStage(environment.tables?.paintTable(drawing, environment, frame) ?? []);
@@ -86,6 +87,16 @@ function contentOf(drawing: Drawing, environment: DrawingEnvironment, frame: Fra
 
 // A film of which there is no picture
 const isDark = ({ media, image }: Picture): boolean => media?.kind === 'video' && !image.media && !image.svg && !image.url;
+
+// The poster of a PowerPoint cameo fills its frame, even when the camera image is wider than the frame.
+// Keep the live-feed extension and the stored picture as they are, since a resized frame needs another crop.
+function posterOf({ image, extra }: Picture, frame: Frame, { images }: DrawingEnvironment): ImageFill {
+  if (!images || image.crop || image.stretch || image.tile || !extra?.includes('liveFeedProps')
+    || !extra.includes('http://schemas.microsoft.com/office/drawing/2021/livefeed')) return image;
+  const size = (image.svg && images(image.svg)) || (image.media && images(image.media));
+  const crop = size && cropToFit(size, frame, 'fill');
+  return crop ? { ...image, crop } : image;
+}
 
 // The text in a diagram or on a chart is DrawingML's in a Word document too, where that of other shapes is Word's.
 export function withOwnText(environment: DrawingEnvironment): DrawingEnvironment {

@@ -1,6 +1,7 @@
 // Pictures in their frames. What is cut off a picture is given as shares of it, so cutting changes the frame and the
 // shares together, and the picture stays where it is.
 import { entryOf } from '../../entries.ts';
+import { cropToFit, tidyCrop } from '../crop.ts';
 import type { Drawing, Frame, ImageChange, ImageFill, Insets, Picture } from '../model.ts';
 import type { Media } from '../../document/document.ts';
 import type { Edit, Path } from '../../document/op.ts';
@@ -13,15 +14,9 @@ import { addMedia, sizeOf } from './media.ts';
 import { placedIn, selectedIn, setFrame, type DrawingOptions, type DrawingSelection } from './places.ts';
 import { around, middle, turn, type Point } from './transform.ts';
 
-const SIDES = ['left', 'top', 'right', 'bottom'] as const;
-const NONE: Insets = { left: 0, top: 0, right: 0, bottom: 0 };
-const share = (value: number): number => Math.round(value * 100_000) / 100_000 || 0; // as files count them
+export { cropToFit };
 
-// The model has no crop where nothing is cut off.
-const tidyCrop = (crop: Insets): Insets | undefined => {
-  const rounded = Object.fromEntries(SIDES.map((side) => [side, share(crop[side])])) as unknown as Insets;
-  return SIDES.some((side) => rounded[side]) ? rounded : undefined;
-};
+const NONE: Insets = { left: 0, top: 0, right: 0, bottom: 0 };
 
 const pictures = (document: unknown, selection: DrawingSelection, options: DrawingOptions, lock?: string) =>
   placedIn(document, selection, options, lock).filter((placed): placed is typeof placed & { readonly drawing: Picture } => placed.drawing.type === 'picture');
@@ -77,14 +72,6 @@ export function cropToAspect<D>(document: D, selection: DrawingSelection, aspect
     setFrame(draft, path, { ...frame, ...around(middle(frame), width, height) });
   }
   return settled(draft, selection, options);
-}
-
-// What has to be cut off a picture, or left free around it, for it to fill a frame, or to be in it as a whole, undistorted.
-export function cropToFit(picture: { readonly width: number; readonly height: number }, frame: { readonly width: number; readonly height: number }, how: 'fill' | 'fit'): Insets | undefined {
-  if (!picture.width || !picture.height || !frame.width || !frame.height) return undefined;
-  const scale = Math[how === 'fill' ? 'max' : 'min'](frame.width / picture.width, frame.height / picture.height);
-  const x = (1 - frame.width / (picture.width * scale)) / 2, y = (1 - frame.height / (picture.height * scale)) / 2;
-  return tidyCrop({ left: x, right: x, top: y, bottom: y });
 }
 
 // Makes a picture fill its frame, or fit into it, without changing the frame.
