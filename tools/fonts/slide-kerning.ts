@@ -3,14 +3,21 @@
 import { entryOf } from '../../src/core/entries.ts';
 import type { FontFile } from '../../src/core/fonts/font-file.ts';
 import { DIGITS, SLIDE_FAMILIES } from '../../src/core/fonts/office-characters.ts';
-import { PAIRED } from '../../src/core/fonts/office-pairs.ts';
+import { SLIDE_PAIRED as PAIRED } from '../../src/core/fonts/office-pairs.ts';
 
 const digit = (n: number): string => n < 32 ? DIGITS[n]! : DIGITS[(n & 31) + 32]! + digit(n >>> 5);
 
-export function writeSlideKerning(font: Pick<FontFile, 'measures' | 'glyph' | 'kerning'>): string {
+export function writeSlideKerning(font: Pick<FontFile, 'measures' | 'glyph' | 'kerning' | 'characters'>): string {
   const kern = font.kerning();
   if (!kern) return '.';
-  const glyphs = Array.from(PAIRED, (c) => font.glyph(c.charCodeAt(0)));
+  // In the Windows pair list, aliases outside Latin-1 take precedence for a shared glyph. Calibri
+  // kerns the Unicode hyphen, for example, and Tahoma the Greek question mark, instead of '-' and ';'.
+  const aliases = new Map<number, number>();
+  for (const [code, glyph] of font.characters()) if (code > 255 && code <= 0xffff) aliases.set(glyph, code);
+  const glyphs = Array.from(PAIRED, (c) => {
+    const code = c.charCodeAt(0), glyph = font.glyph(code);
+    return (aliases.get(glyph) ?? code) === code ? glyph : 0;
+  });
   let result = '', skip = 0;
   for (const left of glyphs) for (const right of glyphs) {
     const value = left && right && Math.round(kern(left, right) * 2048 / font.measures.unitsPerEm);

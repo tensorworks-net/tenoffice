@@ -12,6 +12,7 @@ provideAll();                              // Verdana is one of the rarer ones
 const PAIRS: Readonly<Record<string, number>> = { AV: 80, VA: 80, To: 200, Te: 198, 'Tï': -30 };
 const font = {
   measures: { unitsPerEm: 2000 } as Kerned['measures'], glyph: (code: number) => (code >= 0x30 && code < 0x3a ? 0 : code),
+  characters: () => [],
   shape: (text: string, options?: { readonly features?: readonly string[] }) => Array.from(text, (char, i) => ({ glyph: 1, code: 1, x: 0, y: 0, cluster: i,
     advance: 1000 - (options?.features?.includes('-kern') ? 0 : PAIRS[char + (text[i + 1] ?? '')] ?? 0) })),
 };
@@ -59,6 +60,23 @@ test('PowerPoint uses each style’s Windows kern table, including a synthesized
   const { width } = officeFont({ family: 'Aptos', italic: true })!;
   expect(width('AV', [], 2048)).toBe(width('AV', ['-kern'], 2048)! - 133 / 2048);
   expect(width('aa', [], 144)).toBe(width('aa', ['-kern'], 144));
+});
+
+test('PowerPoint applies a shared glyph’s spacing only to the Unicode alias in the Windows pair list', () => {
+  const pairs = readSlideKerning(writeSlideKerning({
+    ...font, characters: () => [[45, 45], [0x2010, 45]],
+    glyph: (code) => code === 0x2010 ? 45 : code, kerning: () => (a, b) => a === 84 && b === 45 ? -125 : 0,
+  }));
+  expect(pairs('T-', 2048)).toBe(0);
+  expect(pairs('T\u2010', 2048)).toBe(-128);
+  const adjustment = (family: string, text: string) => {
+    const { width } = officeFont({ family })!;
+    return (width(text, [], 2048)! - width(text, ['-kern'], 2048)!) * 2048;
+  };
+  expect(['T-', 'T\u2010', 'T\u2011'].map((text) => adjustment('Calibri Light', text))).toEqual([0, -170, 0]);
+  expect(['T;', 'T\u037e'].map((text) => adjustment('Tahoma', text))).toEqual([0, -190]);
+  expect(adjustment('Segoe UI', 'f)')).toBe(0);
+  expect(adjustment('Cambria', 'T\u2010')).toBe(0);
 });
 
 test('fonts of Office: their own, those of one that is like them, those of the regular style, or none', () => {

@@ -180,9 +180,10 @@ function read(name: string, style: number): OfficeFont | undefined {
   const [heights, widths = ''] = part.split('|'), gothic = name === 'ms ui gothic' || name === 'ms pgothic';
   const mincho = name === 'ms pmincho', bold = (style & 1) === 1;
   const advances = measured?.[style] || measured?.[style & 1] || measured?.[0];
-  // PowerPoint synthesizes a narrower bold face for Calibri Light. Caladea differs from Cambria
-  // by less than one unit per digit, enough to round the advances to different eighths of a point.
-  const forSlides = (name === 'cambria' || (name === 'calibri light' && bold)) && advances ? readWidths(advances, 1 / 2048) : undefined;
+  // PowerPoint synthesizes a narrower bold face for Calibri Light. Even metrically equivalent
+  // substitutes can round to different eighths of a point or kern different punctuation.
+  const slideOnly = name === 'cambria' || name === 'arial' || name === 'calibri' || name === 'times new roman' || (name === 'calibri light' && bold);
+  const forSlides = slideOnly ? advances : undefined;
   const codes = gothic ? readWidths(GOTHIC_SIGNS, 1 / 2048, gothicCharacters(false))
     : readWidths(forSlides ? widths : advances || widths, 1 / 2048, mincho ? minchoCharacters() : WIDTH_CHARACTERS);
   if (gothic) for (const [letter, width] of readWidths(name === 'ms ui gothic' ? UI_KANA : PG_KANA, 1 / 2048, gothicCharacters(true))) codes.set(letter, width);
@@ -196,22 +197,25 @@ function read(name: string, style: number): OfficeFont | undefined {
   const halfWidth = narrow ? 1005 / 2048 : synthetic || (bold && (korean || name === 'gulim')) ? 1032 / 2048 : 0.5;
   if (bold && (gothic || mincho)) for (const [letter, width] of codes) if (width) codes.set(letter, width + 1 / 256);
   if (korean) for (const [pair, width] of KOREAN_BRACKETS) for (const bracket of pair) codes.set(bracket, width / 2048);
-  const slidePairs = SLIDE_FAMILIES.includes(name), symbols = entryOf(OFFICE_SYMBOLS, name)?.split('/')[style];
-  let signs: Map<string, number> | undefined;
+  const slidePairs = SLIDE_FAMILIES.includes(name);
+  let slideCodes: Map<string, number> | undefined, signs: Map<string, number> | undefined;
   let adjust: SlideAdjustment | undefined, closer: Closer | undefined;
   const width = (text: string, features?: readonly string[], steps?: number): number | undefined => {
     if (fixed) return fixedJapanese(text);
     if (name === 'calibri' && /^[\u0900-\u097f]/.test(text)) return mangalWidth(text);
     if (name === 'mangal' && !codes.size) return mangalWidth(text);
     if (name === 'angsana new' && !codes.size && text === ' ') return 338 / 2048;
-    const letters = steps && forSlides ? forSlides : codes;
+    const letters = steps && forSlides ? (slideCodes ??= readWidths(forSlides, 1 / 2048)) : codes;
     if (!letters.size && !cells) return hangulWidth(text);
-    const plain = PLAIN.test(text) ? text : baseLetter(text).replaceAll('\u00ad', '');
+    const plain = PLAIN.test(text) ? text : steps && slidePairs ? slideLetters(text) : baseLetter(text).replaceAll('\u00ad', '');
     let sum = 0;
     for (const char of plain) {
       let one = letters.get(char) ?? (cells && square.test(char) ? squareWidth
         : HANGUL.test(char) ? (koreanBold ? 2009 / 2048 : 1) : cells && HALF_KANA.test(char) ? halfWidth : undefined);
-      if (one === undefined && steps && symbols) one = (signs ??= readWidths(symbols, 1 / 2048, SLIDE_SYMBOLS)).get(char);
+      if (one === undefined && steps && slidePairs) {
+        signs ??= readWidths(entryOf(OFFICE_SYMBOLS, name)?.split('/')[style] ?? '', 1 / 2048, SLIDE_SYMBOLS);
+        one = signs.get(char);
+      }
       if (!one) return undefined;
       sum += steps ? Math.round(one * steps) : one;
     }
@@ -233,3 +237,7 @@ function read(name: string, style: number): OfficeFont | undefined {
   return { heights: values.slice(0, 8).map((value) => Number(value) / 10000), eastAsian, width,
     ...(name === 'yu gothic' && { across: YU_GOTHIC }), ...(borrowedLine && { borrowedLine }), average: sample && sample / SAMPLE.length };
 }
+
+// Unicode normalization maps the Greek question mark to a semicolon, losing its own Windows kerning pairs.
+const slideLetters = (text: string): string =>
+  (text.includes('\u037e') ? text.split('\u037e').map(baseLetter).join('\u037e') : baseLetter(text)).replaceAll('\u00ad', '').replaceAll('\u2011', '-');

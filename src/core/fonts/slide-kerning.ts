@@ -2,7 +2,7 @@
 // The first digit of each number has the lowest five bits. Bit 5 tells whether there is another digit.
 import { entryOf } from '../entries.ts';
 import { DIGITS, KERN_STEPS, roundKern } from './office-characters.ts';
-import { PAIRED } from './office-pairs.ts';
+import { SLIDE_PAIRED as PAIRED } from './office-pairs.ts';
 import { SLIDE_KERNING } from './slide-kerning-data.ts';
 
 const stride = PAIRED.length + 1;           // row and column zero for characters outside the table

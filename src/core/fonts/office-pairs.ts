@@ -8,6 +8,7 @@ import { baseLetter, DIGITS, WIDTH_CHARACTERS } from './office-characters.ts';
 import { OFFICE_PAIRS } from './office-pairs-data.ts';
 
 export const PAIRED = Array.from(WIDTH_CHARACTERS).filter((char) => /[\p{L}\p{N} .,;:'’‘“”"()/&!?–—-]/u.test(char)).join('');
+export const SLIDE_PAIRED = PAIRED + '\u2010\u037e';
 export const STEP = 12, NONE = 12;         // of 2048; the digit for letters that stand as far apart as they are wide
 
 export type Closer = (text: string) => number;   // in parts of the size, all pairs of a text together

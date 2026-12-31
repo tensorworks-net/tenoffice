@@ -12,6 +12,7 @@ import { createPresentation, write, type Shape, type Slide } from '../../src/sli
 const families = {
   'MS PMincho': [0], MingLiU: [0], PMingLiU: [0], 'Yu Mincho': [0, 1], Batang: [0, 1], Gulim: [0, 1], Meiryo: [0, 1],
   'Calibri Light': [1, 3], 'Segoe UI': [0, 1, 2, 3], Cambria: [0, 1, 2, 3],
+  Arial: [0, 1, 2, 3], Calibri: [0, 1, 2, 3], 'Times New Roman': [0, 1, 2, 3],
 };
 const letters = Object.entries(families).map(([family, styles]) => ({ family, styles, chars: family === 'MS PMincho' ? minchoCharacters() : WIDTH_CHARACTERS }));
 const symbols = SLIDE_FAMILIES.map((family) => ({ family, styles: [0, 1, 2, 3], chars: SLIDE_SYMBOLS }));
