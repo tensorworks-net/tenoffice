@@ -196,6 +196,31 @@ test('objects go on being VML when they are changed', () => {
   expect(larger).toMatch(/^<w:p><w:r><w:object w:dxaOrig="400" w:dyaOrig="100">.*width:20pt.*ProgID="Equation.3"/);
 });
 
+test('a damaged VML declaration in a Word object still gives an editable preview (ofz9934-1)', () => {
+  const document = documentOf(p('<w:object><v:rect xmlns:v="urn:schemas-microsoft-com:vmd" id="O" style="width:10pt;height:5pt" o:ole=""><v:imagedata r:id="image1"/></v:rect>'
+    + '<o:OLEObject Type="Embed" ProgID="StaticMetafile" ShapeID="O" r:id="oleObject"/></w:object>'), { image1: new Uint8Array([1]), oleObject: '<x/>' });
+  expect(drawingOf(document).drawing).toMatchObject({ type: 'object', program: 'StaticMetafile', frame: { width: 10, height: 5 } });
+  expect(bodyOf(document)).toContain('<v:rect');
+  expect(bodyOf(document)).not.toContain(':vmd');
+});
+
+test('a grouped OLE object keeps its preview and payload as a Word object at the original position', () => {
+  const object = '<w:object><v:shape id="O" style="width:10pt;height:5pt" o:ole=""><v:imagedata r:id="image1"/></v:shape>'
+    + '<o:OLEObject Type="Embed" ProgID="Equation.3" ShapeID="O" r:id="oleObject"/></w:object>';
+  const original = documentOf(p(object), { image1: new Uint8Array([1]), oleObject: '<x/>' });
+  const frame = { x: 0, y: 0, width: 100, height: 50 }, child = { ...drawingOf(original).drawing, frame: { x: 22, y: 7, width: 10, height: 5 } };
+  const group = { type: 'group', id: '7', frame, inner: frame, children: [child] };
+  const document = apply(original, { path: ['body', 0, 'drawing'], set: group }), body = bodyOf(document);
+  expect(body).not.toContain('p:oleObj');
+  expect(body).toContain('<w:object w:dxaOrig="200" w:dyaOrig="100">');
+  expect(body).toContain('ProgID="Equation.3"');
+  const again = readPackage(written(document)), saved = drawingOf(again).drawing;
+  expect(saved).toMatchObject({ type: 'group', children: [{ type: 'shape', frame: child.frame, text: { blocks: [{ content: [{ embed: { drawing: {
+    type: 'object', program: 'Equation.3', image: { media: 'image1.png' }, data: 'oleObject.xml',
+  } } }] }] } }] });
+  expect(bodyOf(again).match(/<w:object /g)).toHaveLength(1);
+});
+
 test('lines across the column', () => {
   const document = documentOf(p('<w:pict><v:rect style="width:0;height:1.5pt" o:hralign="center" o:hrstd="t" o:hr="t" fillcolor="#aca899" stroked="f"/></w:pict>'));
   expect(drawingOf(document)).toMatchObject({ rule: { align: 'center' }, drawing: { frame: { height: 1.5 } } });

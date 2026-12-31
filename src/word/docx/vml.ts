@@ -3,12 +3,13 @@
 // changed are written as DrawingML; objects go on being VML, for Word has nothing else for them.
 import type { Drawing, Shape } from '../../core/drawing/model.ts';
 import { forOffice } from '../../core/drawing/object-charts.ts';
+import { defined } from '../../core/drawing/ooxml/values.ts';
 import { VmlReader, writeVmlObject, type VmlDrawing } from '../../core/ole/vml/index.ts';
 import { length, truth } from '../../core/ole/vml/values.ts';
 import { resolveColor, toHex } from '../../core/color.ts';
 import { attribute, child, elements, isElement, xml, type XmlElement } from '../../core/package/xml.ts';
 import { fromTwips } from '../../core/units.ts';
-import { isParagraph, LINE_BREAK, plainText } from '../../core/text/text.ts';
+import { embedded, isParagraph, LINE_BREAK, paragraph, plainText, richText } from '../../core/text/text.ts';
 import type { Anchor, AnchorPosition, InlineDrawing } from '../model.ts';
 import { drawingsIn } from '../walk.ts';
 import { words } from './codec.ts';
@@ -163,6 +164,24 @@ const textsIn = (drawing: Drawing): Shape[] => [...drawingsIn(drawing)].filter((
 // A v:textpath keeps its letters in an attribute. Unlike a DrawingML text box it can itself go inside a text box.
 export const isTextPath = (embed: InlineDrawing): boolean => embed.drawing.type === 'shape' && embed.drawing.body?.fromWordArt === true
   && !embed.alternative && !!embed.vml && embed.vml.xml.includes('<v:textpath') && !embed.vml.xml.includes('<w:txbxContent') && isUnchanged(embed, embed.vml);
+
+// A group in a .doc can contain an OLE object directly. WordprocessingGroup has no element for it,
+// so give the object a transparent text box of its own at the same place in the group.
+export function withObjectBoxes(drawing: Drawing): Drawing {
+  if (drawing.type === 'group') {
+    const children = drawing.children.map(withObjectBoxes);
+    return children.some((child, i) => child !== drawing.children[i]) ? { ...drawing, children } : drawing;
+  }
+  if (drawing.type !== 'object' || !(drawing.data || drawing.url) || forOffice(drawing) !== drawing) return drawing;
+  const { id, name, frame, title, description, hidden, decorative, link, hoverLink, locks } = drawing;
+  const object: InlineDrawing = { type: 'drawing', drawing: { ...drawing, ...(frame && { frame: { x: 0, y: 0, width: frame.width, height: frame.height } }) } };
+  return defined<Shape>({
+    type: 'shape', id, name, frame, title, description, hidden, decorative, link, hoverLink, locks,
+    textBox: true, geometry: { preset: 'rect' }, fill: { type: 'none' }, line: { fill: { type: 'none' } },
+    body: { insetTop: 0, insetLeft: 0, insetRight: 0, insetBottom: 0, wrap: false },
+    text: richText([paragraph([embedded(object, { size: 1 })], { spaceBefore: 0, spaceAfter: 0 }, { size: 1 })]),
+  });
+}
 
 // Undefined for what is to be written as DrawingML. `number` gives those of the objects in a part, from 1.
 export function writePict(embed: InlineDrawing, number: () => number, context: WriteContext, changedFlows: ReadonlySet<string>): XmlElement | undefined {

@@ -20,7 +20,7 @@ import { writeForm } from './forms.ts';
 import { writeParagraphProps } from './paragraph.ts';
 import { limitedName, revisionAttributes, toHalfPoints } from './values.ts';
 import { isUnchanged } from './unchanged.ts';
-import { isTextPath, writePict } from './vml.ts';
+import { isTextPath, withObjectBoxes, writePict } from './vml.ts';
 import { writeTable } from './write-table.ts';
 
 // What the text of one part shares with that of the others.
@@ -48,6 +48,7 @@ export class TextWriter {
   readonly context: WriteContext;
   readonly #shared: SharedNumbers;
   readonly #changedFlows = new Set<string>();
+  #groupsWithObjects?: WeakSet<Drawing>;
   readonly #ranges = new Map<string, { start: boolean; end: boolean; number: number }>(); // of this part. `start`, `end`: still to be written
 
   #objects = 0;                            // written so far
@@ -64,6 +65,7 @@ export class TextWriter {
         if (embed.type === 'drawing') {
           for (const shape of drawingsIn(embed.drawing)) {
             drawings.push(shape.id);
+            if (shape.type === 'object' && embed.drawing.type === 'group' && (shape.data || shape.url)) (this.#groupsWithObjects ??= new WeakSet()).add(embed.drawing);
             if (shape.type === 'shape' && shape.textFlow && (!embed.vml || !isUnchanged(embed, embed.vml))) this.#changedFlows.add(shape.textFlow.id);
           }
         } else if (range) {
@@ -167,10 +169,16 @@ export class TextWriter {
       }
       if (embed?.type === 'fieldEnd') return fields.has(inline) ? [{ embed: { type: 'fieldCharacter', kind: 'end' } as Part, props }] : [];
       if ((embed?.type === 'footnote' || embed?.type === 'endnote') && (!this.#shared.note || this.#isInBox)) return [{ text: ` [${saidIn((embed as Note).content)}]`, props: revisionsOf(props) }];
-      if (embed?.type === 'drawing' && (this.#isInBox || WITHOUT_BOXES.test(this.context.source))) {
-        const drawing = embed as InlineDrawing;
-        const kept = this.#isInBox && (isTextPath(drawing) || (drawing.canvas && !drawing.alternative && !drawing.canvas.xml.includes('<w:txbxContent') && keepsCanvas(drawing)));
-        if (!kept && hasText(drawing.drawing)) return this.#besideText(drawing, props);
+      if (embed?.type === 'drawing') {
+        let drawing = embed as InlineDrawing;
+        if (this.#groupsWithObjects?.has(drawing.drawing) && !keepsCanvas(drawing) && !(drawing.vml && isUnchanged(drawing, drawing.vml))) {
+          drawing = { ...drawing, drawing: withObjectBoxes(drawing.drawing) };
+          inline = { ...inline, embed: drawing };
+        }
+        if (this.#isInBox || WITHOUT_BOXES.test(this.context.source)) {
+          const kept = this.#isInBox && (isTextPath(drawing) || (drawing.canvas && !drawing.alternative && !drawing.canvas.xml.includes('<w:txbxContent') && keepsCanvas(drawing)));
+          if (!kept && hasText(drawing.drawing)) return this.#besideText(drawing, props);
+        }
       }
       return [code ? { ...inline, code } : inline];
     });
