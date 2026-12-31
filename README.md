@@ -135,7 +135,7 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/slides/input` | 198 | keys, pointer and clipboard on a slide. `/slides/input/overview` lists the slides |
 | `/slides/show` | 139 | plays a presentation, with transitions and animations |
 | `/visio`, `/visio/layout`, `/visio/edit` | 144, 199, 225 | drawings of Visio and Excalidraw: files, pages as pictures, and commands on shapes, their cells and the lines between them |
-| `/visio/input` | 290 | keys, pointer and clipboard on a drawing |
+| `/visio/input` | 291 | keys, pointer and clipboard on a drawing |
 | `/visio/stencils` | 1 | libraries of ready shapes: flowcharts, networks, floor plans, UML and more. Each is loaded as it is opened |
 | `/ui` | 1 | opens a document of any kind to work in, with the one of these that it takes |
 | `/ui/word`, `/ui/sheets`, `/ui/slides`, `/ui/visio` | 238, 251, 168, 271 | each kind of document with toolbars around it, to work in. It is seen with that, and what edits it comes after |
@@ -144,7 +144,7 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `/core/paint` | 24 | draws pages on a canvas or as SVG |
 | `/core/paint/pdf` | 58 | writes them as PDF |
 | `/core/paint/print`, `/core/paint/picture` | 40, 41 | prints them from a browser, makes pictures of them or of some shapes |
-| `/core/fonts`, `/core/fonts/web` | 61, 50 | the fonts of the computer, or those of your server |
+| `/core/fonts`, `/core/fonts/web` | 79, 51 | the fonts of the computer, or those of your server |
 | `/core/access` | 12 | what a page says, for screen readers and the browser's search |
 | `/core/edit` | 34 | the editor below the three, for data of your own |
 
