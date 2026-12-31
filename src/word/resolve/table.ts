@@ -42,6 +42,7 @@ export function resolveTable(document: WordDocument, table: Table, around: Place
 }
 
 const DEFAULT_MARGINS: Required<CellMargins> = { top: 0, bottom: 0, start: 5.4, end: 5.4 };
+const NO_MARGINS: Required<CellMargins> = { top: 0, bottom: 0, start: 0, end: 0 };
 // In a document without any style for tables Word has them like this, Writer has no such room.
 const UNSTYLED: TableProps = { cellMargins: { top: 0, bottom: 0, start: 0.5, end: 0.5 }, indent: 0.5 };
 
@@ -72,7 +73,11 @@ function partOf(document: WordDocument, own: TableProps, around: Place): Part {
 function findPart(sheet: StyleSheet, own: TableProps): Part {
   const id = own.style !== undefined && sheet.chain(own.style).length ? own.style : sheet.tableStyle;
   const known = sheet.table(id), style: TableStyle = known ?? { conditions: {} };
-  const base = mergeTable(known ? { cellMargins: DEFAULT_MARGINS } : sheet.document.settings.textRules === 'writer' ? NONE : UNSTYLED, mergeTable(style.table ?? NONE, style.conditions.whole?.table));
+  // A style independent of Normal Table has no margins of its own (word-stops-tables.docx TS1 to TS5).
+  const writer = sheet.document.settings.textRules === 'writer';
+  const normal = writer || id === sheet.tableStyle || sheet.chain(id).some((base) => base.default);
+  const defaults = known ? { cellMargins: normal ? DEFAULT_MARGINS : NO_MARGINS } : writer ? NONE : UNSTYLED;
+  const base = mergeTable(defaults, mergeTable(style.table ?? NONE, style.conditions.whole?.table));
   const props = mergeTable(base, own);
   return { id, style, props, looks: looksOf(props, style), tables: new WeakMap(), rows: new WeakMap() };
 }
@@ -94,10 +99,18 @@ const looksOf = ({ look = PLAIN_LOOK, rowBandSize, columnBandSize }: TableProps,
 export function tableRows(document: WordDocument, table: Table, around: Place = NOWHERE): TableRows {
   const { id, style, props, looks, rows } = partOf(document, table.props, around), sheet = styleSheet(document), count = table.rows.length;
   const { columns, headers } = shapeOf(table), { rowBandSize = 1 } = props, bandFrom = looks.headers ? 1 : 0;
+  // Word takes the height from a conditional style or the row itself, but only the
+  // other row properties from the base style (TS1a, TS5a and word-stops-tables2.docx TS10a).
+  let defaults = style.row ?? NONE;
+  if (style.row?.height && document.settings.textRules !== 'writer') {
+    const { height: _, ...rest } = style.row;
+    defaults = rest;
+  }
+  const base = mergeRow(defaults, style.conditions.whole?.row);
 
   const resolve = (row: TableRow, r: number, inRow: readonly TableCondition[], spans: readonly number[]): ResolvedRow => {
     const own = mergeTable(props, row.props.exceptions);
-    const rowProps = mergeRow(inRow.reduce<RowProps>((below, name) => mergeRow(below, style.conditions[name]!.row), mergeRow(style.row ?? NONE, style.conditions.whole?.row)), row.props);
+    const rowProps = mergeRow(inRow.reduce<RowProps>((below, name) => mergeRow(below, style.conditions[name]!.row), base), row.props);
     const cells = row.cells.map((cell, c): ResolvedCell => {
       const { start, end } = spansOf(row)[c]!, span = spans[c]!;
       const names = conditions(looks, count, columns, r, start, end, inRow).filter((name) => style.conditions[name]);

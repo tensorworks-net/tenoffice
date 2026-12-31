@@ -192,6 +192,29 @@ test('margins of the table count for cells that have none', () => {
   expect(resolveTable(document, own).rows[0]!.cells[0]!.props.margins).toMatchObject({ start: 5, end: 7 });
 });
 
+test('a table style inherits Normal Table margins only through its base styles', () => {
+  const document = documentWith({
+    NormalTable: style('table', { default: true, table: { cellMargins: { start: 6 } } }),
+    Grid: style('table', { basedOn: 'NormalTable' }), Alone: style('table'),
+  });
+  const margins = (props: TableProps) => resolveTable(document, table(props, 1, 1)).rows[0]!.cells[0]!.props.margins;
+  expect(margins({})).toMatchObject({ start: 6, end: 5.4 });
+  expect(margins({ style: 'Grid' })).toMatchObject({ start: 6, end: 5.4 });
+  expect(margins({ style: 'Alone' })).toMatchObject({ start: 0, end: 0 });
+  expect(margins({ style: 'Alone', cellMargins: { end: 4 } })).toMatchObject({ start: 0, end: 4 });
+});
+
+test('Word takes a conditional row height and keeps the base style’s cantSplit flag', () => {
+  const document = documentWith({ Grid: style('table', {
+    row: { height: { points: 40, rule: 'atLeast' }, cantSplit: true },
+    conditions: { firstRow: { row: { height: { points: 50, rule: 'atLeast' } } } },
+  }) });
+  const [first, second] = resolveTable(document, table({ style: 'Grid' }, 2, 1)).rows;
+  expect(first!.props).toMatchObject({ height: { points: 50, rule: 'atLeast' }, cantSplit: true });
+  expect(second!.props.cantSplit).toBe(true);
+  expect(second!.props.height).toBeUndefined();
+});
+
 test('the highlighter counts in styles of paragraphs, not of characters', () => {
   const highlight = { rgb: 'FFFF00' }, document = documentWith({ marked: style('character', { character: { bold: true, highlight } }), all: style('paragraph', { character: { highlight } }) });
   expect(look(document, { style: 'marked' }).props).toMatchObject({ bold: true });

@@ -92,6 +92,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
   Pages with no room beside them are without them; Word 2010 lets the rows run off the page there, which is not copied. Widow control in cells from Word 2013 on
 - [x] A merged cell carries the header to the bottom of that cell. A header taller than the page leaves the next page to the body. A row or paragraph kept together breaks between pages even in a section of several columns (word-stops-tables.docx RW5b, RW10, RW11 and word-stops-rows2.docx RW18, RW19)
 - [x] The grid keeps the width of the column where the table began, including where the next column is narrower (word-watertight-stops.docx SP16)
+- [x] A style unrelated to Normal Table starts with zero cell margins. Word takes the row height from a conditional style or from the row itself, while the base style can keep rows together (word-stops-tables.docx TS1 to TS5 and word-stops-tables2.docx TS10, TS14 and TS15)
 - [x] Tables in cells, alignment, indents, right-to-left tables
 - [x] Below compatibility mode 15 tables stand out by the margins of their cells on both sides, and percentages are of that width (so in 114 of 117 grids that Word saved); tables in cells do not. LibreOffice leaves some of them (Aspose's Tables.docx) where newer ones are
 - [x] Tables that float, in headers too, with their footnotes, and across pages: the next part is at the top of the page, unless `doNotBreakWrappedTables`. In mode 15 their borders stand within their place, below that half of the outer ones reaches out of it
@@ -218,7 +219,7 @@ tdf58944-repeating-table-header and floattable-wrap-on-all-pages. Both rules wer
 - [x] Word keeps one full line with a drawing taller than the page of text (`word-floats2.docx` G16). A floating table separates the spacing of paragraphs. Text clears its outer borders and a second table that forbids overlap can stand alongside it (`word-floats3.docx` H9, H10, H14b).
 - [ ] For unstyled tables with no explicit indent, Word may supply a different indent when the margins or spacing change.
 - [x] All 24 pages and all 2,588 words in `word-rules2.docx`, including Q5 to Q7, match Word's positions.
-- [ ] Other probes: stops-tables TS1 to TS7b, table-widths TW11 to TW15, KE8b, KE9a, HD4b, HD7 to HD9a, CO1a, GT1, VM4, VM8, VM14, NT21, GR13
+- [ ] Other probes: stops-tables TS7b, stops-tables2 TS13, table-widths TW11 to TW15, KE8b, KE9a, HD4b, HD7 to HD9a, CO1a, GT1, VM4, VM8, VM14, NT21, GR13
 - [ ] Without a common cause: 0047-docx.docx, 0075-docx.docx, 435413.docx, 45690.docm, "Merged table.docx", test_segfault_while_save.docx, tdf115719b.docx, 236054, 409409, 649344
 - [ ] syncfusion Find-and-replace-text-with-page-break/Data/Input.docx: Word's first page ends after "Mountain-200"
 - [ ] Older documents: a floating table's border is one cell margin further left (0960-doc.doc); a shape placed by the column beside a picture (003646.doc); automatic space of exactly 5 and 10 points with `doNotUseHTMLParagraphAutoSpacing` (0785-doc.doc)
