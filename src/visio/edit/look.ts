@@ -105,7 +105,10 @@ export function lookCells({ fill, line, ends, rounding, shadow, glow, softEdge, 
 
 export function putLook(draft: Draft<VisioDocument>, path: Path, view: SheetView, look: ShapeLook): void {
   const pattern = view.number('LinePattern', 1), isColorOnly = look.line?.fill?.type === 'solid' && look.line.dash === undefined && pattern !== 0; // its dashes stay, also when it has them from a theme, which may change
-  for (const [name, cell] of Object.entries(lookCells(look))) {
+  const cells = lookCells(look);
+  // The default condition requires a Geometry section, which a plain label can lack.
+  if (look.shadow && view.type !== 'group' && !view.sections().some((name) => /^Geometry\d+$/.test(name))) cells['ShapeShdwShow'] = number(2);
+  for (const [name, cell] of Object.entries(cells)) {
     // A custom line is identified by USE, never by its cached number alone.
     if (isColorOnly && name === 'LinePattern' && pattern === CUSTOM) continue;
     setByHand(draft, path, view, name, isColorOnly && name === 'LinePattern' ? number(pattern) : cell);

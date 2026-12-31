@@ -6,6 +6,7 @@ import { placeOf } from '../formula/parse.ts';
 import { cellValue } from '../formula/value.ts';
 import { gradientOf } from '../layout/fills.ts';
 import { INHERITED, NO_FORMULA, THEMED, type Cell, type Cells, type Contents, type Row, type Section, type Sheet, type VisioDocument, type VisioShape } from '../model.ts';
+import { sharedShadow, showsShadow } from '../resolve/shadows.ts';
 import { pageSheets, SheetView } from '../resolve/sheets.ts';
 import { GROUPS, ROWS } from './names.ts';
 
@@ -17,12 +18,22 @@ const LATER: Readonly<Record<string, string>> = { GlowSize: 'glows', SoftEdgesSi
 export function plainer(drawing: VisioDocument, warn: (message: string) => void): VisioDocument {
   const lost = new Set<string>();
   const contentsOf = <C extends Contents>(contents: C): C => {
-    const views = pageSheets(drawing, contents), shapeOf = (shape: VisioShape): VisioShape => {
-      const view = views.get(shape.id), said = view && explicit(shape, view), own = view && said ? { ...shape, cells: said.cells, sections: outlines(view, said.sections) } : shape;
-      for (const [cell, name] of Object.entries(LATER)) if (view && view.number(cell) > 0) lost.add(name);
-      return shape.shapes ? { ...own, shapes: shape.shapes.map(shapeOf) } : own;
+    const views = pageSheets(drawing, contents);
+    const shapeOf = (shape: VisioShape, suppressed: boolean): VisioShape => {
+      const view = views.get(shape.id);
+      if (!view) return shape;
+      const said = explicit(shape, view), visible = !suppressed && showsShadow(view), inner = visible && view.number('ShapeShdwType') === 3;
+      // VDX has only offset and oblique shadows and no ShapeShdwShow. Preserve
+      // the visible state explicitly, including on members of a shadowed group.
+      let { cells } = said;
+      if (view.is('ShdwPattern') && (!visible || inner)) cells = { ...cells, ShdwPattern: { value: 0 } };
+      if (inner) lost.add('inner shadows');
+      else if (visible && view.is('ShapeShdwBlur')) lost.add('shadow blurs');
+      for (const [cell, name] of Object.entries(LATER)) if (view.number(cell) > 0) lost.add(name);
+      const children = shape.shapes?.map((child) => shapeOf(child, suppressed || sharedShadow(view, visible)));
+      return { ...shape, cells, sections: outlines(view, said.sections), ...(children && { shapes: children }) };
     };
-    return { ...contents, shapes: contents.shapes.map(shapeOf) };
+    return { ...contents, shapes: contents.shapes.map((shape) => shapeOf(shape, false)) };
   };
   const pages = drawing.pages.map(contentsOf), masters = drawing.masters.map(contentsOf), first = drawing.pages[0] && pageSheets(drawing, drawing.pages[0]);
   if (lost.size) warn(`Visio had no ${[...lost].join(', ')} before 2013: they are left out`);
@@ -43,6 +54,10 @@ function explicit(sheet: Sheet, view: SheetView): Pick<Sheet, 'cells' | 'section
   };
   const cells: Record<string, Cell> = { ...sheet.cells }, sections: Record<string, Section> = { ...sheet.sections };
   for (const name of CELLS) { const cell = said(name); if (cell) setEntry(cells, name, cell); }
+  if (cells['ShapeShdwType'] && view.number('ShapeShdwType') === 3) {
+    cells['ShapeShdwType'] = { value: 0 };
+    cells['ShdwPattern'] = { value: 0 };
+  }
   setEntries(cells, shading(view));
   for (const { section, cells: names } of LETTERS) {
     for (const row of new Set(['0', ...view.rows(section)])) {

@@ -18,6 +18,7 @@ import { colorAt, drawingColor } from '../resolve/colors.ts';
 import { outlinesOf, type Outline } from '../resolve/geometry.ts';
 import { boardOf, fieldText, heightOf, hiddenLayers, INCH, isHidden, matrixFrom, matrixOf, matrixOnPage, pagesBehind, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { CUSTOM, patternIn, type PatternCell } from '../resolve/patterns.ts';
+import { sharedShadow, showsShadow } from '../resolve/shadows.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { resolvedText, textBody } from '../resolve/text.ts';
 import { placement, type Placement } from '../resolve/transform.ts';
@@ -48,6 +49,7 @@ interface Around {
   readonly turned: Matrix;                 // of all groups around it, without where they are
   readonly mirrored: readonly [across: boolean, down: boolean];
   readonly pattern?: true;
+  readonly suppressShadow?: boolean;
   readonly deep: number;
   readonly jumps: ReadonlyMap<string, Jumps>; // of lines over others, by their ids
 }
@@ -68,7 +70,7 @@ function paintShape(view: SheetView, around: Around): GroupItem | undefined {
   // Most pages consist of single shapes. They have no surrounding transform, children or nested line jumps.
   const key = !view.parent && !view.shapes.length
     ? [environment, page.scale, page.height, layers, printing, front, board, view.shape, around.jumps.get(view.id)?.key]
-    : [environment, page.scale, heightOf(view.parent, page), layers, printing, front, board, ...turned.slice(0, 4), across, down, view.shape, ...identities(view.shapes), ...(around.jumps.size ? jumpKeys(view, around.jumps) : [])];
+    : [environment, page.scale, heightOf(view.parent, page), layers, printing, front, board, ...turned.slice(0, 4), across, down, around.suppressShadow, view.shape, ...identities(view.shapes), ...(around.jumps.size ? jumpKeys(view, around.jumps) : [])];
   if (!around.pattern && known && isSame(known.key, key)) return known.item;
   const item = isHidden(view, hidden) || view.type === 'guide' || (printing && view.is('NonPrinting')) || deep > DEEPEST ? undefined : freshShape(view, around);
   if (!around.pattern) paintings.set(view.identity, { key, item });
@@ -78,12 +80,18 @@ function paintShape(view: SheetView, around: Around): GroupItem | undefined {
 function freshShape(view: SheetView, around: Around): GroupItem | undefined {
   const { page, turned, mirrored: [across, down] } = around, matrix = matrixOf(view, page), linear: Matrix = multiply(turned, [matrix[0], matrix[1], matrix[2], matrix[3], 0, 0]);
   const flips: Around['mirrored'] = [across !== view.is('FlipX'), down !== view.is('FlipY')], mode = view.type === 'group' ? view.number('DisplayMode', 2) : 1;
-  const own = mode ? [...lineAround(view, around, flips, body(view, around, linear)), ...text(view, around, flips)] : [];
-  const inner = view.shapes.flatMap((shape) => paintShape(shape, { ...around, turned: linear, mirrored: flips, deep: around.deep + 1 }) ?? []);
+  const group = view.type === 'group', shadow = !around.suppressShadow && showsShadow(view);
+  const outline = mode ? body(view, around, linear, shadow && !group) : [];
+  const own = mode ? [...lineAround(view, around, flips, outline), ...text(view, around, flips)] : [];
+  const suppressShadow = around.suppressShadow || sharedShadow(view, shadow);
+  const inner = view.shapes.flatMap((shape) => paintShape(shape, { ...around, turned: linear, mirrored: flips, suppressShadow, deep: around.deep + 1 }) ?? []);
   const items = mode === 1 ? [...own, ...inner] : [...inner, ...own], source: ShapeSource = { page: view.page.contents.id, shape: view.id };
   if (!items.length) return undefined;
-  const link = linkOf(view, { x: 0, y: 0, width: view.number('Width') * page.scale, height: view.number('Height') * page.scale });
-  return { type: 'group', transform: matrix, items, source, ...(link && { link }) };
+  const bounds = { x: 0, y: 0, width: view.number('Width') * page.scale, height: view.number('Height') * page.scale }, link = linkOf(view, bounds);
+  // Apply group effects once to the assembled silhouette, including children
+  // when DisplayMode hides the group's own outline.
+  const effects = group || (!outline.length && shadow) ? effectsOf(view, page, linear, bounds, shadow) : undefined;
+  return { type: 'group', transform: matrix, items, source, ...(link && { link }), ...(effects?.length && { effects }) };
 }
 
 function linkOf(view: SheetView, bounds: Rect): GroupItem['link'] {
@@ -129,7 +137,7 @@ const COMPOUNDS = [undefined, 'double', 'thickThin', 'thinThick', 'triple'] as c
 // Only what is closed is filled. Outlines that lie in one another make holes.
 const closedParts = (path: PathData): PathData => { const parts: PathData[number][] = []; let from = 0; for (const [i, command] of path.entries()) { if (command[0] === 'M') from = i; if (command[0] === 'Z') parts.push(...path.slice(from, i + 1)); } return parts; };
 
-function body(view: SheetView, around: Around, linear: Matrix): Item[] {
+function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean): Item[] {
   const { page, environment, jumps } = around;
   const outlines = outlinesOf(view, page.scale), width = view.number('Width') * page.scale, height = view.number('Height') * page.scale, items: Item[] = [];
   const all = outlines.flatMap(({ path }) => path), box: Rect = width > 0 && height > 0 ? { x: 0, y: 0, width, height } : all.length ? outlineBounds(all) : { x: 0, y: 0, width: 0, height: 0 };
@@ -166,7 +174,7 @@ function body(view: SheetView, around: Around, linear: Matrix): Item[] {
       }
     }
   }
-  const effects = items.length ? effectsOf(view, page, linear, box) : [];
+  const effects = items.length && view.type !== 'group' ? effectsOf(view, page, linear, box, shadow) : [];
   return effects.length ? [{ type: 'group', items, effects }] : items;
 }
 
@@ -187,10 +195,10 @@ function picture(view: SheetView, { scale }: PageSize, outlines: readonly Outlin
 
 const see = (view: SheetView, color: string, clear: string): Rgba => resolveColor(colorAt(view, color, clear) ?? { rgb: '000000' });
 
-function effectsOf(view: SheetView, { scale }: PageSize, linear: Matrix, box: Rect): Effect[] {
-  const effects: Effect[] = [], glow = view.number('GlowSize') * INCH, soft = view.number('SoftEdgesSize') * INCH, reflected = view.number('ReflectionSize'), kind = view.number('ShapeShdwType'), shown = view.number('ShapeShdwShow');
-  if (view.is('ShdwPattern') && !(shown === 1 && view.parent)) { // 1: only if it is not in a group
-    const sheet = kind ? view : view.page.sheet, [x, y, turn, size, unit] = kind ? ['ShapeShdwOffsetX', 'ShapeShdwOffsetY', 'ShapeShdwObliqueAngle', 'ShapeShdwScaleFactor', INCH] as const : ['ShdwOffsetX', 'ShdwOffsetY', 'ShdwObliqueAngle', 'ShdwScaleFactor', scale] as const;
+function effectsOf(view: SheetView, { scale }: PageSize, linear: Matrix, box: Rect, shadow: boolean): Effect[] {
+  const effects: Effect[] = [], glow = view.number('GlowSize') * INCH, soft = view.number('SoftEdgesSize') * INCH, reflected = view.number('ReflectionSize');
+  if (shadow) {
+    const kind = view.number('ShapeShdwType'), sheet = kind ? view : view.page.sheet, [x, y, turn, size, unit] = kind ? ['ShapeShdwOffsetX', 'ShapeShdwOffsetY', 'ShapeShdwObliqueAngle', 'ShapeShdwScaleFactor', INCH] as const : ['ShdwOffsetX', 'ShdwOffsetY', 'ShdwObliqueAngle', 'ShdwScaleFactor', scale] as const;
     // It falls to the same side of the page however the shape is turned
     const [a, b, c, d] = invertMatrix(linear), right = sheet.number(x) * unit, below = -sheet.number(y) * unit, dx = a * right + c * below, dy = b * right + d * below, color = see(view, 'ShdwForegnd', 'ShdwForegndTrans'), blur = view.number('ShapeShdwBlur') * INCH;
     const isOblique = kind ? kind === 2 : sheet.number('ShdwType') === 2, larger = sheet.number(size, 1) || 1, skew = isOblique ? Math.tan(sheet.number(turn)) : 0;

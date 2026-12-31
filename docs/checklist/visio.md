@@ -75,7 +75,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Geometries: lines, arcs, ellipses, elliptical arcs, splines, NURBS, polylines, infinite lines, relative rows; several in one shape, with and without fill or line
 - [x] Fills: colors, the 23 hatchings and 16 shadings from before 2013, gradients; transparency
 - [x] Lines: 23 patterns, widths, compound lines, caps, rounded corners, the 45 things that stand at ends, in seven sizes
-- [x] Shadows, glows, soft edges, reflections
+- [x] Shadows on a whole group or on its members according to `ShapeShdwShow`, glows, soft edges, reflections. VDX keeps which shadows are visible and warns when it drops inner shadows or blurs
 - [x] Texts: rows for letters, paragraphs and tabs, bullets, margins, turned blocks, fields that say what is so now, a background behind the text
 - [x] Pictures, among them metafiles; what an embedded object shows
 - [x] Groups in groups, mirrored and turned; scales of pages; pages that lie behind; layers that are not seen or not printed

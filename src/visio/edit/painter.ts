@@ -1,5 +1,6 @@
 // The look of one shape for others. What it has from the theme goes along as that, so that both change with it.
 import { Draft } from '../../core/drawing/edit/draft.ts';
+import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { placeOf, type CellPlace } from '../formula/parse.ts';
 import { cellValue } from '../formula/value.ts';
@@ -78,7 +79,7 @@ export const applyLook: Command<[look: CopiedLook]> = (drawing, selection, { isL
       let moved = cell;
       if (carrier && cell.value === CUSTOM && cell.formula) {
         if (isGuarded(view, name)) continue;
-        moved = imported.get(name) ?? carrier.sheet({ cells: { [name]: cell }, sections: {} }).cells[name]!;
+        moved = imported.get(name) ?? entryOf(carrier.sheet({ cells: { [name]: cell }, sections: {} }).cells, name)!;
         imported.set(name, moved);
       }
       // It has that already from its master or a style.
