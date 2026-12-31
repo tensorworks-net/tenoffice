@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { drawingOf, shapeOf, viewIn } from '../testing.ts';
 import { dayOf } from './dates.ts';
-import { fieldPicture, formatValue } from './format.ts';
+import { fieldPicture, formatField, formatValue } from './format.ts';
 import { placeOf } from './parse.ts';
 import { unitNamed } from './units.ts';
 
@@ -10,7 +10,7 @@ const when = dayOf(2024, 3, 2) + (18 * 3600 + 5 * 60 + 4) / 86400;
 test('the dates and times on the Insert Field menu, including the long date and ISO choices', () => {
   const shown = (index: number): string => formatValue(when, fieldPicture(index));
   expect([200, 201, 202, 204, 205, 209, 211, 212, 213, 214, 215, 216].map(shown)).toEqual([
-    '3/2/2024', 'Saturday, March 02, 2024', 'March 2, 2024', '2024-03-02', '2-Mar-24', 'March 24',
+    '3/2/2024', 'Saturday, March 2, 2024', 'March 2, 2024', '2024-03-02', '2-Mar-24', 'March 24',
     '3/2/2024 6:05 PM', '3/2/2024 6:05:04 PM', '6:05 PM', '6:05:04 PM', '18:05', '18:05:04',
   ]);
   expect(formatValue(when, 'w ww h:mm am/pm')).toBe('Sat Saturday 6:05 PM');
@@ -122,4 +122,39 @@ test('rounding at a decimal midpoint after converting a length from inches', () 
   expect(formatValue(47.83464566, '<,CM>0u')).toBe('121cm');
   expect(formatValue(-1.005, '0.00')).toBe('-1.01');
   expect(formatValue(2.675, '0.00')).toBe('2.68');
+});
+
+test('numeric fields switch to scientific notation only when the display cannot represent the value', () => {
+  const shown = (value: number, index: number) => formatValue(value, fieldPicture(index));
+  expect(shown(0.00005, 0)).toBe('0.0001');
+  expect(shown(0.00004999, 0)).toBe('4.999E-5');
+  expect(shown(0.000010005, 1)).toBe('1.001e-5');
+  expect(shown(-0.0001, 4)).toBe('-1.E-4');
+  expect(shown(0.000105, 7)).toBe('1.1e-4');
+  expect(shown(0.0000099995, 8)).toBe('1.000E-5');
+  expect(shown(0.001, 8)).toBe('0.001');
+  expect(shown(1e15, 9)).toBe('1.000e15');
+  expect(shown(1e15, 2)).toBe('1000000000000000');
+  expect(formatValue(0.0001, '0.0')).toBe('0.0');
+  expect(formatField('73.50', 'esc(0)', 'STR', 'en-US')).toBe('73.50');
+  expect(formatField('1.23456789E-5', 'esc(0)', undefined, 'en-US')).toBe('1.235E-5');
+});
+
+test('Visio field pictures have their own spacing and localized unit labels, including tdf#126292', () => {
+  const field = (value: number, unit: string, language = 'pl-PL', picture = 1) => formatField(value, fieldPicture(picture), unit, language);
+  expect(field(1, 'DATE')).toBe('31.12.1899');
+  expect(field(0.01, 'PER')).toBe('1%');
+  expect(field(Math.PI / 180, 'DEG')).toBe('1 deg');
+  expect(field(1, 'IN^2')).toBe('1 in^2');
+  expect(field(1, 'IN', 'en-US', 3)).toBe('1 in.');
+  expect(field(1.25, 'MM', 'en-US', 16)).toBe('31 3/4 mm.');
+  expect(field(1 / 2.54, 'CM', 'en-US')).toBe('1 cm.');
+  expect(formatField(1 / 2.54, '0 u', 'CM', 'en-US')).toBe('1 cm');
+});
+
+test('inherited short date preferences and modern pictures before the date epoch', () => {
+  expect(formatField(when, 'ddddd', 'DATE', 'en-US', '2026-01-01')).toBe('2024-03-02');
+  expect(formatField(when, '{<212>}', 'DATE', 'en-US', '2026-01-01 1:02:03 AM')).toBe('2024-03-02 6:05:04 PM');
+  expect(formatField(when, '{<212>}', 'DATE', 'en-US', '1/1/2026 1:02:03 AM')).toBe('3/2/2024 6:05:04 PM');
+  expect(formatField(-1, '{<204>}', 'DATE', 'en-US')).toBe('');
 });

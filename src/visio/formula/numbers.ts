@@ -40,7 +40,49 @@ function label(short: string, marks: string, locale: string, code?: string): str
   return upper ? name.toUpperCase() : name;
 }
 
-export function formatNumber(value: number, parts: readonly string[], unit: Unit | undefined, locale: string, code?: string): string {
+// Built-in fields switch to scientific notation when their entire numeric
+// part would round to zero or a fixed representation needs over 15 digits.
+// Pictures 2 and 3 always round to an integer. Odd numbers include a unit.
+function fieldNumber(value: number, index: number, locale: string): string | undefined {
+  if (!value || index > 9 || index === 2 || index === 3) return;
+  const places = index <= 1 ? 4 : Math.floor(index / 2) - 1;
+  if (value >= 0.5 / 10 ** places && value < 1e15) return;
+  const [digits, power] = value.toExponential().split('e'), mantissa = Number(digits);
+  let exponent = Number(power);
+  // For small numbers the leading digit counts against the precision. A
+  // carry to the next power restores the full number of decimal places.
+  const optional = index <= 1, part = optional ? '#' : '0';
+  const picture = (count: number) => `0.${part.repeat(count)}`;
+  let count = places - (exponent < 0 ? 1 : 0);
+  let rendered = digitsOf(mantissa, picture(count), locale);
+  if (rendered === digitsOf(10, picture(count), locale)) {
+    exponent++;
+    count = places;
+    rendered = digitsOf(1, picture(count), locale);
+  }
+  if (!count && !optional) rendered += separatorsOf(locale)[1];
+  return `${rendered}${index % 2 ? 'e' : 'E'}${exponent}`;
+}
+
+// The abbreviations on the Field menu are localized. An explicit "0 u"
+// picture has its own spacing and uses the ShapeSheet abbreviations.
+function fieldUnit(short: string, locale: string): string {
+  if (locale === 'en-US' && (short === 'mm' || short === 'cm')) return short + '.';
+  if (locale === 'pl-PL') {
+    if (short === 'acre') return 'acres';
+    return short.replace(/^(in|ft|deg)\.(?=\^|$)/, '$1');
+  }
+  return short;
+}
+
+interface NumberFormat {
+  readonly locale: string;
+  readonly localized: boolean;
+  readonly code?: string;
+  readonly field?: number;
+}
+
+export function formatNumber(value: number, parts: readonly string[], unit: Unit | undefined, { locale, localized, code, field }: NumberFormat): string {
   const section = value < 0 && parts[1] ? parts[1] : value === 0 && parts[2] ? parts[2] : parts[0]!;
   const sign = value < 0 && !parts[1] ? '-' : '';
   const percent = section.includes('%') && /%/.test(section.replace(/"[^"]*"|'[^']*'|\\./gs, ''));
@@ -61,7 +103,11 @@ export function formatNumber(value: number, parts: readonly string[], unit: Unit
       return dimensions.map((part, index) => part && `${part}${space}${label(split[index]!, marks, locale)}`).filter(Boolean).join(' ');
     }
     if ((unit === UNITS['IN_F'] || unit === UNITS['MI_F']) && !digits.includes('/')) digits = '# #/##';
-    return digitsOf(number, digits, locale) + (short && marks ? `${space}${label(short, marks, locale, code)}` : '');
+    const text = (field === undefined || digits.includes('/') ? undefined : fieldNumber(number, field, locale)) ?? digitsOf(number, digits, locale);
+    if (!short || !marks) return text;
+    const suffix = label(short, marks, locale, code);
+    if (field === undefined) return text + space + suffix;
+    return text + (suffix === '%' ? '' : space) + (localized ? fieldUnit(suffix, locale) : suffix);
   });
   return `${/[1-9]/.test(made) ? sign : ''}${made}`;
 }

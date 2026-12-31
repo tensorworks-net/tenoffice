@@ -5,8 +5,7 @@ import { entryOf } from '../../core/entries.ts';
 import { decodeBytes } from '../../core/image/charsets.ts';
 import { xml, type XmlNode } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
-import { formatValue } from '../formula/format.ts';
-import { unitNamed } from '../formula/units.ts';
+import { formatField } from '../formula/format.ts';
 import type { Row, Sheet } from '../model.ts';
 import { readText } from '../vsdx/text.ts';
 import type { Chunk } from './chunks.ts';
@@ -88,7 +87,7 @@ export function shownIn({ cells }: Row, language: string | number = ''): string 
   const { value, unit } = entryOf(cells, 'Value') ?? {}, picture = String(entryOf(cells, 'Format')?.value ?? '');
   if (value === undefined) return '';
   try {
-    return formatValue(value, picture || '@', { unit: unitNamed(unit), language });
+    return formatField(value, picture, unit, language);
   } catch {
     return String(value);
   }

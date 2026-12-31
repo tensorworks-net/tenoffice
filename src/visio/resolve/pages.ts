@@ -2,9 +2,8 @@
 // layers are seen, what lies behind it, and what fields in texts show. It takes nothing that paints.
 import { IDENTITY, multiply, type Matrix } from '../../core/paint/scene.ts';
 import { evaluate } from '../formula/evaluate.ts';
-import { formatValue } from '../formula/format.ts';
+import { formatField } from '../formula/format.ts';
 import { parseFormula, placeOf } from '../formula/parse.ts';
-import { unitNamed } from '../formula/units.ts';
 import { FormulaError, type Value } from '../formula/value.ts';
 import type { Contents, VisioDocument, VisioField, VisioPage, VisioShape } from '../model.ts';
 import { findCell } from './cascade.ts';
@@ -104,7 +103,7 @@ export function fieldText(view: SheetView, field: VisioField, front?: VisioPage,
 function shownAs(view: SheetView, field: VisioField, value: Value): string {
   try {
     const picture = view.string(placeOf('Format', 'Field', field.field)), unit = view.unit(placeOf('Value', 'Field', field.field));
-    return formatValue(value, picture || '@', { unit: unitNamed(unit), language: view.string(placeOf('LangID', 'Character', '0')) });
+    return formatField(value, picture, unit, view.string(placeOf('LangID', 'Character', '0')), field.text);
   } catch {
     return field.text;
   }

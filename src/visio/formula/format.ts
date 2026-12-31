@@ -5,11 +5,11 @@ import { languageId, languageTag } from '../languages.ts';
 import { storedCurrency } from './currency.ts';
 import { dateOf, daysOf } from './dates.ts';
 import { formatNumber } from './numbers.ts';
-import { UNITS, unitOf, type Unit } from './units.ts';
+import { UNITS, unitNamed, unitOf, type Unit } from './units.ts';
 import { errorOf, isCurrency, numberOf, textOf, type Value } from './value.ts';
 
 const PICTURES: Readonly<Record<number, string>> = {
-  0: '0.####', 1: '0.#### u', 2: '0', 3: '0u', 4: '0.0', 5: '0.0 u', 6: '0.00', 7: '0.00 u', 8: '0.000', 9: '0.000 u', 10: '<,FEET/INCH>0.000 u', 11: '<,rad>0.#### u', 12: '<,deg>0.# u',
+  0: '0.####', 1: '0.#### u', 2: '0', 3: '0 u', 4: '0.0', 5: '0.0 u', 6: '0.00', 7: '0.00 u', 8: '0.000', 9: '0.000 u', 10: '<,FEET/INCH>0.000 u', 11: '<,rad>0.#### u', 12: '<,deg>0.# u',
   13: '<,FEET/INCH># #/# u', 14: '<,FEET/INCH># #/## u', 15: '0 #/#', 16: '0 #/# u', 17: '0 #/##', 18: '0 #/## u',
   20: 'ddddd', 21: 'dddddd', 22: 'M/d/yy', 23: 'MM/dd/yy', 24: 'MMM d, yyyy', 25: 'MMMM d, yyyy', 26: 'd/M/yy', 27: 'dd/MM/yy', 28: 'd MMM, yyyy', 29: 'd MMMM, yyyy',
   30: 'T', 31: 'h:mm', 32: 'hh:mm', 33: 'H:mm', 34: 'HH:mm', 35: 'h:mm tt', 36: 'hh:mm tt', 37: '@', 38: '@-', 39: '@+',
@@ -38,9 +38,22 @@ function localeOf(language: string | number): string {
 
 // The two ways to name a built-in picture have different defaults (MS-VSDX, vFormatString).
 function pictureOf(index: number, escape: boolean, value: Value, unit?: Unit): string {
+  if (index === 1 && unit === UNITS['DATE']) return PICTURES[20]!;
   if (escape && index > 18) return PICTURES[0]!;
   if (index >= 40 && index <= 81) return PICTURES[200]!;
   return PICTURES[index] ?? (unit?.dimension === 'time' ? PICTURES[200]! : typeof value === 'number' || isCurrency(value) ? PICTURES[0]! : '');
+}
+
+// Text fields can inherit a system short-date picture from a master. Its
+// example can record an ISO preference even when Char.LangID is en-US.
+export function formatField(value: Value, picture: string, unit: string | undefined, language: string | number, example = ''): string {
+  if (unit === 'STR' && typeof value === 'string' && /^(?:esc\(0\)|\{<0>\})$/i.test(picture)) return value;
+  const system = /^\{<(200|211|212)>\}$/.exec(picture)?.[1];
+  if ((system || picture === 'ddddd') && /^\d{4}-\d\d-\d\d(?:$| )/.test(example)) {
+    if (system && typeof value === 'number' && value < 0) return '';
+    picture = (system ? PICTURES[Number(system)]! : picture).replace('ddddd', 'yyyy-MM-dd');
+  }
+  return formatValue(value, picture || '@', { unit: unitNamed(unit), language });
 }
 
 export function formatValue(value: Value, picture: string, { from = '', to = '', unit, language = '' }: FormatOptions = {}): string {
@@ -52,7 +65,9 @@ export function formatValue(value: Value, picture: string, { from = '', to = '',
   const locale = language ? localeOf(language) : DEFAULT;
   const cast = /^<([^,<>]*),([^<>]*)>/.exec(picture);
   if (cast) picture = picture.slice(cast[0].length);
-  let format = picture.replace(/^\{<(\d+)>\}$|^esc\((\d+)\)$/i, (_, first?: string, second?: string) => pictureOf(Number(first ?? second), first === undefined, value, unit));
+  const builtin = /^\{<(\d+)>\}$|^esc\((\d+)\)$/i.exec(picture);
+  const index = builtin && Number(builtin[1] ?? builtin[2]);
+  let format = builtin ? pictureOf(index!, builtin[1] === undefined, value, unit) : picture;
   if (!format) return '';
   const inner = /^<([^,<>]*),([^<>]*)>/.exec(format);
   if (inner) format = format.slice(inner[0].length);
@@ -66,8 +81,13 @@ export function formatValue(value: Value, picture: string, { from = '', to = '',
     if (typeof value === 'string' && (Number.isNaN(Number(value)) || !value.trim())) return value;
   }
   const number = numberOf(value) * (unit ? 1 : source?.size ?? 1), last = shown ?? unit ?? source;
-  if (/[dDMyYHhmSsTtwWcC]/.test(codes) && !/[0#]/.test(codes)) return formatDate(number, format, locale, !!office);
-  return formatNumber(number / (last?.size ?? 1), sectionsOf(format), last, locale, code);
+  if (/[dDMyYHhmSsTtwWcC]/.test(codes) && !/[0#]/.test(codes)) {
+    if (index !== null && index >= 200 && index <= 219 && number < 0) return '';
+    return formatDate(number, format, locale, !!office);
+  }
+  return formatNumber(number / (last?.size ?? 1), sectionsOf(format), last, {
+    locale, localized: !!language && language !== '0' && language !== 'x-none', code, field: index !== null && index <= 18 ? index : undefined,
+  });
 }
 
 // A semicolon between quotes is part of what is shown.
@@ -115,7 +135,7 @@ function formatDate(days: number, format: string, locale: string, office: boolea
     return formatter.format(date);
   };
   const short = (): string => locale === DEFAULT ? `${month}/${day}/${year}` : named('short');
-  const long = (): string => locale === DEFAULT ? `${named('dddd')}, ${named('MMMM')} ${two(day)}, ${year}` : named('long');
+  const long = (): string => named('long');
   const time = (): string => locale === DEFAULT ? `${half}:${two(minute)}:${two(second)} ${period}` : named('time');
   const shown: Readonly<Record<string, string>> = {
     d: String(day), dd: two(day), M: String(month), MM: two(month), y: String(year % 100), yy: two(year % 100), yyyy: String(year).padStart(4, '0'),
