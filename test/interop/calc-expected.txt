@@ -16,6 +16,7 @@ array/fods/sumx2py2.fods
 array/fods/sumxmy2.fods
 array/fods/transpose.fods
 array/fods/trend.fods
+date_time/fods/date.fods
 date_time/fods/datevalue.fods
 date_time/fods/day.fods
 date_time/fods/days.fods

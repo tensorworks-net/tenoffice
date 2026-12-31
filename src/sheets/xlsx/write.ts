@@ -220,6 +220,7 @@ export async function writePackage(
     ));
   const cells: Omit<CellSource, 'grid' | 'tableAt'> = {
     fromOdf: workbook.dialect === 'opendocument',
+    date1904: workbook.calculation.date1904 === true,
     valueIndex: (value, mark, hasFormula) => richValues().index(value, mark, hasFormula),
     formatIndex: (format) => styles.format(format),
     stringIndex(text, phonetics, format) {
@@ -457,7 +458,9 @@ export function writeNames(workbook: Workbook, macros: boolean, onUnreadable: (f
         xml(
           'x:definedName',
           { ...writeFields(name, NAME), localSheetId, ...(macro && !extra && { xlm: true }) },
-          escape(writeReadable(namedArray(formula, '#N/A'), { tables, onUnreadable, macros })),
+          escape(writeReadable(namedArray(formula, '#N/A'), {
+            tables, onUnreadable, macros, fromOdf: workbook.dialect === 'opendocument', date1904: workbook.calculation.date1904 === true,
+          })),
         ),
         extra,
       ),

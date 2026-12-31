@@ -135,6 +135,30 @@ test('OpenDocument reads a compact AM or PM suffix supplied by another cell', as
   expect(await results(cases, { A1: '12:00am', A2: '4PM', A3: '12Pm' }, { dialect: 'opendocument' })).toEqual(cases);
 });
 
+test('Calc DATE normalizes each component before testing the Gregorian cutover', async () => {
+  const cases: Cases = {
+    'DATE(,1,1)': '#VALUE!', 'DATE(0,1,1)': 36526, 'DATE(0,0,0)': 36494, 'DATE(29,1,1)': 47119,
+    'DATE(30,1,1)': 10959, 'DATE(99,1,1)': 36161, 'DATE(100,1,1)': '#VALUE!', 'DATE(-1,1,1)': '#VALUE!',
+    'DATE(1582,10,14)': '#VALUE!', 'DATE(1582,10,15)': -115858, 'DATE(1582,11,-16)': -115858,
+    'DATE(1899,12,29)': -1, 'DATE(1900,1,1)': 2, 'DATE(1900,2,28)': 60, 'DATE(1900,2,29)': 61,
+    'DATE(1900,3,1)': 61, 'DATE(1901,-11,1)': 2, 'DATE(2024,-1.5,1)': 45231, 'DATE(2020,1,-0.1)': 43830,
+    'DATE(10000,1,1)': 2958466, 'DATE(32767,12,32)': 11274306, 'DATE(32768,1,1)': '#VALUE!',
+    'DATE(2020,1,32768)': '#VALUE!', 'DATE(2020,1,-32768)': 11062, 'DAY(DATE(1900,2,29))': 1,
+  };
+  expect(await results(cases, {}, { dialect: 'opendocument' })).toEqual(cases);
+  const mac: Cases = { 'DATE(1903,12,31)': -1, 'DATE(1904,1,1)': 0, 'DATE(1900,1,1)': -1460 };
+  expect(await results(mac, {}, { dialect: 'opendocument', calculation: { date1904: true } })).toEqual(mac);
+});
+
+test('Calc reads Julian date text through 4 October 1582 and Gregorian text from 15 October', async () => {
+  const cases: Cases = {
+    'DATEVALUE("0001-01-01")': -693595, 'DATEVALUE("0999-01-01")': -329076, 'DATEVALUE("1500-02-29")': -146027,
+    'DATEVALUE("1582-10-04")': -115859, 'DATEVALUE("1582-10-05")': '#VALUE!', 'DATEVALUE("1582-10-14")': '#VALUE!',
+    'DATEVALUE("1582-10-15")': -115858, 'VALUE("1899-12-29")': -1, 'VALUE("1900-02-29")': '#VALUE!',
+  };
+  expect(await results(cases, {}, { dialect: 'opendocument' })).toEqual(cases);
+});
+
 test('Calc dates include both sides of day zero and exclude the extra day in Excel', async () => {
   const cases: Cases = {
     'YEAR(-1)': 1899, 'MONTH(-1)': 12, 'DAY(-1)': 29, 'YEAR(0)': 1899, 'DAY(0)': 30, 'DAY(1)': 31,

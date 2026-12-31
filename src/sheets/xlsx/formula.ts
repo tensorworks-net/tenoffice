@@ -5,6 +5,7 @@ import { entryOf } from '../../core/entries.ts';
 import { FIRST_OF_2007, FIRST_TOOLPAK, functionByName } from '../biff/functions.ts';
 import { isKnownFunction } from '../formula/functions/index.ts';
 import { calcAddresses } from '../formula/odf-address.ts';
+import { calcDates } from '../formula/odf-dates.ts';
 import { original, readable } from '../formula/readable.ts';
 import { tokenize, type Token } from '../formula/tokens.ts';
 import type { Workbook } from '../model.ts';
@@ -93,10 +94,11 @@ export const writeReadable = (
     readonly onUnreadable?: (formula: string) => void;
     readonly macros?: boolean | undefined; // whether it may have functions of macro sheets
   } = {},
-): string => writeFormula(readable(place.fromOdf ? calcAddresses(formula) : formula, onUnreadable, macros), place);
+): string => writeFormula(readable(place.fromOdf ? calcDates(calcAddresses(formula), place.date1904) : formula, onUnreadable, macros), place);
 
 export interface FormulaPlace {
   readonly fromOdf?: boolean;
+  readonly date1904?: boolean;
   readonly table?: string | undefined;     // the one that the formula's cell is in, for [@Column]
   readonly tables?: ReadonlySet<string> | undefined; // see `tableNames`
   readonly binary?: boolean;               // BIFF can retain the address after a deleted sheet

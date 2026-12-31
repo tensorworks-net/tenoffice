@@ -7,13 +7,14 @@ import type { Node } from '../formula/ast.ts';
 import { calcTimeOf, LAST_DATE, offsetOf, timeOf } from '../formula/dates.ts';
 import { Directory } from '../formula/directory.ts';
 import { isDateFormat, readNumber } from '../formula/input.ts';
+import { calcDates, DATE_INPUT, differentDate } from '../formula/odf-dates.ts';
 import { tryParse } from '../formula/parse.ts';
 import { constantText, print } from '../formula/print.ts';
 import { LOOKUP_KEY, lookupKeys } from './lookups.ts';
 
 const DATE_PARTS = /\b(?:YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)\s*\(/i;
 
-export const usesTypedInputs = (formula: string): boolean => DATE_PARTS.test(formula) || LOOKUP_KEY.test(formula);
+export const usesTypedInputs = (formula: string): boolean => DATE_PARTS.test(formula) || LOOKUP_KEY.test(formula) || DATE_INPUT.test(formula);
 
 export function withTypedInputs(book: Workbook): Workbook {
   const date1904 = book.calculation.date1904 === true, first = date1904 ? 0 : 61;
@@ -24,6 +25,10 @@ export function withTypedInputs(book: Workbook): Workbook {
   function serialOf(arg: Node, sheet: number): number | undefined {
     const ref = arg.type === 'name' && !arg.sheet?.book ? names().findName(arg.name, sheet, arg.sheet)?.node : arg;
     if (ref?.type === 'number') return ref.value;
+    if (ref?.type === 'call') {
+      const date = differentDate(ref, date1904);
+      return typeof date === 'number' ? date : undefined;
+    }
     if (ref?.type === 'unary' && ref.operand.type === 'number') return ref.operator === '-' ? -ref.operand.value : ref.operand.value;
     if (ref?.type !== 'area' || ref.to || ref.sheet?.book || ref.sheet?.last) return undefined;
     const index = ref.sheet?.sheet ? names().sheetIndex(ref.sheet.sheet) : sheet;
@@ -33,9 +38,10 @@ export function withTypedInputs(book: Workbook): Workbook {
 
   return applyAll(book, rewriteFormulas(book, (formula, { sheet }) => {
     if (sheet === undefined || !usesTypedInputs(formula)) return formula;
+    if (!DATE_PARTS.test(formula) && !LOOKUP_KEY.test(formula)) return calcDates(formula, date1904);
     const tree = tryParse(formula);
     if (!tree) return formula;
-    return print(tree, (node) => {
+    const typed = print(tree, (node) => {
       if (node.type !== 'call' || node.prefix || !node.name) return undefined;
       if (node.args.length !== 1) return lookup(node, sheet);
       const name = node.name.toUpperCase();
@@ -64,5 +70,6 @@ export function withTypedInputs(book: Workbook): Workbook {
       const firstYear = -693593 - offsetOf(date1904);
       return `(${projected}+400*INT((${days})/146097)-(INT(${source})<${firstYear}))`;
     });
+    return calcDates(typed, date1904);
   }));
 }

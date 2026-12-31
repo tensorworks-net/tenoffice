@@ -1,6 +1,6 @@
 // Dates and times.
 import type { CellError } from '../../model.ts';
-import { calcTimeOf, daysInMonth, fromSerial, isLeap, LAST_DATE, now, offsetOf, timeOf, toSerial, weekday } from '../dates.ts';
+import { calcDate, calcTimeOf, daysInMonth, fromSerial, isLeap, LAST_DATE, now, offsetOf, timeOf, toSerial, weekday } from '../dates.ts';
 import { isDateFormat, readNumber } from '../input.ts';
 import { any, type At, dereference, eachValue, type Functions, fnAt, floored, integer, logical, number, omittable, optional, type Param, raw, scalar, text, toolPak } from '../signature.ts';
 import { toNumber } from '../coerce.ts';
@@ -208,7 +208,11 @@ const daysOff: Param<Value> = { ...any, refusesRanges: false }; // the only one 
 const dateOrError: Param<number | CellError> = { ...number, errors: true }; // NETWORKDAYS.INTL checks the weekend first
 
 export const functions: Functions = {
-  DATE: fnAt([number, number, number], (at, year, month, day) => date(datePart(year), datePart(month), datePart(day), at.book.date1904)),
+  DATE: fnAt([{ ...number, emptyIsAbsent: true } as Param<number | undefined>, number, number], ({ book }, year, month, day) => {
+    if (book.workbook.dialect === 'opendocument')
+      return year === undefined ? VALUE : calcDate(year, month, day, book.date1904) ?? VALUE;
+    return date(datePart(year ?? 0), datePart(month), datePart(day), book.date1904);
+  }),
   TIME: fnAt([floored, floored, floored], (_, hours, minutes, seconds) => {
     const total = hours * 3600 + minutes * 60 + seconds;
     return total < 0 || Math.max(hours, minutes, seconds) > SHORT ? NUM : (total % 86_400) / 86_400;

@@ -130,9 +130,15 @@ function readDate(text: string, date1904: boolean, calc: boolean): NumberInput |
     if (!parts) continue;
     const [year, month, day, format] = read(parts);
     if (month === undefined || month < 1 || month > 12 || day < 1 || year < (calc ? 1 : date1904 ? 1904 : 1900) || year > 9999) return undefined;
-    if (day > daysInMonth(year, month) && !(!calc && year === 1900 && month === 2 && day === 29)) return undefined;
-    // OpenDocument counts back continuously from the 1904 origin, without Excel's leap day.
-    const value = calc ? toSerial(year, month, day, true) + offsetOf(true) - offsetOf(date1904) : toSerial(year, month, day, date1904);
+    // Calc reads dates through October 4, 1582 on the Julian calendar. The next
+    // day was October 15, the first date available to the Gregorian DATE function.
+    if (calc && year === 1582 && month === 10 && day >= 5 && day <= 14) return undefined;
+    const julian = calc && (year < 1582 || (year === 1582 && (month < 10 || (month === 10 && day <= 4))));
+    const extraDay = julian ? year % 4 === 0 : !calc && year === 1900;
+    if (day > daysInMonth(year, month) && !(extraDay && month === 2 && day === 29)) return undefined;
+    const y = month < 3 ? year - 1 : year;
+    const shift = julian ? Math.floor(y / 100) - Math.floor(y / 400) - 2 : 0;
+    const value = calc ? toSerial(year, month, day, true) + offsetOf(true) - offsetOf(date1904) + shift : toSerial(year, month, day, date1904);
     return { value, format };
   }
   return undefined;

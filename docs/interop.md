@@ -172,7 +172,7 @@ use B3 of the first sheet to summarize checks in the workbook. The release run c
 results in memory and recalculates all 1,169 workbooks on import and after each save. The JSON report records the
 actual B3 values at each stage and counts workbooks returning TRUE or 1 throughout. A lost B3 formula,
 failed calculation run or change from success to failure on save blocks a release.
-[304 current workbooks](../test/interop/calc-expected.txt) and [356 older versions](../test/interop/calc-release-expected.txt)
+[305 current workbooks](../test/interop/calc-expected.txt) and [357 older versions](../test/interop/calc-release-expected.txt)
 have established agreement and must pass from the first read. The aggregate count includes two versions of
 `fake_test_file.fods`, which compare blank cells. Both are outside the required set.
 

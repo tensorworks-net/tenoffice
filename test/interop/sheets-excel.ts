@@ -72,12 +72,6 @@ export const excelFunctions: readonly Example<Workbook>[] = [
   sample('text', 'len', 1055, 'LEN counts both halves of a surrogate pair and each combining mark', {
     Sheet2: { A10: 25, A11: 4, A12: 6, A13: 6 },
   }),
-  sample('date_time', 'date', 730, 'DATE normalizes omitted fields and adds 1900 to years from 0 through 1899', {
-    Sheet2: {
-      A2: 30347, A3: 30347, A4: 30347, A5: 30316, A6: 31, A7: 30316, A8: 37410, A9: 366, A10: 397,
-      A11: 30316, A12: 30316, A13: 30315, A14: num, A15: 640, A16: 3654, A17: 36526, A18: 365245, A19: 693598, A20: 1,
-    },
-  }),
   sample('date_time', 'datedif', 1981, 'DATEDIF in YD mode borrows days from the month before the end date across leap years', {
     Sheet2: { A88: 0, A90: 2, A97: 323 },
   }),

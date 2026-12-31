@@ -8,6 +8,7 @@ import { createWorkbook } from '../create.ts';
 import { Calculation } from '../formula/calculation.ts';
 import { GridBuilder } from '../grid.ts';
 import type { Cell, RowInfo, Sheet, Workbook } from '../model.ts';
+import { xlsx } from '../xlsx/index.ts';
 import { fods, ods } from './index.ts';
 
 const NAMESPACES = ['office', 'table', 'text', 'style', 'draw', 'form', 'script', 'config', 'meta'].map((name) => `xmlns:${name}="urn:oasis:names:tc:opendocument:xmlns:${name === 'draw' ? 'drawing' : name}:1.0"`).join(' ')
@@ -633,6 +634,32 @@ test('automatic headings resolve after the grid is read and stop before their ow
   expect([calc.value(0, 1, 2), calc.value(0, 2, 0), calc.value(0, 2, 1)]).toEqual([12, 2, 20]);
   const disabled = await read({ table, before: '<table:calculation-settings table:automatic-find-labels="false"/>' });
   expect(disabled.sheets[0]!.grid.cell(1, 2)?.formula).toBe("'First'*'Second'");
+});
+
+test('Calc DATE, DATEVALUE and nested date parts retain their results through ODS and XLSX', async () => {
+  const formulas = [
+    'DATE(0;2;29)', 'DATE(30;1;1)', 'DATE(100;1;1)', 'DATE(;1;1)', 'DATE(1900;2;29)', 'DATE(1899;12;29)',
+    'YEAR(DATE(1899;12;31))', 'DAY(DATE(1900;2;28))', 'DAY(DATE(1900;2;29))', 'YEAR(DATE(10000;1;1))',
+    'DATEVALUE("1899-12-29")', 'VALUE("1900-02-29")', 'DATEVALUE("1582-10-04")', 'DATEVALUE("1582-10-05")',
+    'DATEVALUE("1500-02-29")', 'VALUE("1899-12-29 12:00")', '"DATE(1900;1;1)"',
+  ];
+  const table = '<table:table-row>' + formulas.map((formula) =>
+    `<table:table-cell table:formula="of:=${formula.replaceAll('"', '&quot;')}"/>`).join('') + '</table:table-row>';
+  for (const mac of [false, true]) {
+    const before = mac ? '<table:calculation-settings><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>' : '';
+    const original = await read({ table, before }), odf = await again(original);
+    const shift = mac ? 1462 : 0, error = { error: '#VALUE!' };
+    const expected = [
+      36585 - shift, 10959 - shift, error, error, 61 - shift, -1 - shift, 1899, 28, 1, 10000,
+      -1 - shift, error, -115859 - shift, error, -146027 - shift, -0.5 - shift, 'DATE(1900;1;1)',
+    ];
+    for (const book of [original, odf, await xlsx.read!(await xlsx.write!(odf))]) {
+      const calc = new Calculation(book, { all: true });
+      await calc.finish();
+      expect(formulas.map((_, i) => calc.value(0, 0, i))).toEqual(expected);
+      expect(formulas.every((_, i) => book.sheets[0]!.grid.cell(0, i)?.formula)).toBe(true);
+    }
+  }
 });
 
 test('early Calc dates can refer to a later sheet or defined name and keep working after the date changes', async () => {

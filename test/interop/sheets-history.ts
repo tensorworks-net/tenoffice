@@ -60,6 +60,13 @@ export const sheetHistory: readonly Example<Workbook>[] = [
   rows('date_time', 'datevalue', 617, 'DATEVALUE reads Jan1, 2015 as New Year’s Day', 4, 42005),
   rows('date_time', 'isoweeknum', 681, 'ISOWEEKNUM places Jan11, 2015 in the second ISO week', 3, 2),
   rows('date_time', 'eomonth', 558, 'EOMONTH counts one month from Jan11, 2015 to the last day of February', 3, 42063),
+  dateRows('date', 730, 'Calc DATE starts its two-digit years in 1930 and counts continuously through 1900', 2, [
+    ['1983,1,31', 30347, 30347], ['year,month,day', 30347, 30347], ['J4,J5,J6', 30347, 30347],
+    ['J4,,J6', 30316, 30316], [',J5,J6', value, 31], ['J4,J5,', 30316, 30316], ['L6,L5,L4', 37410, 37410],
+    ['0,12,31', 36891, 366], ['0,13,31', 36922, 397], ['J4,0,J6', 30316, 30316], ['J4,J5,0', 30316, 30316],
+    ['J4,J5,-1', 30315, 30315], ['0,0,0', 36494, num], ['1,10,1', 37165, 640], ['10,1,1', 40179, 3654],
+    ['100,1,1', value, 36526], ['1000,1,1', value, 365245], ['1899,1,1', -363, 693598], ['1900,1,1', 2, 1],
+  ]),
   dateRows('minute', 771, 'At 10:11:59.6 Calc keeps minute 11 and Excel rounds up to 12', 9, [['J9', 11, 12]]),
   dateRows('year', 559, 'Calc counts dates back through 1899 and Excel starts at serial zero', 2, [
     ['1', 1899, 1900], ['2', 1900, 1900], ['J4', 1991, 1991], ['one', 1899, 1900], ['K5', 1899, 1900],

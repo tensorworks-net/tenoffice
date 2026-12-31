@@ -87,6 +87,7 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/sumx2py2.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/sumxmy2.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/transpose.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/trend.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/date.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/datevalue.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/day.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/days.fods

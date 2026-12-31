@@ -4,7 +4,7 @@ import { parseNumberCode, sectionFor } from '../../number/code.ts';
 import { formatValue } from '../../number/format.ts';
 import { constantText } from '../print.ts';
 import { LONGEST_NUMBER, toNumber, toText } from '../coerce.ts';
-import { readNumber, spacedTime } from '../input.ts';
+import { readNumber } from '../input.ts';
 import { roundTo } from '../shown.ts';
 import {
   any, type At, dereference, eachValue, firstCell, type Functions, fn, fnAt, integer, logical, matrix, noLogical, number, omittable, optional, type Param, range, raw, scalar, text, toMatrix,
@@ -271,7 +271,9 @@ export const functions: Functions = {
 
   VALUE: fnAt([any], ({ book }, value) => {
     if (typeof value === 'boolean') return VALUE;
-    return toNumber(typeof value === 'string' && book.workbook.dialect === 'opendocument' ? spacedTime(value) : value, book.date1904);
+    if (typeof value === 'string' && book.workbook.dialect === 'opendocument')
+      return readNumber(value, book.date1904, true)?.value ?? VALUE;
+    return toNumber(value, book.date1904);
   }),
   NUMBERVALUE: fnAt([text, optional(text), optional(text)], (at, ...args) => numberValue(at.book.date1904, ...args)),
   TEXT: fnAt([scalar, text], (at, value, format) => {

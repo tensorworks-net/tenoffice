@@ -26,6 +26,21 @@ export function toSerial(year: number, month: number, day: number, date1904 = fa
   return (first < 61 ? first - 1 : first) + day - 1;
 }
 
+// Calc starts DATE at the Gregorian reform and has no fictitious leap day.
+// It normalizes the month before the day and limits each argument to a signed short.
+export function calcDate(year: number, month: number, day: number, date1904 = false): number | undefined {
+  year = Math.trunc(year);
+  month = Math.trunc(month);
+  day = Math.trunc(day);
+  if (year < 0 || year > 32767 || month < -32768 || month > 32767 || day < -32768 || day > 32767) return undefined;
+  if (year < 100) year += year < 30 ? 2000 : 1900;
+  if (year + Math.floor((month - 1) / 12) > 32767) return undefined;
+  const serial = daysFromCivil(year, month, day) - EPOCH_1900;
+  return serial >= GREGORIAN ? Math.min(serial, LAST_CALC_DATE) - offsetOf(date1904) : undefined;
+}
+const GREGORIAN = daysFromCivil(1582, 10, 15) - EPOCH_1900;
+const LAST_CALC_DATE = daysFromCivil(32767, 12, 31) - EPOCH_1900;
+
 export function fromSerial(serial: number, date1904 = false): DateParts {
   const day = Math.floor(serial);
   if (!date1904) {

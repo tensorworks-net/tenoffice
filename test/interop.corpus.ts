@@ -47,8 +47,8 @@ if (values.strict) {
   assert.equal(changed.length, 375, 'Review the archived LibreOffice paths');
   assert.equal(new Set(changed.map((f) => f.commit)).size, 163, 'Review the archived LibreOffice commits');
   assert.equal(calcFiles.size, 1169, 'Review the Calc function inventory');
-  assert.equal(required.size, 660, 'Review the required Calc results');
-  assert.equal([...required].filter(releaseFile).length, 356, 'Review the required results in older Calc versions');
+  assert.equal(required.size, 662, 'Review the required Calc results');
+  assert.equal([...required].filter(releaseFile).length, 357, 'Review the required results in older Calc versions');
   assert.equal(cases.size, 868, 'Check for missing regression files');
   assert.equal([...cases.values()].flat().length, 869, 'Check for missing regression cases');
   assert.equal(rejections.size, 20, 'Review the expected errors');

@@ -47,6 +47,7 @@ export interface CellSource {
   onLongText(length: number, retained?: boolean): void;        // told of text beyond Excel's cell limit
   readonly macros?: boolean;                                   // a macro sheet, whose cells have functions of its own
   readonly fromOdf?: boolean;
+  readonly date1904?: boolean;
   readonly tables?: ReadonlySet<string>;                       // the names of all, see `tableNames`
   tableAt(row: number, column: number): string | undefined;    // the name of the table there, for [@Column] in formulas
 }

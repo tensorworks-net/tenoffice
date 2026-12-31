@@ -46,6 +46,11 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 
 - [x] From it and to it: `of:=SUM([.A1:.B2])`, `[$Sheet1.A1]`, `~` and `!`, inline arrays, functions with other names, `oooc:`, `msoxl:`, workbooks by address
 - [x] Table references, which it does not have, are written as the places they are now
+- [x] Calc DATE uses 1930 through 2029 for two-digit years. Its Gregorian calendar begins on
+  October 15, 1582. DATEVALUE and VALUE also accept Julian date text through October 4.
+  [The DATE workbook](../../test/interop/sheets-history.ts) keeps the original Excel answers as separate controls.
+- [~] On conversion to XLSX, constant early dates use a 400-year shift. A year or date text computed
+  in another cell can still be interpreted differently by Excel.
 - [x] Calc TIMEVALUE and VALUE accept `4PM`. For literal times the reader inserts the space Excel needs.
   [The TIMEVALUE workbook](../../test/interop/sheets-history.ts) checks both forms.
 - [x] Calc ADDRESS and INDIRECT use dotted A1 addresses. Literal ranges and sheet prefixes joined to ADDRESS
