@@ -78,6 +78,34 @@ function solidBackground(book: Workbook) {
 
 export const sheets: readonly Example<Workbook>[] = [
   ...openDocument,
+  ...(['xls', 'xlsx'] as const).map((format): Case => ({
+    file: folder + format + '/XlStartupExternal.' + format, issue: 'Calc testXlStartupExternal' + format.toUpperCase(),
+    source: exported(6, format === 'xls' ? 38 : 51), office: true,
+    title: 'An add-in in the Excel startup folder keeps its path, name and cached answers',
+    check(book) {
+      const link = book.externals?.[0], grid = book.sheets[0]!.grid;
+      assert.equal(link?.target, 'personal.xls');
+      assert.equal(link.base, 'xlStartup');
+      assert.deepEqual(link.sheets.map((sheet) => sheet.name), ['personal']);
+      assert.deepEqual(link.names?.map((name) => name.name), ['SplitsItems']);
+      assert.equal(grid.cell(0, 1)?.formula, 'TRIM([1]!SplitsItems($A1,",",COLUMN()-1))');
+      // The two fixtures have different saved results for the same add-in call.
+      assert.deepEqual([grid.cell(0, 1)?.value, grid.cell(0, 2)?.value],
+        format === 'xls' ? ['INVOICENUMBER', 'INVOICEDATE'] : [{ error: '#NAME?' }, { error: '#NAME?' }]);
+    },
+  })),
+  {
+    file: folder + 'xls/tdf171084.xls', issue: 'tdf#171084', source: exported(6, 65), office: true,
+    title: 'A host-only external path survives with its unresolved Excel reference',
+    async check(book) {
+      const link = book.externals?.[0], grid = book.sheets[0]!.grid;
+      assert.equal(link?.target, 'file://501200.xls');
+      assert.equal(link.sheets[0]?.lost, true);
+      assert.equal(grid.cell(3, 3)?.formula, '[1]Sheet1!$C$8');
+      assert.deepEqual(grid.cell(3, 3)?.value, { error: '#REF!' });
+      await cells({ C4: '501200.xls', D4: { error: '#REF!' } }, { formulas: true })(book);
+    },
+  },
   {
     file: folder + 'functions/lambda/fods/isomitted.fods', issue: 'Calc ISOMITTED', office: true,
     source: revision + 'sc/qa/unit/data/functions/lambda/fods/isomitted.fods',
