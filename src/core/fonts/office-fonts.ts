@@ -5,11 +5,12 @@ import { entryOf } from '../entries.ts';
 import type { Font } from '../paint/scene.ts';
 import type { FontFile } from './font-file.ts';
 import { extra } from './extras.ts';
-import { baseLetter, DIGITS, gothicCharacters, minchoCharacters, WIDTH_CHARACTERS } from './office-characters.ts';
+import { baseLetter, DIGITS, gothicCharacters, minchoCharacters, SLIDE_FAMILIES, WIDTH_CHARACTERS } from './office-characters.ts';
 import { OFFICE_DATA } from './office-data.ts';
 import { OFFICE_ADVANCES } from './office-advances-data.ts';
 import { GOTHIC_SIGNS, PG_KANA, UI_KANA } from './office-gothic-data.ts';
-import { kerningOf } from './office-pairs.ts';
+import { type Closer, kerningOf } from './office-pairs.ts';
+import type { SlideAdjustment } from './slide-kerning.ts';
 import { hangulWidth } from './letterings.ts';
 
 // All in parts of the font's size, as in `FontMetrics`.
@@ -195,22 +196,33 @@ function read(name: string, style: number): OfficeFont | undefined {
   const halfWidth = narrow ? 1005 / 2048 : synthetic || (bold && (korean || name === 'gulim')) ? 1032 / 2048 : 0.5;
   if (bold && (gothic || mincho)) for (const [letter, width] of codes) if (width) codes.set(letter, width + 1 / 256);
   if (korean) for (const [pair, width] of KOREAN_BRACKETS) for (const bracket of pair) codes.set(bracket, width / 2048);
+  const slidePairs = SLIDE_FAMILIES.includes(name);
+  let adjust: SlideAdjustment | undefined, closer: Closer | undefined;
   const width = (text: string, features?: readonly string[], steps?: number): number | undefined => {
     if (fixed) return fixedJapanese(text);
     if (name === 'calibri' && /^[\u0900-\u097f]/.test(text)) return mangalWidth(text);
     if (name === 'mangal' && !codes.size) return mangalWidth(text);
     if (name === 'angsana new' && !codes.size && text === ' ') return 338 / 2048;
     if (!codes.size && !cells) return hangulWidth(text);
-    const letters = steps && light ? light : codes;
+    const letters = steps && light ? light : codes, plain = PLAIN.test(text) ? text : baseLetter(text).replaceAll('\u00ad', '');
     let sum = 0;
-    for (const char of PLAIN.test(text) ? text : baseLetter(text).replaceAll('\u00ad', '')) {
+    for (const char of plain) {
       const one = letters.get(char) ?? (cells && square.test(char) ? squareWidth
         : HANGUL.test(char) ? (koreanBold ? 2009 / 2048 : 1) : cells && HALF_KANA.test(char) ? halfWidth : undefined);
       if (!one) return undefined;
       sum += steps ? Math.round(one * steps) : one;
     }
-    if (steps) sum /= steps;
-    return text.length < 2 || features?.includes('-kern') ? sum : sum - (kerningOf({ family: name, bold: (style & 1) > 0, italic: style > 1 })?.(text) ?? 0);
+    const kern = plain.length > 1 && !features?.includes('-kern');
+    if (steps) {
+      if (kern && slidePairs) {
+        adjust ??= extra('slideKerning')?.(name, style);
+        if (adjust) return (sum + adjust(plain, steps)) / steps;
+      }
+      sum /= steps;
+    }
+    if (!kern) return sum;
+    closer ??= kerningOf({ family: name, bold, italic: style > 1 });
+    return sum - (closer?.(text) ?? 0);
   };
   const sample = width(SAMPLE, ['-kern']);
   // Yu Gothic and Yu Mincho have the same horizontal measures, despite their different Windows metrics (G5 and G6).

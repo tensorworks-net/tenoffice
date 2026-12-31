@@ -5,6 +5,7 @@ import type { unpackMtx } from './mtx.ts';
 import type { OFFICE_DATA_MORE } from './office-data-more.ts';
 import type { lettersOf } from './office-letters.ts';
 import type { OFFICE_PAIRS_MORE } from './office-pairs-more.ts';
+import type { slideKerning } from './slide-kerning.ts';
 import type { OUTLINES } from './outlines.ts';
 import type { subsetFont } from './subset-font.ts';
 import type { SYLLABLES } from './syllables.ts';
@@ -14,6 +15,7 @@ export interface Extras {
   readonly letters: typeof lettersOf;      // how wide Hebrew, Arabic and Thai is in the fonts of Office
   readonly office: typeof OFFICE_DATA_MORE;     // the measures of its rarer fonts
   readonly pairs: typeof OFFICE_PAIRS_MORE;     // how close letters stand in others than the usual ones
+  readonly slideKerning: typeof slideKerning;   // Windows pair adjustments, for PowerPoint
   readonly outlines: typeof OUTLINES;      // for formulas, letters that are bent, and a PDF
   readonly unpack: typeof unpackMtx;       // fonts as PowerPoint packs them
   readonly subset: typeof subsetFont;      // smaller font files, for a PDF
@@ -25,6 +27,7 @@ const LOADED: { readonly [K in Name]: () => Promise<Pick<Extras, K>> } = {
   letters: async () => ({ letters: (await import('./office-letters.ts')).lettersOf }),
   office: async () => ({ office: (await import('./office-data-more.ts')).OFFICE_DATA_MORE }),
   pairs: async () => ({ pairs: (await import('./office-pairs-more.ts')).OFFICE_PAIRS_MORE }),
+  slideKerning: async () => ({ slideKerning: (await import('./slide-kerning.ts')).slideKerning }),
   outlines: async () => ({ outlines: (await import('./outlines.ts')).OUTLINES }),
   unpack: async () => ({ unpack: (await import('./mtx.ts')).unpackMtx }),
   subset: async () => ({ subset: (await import('./subset-font.ts')).subsetFont }),

@@ -12,6 +12,7 @@ import { KnownWidths, type WordWidths } from './known-widths.ts';
 import { provide } from './extras.ts';
 import { OFFICE_DATA_MORE } from './office-data-more.ts';
 import { OFFICE_PAIRS_MORE } from './office-pairs-more.ts';
+import { slideKerning } from './slide-kerning.ts';
 import { averageOfOffice, officeFont, type OfficeFont } from './office-fonts.ts';
 import { hasLetters, partialTahoma, widthWith } from './letterings.ts';
 import { type Letters, lettersOf } from './office-letters.ts';
@@ -54,7 +55,7 @@ const EAST_ASIAN = /CJK|hiragino|pingfang|songti|heiti|kaiti|source han|\b(SC|TC
 
 // The context is for this alone: one of a canvas that nobody draws on. A browser has one without being given it.
 export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getContext('2d')!, options: CanvasFontsOptions = {}): Fonts {
-  provide({ office: OFFICE_DATA_MORE, pairs: OFFICE_PAIRS_MORE });
+  provide({ office: OFFICE_DATA_MORE, pairs: OFFICE_PAIRS_MORE, slideKerning });
   const files = new Map<string, FontFile[]>();
   for (const file of options.files ?? []) for (const name of new Set([...file.families, file.names.typographicFamily]))
     files.set(name.toLowerCase(), [...(files.get(name.toLowerCase()) ?? []), file]);

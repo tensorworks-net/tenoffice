@@ -37,6 +37,18 @@ test('what most pages do without comes along with the fonts, once a text has ask
   expect([await other.load(), other.fonts === fonts, await other.load()]).toEqual([true, false, false]);
 });
 
+test('the PowerPoint kern table is loaded on demand and invalidates the first measurement', async () => {
+  const { missingExtras } = await import('./extras.ts'), web = await open();
+  const face = { family: 'Aptos', size: 18 }, text = 'aaaa', options = { advanceSteps: 144 };
+  web.fonts.width(text, face);
+  expect(missingExtras()).not.toContain('slideKerning');
+  const before = web.fonts.width(text, face, options);
+  expect(missingExtras()).toContain('slideKerning');
+  expect(await web.load()).toBe(true);
+  expect(web.fonts.width(text, face, options)).not.toBe(before);
+  expect(web.fonts.width(text, face, options)).toBe(4 * 9.625);
+});
+
 test('a font that is packed waits for what unpacks it', async () => {
   const { addDocumentFonts, documentFonts } = await import('./document-fonts.ts'), { missingExtras, provide } = await import('./extras.ts');
   const { readFonts } = await import('./font-file.ts');

@@ -3,6 +3,8 @@ import { provideAll } from './all-extras.ts';
 import { officeFont } from './office-fonts.ts';
 import { type Kerned, pairsOf, writeKerning } from '../../../tools/fonts/letter-pairs.ts';
 import { kerningOf, readKerning } from './office-pairs.ts';
+import { readSlideKerning, slideKerning } from './slide-kerning.ts';
+import { writeSlideKerning } from '../../../tools/fonts/slide-kerning.ts';
 
 provideAll();                              // Verdana is one of the rarer ones
 
@@ -33,6 +35,25 @@ test('styles of a font: their own, those of the style they are made of, or none'
 test('a font without any is a dash', () => {
   expect(writeKerning([pairsOf({ ...font, shape: (text) => font.shape(text, { features: ['-kern'] }) })])).toBe('-');
   expect(readKerning('-')('To')).toBe(0);
+});
+
+test('slide kerning keeps signed adjustments across gaps and rounds each pair on its own', () => {
+  const data = writeSlideKerning({ ...font, kerning: () => (a, b) => String.fromCharCode(a, b) === 'AV' ? -80 : String.fromCharCode(a, b) === 'zo' ? 49 : 0 });
+  const adjust = readSlideKerning(data);
+  expect(adjust('AVzoAV', 2048)).toBe(-82 + 50 - 82);
+  expect(adjust('AVzoAV', 144)).toBe(-6 + 4 - 6);
+  expect(adjust('A日Vz🌳o', 144)).toBe(0);
+  expect(readSlideKerning(writeSlideKerning({ ...font, kerning: () => undefined }))('AV', 2048)).toBe(0);
+});
+
+test('PowerPoint uses each style’s Windows kern table, including a synthesized bold face', () => {
+  expect(slideKerning('segoe ui', 0)('AV', 2048)).toBe(-117);
+  expect(slideKerning('segoe ui', 3)('AV', 2048)).toBe(-135);
+  expect(slideKerning('calibri light', 3)('AV', 2048)).toBe(-135);
+  expect(slideKerning('tahoma', 3)('To', 2048)).toBe(0);
+  const { width } = officeFont({ family: 'Aptos', italic: true })!;
+  expect(width('AV', [], 2048)).toBe(width('AV', ['-kern'], 2048)! - 133 / 2048);
+  expect(width('aa', [], 144)).toBe(width('aa', ['-kern'], 144));
 });
 
 test('fonts of Office: their own, those of one that is like them, those of the regular style, or none', () => {
