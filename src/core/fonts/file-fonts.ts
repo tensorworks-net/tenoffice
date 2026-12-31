@@ -170,7 +170,7 @@ class FontFiles implements FileFonts {
     const across = gap && this.options.lineMeasures !== 'hhea' ? (office ? office.across : acrossOf(file)) : undefined;
     if (!text || this.options.lineMeasures === 'hhea') return scaled(own, size, gap, across);
     const borrowed = office?.borrowedLine?.(text);
-    if (borrowed) return scaled(own, size, gap, borrowed);
+    if (borrowed && gap) return scaled(own, size, gap, borrowed.heights);
     let ascent = 0, descent = 0, some = false;
     for (const { source, face, from, to } of this.split(text, font, chosen)) {
       const part = text.slice(from, to), letters = hasLetters(part) ? chosen.letters?.() : undefined, other = letters?.borrowedFrom(part);
@@ -182,8 +182,9 @@ class FontFiles implements FileFonts {
       descent = Math.max(descent, down);
       some = true;
     }
-    return scaled(some ? [ascent, descent, ...own.slice(2)] : own, size, gap,
-      !some || (ascent === own[0] && descent === own[1]) ? across : undefined);
+    // Preserve the substitute's ordinary metrics for spreadsheets, slides and Writer.
+    return scaled(some ? [ascent, descent, ...own.slice(2)] : own, size, borrowed?.eastAsian ? EAST_ASIAN_GAP : gap,
+      borrowed?.heights ?? (!some || (ascent === own[0] && descent === own[1]) ? across : undefined));
   }
 
   averageWidth(font: Font): number | undefined {
@@ -420,5 +421,5 @@ export function scaled(heights: readonly number[], size: number, eastAsianGap = 
   return { ascent: ascent!, descent: descent!, lineGap: lineGap!, underlinePosition: underlinePosition!,
     underlineThickness: underlineThickness!, strikePosition: strikePosition!, xHeight: xHeight!, capHeight: capHeight!, size,
     ...(across && { wordLine: { ascent: across[0] * size, descent: across[1] * size } }),
-    ...(eastAsianGap && { wordGap: eastAsianGap * (across ? (across[0] + across[1]) * size : ascent! + descent!) }) };
+    ...((eastAsianGap || across) && { wordGap: eastAsianGap * (across ? (across[0] + across[1]) * size : ascent! + descent!) }) };
 }

@@ -15,8 +15,8 @@ export interface OfficeFont {
   readonly heights: readonly number[];
   readonly eastAsian: boolean;
   readonly across?: readonly [ascent: number, descent: number];
-  // A taller face may supply the presentation forms that are missing from this one.
-  readonly borrowedLine?: (text: string) => readonly [number, number] | undefined;
+  // Word uses the line metrics of the face supplying a missing glyph.
+  readonly borrowedLine?: (text: string) => BorrowedLine | undefined;
   // undefined: not known, for fonts that have a replacement with the same widths, or for other scripts. Kerned but for '-kern'
   width(text: string, features?: readonly string[]): number | undefined;
   readonly average: number | undefined;    // of the small letters
@@ -38,8 +38,49 @@ const FULL = /^[§¨°±´¶×÷‐―‖‘’“”†‡‥…‰′″※⁑
 const HALF = /^[\x20-\x7e\u00a0-\u00ffˇˉ\u2010-\u2027\u2030-\u2049∶\uff61-\uff9f]$/;
 const YU_GOTHIC = [0.8799, 0.2222] as const, JHENG_HEI = [1.0757, 0.2544] as const;
 const TALL_FORMS = /[\ufe30\ufe31\ufe33\ufe35-\ufe44\ufe59-\ufe5e]/, TALL_LINES = /[\ufe34\ufe4f]/;
+interface BorrowedLine {
+  readonly heights: readonly [number, number];
+  readonly eastAsian: boolean;
+}
 // Word takes the brackets and dashes from Yu Gothic, the two low lines from Microsoft JhengHei (word-unicode2).
-const borrowedLine = (text: string) => TALL_LINES.test(text) ? JHENG_HEI : TALL_FORMS.test(text) ? YU_GOTHIC : undefined;
+const YU = { heights: YU_GOTHIC, eastAsian: true }, JHENG = { heights: JHENG_HEI, eastAsian: true };
+const japaneseLine = (text: string): BorrowedLine | undefined => TALL_LINES.test(text) ? JHENG : TALL_FORMS.test(text) ? YU : undefined;
+
+// Word's PDFs of word-page-number-formats and word-page-number-formats2 give
+// these fonts for the letters and numbers missing from Calibri. In particular
+// Mangal has no extra leading, while the East Asian fonts do.
+const MALGUN = { heights: [1.0884, 0.2417], eastAsian: true } as const;
+const MANGAL = { heights: [1.2412, 0.4385], eastAsian: false } as const;
+const MS_GOTHIC = { heights: [0.8594, 0.1406], eastAsian: true } as const;
+const calibriLine = (text: string): BorrowedLine | undefined =>
+  /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]/.test(text) ? MALGUN
+  : /[\u0900-\u097f]/.test(text) ? MANGAL
+  : /[贰陆]/.test(text) ? JHENG : /[叁零]/.test(text) ? YU
+  : /[\u2474-\u249b\u3041-\u30ff\u4e00-\u9fff\uff01-\uff9f]/.test(text) ? MS_GOTHIC : undefined;
+
+// In 2048ths of an em, U+0905 through U+0939 of the same Mangal subset. Only
+// measure independent letters and their known marks. Leave conjuncts to shaping.
+const MANGAL_LETTERS = [
+  1602, 2148, 1122, 1122, 1174, 1496, 1816, 1496, 1228, 1228, 1228, 1228, 2148, 2148, 2148, 2148,
+  1602, 1708, 1428, 1388, 1176, 1442, 1602, 1602, 1704, 1442, 1176, 1282, 1122, 1176, 1640, 1362,
+  1442, 1176, 1442, 1388, 1388, 1228, 1602, 1228, 1496, 1496, 1388, 960, 960, 1496, 1602, 1602,
+  1228, 1494, 1228, 1496, 1122,
+];
+function mangalWidth(text: string): number | undefined {
+  let width = 0;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    if (code >= 0x905 && code <= 0x939) width += MANGAL_LETTERS[code - 0x905]!;
+    else if (code >= 0x966 && code <= 0x96f) width += 1068;
+    else if (code === 0x903) width += 640;
+    else if (code === 0x93e || code === 0x940 || code === 0x94b || code === 0x94c) width += 534;
+    else if (code === 0x95c) width += 1122;
+    else if (code === 0x20) width += 1024;
+    else if (code !== 0x901 && code !== 0x902 && code !== 0x942 && code !== 0x947 && code !== 0x948) return undefined;
+  }
+  return width / 2048;
+}
+
 function fixedJapanese(text: string): number | undefined {
   if (PLAIN.test(text)) return text.length / 2;
   let sum = 0;
@@ -66,6 +107,9 @@ const HEIGHTS: Readonly<Record<string, string>> = {
   meiryo: '10601 4399 0 1250 500 2500 5520 7360 E|',
   dengxian: '8101 2319 0 1250 500 2500 4970 6880 E|',
   mingliu: '8008 1992 1992 1250 500 2500 4300 6590 E|',
+  // The Thai and Hindi labels in word-page-number-formats.docx.
+  'angsana new': '9409 4099 0 1250 500 2500 2830 4370|',
+  mangal: '12412 4385 0 1250 500 2500 4200 7410|',
 };
 
 // The width of each of WIDTH_CHARACTERS, written as two digits, or once if they are all the same.
@@ -121,6 +165,12 @@ function read(name: string, style: number): OfficeFont | undefined {
   if (korean) for (const [pair, width] of KOREAN_BRACKETS) for (const bracket of pair) codes.set(bracket, width / 2048);
   const width = (text: string, features?: readonly string[]): number | undefined => {
     if (fixed) return fixedJapanese(text);
+    if (name === 'calibri') {
+      if (/^[\u3131-\u318e\uac00-\ud7a3]+$/.test(text)) return text.length; // in Malgun Gothic
+      if (/^[\u0900-\u097f]/.test(text)) return mangalWidth(text);
+    }
+    if (name === 'mangal' && !codes.size) return mangalWidth(text);
+    if (name === 'angsana new' && !codes.size && text === ' ') return 338 / 2048;
     if (!codes.size) return undefined;
     let sum = 0;
     for (const char of PLAIN.test(text) ? text : baseLetter(text).replaceAll('\u00ad', '')) {
@@ -132,6 +182,7 @@ function read(name: string, style: number): OfficeFont | undefined {
   };
   const sample = width(SAMPLE, ['-kern']);
   // Yu Gothic and Yu Mincho have the same horizontal measures, despite their different Windows metrics (G5 and G6).
+  const borrowedLine = fixed ? japaneseLine : name === 'calibri' ? calibriLine : undefined;
   return { heights: values.slice(0, 8).map((value) => Number(value) / 10000), eastAsian, width,
-    ...(name === 'yu gothic' && { across: YU_GOTHIC }), ...(fixed && { borrowedLine }), average: sample && sample / SAMPLE.length };
+    ...(name === 'yu gothic' && { across: YU_GOTHIC }), ...(borrowedLine && { borrowedLine }), average: sample && sample / SAMPLE.length };
 }

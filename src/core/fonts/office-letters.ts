@@ -119,6 +119,9 @@ export class Letters {
 }
 
 const known = new Map<string, Letters | undefined>();
+// Widths available in Word's PDF of word-page-number-formats.docx. Missing letters
+// keep their substitute's advances, as with the tables from writeLetters().
+const ANGSANA_THAI = 'MrMvAAMvAAAAKFLXNtM-OFQNQtNcNnMGQxQrRGMzM1MpOaMKOuOaOaMhMhO3O3NQNcK_K9AAMpAALVMfOHOFO9OkMnL4AAAAJIAAAAFYMEAAAAAAAAAAAAM4M8SMQVQZQ6NrRKQENEAAAA';
 
 // The letters of a font of Office. For those that lack a script, Office takes another font: Hebrew and Arabic are in Arial and
 // in Times New Roman, and `isSerif` says which one a font is like, Thai is in Tahoma (word-stops-thai and word-stops-arabic
@@ -129,7 +132,8 @@ export function lettersOf({ family, bold = false, italic = false }: Pick<Font, '
     // Many have no slanted letters for these scripts, and are slanted by the program.
     const find = (from: string, script: number): string | undefined => {
       const styles = (entryOf(OFFICE_LETTERS, from) ?? '').split('/').map((style) => style.split('|')[script]);
-      return [(bold ? 1 : 0) + (italic ? 2 : 0), bold ? 1 : 0, 0].map((style) => styles[style]).find(Boolean);
+      return [(bold ? 1 : 0) + (italic ? 2 : 0), bold ? 1 : 0, 0].map((style) => styles[style]).find(Boolean)
+        ?? (from === 'angsana new' && LETTERINGS[script] === 'thai' ? ANGSANA_THAI : undefined);
     };
     const all: Partial<Record<Lettering, string>> = {}, borrowed: Partial<Record<Lettering, string>> = {};
     for (const [i, script] of LETTERINGS.entries()) {

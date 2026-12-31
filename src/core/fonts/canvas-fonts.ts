@@ -206,7 +206,8 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
         const face = faceOf(font);
         face.measures ??= measuresOf(font, face, resolve(font.family), fileOf(font));
         const borrowed = text ? face.office?.borrowedLine?.(text) : undefined;
-        return scaled(face.measures.heights, font.size, face.measures.eastAsian ? EAST_ASIAN_GAP : 0, borrowed ?? face.measures.across);
+        const asian = borrowed?.eastAsian ?? face.measures.eastAsian;
+        return scaled(face.measures.heights, font.size, asian ? EAST_ASIAN_GAP : 0, borrowed?.heights ?? face.measures.across);
       },
       averageWidth(font) {
         const measures = fileOf(font)?.measures, width = averageOfOffice({ ...font, family: names.measuredAs(font.family) }) ?? (measures && measures.averageWidth / measures.unitsPerEm);

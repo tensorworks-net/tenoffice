@@ -2,6 +2,8 @@ import { expect, test } from 'vitest';
 import { tinyFont } from '../../../test/tiny-font.ts';
 import { fileFonts, readFonts } from './files/index.ts';
 import { lettersOf } from './office-letters.ts';
+import { fontExtent } from '../text/layout/height.ts';
+import { officeFont } from './office-fonts.ts';
 import { solid } from '../paint/scene.ts';
 import { layoutParagraph } from '../text/layout.ts';
 
@@ -52,6 +54,31 @@ test('a taller font lends a vertical CJK form to one line and leaves the others 
   expect(heights('\ufe4f')).toEqual([7.8, 10.4]);
   const other = fileFonts(faces, { lineMeasures: 'hhea' }), font = { family: 'MS Mincho', size: 6 };
   expect(other.metrics(font, '\ufe44')).toEqual(other.metrics(font, '永'));
+});
+
+test('Calibri borrows the line metrics of missing numbers in Word without changing slide or cell metrics', () => {
+  const fonts = fileFonts(readFonts(tinyFont({ family: 'Carlito' }))), font = { family: 'Calibri', size: 11 };
+  const height = (text: string) => {
+    const metrics = fonts.metrics(font, text), { ascent, descent } = fontExtent(metrics);
+    expect(fontExtent(metrics, 'cells')).toEqual({ ascent: metrics.ascent, descent: metrics.descent });
+    const slide = fontExtent(metrics, 'slides');
+    expect(slide.ascent + slide.descent).toBeCloseTo(13.2, 3);
+    return Math.round((ascent + descent) * 100) / 100;
+  };
+  expect(['4', '四', '⑷', '陆', '叁', '사', 'ㄹ', '४', 'चार'].map(height))
+    .toEqual([13.43, 14.3, 14.3, 19.02, 15.76, 19.02, 19.02, 18.48, 18.48]);
+  expect(fonts.metrics(font, '4').wordLine).toBeUndefined();
+});
+
+test('Calibri counters use Malgun Gothic, Mangal or Angsana New widths where the measures are known', () => {
+  const face = officeFont({ family: 'Calibri' })!;
+  expect(face.width('열하나')).toBe(3);
+  expect(face.width('ㄱ')).toBe(1);
+  expect(face.width('३४')).toBe(2136 / 2048);
+  expect(face.width('चार')).toBe((1442 + 534 + 960) / 2048);
+  expect(face.width('ग्यारह')).toBeUndefined();  // conjuncts need shaping
+  expect(width('Angsana New', 'กข')).toBe(0.7939);
+  expect(width('Angsana New', 'กข')).not.toBe(width('Tahoma', 'กข'));
 });
 
 test('text in a font that stands in is as wide and as high as it would be', () => {

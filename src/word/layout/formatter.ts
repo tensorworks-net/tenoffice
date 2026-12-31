@@ -232,7 +232,14 @@ export class Formatter {
   }
 
   #label(paragraph: Paragraph, { text, picture, level }: Label, resolved: ResolvedParagraph): LayoutLabel {
-    const { style } = resolveNumber(this.sheet.document, paragraph.mark, resolved, letterLook),
+    const { style: base } = resolveNumber(this.sheet.document, paragraph.mark, resolved, letterLook),
+      // In word-page-number-formats, Word borrows Thai list numbers from Angsana New.
+      // The same numbers inside a Calibri paragraph are in Tahoma.
+      fromCalibri = this.sheet.document.settings.textRules !== 'writer' && (base.font.complex ?? base.font.latin).toLowerCase() === 'calibri',
+      blank = text === ' ' && (level.format === 'thaiLetters' ? 'Angsana New' :
+        level.format === 'hindiVowels' || level.format === 'hindiConsonants' ? 'Mangal' : undefined),
+      style = !fromCalibri ? base : blank ? { ...base, font: { latin: blank } }
+        : /[\u0e00-\u0e7f]/.test(text) ? { ...base, font: { ...base.font, complex: 'Angsana New' } } : base,
       { width: own = style.size, height: high = style.size } = level.pictureSize ?? {};
     // In Word a picture is no larger than the letters it stands for (word-stops-lists2.docx LI20).
     const part = this.sheet.document.settings.textRules === 'writer' ? 1 : Math.min(1, style.size / Math.max(high, 0.1)), width = own * part, height = high * part;

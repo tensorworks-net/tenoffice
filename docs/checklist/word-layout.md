@@ -56,6 +56,10 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Spaces beside another one, beside a letter of East Asia, a picture or the number of a note, where a line begins and after a tab are widened (`balanceSingleByteDoubleByteWidth`): to half of such a letter if the document's own font for East Asian text (`docDefaults`, `\stshfdbch`) is made for that, otherwise not at all; in RTF that names no such font to the average width of the letters in the font (`xAvgCharWidth`). Not a single one before a tab, nor one that does not break. Asked of Word 2021 in 30 documents, 349 lines: 343 end where Word's do.
 - [x] All spaces of text in small capitals are as small as its small letters, also after capitals and digits (Word 2021, 54 lines of 54)
 - [x] Boxes that can be ticked in forms
+- [x] Word includes the separator space when centering or right-aligning list labels. The space uses Arial
+  at the size of the number and remains even when the number is empty (`word-lists` LJ4 and `word-stops-lists` LI3a).
+- [x] Calibri borrows distinct line heights for Japanese, Korean and Hindi numbers. Word uses Angsana New
+  for Thai list labels and Tahoma in ordinary Calibri runs. Both page-number format probes paginate like Word.
 - [x] Numbers of old lists (`w:legacy`, `\pn`, the levels and ANLD of .doc) stand in a room of their own, as wide as `legacyIndent`, the hanging indent, or the number with `legacySpace`,
   whichever is most, and are aligned in it; what follows the number and tab stops do not matter (asked with 684 lines, which all agree)
 - [x] The indent of a hanging paragraph as a tab stop: before all regular ones; with `doNotUseIndentAsNumberingTabStop`, which old files have, after a number only if no regular one comes first; with `noTabHangInd` never (asked of Word 2021 with 11 indents)

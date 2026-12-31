@@ -448,8 +448,18 @@ describe('labels', () => {
     expect([start('1.'), start('10.10.')]).toEqual([20, 37]);
   });
   test('labels end or are centered where they are asked to', () => {
-    expect(places(layout('a', 200, { indentStart: 20, label: { ...label, align: 'end', follow: 'space' } }))).toEqual([['1.', 10],
-      ['a', 25]]);
+    const at = (align: 'center' | 'end', lineHeight: 'word' | 'writer') =>
+      places(layout('a', 200, { indentStart: 20, label: { ...label, align, follow: 'space' }, compatibility: { lineHeight } }));
+    expect(at('end', 'word')).toEqual([['1.', 5], ['a', 20]]);
+    expect(at('center', 'word')).toEqual([['1.', 12.5], ['a', 27.5]]);
+    expect(at('end', 'writer')).toEqual([['1.', 10], ['a', 25]]);
+  });
+  test('Word leaves an Arial space after a label, including one with no digits', () => {
+    const type: Fonts = { ...fonts, width: (text, font, options) =>
+      text === ' ' && font.family === 'Arial' ? 3 : fonts.width(text, font, options) };
+    const start = (text: string, lineHeight: 'word' | 'writer') => places(layoutParagraph(
+      para('a', { label: { text, style, follow: 'space' }, compatibility: { lineHeight } }), { fonts: type, width: 100 })).at(-1)![1];
+    expect([start('1.', 'word'), start('', 'word'), start('1.', 'writer'), start('', 'writer')]).toEqual([13, 3, 15, 0]);
   });
   test('a label goes with its text when that is centered or at the end', () => {
     const label = { text: '1.', style },

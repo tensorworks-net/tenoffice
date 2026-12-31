@@ -178,12 +178,17 @@ class ParagraphLayouter {
 
   private placeLabel(start: number, limit: number): readonly Placement[] {
     const { label, compatibility } = this.paragraph, { fonts } = this.options;
-    if (!label || (!label.text && label.width === undefined)) return [];
+    if (!label || (!label.text && label.width === undefined && !(label.follow === 'space' && isWords(this.mode)))) return [];
     const { style } = label, symbols = symbolFamily(style, fonts),
       text = label.text && symbols ? symbolText(symbols, label.text) : label.text;
     const { font, options: features } = settingOf(style), shape = symbols && label.text ? symbolShape(symbols, label.text) : undefined;
     const letters = labelText(text ?? '', style, this.paragraph, fonts), width = label.width ?? (shape ? shape.width * font.size : letters.fragment.width);
-    const frame = roomOfBorder(style.border), whole = width + 2 * frame, indent = this.paragraph.indentStart ?? 0;
+    // Word aligns the space together with the number, including when the number
+    // is empty. It is an Arial space at the size of the label, also after Courier
+    // New (word-lists LJ4 and LF2, word-stops-lists LI3a).
+    const after = !label.room && label.distance === undefined && label.follow === 'space'
+      ? fonts.width(' ', isWords(this.mode) ? { ...font, family: 'Arial' } : font, features) : 0;
+    const frame = roomOfBorder(style.border), whole = width + 2 * frame + (isWords(this.mode) ? after : 0), indent = this.paragraph.indentStart ?? 0;
     const room = label.room && Math.max(indent - start, label.room.width, whole + label.room.distance), spare = room === undefined ? 0 : room - label.room!.distance;
     const x = start + frame + (label.align === 'end' ? spare - whole : label.align === 'center' ? Math.min((room ?? 0) / 2, spare - (room === undefined ? 0 : whole / 2)) - whole / 2 : 0);
     const right = x + width + frame;
@@ -204,7 +209,7 @@ class ParagraphLayouter {
     let end = right;
     if (room !== undefined) end = start + room;
     else if (label.distance !== undefined) end = Math.max(end + label.distance, indent);
-    else if (label.follow === 'space') end += fonts.width(' ', font, features);
+    else if (label.follow === 'space') end += after;
     else if (label.follow !== 'nothing') {
       const stop: TabStop = label.tab !== undefined ? { at: label.tab } : isOnSlide(compatibility?.lineHeight)
         ? { at: indent } : this.filler.stopAfter(end, true, true);
