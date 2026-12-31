@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { MAX_ROWS } from './grid.ts';
 import {
-  areaName, cellName, columnIndex, columnName, parseArea, parseCell, parseRange, parseRanges, prefixName, r1c1Name, rangeName,
+  areaName, cellName, columnIndex, columnName, parseArea, parseCell, parseRange, parseRanges, prefixName, r1c1Name, rangeName, rangeOf,
   scanPrefix, scanR1C1,
 } from './refs.ts';
 
@@ -19,6 +19,14 @@ test('cells and ranges', () => {
   expect(parseRange('B:C')).toEqual({ top: 0, left: 1, bottom: MAX_ROWS - 1, right: 2 });
   expect(parseRanges('A1 B2:C3').map(rangeName)).toEqual(['A1', 'B2:C3']);
   expect(['B:C', '2:9', 'B2', 'B2:C9'].map((text) => rangeName(parseRange(text)!))).toEqual(['B:C', '2:9', 'B2', 'B2:C9']);
+});
+
+test('plain ranges and the full parser agree at sheet edges and for malformed addresses', () => {
+  for (const text of ['A1', 'a1:B2', 'AB013:xFd1048576', 'XFD1048576:A0000001', 'AA0', 'A0:B2', 'A1:XFE1',
+    'XYZ1:A2', 'A1:C1048577', 'B1:C00000003', 'AA11AA', 'A1:B2:C3', '1:2', 'A:B', '$A1:$C3', 'Page!a1:a3']) {
+    const area = parseArea(text);
+    expect(parseRange(text), text).toEqual(area && rangeOf(area));
+  }
 });
 
 test.each([

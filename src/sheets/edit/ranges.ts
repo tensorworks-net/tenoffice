@@ -21,34 +21,117 @@ export function meeting(ranges: readonly CellRange[], others: readonly CellRange
   return found;
 }
 
-// Which ranges cannot stay, for they cannot be read or an earlier one that stays has some of their cells.
-export function late(texts: readonly string[], isWrong: (range: CellRange) => boolean = () => false): number[] {
-  const ranges = texts.map(parseRange), there = ranges.flatMap((range, i) => (range ? [{ range, i }] : []));
-  const areas = there.map(({ range }) => range), gone = new Set(ranges.flatMap((range, i) => (range && !isWrong(range) ? [] : [i])));
-  for (const [k, found] of meeting(areas, areas).entries()) {
-    const { i } = there[k]!;
-    if (found.some((other) => there[other]!.i < i && !gone.has(there[other]!.i))) gone.add(i);
+// Index only the ranges kept so far. Group nearby cells into the same branch so that a
+// disjoint bounding box skips them all. Each leaf is one place in the original file.
+class Occupied {
+  readonly #slots: Uint32Array;
+  readonly #boxes: Int32Array;
+  readonly #first: number;
+
+  constructor(ranges: readonly (CellRange | undefined)[]) {
+    // Four coordinates per node. An exclusive bottom of zero marks an empty subtree.
+    const first = ranges.length;
+    this.#first = first;
+    // Group by column within bands of 64 rows, including when the file has them in random order.
+    const keys = new Float64Array(first), order = new Uint32Array(first);
+    for (let i = 0; i < first; i++) {
+      const range = ranges[i];
+      order[i] = i;
+      if (range) keys[i] = ((range.top >> 6) * MAX_COLUMNS + range.left) * 64 + (range.top & 63);
+    }
+    order.sort((i, j) => keys[i]! - keys[j]!);
+    this.#slots = new Uint32Array(first);
+    let bottom = -1, disjoint = true;
+    for (let i = 0; i < first; i++) {
+      const index = order[i]!, range = ranges[index];
+      this.#slots[index] = first + i;
+      if (!range) continue;
+      if (range.top <= bottom) disjoint = false;
+      bottom = range.bottom;
+    }
+    // Just sorting can prove that the rows are all disjoint.
+    this.#boxes = new Int32Array(disjoint ? 0 : first * 8);
   }
-  return [...gone].sort((a, b) => a - b);
+
+  overlaps(range: CellRange, i = 1): boolean {
+    const boxes = this.#boxes, at = i * 4;
+    if (!boxes.length || boxes[at]! <= range.top || boxes[at + 1]! > range.bottom || boxes[at + 2]! < range.left || boxes[at + 3]! > range.right) return false;
+    return i >= this.#first || this.overlaps(range, i * 2) || this.overlaps(range, i * 2 + 1);
+  }
+
+  add({ top, left, bottom, right }: CellRange, index: number): void {
+    const boxes = this.#boxes;
+    if (!boxes.length) return;
+    for (let i = this.#slots[index]!; i; i >>= 1) {
+      const at = i * 4;
+      if (!boxes[at]) {
+        boxes[at] = bottom + 1;
+        boxes[at + 1] = top;
+        boxes[at + 2] = right;
+        boxes[at + 3] = left;
+      } else {
+        if (boxes[at]! > bottom && boxes[at + 1]! <= top && boxes[at + 2]! >= right && boxes[at + 3]! <= left) break;
+        boxes[at] = Math.max(boxes[at]!, bottom + 1);
+        boxes[at + 1] = Math.min(boxes[at + 1]!, top);
+        boxes[at + 2] = Math.max(boxes[at + 2]!, right);
+        boxes[at + 3] = Math.min(boxes[at + 3]!, left);
+      }
+    }
+  }
 }
 
-// Merged cells as Excel has them: where some share cells the first stays. It does so with those of .xls and .ods; an .xlsx or .xlsb in
-// which they do it does not open at all (measured with Excel 2021).
-// Whether any do is seen from top to bottom, by the last row that is merged in each column. Where very many do, as in no file but
-// one made to take all memory, the topmost stays: which came first would take each with each.
-const MANY = 2000;
-export function soundMerges(merges: readonly string[]): readonly string[] {
-  const ranges = merges.map(parseRange), lowest = new Int32Array(MAX_COLUMNS).fill(-1), below = new Set<number>();
-  for (const i of Array.from(ranges.keys()).sort((a, b) => (ranges[a]?.top ?? 0) - (ranges[b]?.top ?? 0))) {
-    const range = ranges[i];
-    let column = range?.left ?? 0;
-    while (range && column <= range.right && lowest[column]! < range.top) column++;
-    if (range && column > range.right) lowest.fill(range.bottom, range.left, range.right + 1);
-    else below.add(i);
+const meet = (a: CellRange, b: CellRange) => a.top <= b.bottom && b.top <= a.bottom && a.left <= b.right && b.left <= a.right;
+
+// Which ranges cannot stay, for they cannot be read or an earlier one that stays has some of their cells.
+// Most files have them in row order. Pay for a search tree only after a full pass worth of comparisons.
+export function late(texts: readonly string[], isWrong?: (range: CellRange) => boolean): number[] {
+  const ranges = texts.map(parseRange), gone: number[] = [];
+  let lowest = -1, highest = Infinity, last = -1, budget = ranges.length, index: Occupied | undefined;
+  // A row of side-by-side merges also needs no index. Only the current band of rows can
+  // overlap a range that starts below the preceding band.
+  let previous = -1, right = -1;
+  function overlaps(range: CellRange): boolean {
+    if (range.top > lowest || range.bottom < highest || (range.top > previous && range.left > right)) return false;
+    if (meet(ranges[last]!, range)) return true;
+    if (!index && budget <= 0) {
+      index = new Occupied(ranges);
+      for (let j = 0; j <= last; j++) if (ranges[j]) index.add(ranges[j]!, j);
+    }
+    if (index) return index.overlaps(range);
+    for (let j = last - 1; j >= 0; j--) {
+      budget--;
+      if (ranges[j] && meet(ranges[j]!, range)) return true;
+    }
+    return false;
   }
-  if (!below.size) return merges;
-  const gone = merges.length > MANY ? below : new Set(late(merges));
-  return merges.filter((_, i) => !gone.has(i));
+  for (let i = 0; i < ranges.length; i++) {
+    const range = ranges[i];
+    if (!range || isWrong?.(range) || overlaps(range)) {
+      gone.push(i);
+      ranges[i] = undefined;
+    } else {
+      last = i;
+      if (range.top > lowest) { previous = lowest; right = range.right; }
+      else right = Math.max(right, range.right);
+      lowest = Math.max(lowest, range.bottom);
+      highest = Math.min(highest, range.top);
+      index?.add(range, i);
+    }
+  }
+  return gone;
+}
+
+// Excel keeps the first of overlapping merges in .xls and .ods, and refuses to open
+// an .xlsx or .xlsb containing them (measured with Excel 2021).
+export function soundMerges(merges: readonly string[]): readonly string[] {
+  const gone = late(merges);
+  if (!gone.length) return merges;
+  let next = 0;
+  return merges.filter((_, i) => {
+    if (i !== gone[next]) return true;
+    next++;
+    return false;
+  });
 }
 
 // The parts of a range that are in no other: from [B1:B9, A5:C5] the second gives A5 and C5.

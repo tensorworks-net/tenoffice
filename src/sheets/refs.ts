@@ -51,8 +51,41 @@ export function parseCell(text: string): { row: number; column: number } | undef
   return area && !area.to ? { row: area.from.row, column: area.from.column } : undefined;
 }
 
+// A merge, selection or validation usually comes as A1:B2. Read both corners without
+// building the two Places and their Area, or looking for a workbook or sheet prefix.
+function plainRange(text: string): CellRange | undefined {
+  let at = 0, row = 0, column = 0;
+  for (let corner = 0; corner < 2; corner++) {
+    let start = at, code: number, x = 0, y = 0;
+    while ((code = text.charCodeAt(at) & ~32) >= 65 && code <= 90) {
+      x = x * 26 + code - 64;
+      if (x > MAX_COLUMNS) return undefined;
+      at++;
+    }
+    if (at === start || at - start > 3) return undefined;
+    start = at;
+    while ((code = text.charCodeAt(at)) >= 48 && code <= 57) {
+      y = y * 10 + code - 48;
+      if (at - start >= 7) return undefined;
+      at++;
+    }
+    if (!y || y > MAX_ROWS) return undefined;
+    if (corner) {
+      if (at !== text.length) return undefined;
+      return { top: Math.min(row, y) - 1, left: Math.min(column, x) - 1, bottom: Math.max(row, y) - 1, right: Math.max(column, x) - 1 };
+    }
+    if (at === text.length) return { top: y - 1, left: x - 1, bottom: y - 1, right: x - 1 };
+    if (text[at++] !== ':') return undefined;
+    column = x;
+    row = y;
+  }
+  return undefined;
+}
+
 // A cell counts as a range of one. A sheet's name in front is not looked at.
 export function parseRange(text: string): CellRange | undefined {
+  const plain = plainRange(text);
+  if (plain) return plain;
   const area = parseArea(text);
   return area && rangeOf(area);
 }

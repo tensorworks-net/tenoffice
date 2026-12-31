@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { CellRange } from '../grid.ts';
-import { parseRanges, rangesName } from '../refs.ts';
-import { apart, cutOut, joined, meeting, soundMerges } from './ranges.ts';
+import { intersection, parseRange, parseRanges, rangeName, rangesName } from '../refs.ts';
+import { apart, cutOut, joined, late, meeting, soundMerges } from './ranges.ts';
 import { random } from './testing.ts';
 
 const does = (what: (...lists: readonly CellRange[][]) => CellRange[], ...lists: readonly string[]): string =>
@@ -25,6 +25,30 @@ test('of very many merged cells that share some the topmost stay, and no memory 
   expect(soundMerges(apart)).toBe(apart);
   expect(soundMerges([...apart, 'B3:C3', 'C1:D9'])).toEqual([...apart, 'C1:D9']);
   expect(performance.now() - start).toBeLessThan(5000);
+});
+
+test('large and unsorted lists of merges keep the first in file order, even when a later one starts higher', () => {
+  const before = Array.from({ length: 3_000 }, (_, i) => `A${i + 1}:B${i + 1}`);
+  expect(soundMerges([...before, 'E5:G8', 'D3:F6', 'C2:D4'])).toEqual([...before, 'E5:G8', 'C2:D4']);
+  const wide = Array.from({ length: 10_000 }, (_, i) => `A${i + 1}:XFD${i + 1}`);
+  expect(soundMerges(wide)).toBe(wide);
+});
+
+test('the index agrees with a first-in-file scan for shuffled ranges, including rejected and invalid entries', () => {
+  const dice = random(16384);
+  for (let pass = 0; pass < 6; pass++) {
+    const list = Array.from({ length: 800 }, (_, i) => {
+      const top = dice(300), left = dice(180);
+      return i % 97 ? rangeName({ top, left, bottom: top + dice(18), right: left + dice(18) }) : '#REF!';
+    });
+    const kept: CellRange[] = [], skipped: number[] = [], reject = (r: CellRange) => r.left === 3;
+    list.forEach((text, i) => {
+      const range = parseRange(text);
+      if (!range || reject(range) || kept.some((other) => intersection(other, range))) skipped.push(i);
+      else kept.push(range);
+    });
+    expect(late(list, reject)).toEqual(skipped);
+  }
 });
 
 test('thousands of ranges, one below the other or side by side, are not each compared with all', () => {
