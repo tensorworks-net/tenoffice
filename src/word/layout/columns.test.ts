@@ -76,6 +76,15 @@ test('a table grows beyond the width it is given for its longest words', () => {
   expect(fitted([[[133.8, 162.6, 50], [38.4, 110.5, 100]]], { width: 150 })).toEqual(near([133.8, 38.4]));
 });
 
+test('an absolute table width lets a single long word run past the page edge, even without cell widths', () => { // TW11 to TW14
+  const asked: Cell[][] = [[[38.4, 104.5, 150], [608.3, 637.1, 301.3]]];
+  const plain: Cell[][] = [[[38.4, 104.5], [608.3, 637.1]]];
+  expect(fitted(asked, { width: PAGE })).toEqual(near([38.4, 608.3]));
+  expect(fitted(plain, { width: PAGE })).toEqual(near([38.4, 608.3]));
+  expect(fitted(asked, { width: { percent: 1 } })).toEqual(near([29.8, 421.5]));
+  expect(fitted(plain)).toEqual(near([29.8, 421.5]));
+});
+
 test('an indent takes room from the table', () => { // word-stops-compat2-15 CN8a
   expect(fitted([[[34.6, 42.4], [88.7, 115], [57.6, 916.7]]], {}, PAGE - 36)).toEqual(near([36.6, 95.7, 283]));
 });

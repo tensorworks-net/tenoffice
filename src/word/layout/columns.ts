@@ -74,7 +74,7 @@ export function fixedEdges(format: TableFormat, available: number): readonly num
 
 export function fittedEdges(format: TableFormat, room: number, available: number, needsOf: NeedsOf): readonly number[] {
   const whole = tableWidth(format, available);
-  return edgesOf(fitted(columnNeeds(format, whole ?? available, needsOf), whole, room));
+  return edgesOf(fitted(columnNeeds(format, whole ?? available, needsOf), whole, room, !!whole && typeof format.props.width === 'number'));
 }
 
 // The edges of a table that is wider than there is room for on a narrow screen.
@@ -190,7 +190,7 @@ function resizable(widths: readonly number[], fixed: readonly number[]): readonl
 }
 
 // Brings columns to the width of the table, or if it has none to that of the page as far as they need it.
-function fitted({ min, wanted, asked, around, space, kept }: ColumnNeeds, whole: number | undefined, room: number): readonly number[] {
+function fitted({ min, wanted, asked, around, space, kept }: ColumnNeeds, whole: number | undefined, room: number, absolute = false): readonly number[] {
   const total = sum(wanted), least = sum(min);
   // With nothing in any of its cells a table does not stand out of its room, and all columns have the same (n780563.docx).
   if (!total) return wanted.map(() => Math.min(whole ?? 0, room) / wanted.length);
@@ -216,9 +216,10 @@ function fitted({ min, wanted, asked, around, space, kept }: ColumnNeeds, whole:
     const low = sum(floor);
     return wanted.map((width, i) => floor[i]! + ((width - floor[i]!) * (limit - low)) / (total - low || 1));
   }
-  // The longest words have their way until the page is full. Then they are broken, all by the same part.
+  // An absolute width lets the longest words take the table even past the page edge (TW11, TW14).
+  // With a percentage or an automatic width they are broken there, all by the same part (TW12, TW13).
   const most = Math.max(limit, room), margins = sum(around);
-  if (least <= most || least === margins) return min;
+  if (absolute || least <= most || least === margins) return min;
   return min.map((width, i) => around[i]! + ((width - around[i]!) * Math.max(0, most - margins)) / (least - margins));
 }
 

@@ -76,6 +76,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 ## Tables (§17.4)
 
 - [x] Column widths: fixed; from the saved grid; fitted to the content when words would be broken; percent; what cells ask for
+- [x] In an autofit table with an absolute width, a long word can push the table past the edge of the page. With automatic or percentage widths Word splits the word instead (`word-table-widths.docx` TW11 to TW15).
 - [~] With `autofitToFirstFixedWidthCell` an earlier fitted cell keeps its share when a later span or gap cuts across it.
   This restores the three column widths on page 7 of `0330-doc.doc`. In other cases with competing preferred widths, Word still differs.
 - [x] Spans, vertical merges (also across pages), columns left out before and after a row
@@ -229,7 +230,7 @@ Four damaged packages were rejected before layout. The probes are in
 - [x] Word keeps one full line with a drawing taller than the page of text (`word-floats2.docx` G16). A floating table separates the spacing of paragraphs. Text clears its outer borders and a second table that forbids overlap can stand alongside it (`word-floats3.docx` H9, H10, H14b).
 - [ ] For unstyled tables with no explicit indent, Word may supply a different indent when the margins or spacing change.
 - [x] All 24 pages and all 2,588 words in `word-rules2.docx`, including Q5 to Q7, match Word's positions.
-- [ ] Other probes: table-widths TW11 to TW15, KE8b, KE9a, HD4b, HD7 to HD9a, CO1a, GT1, VM4, VM8, VM14, NT21, GR13
+- [ ] Other probes: KE8b, KE9a, HD4b, HD7 to HD9a, CO1a, GT1, VM4, VM8, VM14, NT21, GR13
 - [ ] Without a common cause: 0047-docx.docx, 0075-docx.docx, 435413.docx, 45690.docm, "Merged table.docx", test_segfault_while_save.docx, tdf115719b.docx, 236054, 409409, 649344
 - [ ] syncfusion Find-and-replace-text-with-page-break/Data/Input.docx: Word's first page ends after "Mountain-200"
 - [ ] Older documents: a floating table's border is one cell margin further left (0960-doc.doc); a shape placed by the column beside a picture (003646.doc); automatic space of exactly 5 and 10 points with `doNotUseHTMLParagraphAutoSpacing` (0785-doc.doc)
