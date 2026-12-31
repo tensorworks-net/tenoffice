@@ -26,6 +26,25 @@ test('data graphics and themes can name a master by its unique ID', () => {
   expect(said((out) => out.u8(0x5f).bytes(id.subarray(0, 12)))).toBeUndefined();
 });
 
+test('floor plan controls, event cells and theme checks are editable formulas', () => {
+  expect(said((out) => out.u8(0x74).u32(0x60000002).u32(5).u8(0x80).u32(0x400000c8))).toBe('FORMULAEXISTS(Sheet.5!Width)');
+  expect(said((out) => number(out, 0.5).u8(0x80).u32(0x40000058))).toBe('ACOS(0.5)');
+  expect(said((out) => out.u8(0x75).u32(0x6000004f))).toBe('EventDrop');
+  expect(said((out) => out.u8(0x75).u32(0x6000004d))).toBe('EventDblClick');
+  expect(said((out) => out.u8(0x80).u32(0x4000004d))).toBe('OPENGROUPWIN()');
+  expect(said((out) => out.u8(0x7a).u32(0x40000110))).toBe('ISTHEMED()');
+  expect(said((out) => out.u8(0x7a).u32(0x400000bd))).toBe('ID()');
+  expect(said((out) => out.u8(0x7b).u32(0).u32(0x400000c0))).toBe('NAME()');
+});
+
+test('geometry can follow different tab stops of the same paragraph', () => {
+  const tab = (out: Writer, row: number, column: number): Writer => out.u8(0x72).u32(row).u8(5).u8(column).u8(0xc0);
+  expect(said((out) => tab(width(out), 0, 1).u8(0x81).u32(2).u32(0x4000000a))).toBe('MIN(Width,Tabs.Position0)');
+  expect(said((out) => tab(out, 0, 4))).toBe('Tabs.Position1');
+  expect(said((out) => tab(out, 2, 5))).toBe('Tabs.Alignment1[3]');
+  expect(said((out) => tab(out, 0, 181))).toBeUndefined();
+});
+
 test('timeline coordinates, old angles and editable rack heights retain their formulas', () => {
   expect(said((out) => number(number(out.u8(0xe1), 4.5, 0x41), 0.1875, 0x40))).toBe('PNT(4.5IN,0.1875)');
   expect(said((out) => out.u8(0xe1).u8(0x41).f64(2))).toBeUndefined();
