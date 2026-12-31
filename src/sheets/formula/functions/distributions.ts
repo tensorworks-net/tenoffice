@@ -66,7 +66,14 @@ const chiSquareInverse = (p: number, freedom: number, fromEnd: boolean): Answer 
 function betaDensity(x: number, a: number, b: number): number {
   if (x === 0) return a < 1 ? Infinity : a === 1 ? b : 0;
   if (x === 1) return b < 1 ? Infinity : b === 1 ? a : 0;
-  return (binomialDensity(a, a + b, x) * a * b) / ((a + b) * x * (1 - x));
+  // Use the density's actual exponents where they are nonnegative. Including
+  // an extra factor x or 1-x in the mass can underflow before division.
+  // Pass the smaller exponent directly to avoid losing it in the sum.
+  const u = a < 1 ? a : a - 1, v = b < 1 ? b : b - 1, y = 1 - x;
+  const mass = u <= v ? binomialDensity(u, u + v, x, y) : binomialDensity(v, u + v, y, x);
+  if (a >= 1) return b >= 1 ? mass * (a + b - 1) : mass * (b / y);
+  if (b >= 1) return mass * (a / x);
+  return (mass * a * b) / ((a + b) * x * y);
 }
 function betaDistribution({ book }: At, x: number, a: number, b: number, cumulative = true, low = 0, high = 1): Answer {
   const calc = book.workbook.dialect === 'opendocument';

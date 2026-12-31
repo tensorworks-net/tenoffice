@@ -279,6 +279,9 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] [BETA.DIST](https://support.microsoft.com/en-us/excel/functions/beta-dist-function) on a custom interval checks
   zero and one before rescaling in Excel. Calc clips probabilities outside the interval and evaluates
   the density at its actual endpoints. Verified with 99 Excel 16.0 build 20326 and 23 Calc 26.8.4.1 results.
+- [x] Tiny beta densities survive intermediate underflow. Calc’s `betadist.fods` A129 and Excel agree on
+  about 1.76782549716609E-280. Across 2,318 nonzero normal densities compared with 96-digit reference values,
+  the largest relative error was below 1.8E-13.
 - [x] For wide ranges above the mean, BINOM.DIST.RANGE subtracts the two upper tails. Subtracting two
   cumulative probabilities rounded to one gave zero for `BINOM.DIST.RANGE(4000,0.5,2316,3317)` instead
   of about 7.8E-24. All 297 checks against Excel 2021 agreed within 3E-12 relative error or gave the same error.
