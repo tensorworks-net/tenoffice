@@ -6,7 +6,7 @@ import type { BorderLine, ParagraphProps } from '../../core/text/properties.ts';
 import type { Paragraph, RichText } from '../../core/text/text.ts';
 import type { Turn } from './turn.ts';
 import type { Quoted } from './types.ts';
-import type { ClearingBreak, CellProps, FrameProps, InlineDrawing, Note, RowProps, Table, TableBorders, TableProps, WordEmbed } from '../model.ts';
+import type { ClearingBreak, CellProps, FieldStart, FrameProps, InlineDrawing, Note, RowProps, Table, TableBorders, TableProps, WordEmbed } from '../model.ts';
 
 // A text with the formats of its blocks, which are made when they are asked for.
 export interface Story {
@@ -91,6 +91,8 @@ export interface PageFacts {
   readonly pages: number | undefined;      // unknown until all have been laid out
   readonly section: number;
   readonly sectionPages: number | undefined;
+  readonly usesReferences?: boolean;
+  reference?(field: FieldStart): string | undefined;
   // in headers: the text on this page, or before it, in a style (or its number)
   readonly styled?: ((quote: Omit<Quoted, 'text'>) => string | undefined) | undefined;
   noteNumber(note: Note): string;

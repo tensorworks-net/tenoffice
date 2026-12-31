@@ -94,7 +94,7 @@ const BY_LANGUAGE: Readonly<Record<string, Readonly<Record<string, string>>>> = 
   kanjinum3: { ko: 'koreanLegal', ja: 'japaneseLegal', zh: 'chineseCountingThousand', 'zh-TW': 'taiwaneseCountingThousand' },
 };
 
-function numberFormat(name: string, language = ''): string | undefined {
+export function numberFormat(name: string, language = ''): string | undefined {
   const key = name.toLowerCase(), byLanguage = entryOf(BY_LANGUAGE, key);
   if (byLanguage) return entryOf(byLanguage, language) ?? entryOf(byLanguage, language.slice(0, 2)) ?? Object.values(byLanguage)[0];
   const format = entryOf(FORMATS, key);
@@ -117,7 +117,7 @@ export function asNumberFormat(value: number, name: string, { language }: Pick<L
 const CASES: Readonly<Record<string, (text: string) => string>> = {
   upper: (text) => text.toUpperCase(),
   lower: (text) => text.toLowerCase(),
-  firstcap: (text) => text.replace(/\p{L}/u, (letter) => letter.toUpperCase()),
+  firstcap: (text) => text.replace(/[\p{L}\p{N}]/u, (letter) => letter.toUpperCase()),
   caps: (text) => text.replace(/(?<![\p{L}\p{N}'\u2019])\p{L}/gu, (letter) => letter.toUpperCase()),
 };
 export const changeCase = (text: string, formats: readonly string[]): string => formats.reduce((result, name) => entryOf(CASES, name.toLowerCase())?.(result) ?? result, text);

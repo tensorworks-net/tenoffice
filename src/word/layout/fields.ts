@@ -1,7 +1,8 @@
 // Fields that Word updates for printing, with the result saved in the file where a value is unknown.
 import type { PageEnvironment } from '../../core/paint/pages.ts';
+import { pageValue } from '../fields/context.ts';
 import { fieldName, parseInstruction, quotedText } from '../fields/instruction.ts';
-import { asNumberFormat, changeCase, format, moment } from '../fields/pictures.ts';
+import { changeCase, format, moment } from '../fields/pictures.ts';
 import type { PageFacts } from './format.ts';
 
 // Undefined for other fields, and as long as the answer is not known.
@@ -20,10 +21,10 @@ export function pageField(name: string, instruction: string, facts: PageFacts, {
       const value = moment(now, name === 'DATE' ? 'day' : 'time', field.switches, locale);
       return value === undefined ? undefined : format(value, field, locale);
     }
-    case 'PAGE': return formatted(instruction, facts.number.value, facts.number.text);
-    case 'NUMPAGES': return formatted(instruction, facts.pages);
-    case 'SECTION': return formatted(instruction, facts.section);
-    case 'SECTIONPAGES': return formatted(instruction, facts.sectionPages);
+    case 'PAGE': return formatted(instruction, language, facts.number.value, facts.number.text);
+    case 'NUMPAGES': return formatted(instruction, language, facts.pages);
+    case 'SECTION': return formatted(instruction, language, facts.section);
+    case 'SECTIONPAGES': return formatted(instruction, language, facts.sectionPages);
     case 'QUOTE': {
       let complete = true;
       const quote = parseInstruction(instruction, (code, old) => {
@@ -47,12 +48,9 @@ function styleReference(instruction: string, facts: PageFacts): string | undefin
   });
 }
 
-function formatted(instruction: string, value: number | undefined, plain = value === undefined ? undefined
-  : String(value)): string | undefined {
+function formatted(instruction: string, language: string, value: number | undefined, text = String(value)): string | undefined {
   if (value === undefined) return undefined;
-  for (const [, name] of instruction.matchAll(/\\\*\s*"?(\w+)/g)) {
-    const text = asNumberFormat(value, name!, { language: '' });
-    if (text !== undefined) return text;
-  }
-  return plain;
+  if (!instruction.includes('\\')) return text;
+  const code = parseInstruction(instruction);
+  return format(pageValue(code, { value, text }), code, { language, decimal: '.', group: ',' });
 }

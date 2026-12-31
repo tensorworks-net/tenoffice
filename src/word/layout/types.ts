@@ -11,6 +11,7 @@ import type { InlineDrawing, Note } from '../model.ts';
 import type { Above } from './flow.ts';
 import type { PageFacts, PageNumber, ParagraphFormat, TableFormat } from './format.ts';
 import type { TableGrid } from './grid.ts';
+import type { PageReferences } from './references.ts';
 import type { Section } from './sections.ts';
 import type { Turn } from './turn.ts';
 
@@ -136,6 +137,7 @@ export interface LaidPage {
 export interface Totals {
   readonly pages: number;
   readonly sections: readonly number[];    // in each section
+  readonly references?: PageReferences;
 }
 
 // The text of a paragraph of some style, the first (or last) on the page or else the last before it.

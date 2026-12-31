@@ -10,7 +10,7 @@ import { resolveParagraph } from '../resolve/paragraph.ts';
 import { authoritiesOf } from './authorities.ts';
 import { bibliographyOf, citationOf } from './bibliography/index.ts';
 import { contentsOf } from './contents.ts';
-import { isSequence, pageNumber, styleNamed, type Here, type PageOfField } from './context.ts';
+import { isSequence, pageReference, pageValue, styleNamed, type Here, type PageOfField } from './context.ts';
 import { evaluate as evaluateFormula, FormulaError, type FormulaContext, type Outcome } from './formula.ts';
 import { parseInstruction, quotedText, quotesStyle, type Comparison, type Instruction, type Operand } from './instruction.ts';
 import { CONTEXTS, paragraphNumber } from './numbers.ts';
@@ -79,8 +79,14 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   USERADDRESS: ({ arguments: [given] }, { facts: { user } }) => given ?? user?.address,
 
   // Where it is. In headers that is up to the page they are shown on.
-  PAGE: (field, here) => pageNumber(field, pageAt(here, here.place.at.path, here.place.start), here),
-  SECTION: (_, { place: { at } }) => (at.part === 'body' ? at.section : undefined),
+  PAGE: (field, here) => {
+    const page = pageAt(here, here.place.at.path, here.place.start);
+    return page && pageValue(field, page);
+  },
+  SECTION: (_, here) => {
+    const { at, start } = here.place;
+    return at.part === 'body' ? at.section : at.part === 'note' ? pageAt(here, at.path, start)?.section : undefined;
+  },
   SECTIONPAGES: (_, here) => pageAt(here, here.place.at.path, here.place.start)?.sectionPages,
 
   // References
@@ -90,7 +96,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
     if (!mark) return NO_BOOKMARK;
     const page = pageAt(here, mark.at.path, mark.from), own = field.switches.has('p') ? pageAt(here, here.place.at.path, here.place.start) : undefined;
     if (!page) return undefined;
-    return own && own.index === page.index ? direction(mark, here) : own ? `on page ${pageNumber(field, page, here)}` : pageNumber(field, page, here);
+    return pageReference(field, mark, here.place, page, own?.index);
   },
   NOTEREF: ({ arguments: [name], switches }, here) => {
     const mark = markNamed(name, here);

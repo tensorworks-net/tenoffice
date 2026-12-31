@@ -169,7 +169,7 @@ function* pagesWith(layout: WordLayout, path: Path, offset: number, preferred?: 
 }
 
 function* pagesAt(layout: WordLayout, path: Path, offset: number): Generator<LaidPage> {
-  const { body } = layout.document, inNote = path[0] === 'body' && path.length > 1 ? noteIn(layout, path) : undefined;
+  const { body } = layout.document, inNote = path[0] === 'body' && path.length > 1 ? noteIn(layout, path)?.note : undefined;
   if (path[0] !== 'body' || inNote) {
     for (let i = 0, page; (page = layout.pageAt(i)); i++) {
       if (inNote ? page.notes.some(({ note }) => note === inNote) : [page.header, page.footer].some((part) =>
@@ -194,12 +194,26 @@ function* pagesAt(layout: WordLayout, path: Path, offset: number): Generator<Lai
 }
 
 // The note whose text a path leads into.
-function noteIn({ document }: WordLayout, path: Path): Note | undefined {
+function noteIn({ document }: WordLayout, path: Path): { readonly note: Note; readonly position: TextPosition } | undefined {
   for (let end = path.indexOf('content'); end > 0; end = path.indexOf('content', end + 1)) {
     const value = get(document, path.slice(0, end)) as { readonly type?: string } | undefined;
-    if (value?.type === 'footnote' || value?.type === 'endnote') return value as Note;
+    if (value?.type === 'footnote' || value?.type === 'endnote') return { note: value as Note, position: { path: path.slice(0, end - 1), offset: path[end - 1] as number } };
   }
   return undefined;
+}
+
+// A note uses the page of its mark even if its text continues on another page
+// or stands at the end of the book (word-page-fields.docx PF7h, PF7i, PF8a/b).
+export function pageForField(layout: WordLayout, path: Path, offset: number): number | undefined {
+  const note = path.length > 1 && path[0] === 'body' ? noteIn(layout, path) : undefined;
+  const page = find(layout, note?.position ?? { path, offset }, 1)?.page.index;
+  if (page !== undefined || path[0] !== 'body' || path.length !== 1) return page;
+  // A hidden paragraph has no caret of its own. Its bookmark goes with the
+  // first text that follows, even at a page break (word-hidden-paragraphs HP3).
+  const { body } = layout.document;
+  let next = locate(body, offset).index + 1;
+  while (next < body.blocks.length && layout.context.source.body.format(next).kind === 'empty') next++;
+  return next < body.blocks.length ? find(layout, { path, offset: blockStarts(body)[next]! }, 1)?.page.index : undefined;
 }
 
 // The boxes that show a text, if they are linked.

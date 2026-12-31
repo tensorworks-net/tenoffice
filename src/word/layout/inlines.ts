@@ -156,6 +156,11 @@ function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts, 
   if (field.form && field.form.type !== 'text') return { text: chosen(field.form), replaces: true };
   if (number !== undefined) return { text: number, replaces: true };
   const name = fieldName(field.instruction), depends = name === 'QUOTE' && quotesStyle(field.instruction) ? 'text' : entryOf(PAGED, name);
+  const inNote = context.ownNumber !== undefined && (name === 'PAGE' || name === 'SECTION' || name === 'SECTIONPAGES');
+  if ((name === 'PAGEREF' || inNote) && !facts.endless && !field.locked) {
+    const text = facts.reference?.(field);
+    return { text: text ?? '', replaces: text !== undefined, depends: 'text' };
+  }
   if (!depends || facts.endless || (depends === 'text' && !facts.styled)) return undefined;
   // In a header or footer Word updates PAGE and NUMPAGES even when locked.
   const locked = field.locked && !(facts.styled && (name === 'PAGE' || name === 'NUMPAGES'));

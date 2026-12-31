@@ -1,10 +1,11 @@
 // What a field may look at, and what several kinds of them ask.
 import type { Op, Path } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
+import type { CharacterProps } from '../../core/text/properties.ts';
 import type { FieldStart, Note, WordDocument } from '../model.ts';
 import { parseInstruction, type Instruction } from './instruction.ts';
-import { asNumberFormat, type Locale } from './pictures.ts';
-import type { BookmarkPlace, FieldPlace, Survey } from './survey.ts';
+import { asNumberFormat, numberFormat, separatorsOf, type Locale } from './pictures.ts';
+import { isBefore, type BookmarkPlace, type FieldPlace, type Survey } from './survey.ts';
 
 // What fields ask for that is not in the document. Those that ask for something that is not here keep what they say.
 export interface FieldFacts {
@@ -61,6 +62,11 @@ export class Memory {
   skipped = false;                                                  // there is to be no letter for this row
 }
 
+export function localeOf({ settings, defaults }: WordDocument, props: CharacterProps): Locale {
+  const language = props.language ?? defaults.character.language ?? 'en-US', decimal = settings.decimalSymbol || '.', usual = separatorsOf(language);
+  return { language, decimal, group: usual?.decimal === decimal && usual.group !== undefined ? usual.group : decimal === ',' ? '.' : ',' };
+}
+
 export function pageNumber({ formats }: Pick<Instruction, 'formats'>, page: PageOfField | undefined, { locale }: Here): string | undefined {
   if (!page) return undefined;
   for (const name of formats) {
@@ -68,6 +74,18 @@ export function pageNumber({ formats }: Pick<Instruction, 'formats'>, page: Page
     if (text !== undefined) return text;
   }
   return page.text;
+}
+
+// A numeric picture or a named number format works on the actual number, even
+// when the section shows letters or includes a chapter number in the text.
+export function pageValue({ formats, switches }: Instruction, page: Pick<PageOfField, 'text' | 'value'>): string | number {
+  return switches.has('#') || formats.some((name) => numberFormat(name)) ? page.value : page.text;
+}
+
+export function pageReference(field: Instruction, mark: BookmarkPlace, place: FieldPlace, page: Pick<PageOfField, 'index' | 'text' | 'value'>, own: number | undefined): string | number {
+  if (own === page.index && mark.at.part === 'body' && place.at.part === 'body') return isBefore(mark, mark.from, place, place.start) ? 'above' : 'below';
+  const number = pageValue(field, page);
+  return own !== undefined && typeof number === 'string' ? `on page ${number}` : number;
 }
 
 export function styleNamed({ styles }: WordDocument, name: string): string | undefined {

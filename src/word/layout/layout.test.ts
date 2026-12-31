@@ -180,6 +180,52 @@ test('a list of a form shows the entry that was chosen, or else the first one me
   expect(bodiesOf(lay(wordDocument([paragraph([list({ selected: 2 }), end]), paragraph([list({}), end])])))).toEqual([['10,10 c', '10,20 b']]);
 });
 
+const bookmark = (name: string, text = 'target') => [embedded({ type: 'bookmarkStart', id: name, name } as never), run(text), embedded({ type: 'bookmarkEnd', id: name } as never)];
+
+test('page references follow their target across edits even when the number of pages stays the same', () => {
+  const references = paragraph([...field('PAGEREF mark \\p', '?'), run('/'), ...field('PAGEREF Mark \\# "00"', '99')]);
+  const target = paragraph(bookmark('Mark')), second = paragraph('two', { pageBreakBefore: true }), third = paragraph('three', { pageBreakBefore: true });
+  const document = wordDocument([references, second, target, third], { section: { pageNumbers: { start: 4, format: 'lowerRoman' } } });
+  const layout = lay(document);
+  expect(bodiesOf(layout)[0]).toEqual(['10,10 on page v/05']);
+  const moved = replaced(document, (blocks) => { blocks[2] = third; blocks[3] = target; });
+  const changed = layout.update(moved).finish();
+  expect(bodiesOf(changed)[0]).toEqual(['10,10 on page vi/06']);
+  expect(bodiesOf(changed)).toEqual(bodiesOf(lay(moved)));
+  const missing = replaced(moved, (blocks) => { blocks.pop(); });
+  expect(bodiesOf(changed.update(missing).finish())[0]).toEqual(['10,10 ?/99']);
+});
+
+test('a hidden bookmark is on the page of the following text', () => {
+  const hidden = { hidden: true };
+  const target = paragraph(bookmark('x').map((inline) => ({ ...inline, props: hidden })), {}, hidden);
+  const first = paragraph(field('PAGEREF x', '?')), next = paragraph('next', { pageBreakBefore: true });
+  expect(bodiesOf(lay(wordDocument([first, target, paragraph([run('more', hidden)], {}, hidden), next])))).toEqual([['10,10 2'], ['10,10 next']]);
+});
+
+test('relative page references respect document order, case and locks', () => {
+  const near = paragraph([...field('PAGEREF x \\p', 'stored'), run('/'), ...bookmark('x', 'X'), run('/'), ...field('PAGEREF x \\p \\* Upper', 'stored')]);
+  const other = paragraph([...field('PAGEREF x', 'stored', true), run('/'), ...field('PAGEREF unknown', 'missing')]);
+  expect(bodiesOf(lay(wordDocument([near, other])))).toEqual([['10,10 below/X/ABOVE', '10,20 stored/missing']]);
+});
+
+test('named numeric formats and pictures apply once to the page number', () => {
+  const fields = ['PAGEREF x \\* DollarText', 'PAGEREF x \\* Ordinal \\* FirstCap', 'PAGE \\# "000"', 'NUMPAGES \\# "00"', 'SECTIONPAGES \\* Ordinal'];
+  const doc = wordDocument([paragraph(bookmark('x')), ...fields.map((code) => paragraph(field(code, '?')))], { section: { pageNumbers: { start: 5 } } });
+  expect(bodiesOf(lay(doc))).toEqual([['10,10 target', '10,20 five and 00/100', '10,30 5th', '10,40 005', '10,50 01', '10,60 1st']]);
+});
+
+test('a bookmark in a continued footnote takes the page of its reference mark', () => {
+  const note = embedded({ type: 'footnote', content: richText([
+    ...Array.from({ length: 12 }, () => paragraph('note')),
+    paragraph([...bookmark('there'), run('/'), ...field('PAGE', '?'), run('/'), ...field('PAGEREF there \\p', '?')]),
+  ]) } as never);
+  const layout = lay(wordDocument([paragraph([run('page '), ...field('PAGEREF there', '?'), run(' ref'), note])]));
+  expect(bodiesOf(layout)[0]).toEqual(['10,10 page 1 ref1']);
+  expect(layout.pages.length).toBeGreaterThan(1);
+  expect(linesOf(layout.pages.at(-1)!.notes.at(-1)!.content).at(-1)).toMatch(/ target\/1\/on page 1$/);
+});
+
 test('the number of pages in the text follows an edit', () => {
   const before = replaced(book(30), (blocks) => { blocks[0] = paragraph(field('NUMPAGES', '?')); });
   const layout = lay(before), after = replaced(before, (blocks) => blocks.push(...book(30).body.blocks));

@@ -18,6 +18,7 @@ import { quoteOf } from './facts.ts';
 import type { SourceOptions } from './formatter.ts';
 import { allLines, linesOn, linesTo, placeAfter, type Place } from './guess.ts';
 import { firstNumber, firstPage, layPage } from './pages.ts';
+import { PageReferences } from './references.ts';
 import type { Sections } from './sections.ts';
 import { Source } from './source.ts';
 import { firstStretch, layStretch, type Pageless } from './stretch.ts';
@@ -221,9 +222,13 @@ export class WordLayout {
     if (this.#from) return false;          // it is not known here
     if (!this.#counted) {
       const sections: number[] = this.context.source.sections.list.map(() => 0);
-      for (const { section } of this.#pages) sections[section.index]!++;
+      let referenced = false;
+      for (const { section, facts } of this.#pages) {
+        sections[section.index]!++;
+        referenced ||= facts.usesReferences === true;
+      }
       // Keep the same counts across edits so each NUMPAGES footer need not compare every section again.
-      const totals = { pages: this.#pages.length, sections };
+      const totals = { pages: this.#pages.length, sections, ...(referenced && { references: new PageReferences(this, sections) }) };
       if (!equal(this.#totals, totals)) this.#totals = totals;
       this.#counted = true;
       this.#checked = 0;

@@ -10,10 +10,9 @@ import type { CharacterProps } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { BookmarkEnd, BookmarkStart, WordDocument } from '../model.ts';
 import { BUILT_IN_STYLES } from '../built-in.ts';
-import { Memory, type FieldFacts, type Here, type Pagination } from './context.ts';
+import { localeOf, Memory, type FieldFacts, type Here, type Pagination } from './context.ts';
 import { evaluate, textOf, type Result } from './evaluate.ts';
 import { namesIn, parseInstruction } from './instruction.ts';
-import { separatorsOf, type Locale } from './pictures.ts';
 import { surveyOf, textBetween, type FieldPlace } from './survey.ts';
 
 export interface UpdateOptions extends FieldFacts {
@@ -114,9 +113,4 @@ function lookOf({ field, props, at: { text }, start, end }: FieldPlace): Charact
   const own = parseInstruction(field.instruction).formats.some((format) => format.toUpperCase() === 'CHARFORMAT');
   const old = own ? undefined : toDelta(sliceText(text, start + 1, end)).find((item): item is Insertion => 'insert' in item && typeof item.insert === 'string' && item.insert !== '\n');
   return newText(old && !errorLook(old.insert as string, field.instruction) ? old.props ?? {} : props);
-}
-
-function localeOf({ settings, defaults }: WordDocument, props: CharacterProps): Locale {
-  const language = props.language ?? defaults.character.language ?? 'en-US', decimal = settings.decimalSymbol || '.', usual = separatorsOf(language);
-  return { language, decimal, group: usual?.decimal === decimal && usual.group !== undefined ? usual.group : decimal === ',' ? '.' : ',' };
 }

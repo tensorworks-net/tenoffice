@@ -1,7 +1,7 @@
 // What a page says of itself to what is on it, for the fields that show it.
 import { equal } from '../../core/equal.ts';
 import { plainText } from '../../core/text/text.ts';
-import type { Note, NoteProps } from '../model.ts';
+import type { FieldStart, Note, NoteProps } from '../model.ts';
 import { formatNumber } from '../resolve/index.ts';
 import type { Context } from './context.ts';
 import type { PageFacts, PageNumber } from './format.ts';
@@ -19,6 +19,7 @@ export class Facts implements PageFacts {
   readonly #rules: NoteProps;
   readonly #here: Note[] = [];             // the footnotes seen on this page, where they are counted by page
   usesTotals = false;
+  usesReferences = false;
   readonly quoted: Omit<Quoted, 'text'>[] = [];
   reached: PageStart | undefined;          // where the text of the page ends, once that is known
 
@@ -41,6 +42,11 @@ export class Facts implements PageFacts {
 
   get pages(): number | undefined { this.usesTotals = true; return this.#totals?.pages; }
   get sectionPages(): number | undefined { this.usesTotals = true; return this.#totals?.sections[this.section - 1]; }
+
+  reference(field: FieldStart): string | undefined {
+    this.usesTotals = this.usesReferences = true;
+    return this.#totals?.references?.get(field);
+  }
 
   noteNumber(note: Note): string {
     if (note.type !== 'footnote' || !this.notesByPage || note.mark !== undefined) return this.#context.source.numberOf(note);

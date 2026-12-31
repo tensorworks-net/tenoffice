@@ -76,6 +76,7 @@ class Walk {
 
   #text(place: TextPlace, labels: TextLabels | undefined = labelsOf(this.#document, place.text)): void {
     const { path, text, part, cell } = place, { blocks } = text, starts = blockStarts(text), byBlock = new Map<number, ParagraphPlace>();
+    const fieldProps = new Map<number, CharacterProps>();
     for (const [index, block] of blocks.entries()) {
       const start = starts[index]!;
       if (!isParagraph(block)) {
@@ -89,17 +90,18 @@ class Walk {
       let offset = start;
       for (const inline of block.content) {
         const embed = inline.embed as WordEmbed | undefined;
+        if (embed?.type === 'fieldStart') fieldProps.set(offset, inline.props);
         if (embed?.type === 'footnote' || embed?.type === 'endnote') this.survey.notes.push({ note: embed as Note, at: here, offset });
         if (embed) this.#inside(embed, [...path, offset], part);
         offset += inlineLength(inline);
       }
       if (path.length === 1 && sectionOf(block.props)) this.#section++;
     }
-    this.#markers(text, byBlock);
+    this.#markers(text, byBlock, fieldProps);
   }
 
   // Fields and bookmarks. They may start and end in different paragraphs, but are of one text.
-  #markers(text: RichText, byBlock: ReadonlyMap<number, ParagraphPlace>): void {
+  #markers(text: RichText, byBlock: ReadonlyMap<number, ParagraphPlace>, fieldProps: ReadonlyMap<number, CharacterProps>): void {
     const { pairs, loose } = markersIn(text), around: FieldPlace[] = [];
     const placeOf = (offset: number): ParagraphPlace | undefined => byBlock.get(locate(text, offset).index);
     for (const { start, end, embed } of pairs) {
@@ -108,7 +110,7 @@ class Walk {
       if (embed.type === 'bookmarkStart') this.#bookmark({ name: (embed as BookmarkStart).name, at, from: start + 1, to: end });
       if (embed.type !== 'fieldStart') continue;
       while (around.length && around.at(-1)!.end < start) around.pop();
-      const within = around.at(-1), place: FieldPlace = { field: embed as FieldStart, props: propsAt(at, start), at, start, end, ...(within && { within }) };
+      const within = around.at(-1), place: FieldPlace = { field: embed as FieldStart, props: fieldProps.get(start)!, at, start, end, ...(within && { within }) };
       around.push(place);
       this.survey.fields.push(place);
     }
@@ -146,16 +148,6 @@ class Walk {
     if (drawing.type === 'group') for (const [i, child] of drawing.children.entries()) this.#drawing(child, [...path, 'children', i], part);
     else if (drawing.type === 'shape' && drawing.text) this.#text({ path: [...path, 'text'], text: drawing.text, part });
   }
-}
-
-const NONE: CharacterProps = Object.freeze({});
-function propsAt({ paragraph, start }: ParagraphPlace, offset: number): CharacterProps {
-  let at = start;
-  for (const inline of paragraph.content) {
-    if (at === offset) return inline.props;
-    at += inlineLength(inline);
-  }
-  return NONE;
 }
 
 // ---- what text says ----

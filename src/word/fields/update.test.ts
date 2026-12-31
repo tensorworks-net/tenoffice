@@ -137,6 +137,8 @@ test('a header keeps the result of a chapter reference until the page is laid ou
 test('pages', () => {
   const far = [p(field('PAGEREF Far')), p(field('PAGEREF Far \\p')), p(field('PAGEREF Near \\p')), p(marked('Near', run('x'))), p(field('PAGE \\* roman'), ' of ', field('NUMPAGES')), p(marked('Far', run('x')))];
   expect(said(far, { paginate })).toBe('2\non page 2\nbelow\nx\ni of 9\nx');
+  const formats = [p(marked('Mark', run('here'))), p(field('PAGEREF mark \\* DollarText')), p(field('PAGE \\* DollarText'))];
+  expect(said(formats, { paginate })).toBe('here\none and 00/100\none and 00/100');
 });
 
 test('notes', () => {

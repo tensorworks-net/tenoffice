@@ -181,7 +181,11 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] DATE and TIME when given a time, and locked fields. Of the page fields only PAGE and NUMPAGES in headers and footers
   update even when locked, as seen in PDFs from Word 2021 for DOCX and RTF.
 - [x] LISTNUM, AUTONUM, AUTONUMLGL, AUTONUMOUT, for which files hold no result
-- [~] All others show the result they were saved with, PAGEREF and tables of contents too, as in Word until they are updated
+- [x] PAGEREF follows the bookmark when the pages are known, with the section's numbering, relative references and numeric pictures.
+  PAGE and SECTION inside a continued note use its mark in the text. All 2,850 word positions agree with Word in
+  `word-page-fields.docx`, `word-imported-bookmarks.docx`, `word-watertight-fields.docx` and `word-watertight-settings.docx`.
+- [~] One relative reference from a footnote in `word-stops-fields.docx` NF4 gives page 1 in Word's PDF. The target and the note are both on page 2, which is what is shown here.
+- [~] Other fields, including the rest of a table of contents, show the result they were saved with until updated
 - [x] Links in tables of contents, and what REF and PAGEREF say, do not look like links, though their style says so (`resolve/links.ts`)
 - [x] Where text leads, of links and of HYPERLINK fields, goes along to the scene, for PDFs and for those who have the page read to them
 - [x] Field codes instead of results, as an option
