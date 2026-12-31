@@ -15,7 +15,8 @@ import { atCentre, projectionOf, type Projection } from './depth.ts';
 import { environmentFor, type VisioEnvironment } from './environment.ts';
 import { emptyGradient, gradientOf } from './fills.ts';
 import { boardOf, hiddenLayers, inPaintOrder, matrixOnPage, sizeOf, type PageSize } from '../resolve/pages.ts';
-import { pictureBounds, shapeText, textRect } from './paint.ts';
+import { shapeText, textRect } from './paint.ts';
+import { pictureBounds } from './pictures.ts';
 
 export interface Hit {
   readonly path: Path;                     // of the shape: ['pages', 0, 'shapes', 3, 'shapes', 1]. The group it is in is at the path without the last two

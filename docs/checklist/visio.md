@@ -93,6 +93,8 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Texts: rows for letters, paragraphs and tabs, bullets, margins, turned blocks, fields that say what is so now, a background behind the text
 - [x] Pictures, among them metafiles; what an embedded object shows
 - [x] Named picture clips follow a hidden or visible geometry, including holes, rounding and parts outside the frame. VDX warns and falls back to a rectangular crop. Checked against [35 Visio 16 picture crops](https://github.com/christophervr/ooxml/blob/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__/picture-clipping-native.json).
+- [x] Picture adjustments in stored pixel order, with mirrored borders, brightness and contrast followed by gamma and transparency. Checked against [Visio 16 color patches and filters](https://github.com/christophervr/ooxml/blob/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__/picture-adjust-native.md).
+- [~] Denoise is skipped for indexed PNG and GIF. Raw SVG without decoded pixels approximates blur and sharpening and skips denoising. Print and SVG export can embed the adjusted bitmap.
 - [x] Groups in groups, mirrored and turned; scales of pages; pages that lie behind; layers that are not seen or not printed
 - [x] Canvas, SVG, PDF and print, as for every document here
 - [x] After a change only what is different is painted: with a thousand shapes on a page some 2 ms

@@ -90,7 +90,7 @@ function* pictureFor(shared: ForPictures, image: LoadedImage, filters: readonly 
   }
   if (!raster && !createCanvas) shared.isShort = true;
   if (!raster) return ready;
-  filterPixels(raster.data, filters);
+  filterPixels(raster.data, filters, raster.width);
   const made = readyRaster(file, raster, archive, isJpeg(data) ? quality ?? USUAL_QUALITY : quality, isJpeg(data));
   return ready && ready.data.length <= made.data.length ? ready : made;
 }

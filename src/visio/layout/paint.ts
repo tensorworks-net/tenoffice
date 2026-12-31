@@ -15,10 +15,10 @@ import { formatValue } from '../formula/format.ts';
 import type { Contents, VisioDocument, VisioField, VisioPage, VisioShape } from '../model.ts';
 import { findCell } from '../resolve/cascade.ts';
 import { colorAt, drawingColor } from '../resolve/colors.ts';
-import { filledArea, outlinesOf, pictureClip, type Outline } from '../resolve/geometry.ts';
+import { filledArea, outlinesOf, type Outline } from '../resolve/geometry.ts';
 import { boardOf, fieldText, heightOf, hiddenLayers, INCH, isHidden, matrixFrom, matrixOf, matrixOnPage, pagesBehind, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { CUSTOM, patternIn, type PatternCell } from '../resolve/patterns.ts';
-import { displayedPicture, pictureIds } from '../resolve/pictures.ts';
+import { pictureIds } from '../resolve/pictures.ts';
 import { sharedShadow, showsShadow } from '../resolve/shadows.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { resolvedText, textBody } from '../resolve/text.ts';
@@ -31,6 +31,7 @@ import { gradientFill, lineGradient } from './gradients.ts';
 import { jumpsOn, withJumps, type Jumps } from './jumps.ts';
 import { patternedLine } from './line-patterns.ts';
 import { dashOf, lineWithEnds } from './lines.ts';
+import { picture } from './pictures.ts';
 import { sectionLines } from './strokes.ts';
 import { shadowOf } from './shadows.ts';
 import { inked, motifOf, patternedEnd, patternedFill, type Motif } from './patterns.ts';
@@ -209,27 +210,6 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
   }
   const effects = painted.length && view.type !== 'group' ? effectsOf(view, page, linear, box, shadow, painted) : [];
   return effects.length ? [{ type: 'group', items: painted, effects }] : painted;
-}
-
-function picture(view: SheetView, { scale }: PageSize, outlines: readonly Outline[]): GroupItem | undefined {
-  const media = displayedPicture(view.page.common.drawing.media, view.image?.media);
-  if (media === undefined) return undefined;
-  const { bounds, frame } = pictureBounds(view, scale), clear = view.number('Transparency');
-  if (!(bounds.width > 0 && bounds.height > 0)) return undefined;
-  const clip = pictureClip(view, scale, outlines) ?? rectPath(frame);
-  if (!clip.length) return undefined;
-  const brightness = view.number('Brightness', 0.5), contrast = view.number('Contrast', 0.5), changed = brightness !== 0.5 || contrast !== 0.5;
-  return { type: 'group', clip, clipRule: 'evenodd', items: [{
-    type: 'image', image: media, bounds, ...(clear > 0 && { opacity: Math.max(0, 1 - clear) }), ...(changed && { filters: [{ type: 'luminance', brightness: brightness * 2 - 1, contrast: contrast * 2 - 1 }] }),
-  }] };
-}
-
-export function pictureBounds(view: SheetView, scale: number): { frame: Rect; bounds: Rect } {
-  const width = view.number('Width'), height = view.number('Height'), wide = view.number('ImgWidth', width), high = view.number('ImgHeight', height);
-  return {
-    frame: { x: 0, y: 0, width: width * scale, height: height * scale },
-    bounds: { x: view.number('ImgOffsetX') * scale, y: (height - view.number('ImgOffsetY') - high) * scale, width: wide * scale, height: high * scale },
-  };
 }
 
 // ---- shadows and the like ----

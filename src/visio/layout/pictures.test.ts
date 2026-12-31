@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { encodePng } from '../../core/image/png.ts';
+import { filterPixels } from '../../core/paint/filters.ts';
+import { toSvg } from '../../core/paint/svg.ts';
 import type { GroupItem, Scene } from '../../core/paint/scene.ts';
 import { read, write } from '../files.ts';
 import type { Section, VisioDocument } from '../model.ts';
@@ -63,4 +65,41 @@ test('a crop can reach beyond the frame but never beyond the stored image', () =
   expect(hit(doc, -30, 30)).toBeUndefined();
   expect(hit(doc, 170, 30)).toBe('inside');
   expect(hit(doc, 190, 30)).toBeUndefined();
+});
+
+test('brightness and contrast precede gamma, which precedes opacity, also after both save formats', async () => {
+  // Flat color patches from Visio 16. A ramp samples neighboring colors too.
+  const levelsIn = [40, 80, 128, 160, 200, 220];
+  for (const [cells, levels] of [
+    [{ Gamma: 0.5 }, [6, 25, 64, 100, 156, 189]],
+    [{ Gamma: 2 }, [100, 142, 180, 201, 225, 236]],
+    [{ Gamma: 4 }, [160, 190, 214, 226, 239, 245]],
+    [{ Brightness: 0.75 }, [167, 207, 255, 255, 255, 255]],
+    [{ Contrast: 0.75 }, [0, 32, 128, 192, 255, 255]],
+    [{ Brightness: 0.75, Gamma: 2 }, [206, 229, 255, 255, 255, 255]],
+  ] as const) {
+    const drawing = picture('', frame, { ...cells, Transparency: 0.5 });
+    for (const doc of [drawing, await read(await write(drawing)), await read(await write(drawing, 'vdx'))]) {
+      const item = image(doc)?.items[0];
+      if (item?.type !== 'image') throw new Error('Missing picture');
+      const pixels = Uint8Array.from(levelsIn.flatMap((v) => [v, v, v, 128]));
+      filterPixels(pixels, item.filters ?? [], levelsIn.length);
+      expect(item.opacity).toBeCloseTo(0.5);
+      expect([...pixels]).toEqual(levels.flatMap((level) => [level, level, level, 128]));
+    }
+  }
+});
+
+test('the image cells select kernels in Visio order, independent of the shape size', () => {
+  const doc = picture('', frame, { Denoise: 0.25, Blur: 0.2, Sharpen: 0.7, Contrast: 0.75, Gamma: 2 });
+  expect(image(doc)?.items[0]).toMatchObject({ filters: [
+    { type: 'median' }, { type: 'convolve', kernel: [21, 17, 10, 4, 1] }, { type: 'convolve', kernel: [-1, -2, -5, 21, -5, -2, -1] },
+    { type: 'luminance', brightness: 0, contrast: 0.5, gamma: 2 },
+  ] });
+  const svg = toSvg({ width: 300, height: 300, scene: [image(doc)!] });
+  expect(svg).toContain('feConvolveMatrix');
+  expect(svg).toContain('exponent="0.5"');
+  const outside = picture('', frame, { Denoise: -1, Blur: 2, Sharpen: -5, Transparency: 1.2, Contrast: 4, Brightness: -0.5 });
+  expect(image(outside)?.items[0]).not.toHaveProperty('filters');
+  expect(image(outside)?.items[0]).not.toHaveProperty('opacity');
 });

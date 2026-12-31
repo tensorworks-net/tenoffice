@@ -28,7 +28,7 @@ function apply(painter: Painter, { source, scene = [], width, height }: LoadedIm
     paint({ ...painter, context, visible: { x: 0, y: 0, width, height } }, scene);
   }
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-  filterPixels(pixels.data, filters);
+  filterPixels(pixels.data, filters, pixels.width);
   context.putImageData(pixels, 0, 0);
   return canvas;
 }

@@ -27,9 +27,22 @@ function pictureElements(change: ImageFilter): Element[] {
     case 'duotone': return [GRAY, channels((i) => ({ type: 'table', tableValues: numbers(change.dark[i]! / 255, change.light[i]! / 255) }))];
     case 'luminance': {
       const { slope, offset } = luminance(change.brightness, change.contrast);
-      return [channels(() => ({ type: 'linear', slope, intercept: offset }))];
+      const { gamma = 1 } = change, steps = [channels(() => ({ type: 'linear', slope, intercept: offset }))];
+      if (gamma > 0 && gamma !== 1) steps.push(channels(() => ({ type: 'gamma', amplitude: 1, exponent: 1 / gamma, offset: 0 })));
+      return steps;
     }
-    case 'recolor': return [];             // there is no filter that picks out one color
+    case 'convolve': {
+      // When a canvas is available the picture is filtered at its stored
+      // resolution first. Standalone SVG can only work at display resolution.
+      const { kernel } = change, n = kernel.length;
+      if (n < 2) return [];
+      const divisor = kernel.reduce((a, b) => a + b, 0) || 1;
+      return [
+        element('feConvolveMatrix', { divisor, order: numbers(n, 1), kernelMatrix: [...kernel].reverse().join(' ') }),
+        element('feConvolveMatrix', { divisor, order: numbers(1, n), kernelMatrix: kernel.join(' '), targetY: n - 1 - Math.floor(n / 2) }),
+      ];
+    }
+    case 'median': case 'recolor': return []; // these need pixels
   }
 }
 

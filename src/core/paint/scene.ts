@@ -121,7 +121,9 @@ export type ImageFilter =
   | { readonly type: 'grayscale' }
   | { readonly type: 'threshold'; readonly at: number }                      // black and white
   | { readonly type: 'duotone'; readonly dark: Rgba; readonly light: Rgba }
-  | { readonly type: 'luminance'; readonly brightness: number; readonly contrast: number } // each -1 to 1
+  | { readonly type: 'luminance'; readonly brightness: number; readonly contrast: number; readonly gamma?: number; readonly truncate?: boolean } // -1 to 1, then gamma
+  | { readonly type: 'median' }                                           // 3 by 3, in place
+  | { readonly type: 'convolve'; readonly kernel: readonly number[] }       // along rows from left, then columns from bottom
   | { readonly type: 'recolor'; readonly from: Rgba; readonly to: Rgba };
 
 // ---- groups ----

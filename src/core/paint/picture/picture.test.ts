@@ -7,6 +7,7 @@ import { fileFonts, readFonts } from '../../fonts/files/index.ts';
 import { decodePng, readPng } from '../../image/png.ts';
 import { type Item, type Page, type Scene, rectPath, solid, type TextItem } from '../scene.ts';
 import { around, only, pictureOf, type PictureOptions, svgOf } from './index.ts';
+import { replaced } from './replaced.ts';
 
 const RED: Rgba = [255, 0, 0, 1], BLACK: Rgba = [0, 0, 0, 1];
 const newCanvas = (width: number, height: number): OffscreenCanvas => createCanvas(width, height) as unknown as OffscreenCanvas;
@@ -107,4 +108,24 @@ test('text in patterns and in metafiles is changed, too, and pictures with one c
   const svg = svgOf(page(scene), { fonts, images, letters: 'shapes', createCanvas: newCanvas });
   expect(svg).not.toContain('<text');
   expect(svg).toContain('data:image/png;base64,');
+});
+
+test('SVG filters a stored image once for all sizes and crops and keeps their placement', () => {
+  const source = createCanvas(5, 5), context = source.getContext('2d');
+  context.fillStyle = 'white';
+  context.fillRect(0, 0, 5, 5);
+  context.fillStyle = 'black';
+  context.fillRect(2, 2, 1, 1);
+  const original = { width: 5, height: 5, media: { type: 'image/png', data: source.toBuffer('image/png') }, source: source as unknown as OffscreenCanvas };
+  const images = new Map([['drawn 1', original]]);
+  const item = { type: 'image', image: 'drawn 1', bounds: { x: 0, y: 0, width: 900, height: 900 }, filters: [{ type: 'median' }] } as const;
+  const crop = { x: 0.25, y: 0.5, width: 0.25, height: 0.5 };
+  const pages = [page([item, { ...item, bounds: { x: 7, y: 5, width: 9, height: 9 }, crop, opacity: 0.5 }])];
+  for (const createCanvas of [newCanvas, undefined]) {
+    const shown = replaced({ pages, images, createCanvas }, (text) => [text]);
+    expect(shown.images.size).toBe(2);
+    expect(shown.pages[0]!.scene).toMatchObject([{ image: 'drawn 2' }, { image: 'drawn 2', crop, opacity: 0.5 }]);
+    const filtered = decodePng(shown.images.get('drawn 2')!.media.data);
+    expect([filtered.width, filtered.height, filtered.data.every((v) => v === 255)]).toEqual([5, 5, true]);
+  }
 });
