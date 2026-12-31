@@ -168,6 +168,24 @@ test('repeated cells and rows are not written out nor read one by one', async ()
   expect(find(root, 'table:table-row').length).toBe(3);
 });
 
+test('each formula row is explicit for Calc, while identical columns and value rows still repeat', async () => {
+  const book = withGrid((grid) => {
+    for (let row = 0; row < 8; row++) for (let column = 0; column < 2; column++) {
+      const error = { error: '#N/A' } as const;
+      grid.cell(row, column, row < 2 ? { formula: 'ROW()' } : row < 4 ? { formula: '3+4', value: 7 } : { value: row < 6 ? error : 8 });
+    }
+  });
+  const written = find(await xmlOf(book), 'table:table-row');
+  expect(written.slice(0, 7).map(({ attributes }) => attributes['table:number-rows-repeated'])).toEqual([...Array(6).fill(undefined), '2']);
+  for (const row of written.slice(0, 6)) {
+    const first = find(row, 'table:table-cell')[0]!;
+    expect(first.attributes['table:number-columns-repeated']).toBe('2');
+    expect(first.attributes['table:formula']).toBeTruthy();
+  }
+  const saved = await again(book);
+  expect(cells(saved.sheets[0]).filter(([, , cell]) => cell.formula)).toHaveLength(8);
+});
+
 test('cells that repeat without end are cut off with a warning', async () => {
   const warnings: string[] = [];
   const workbook = await fods.read!(flat({ table: '<table:table-row table:number-rows-repeated="1000000"><table:table-cell table:number-columns-repeated="16000" office:value-type="float" office:value="7"/></table:table-row>' }), { onWarning: ({ message }) => warnings.push(message) });

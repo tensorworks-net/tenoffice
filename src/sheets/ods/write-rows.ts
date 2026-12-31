@@ -63,7 +63,10 @@ export function* writeRows(input: RowsInput, titles?: readonly [first: number, l
       waiting = undefined;
     };
     const add = function* (at: number, count: number, content: string, isAlone = false): Generator<WrittenRow> {
-      if (waiting && waiting.content === content && !isAlone) { waiting.count += count; return; }
+      // Calc drops formulas after the first row of a repeated block, even
+      // with caches. Check only rows that would repeat. Typed errors are
+      // also formulas in the file. Repeated columns do work in Calc.
+      if (waiting && waiting.content === content && !isAlone && !content.includes(' table:formula=')) { waiting.count += count; return; }
       yield* flush();
       waiting = { at, count, content };
       if (isAlone) yield* flush();
