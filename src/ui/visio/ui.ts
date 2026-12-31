@@ -23,7 +23,7 @@ import { allTexts, chartInput, isText, NOTHING, onShapes, onText, shapesIn, size
 import { withDrawn } from '../../visio/input/drawn.ts';
 import { hitTest, type Caret } from '../../visio/layout/index.ts';
 import type { VisioDocument, VisioPage } from '../../visio/model.ts';
-import { defaultLink, localTarget } from '../../visio/resolve/links.ts';
+import { defaultLink, externalTarget, localTarget } from '../../visio/resolve/links.ts';
 import { pageSheets } from '../../visio/resolve/sheets.ts';
 import { type Palette, paletteOf, SHADES } from '../kit/colors.ts';
 import type { Option } from '../kit/control.ts';
@@ -497,9 +497,9 @@ export class ChartUi implements TextUi, Zoomed, Over {
     return undefined;
   }
   #follow(event: MouseEvent): void { const link = this.#linkAt(event); if (link) this.follow(link); }
-  follow({ url, page }: ShapeLink): void {
-    if (url) { openUrl(url, this.options); return; }
-    const target = page && localTarget(this.document.pages, page);
+  follow(link: ShapeLink): void {
+    if (link.url) { openUrl(externalTarget(link), this.options); return; }
+    const target = link.page && localTarget(this.document.pages, link.page);
     if (!target) return;
     this.go(target.page);
     const sheet = this.sheet;

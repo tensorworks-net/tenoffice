@@ -58,3 +58,18 @@ test('internal destinations use page names and aliases, with a shape name after 
   expect(localTarget(pages, 'Missing/Sea')).toBeUndefined();
   expect(paintPage({ ...doc, pages }, pages[0]!, { fonts: fixedFonts() })[0]).toMatchObject({ link: { anchor: 'Carte' } });
 });
+
+test('web link queries and named anchors are applied for navigation and kept separate for editing', async () => {
+  const link = { url: 'https://example.org/docs?lang=en#old', page: 'More tips', extraInfo: 'x=41&y=7' };
+  const base = drawingOf([shapeOf('1', PLACED, { text: richText('More') })]);
+  const source = applyAll(base, setShapeLink(base, select, link).ops);
+  const destination = 'https://example.org/docs?lang=en&x=41&y=7#More%20tips';
+  for (const doc of [source, await read(await write(source)), await read(await write(source, 'vdx'))]) {
+    expect(defaultLink(viewIn(doc, '1'))).toEqual(link);
+    expect(commonOf(viewIn(doc, '1'))['link']).toBe(destination);
+    expect(paintPage(doc, doc.pages[0]!, { fonts: fixedFonts() })[0]).toMatchObject({ link: { url: destination } });
+    const other = { url: 'https://example.org/changed' };
+    const changed = applyAll(doc, setShapeLink(doc, select, other).ops);
+    expect(defaultLink(viewIn(changed, '1'))).toEqual(other);
+  }
+});

@@ -128,8 +128,15 @@ export const setShapeLink: Command<[link: ShapeLink | null]> = (drawing, selecti
   const draft = new Draft(drawing);
   for (const { path, view } of pickedIn(drawing, selection)) {
     const first = defaultLinkRow(view), row = first ?? 'Row_1', at = [...path, 'sections', 'Hyperlink', 'rows', row];
-    if (link) for (const [cell, value] of [['Description', link.description], ['Address', link.url], ['SubAddress', link.page]] as const) putCell(draft, path, placeOf(cell, 'Hyperlink', row), { value: value ?? '' });
-    else if (first !== undefined) { const isMasters = view.levels.slice(1).some(({ sections: { Hyperlink: section } }) => section && entryOf(section.rows, first)); if (isMasters && draft.get(at.slice(0, -2)) === undefined) draft.set(at.slice(0, -2), { rows: {} }); draft.set(at, isMasters ? { cells: {}, deleted: true } : undefined); }
+    if (link) {
+      for (const [cell, value] of [['Description', link.description], ['Address', link.url], ['SubAddress', link.page]] as const) {
+        putCell(draft, path, placeOf(cell, 'Hyperlink', row), { value: value ?? '' });
+      }
+      const info = placeOf('ExtraInfo', 'Hyperlink', row);
+      if (link.extraInfo !== undefined || (view.find(info) && link.url !== view.string(placeOf('Address', 'Hyperlink', row)))) {
+        putCell(draft, path, info, { value: link.extraInfo ?? '' });
+      }
+    } else if (first !== undefined) { const isMasters = view.levels.slice(1).some(({ sections: { Hyperlink: section } }) => section && entryOf(section.rows, first)); if (isMasters && draft.get(at.slice(0, -2)) === undefined) draft.set(at.slice(0, -2), { rows: {} }); draft.set(at, isMasters ? { cells: {}, deleted: true } : undefined); }
   }
   return { ops: draft.ops, selection };
 };

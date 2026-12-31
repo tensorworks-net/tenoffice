@@ -5,7 +5,7 @@ import { placeOf } from '../formula/parse.ts';
 import type { VisioPage } from '../model.ts';
 import type { SheetView } from './sheets.ts';
 
-export interface ShapeLink { readonly url?: string; readonly page?: string; readonly description?: string }
+export interface ShapeLink { readonly url?: string; readonly page?: string; readonly description?: string; readonly extraInfo?: string }
 
 const at = (row: string, name: string) => placeOf(name, 'Hyperlink', row);
 
@@ -17,8 +17,23 @@ export function defaultLinkRow(view: SheetView): string | undefined {
 function linkAt(view: SheetView, row: string): ShapeLink {
   const url = safeLink(view.string(at(row, 'Address'))), description = view.string(at(row, 'Description'));
   // Never turn a blocked external address into a jump within this drawing.
-  const page = url !== undefined && view.string(at(row, 'SubAddress'));
-  return { ...(url && { url }), ...(page && { page }), ...(description && { description }) };
+  const page = url !== undefined && view.string(at(row, 'SubAddress')), extraInfo = url && view.string(at(row, 'ExtraInfo'));
+  return { ...(url && { url }), ...(page && { page }), ...(description && { description }), ...(extraInfo && { extraInfo }) };
+}
+
+// For web links Visio keeps the query (ExtraInfo) and the named anchor
+// (SubAddress) separately. Keep the editable Address cell as supplied.
+export function externalTarget({ url, page, extraInfo }: ShapeLink): string | undefined {
+  if (!url || (!page && !extraInfo) || !/^https?:\/\//i.test(url)) return url;
+  try {
+    const target = new URL(url);
+    if (extraInfo) {
+      const query = extraInfo.replace(/^[?&]/, '');
+      if (query) target.search = target.search ? `${target.search}&${query}` : query;
+    }
+    if (page) target.hash = page;
+    return target.href;
+  } catch { return url; }
 }
 
 // Physical order, including links hidden from the shortcut menu.

@@ -15,7 +15,7 @@ import type { Contents, VisioDocument, VisioField, VisioPage, VisioShape } from 
 import { findCell } from '../resolve/cascade.ts';
 import { colorAt, drawingColor } from '../resolve/colors.ts';
 import { filledArea, outlinesOf, type Outline } from '../resolve/geometry.ts';
-import { defaultLink, localTarget } from '../resolve/links.ts';
+import { defaultLink, externalTarget, localTarget } from '../resolve/links.ts';
 import { boardOf, fieldText, heightOf, hiddenByLayer, hiddenLayers, hiddenWithMembers, INCH, matrixFrom, matrixOf, matrixOnPage, pagesBehind, sizeOf, type PageSize, type Printing } from '../resolve/pages.ts';
 import { CUSTOM, patternIn, type PatternCell } from '../resolve/patterns.ts';
 import { pictureIds } from '../resolve/pictures.ts';
@@ -151,7 +151,8 @@ function freshShape(view: SheetView, around: Around): GroupItem | undefined {
 
 function linkOf(view: SheetView, bounds: Rect): GroupItem['link'] {
   const link = defaultLink(view);
-  if (link?.url) return { url: link.url, bounds };
+  const url = link && externalTarget(link);
+  if (url) return { url, bounds };
   if (!link?.page) return undefined;
   const { pages } = view.page.common.drawing, target = localTarget(pages, link.page);
   return { anchor: target ? pages[target.page]!.name : link.page.split('/')[0]!, bounds };
