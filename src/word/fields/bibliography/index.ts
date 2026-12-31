@@ -22,9 +22,12 @@ const styleOf = (bibliography: Bibliography | undefined): CitationStyle | undefi
   return entryOf(STYLES, name);
 };
 
+// What a source is called where one is chosen: 'Kramer & Chen, 2006'.
+export const sourceName = (source: Source): string => apa.cite({ source, number: 0, without: new Set() });
+
 // ---- citations ----
 
-interface Wanted {                         // of one source, by its tag
+export interface Wanted {                  // of one source, by its tag
   readonly tag: string;
   prefix: string;
   suffix: string;
@@ -35,7 +38,7 @@ interface Wanted {                         // of one source, by its tag
 const WITHOUT: Readonly<Record<string, 'author' | 'year' | 'title'>> = { n: 'author', y: 'year', t: 'title' };
 
 // Switches are about the source before them, of which \m begins another one.
-function wantedBy({ arguments: [tag], inOrder }: Instruction): Wanted[] {
+export function wantedBy({ arguments: [tag], inOrder }: Instruction): Wanted[] {
   if (!tag) return [];
   const all: Wanted[] = [{ tag, prefix: '', suffix: '', without: new Set() }];
   for (const [letter, argument] of inOrder) {

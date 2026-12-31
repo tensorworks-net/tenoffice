@@ -23,6 +23,13 @@ export function valueOf(row: Row, name: string): Value | undefined {
     : typeof value === 'number' || value instanceof Date ? value : String(value).replace(/\r\n?|\n/g, '\v'); // lines, not paragraphs
 }
 
+// Whether there is a column that the document may mean by this name.
+export const hasColumn = (columns: readonly string[], name: string): boolean => columns.some((own) => own === name || keyOf(own) === keyOf(name));
+
+// What somebody would call a row by: the name of who it is for, or else the first thing that it says.
+export const rowName = (row: Row, document: WordDocument): string =>
+  ['FIRST0', 'LAST0'].map((part) => partOf(part, row, document)).filter(Boolean).join(' ') || Object.keys(row).map((column) => valueOf(row, column)).find((value): value is string => typeof value === 'string')?.replaceAll('\v', ' ') || '';
+
 // ---- parts of an address ----
 
 // By their names in a format, as <<_TITLE0_>> or /t0: what Word calls them, and what the columns are called that it takes for
@@ -82,6 +89,14 @@ const GREETINGS: ReadonlySet<string> = new Set([
   'TITLE0 LAST0', 'TITLE0 TITLE1 LAST0', 'TITLE0 FIRST0 LAST0 SUFFIX0', 'TITLE0 NICK0 LAST0 SUFFIX0', 'FIRST0 LAST0 SUFFIX0', 'NICK0 LAST0 SUFFIX0', 'FIRST0 FIRST1 LAST0', 'NICK0 FIRST1 LAST0',
   'FIRST0', 'NICK0', 'FIRST0 FIRST1', 'NICK0 FIRST1', 'LAST0',
 ]);
+
+// How Word would greet the people in a list, as far as it says what they are called: 'Dear Mr. Lee,', 'Dear Ann,'. Who has no name there
+// is a Sir or a Madam.
+export function greetingFor(columns: readonly string[]): string {
+  const has = (part: string): boolean => (entryOf(PARTS, part) ?? []).slice(1).some((name) => hasColumn(columns, name));
+  const names = has('TITLE0') && has('LAST0') ? '<<_TITLE0_>><< _LAST0_>>' : has('FIRST0') ? '<<_FIRST0_>>' : '<<_LAST0_>>';
+  return `GREETINGLINE \\f "<<_BEFORE_ Dear >>${names}<<_AFTER_ ,>>" \\e "Dear Sir or Madam,"`;
+}
 
 export function greetingOf({ switches }: Instruction, row: Row, document: WordDocument): string {
   const groups = [...formatOf(switches.get('f') ?? '').matchAll(GROUP)].map(([, group = '']) => group.replaceAll('\n', ''));

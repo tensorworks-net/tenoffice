@@ -504,6 +504,10 @@ drawings have in the first three). It uses only what the entry points give to ev
   after half a second at most. Nothing that is seen moves for what comes later: the toolbars have their place kept (`test/ui/opening.ts` watches that). Dialogs, panels and galleries come by `import()` when somebody opens them.
 - **Reading and writing are one view.** `ui.isReadOnly` can be set at any time (`readOnly` says how it begins): the toolbars and whatever else is `to-writes` go or come by one attribute, `through` lets no change pass, nothing is undone, and no
   keyboard comes up on a phone. Nothing is opened, laid out or loaded again, so it takes no longer than a frame (`test/ui/turning.ts` says how long).
+- **A document in place of another.** While letters are looked at before they are made (`ui/word/merge.ts`), `WordUi` shows the letter and not the document: nobody can write in it, `ui.isReadOnly` says so, and
+  the document is untouched. What selects a place in the document goes back to it.
+- **Other files** that a command asks for, such as the other one of a comparison or a list of people, are opened by `file/open.ts` with what reads any format; what a command makes of them goes the way of a download (`giveDocument`), so
+  an application with an `onFile` of its own gets those too.
 - **What somebody is at** is an object (`WordUi`, `SheetsUi`, `SlidesUi`, `ChartUi`) with the document, the selection, what is formatted how, and few functions: `text(command)`, `draw(command)`,
   `select`. `TextUi` and `DrawingUi` are the parts of it that the shared controls need.
 - **Drawings and sketches are one interface.** `openVisio` shows a drawing on pages, with libraries of shapes, themes and panels, or a board without edges (`isBoard`) as Excalidraw has

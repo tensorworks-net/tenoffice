@@ -1,3 +1,4 @@
+import type { Download, Locator } from 'playwright';
 import type { Trying } from '../ui.browser.ts';
 
 // What is not right in the menus that are open: a switch has a box, with a check in it while it is on, and nothing else has one; and
@@ -57,3 +58,23 @@ export async function switches({ page, act, check, press }: Trying, open: () => 
   await press('Escape', 'Escape');
   await act(lower[0]);
 }
+
+// Something of the menu under ⋯, gone to as somebody does: ('Review', 'Compare').
+export async function pick({ page }: Trying, ...labels: readonly string[]): Promise<void> {
+  await page.locator('.to-top').getByRole('button', { name: 'More', exact: true }).click();
+  await fromMenu(page.locator('.to-flyout'), labels);
+}
+export async function fromMenu(flyouts: Locator, labels: readonly string[]): Promise<void> {
+  for (const [i, label] of labels.entries()) {
+    const row = flyouts.nth(i).locator('.to-item', { has: flyouts.page().locator(`span:text-is(${JSON.stringify(label)})`) }).first();
+    await (i < labels.length - 1 ? row.hover() : row.click());
+  }
+}
+// The same for what asks for a file, which it gets.
+export async function pickWith(trying: Trying, file: { readonly name: string; readonly data: Uint8Array }, ...labels: readonly string[]): Promise<void> {
+  const [chooser] = await Promise.all([trying.page.waitForEvent('filechooser'), pick(trying, ...labels)]);
+  await chooser.setFiles({ name: file.name, mimeType: '', buffer: Buffer.from(file.data) });
+}
+
+// What a file is called that is downloaded. The WebKit there is for tests writes `_` for a space.
+export const fileName = (download: Download): string => download.suggestedFilename().replaceAll('_', ' ');

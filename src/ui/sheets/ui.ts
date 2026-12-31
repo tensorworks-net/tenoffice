@@ -53,6 +53,7 @@ import { type Allowed, isRefused } from './protection.ts';
 import { summaryOf, type Summary } from './summary.ts';
 import { SheetTabs } from './tabs.ts';
 import { goToPlace, placeIn, seenIn, type SheetPlace } from './together.ts';
+import type { Tracing } from './tracing.ts';
 import type { SheetsView } from './view.ts';
 
 export interface SheetsOptions extends OfficeOptions<SheetsUi> {
@@ -80,6 +81,7 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
   goal: Place | undefined;                 // the cell that is to be brought into sight
   isGoing = false;                         // to a place that may be on another sheet
   found: readonly FoundCell[] = [];        // what somebody is looking for
+  tracing: Tracing | undefined;            // arrows from cells to the formulas that use them, since somebody asked for some
   isInBar = false;                         // somebody writes in the bar above the sheet, so the caret is there
   readonly #ending = new AbortController();
   #cells: SheetSelection;                  // those that were selected last, also while a drawing is
@@ -462,6 +464,7 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
   set onPlace(told: (() => void) | undefined) { this.#place.told = told; this.view.later(); }
   goToPlace(place: unknown): void { goToPlace(this, place); }
   painted(): void {
+    this.tracing?.painted();
     this.#others.painted();
     this.#place.tell(this.#place.told && this.place);
   }

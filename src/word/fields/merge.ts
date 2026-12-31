@@ -10,26 +10,55 @@ import { inlineLength, isParagraph, locate, type RichText } from '../../core/tex
 import { sectionOf, type WordDocument } from '../model.ts';
 import { withFirstSection } from '../sections.ts';
 import type { FieldFacts, Row } from './context.ts';
-import { namesIn } from './instruction.ts';
+import { namesIn, parseInstruction } from './instruction.ts';
 import { surveyOf, type FieldPlace } from './survey.ts';
 import { runFields } from './update.ts';
 
 // `ask` is for ASK and FILLIN. Without it the answer is what they suggest.
-export function mailMerge(template: WordDocument, rows: readonly Row[], { ask = (_, suggested = '') => suggested, ...facts }: Omit<FieldFacts, 'merge'> = {}): WordDocument[] {
-  const letters: WordDocument[] = [], known = new Map<string, string | undefined>();
+export type LetterFacts = Omit<FieldFacts, 'merge'>;
+
+export const mailMerge = (template: WordDocument, rows: readonly Row[], facts?: LetterFacts): WordDocument[] => Array.from(lettersOf(template, rows, facts), ({ document }) => document);
+
+export interface Letter {
+  readonly document: WordDocument;
+  readonly row: number;                    // the first that it is for, from 0
+}
+
+// One after the other, for whoever has something else to do in between, or wants to know whom each is for.
+export function* lettersOf(template: WordDocument, rows: readonly Row[], facts: LetterFacts = {}): Generator<Letter, void> {
+  const write = writer(template, rows, facts);
+  for (let row = 0, letter = 1; row < rows.length;) {
+    const { document, passed } = write(row, letter);
+    if (document) {
+      yield { document, row };
+      letter++;
+    }
+    row += passed + 1;
+  }
+}
+
+// The letter that begins with one of the rows, to look at it without making all of them. Undefined: SKIPIF says that there is to be none.
+export const letterFor = (template: WordDocument, rows: readonly Row[], row: number, facts: LetterFacts = {}): WordDocument | undefined => writer(template, rows, facts)(row, row + 1).document;
+
+function writer(template: WordDocument, rows: readonly Row[], { ask = (_, suggested = '') => suggested, ...facts }: LetterFacts) {
+  const known = new Map<string, string | undefined>();
   const askOnce: FieldFacts['ask'] = (prompt, suggested, once) => {
     if (once && known.has(prompt)) return known.get(prompt);
     const answer = ask(prompt, suggested, once);
     if (once) known.set(prompt, answer);
     return answer;
   };
-  for (let at = 0; at < rows.length;) {
-    const { document, memory } = runFields(template, { ...facts, ask: askOnce, merge: { rows, at, letter: letters.length + 1 } });
-    if (!memory.skipped) letters.push(asLetter(document, new Set(memory.variables.keys())));
-    at += memory.passed + 1;
-  }
-  return letters;
+  return (at: number, letter: number): { readonly document?: WordDocument; readonly passed: number } => {
+    const { document, memory: { skipped, passed, variables } } = runFields(template, { ...facts, ask: askOnce, merge: { rows, at, letter } });
+    return { passed, ...(!skipped && { document: asLetter(document, new Set(variables.keys())) }) };
+  };
 }
+
+// The columns that a document asks for, as it calls them: to be compared with those that there are (`hasColumn`).
+export const columnsIn = (document: WordDocument): string[] => [...new Set(surveyOf(document).fields.flatMap(({ field: { instruction } }) => (/^\s*MERGEFIELD\b/i.test(instruction) ? parseInstruction(instruction).arguments.slice(0, 1) : [])))];
+
+// Whether a document says anything of the row it is for.
+export const isLetter = (document: WordDocument): boolean => surveyOf(document).fields.some(({ field: { instruction } }) => namesIn(instruction).some((name) => FROM_ROW.has(name) && name !== 'FILLIN'));
 
 const FROM_ROW: ReadonlySet<string> = new Set(['MERGEFIELD', 'MERGEREC', 'MERGESEQ', 'ADDRESSBLOCK', 'GREETINGLINE', 'FILLIN']);
 const SILENT: ReadonlySet<string> = new Set(['NEXT', 'NEXTIF', 'SKIPIF', 'SET', 'ASK']); // whose results are not to be seen

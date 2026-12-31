@@ -25,6 +25,7 @@ import type { CharacterProps, ParagraphProps, Revision } from '../../core/text/p
 import { selectedCells } from '../../word/edit/cells.ts';
 import { editDocument } from '../../word/edit/editor.ts';
 import { applyLook, copyLook, formatParagraphs, formatText, formattingOf, resizeText, toggleText } from '../../word/edit/format.ts';
+import { hasRevisions } from '../../word/edit/revisions.ts';
 import { revisionBy, tracked } from '../../word/edit/track.ts';
 import { isDrawn, onText, placeOf, selectedRects, textAt, WordInput, type ShownPages, type WordSelection } from '../../word/input/index.ts';
 import type { UpdateOptions } from '../../word/fields/update.ts';
@@ -45,6 +46,7 @@ import type { TextUi, Toggled } from '../text/controls.ts';
 import { FONT_NAMES, fontOptions } from '../text/fonts.ts';
 import { follow } from './links.ts';
 import { menuAt } from './menu.ts';
+import type { Merging } from './merge.ts';
 import { goToPlace, placeIn, seenIn, type WordPlace } from './together.ts';
 import type { Over, WordView } from './view.ts';
 
@@ -68,6 +70,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   author: string;
   cameFrom: TextSelection | undefined;     // where in the text somebody was who has gone to a header
   found: readonly TextRange[] = [];        // what somebody is looking for, shown in all pages
+  merging: Merging | undefined;            // letters are written to the people in a list
   readonly #caret = h('div', { class: 'to-caret' });
   readonly #ending = new AbortController();
   #turn = false;
@@ -113,7 +116,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
     view.scroller.addEventListener('keydown', (event) => { if (this.isReadOnly && this.#read(event)) { event.preventDefault(); event.stopPropagation(); } }, { capture: true, signal });
     this.zoom.listen(view.scroller, signal);
     view.all.append(this.#caret);
-    this.#others = new Together<WordSelection>(this.editor, { isSelection: (value) => isTextSelection(value) || isDrawingSelection(value), seen: (other) => seenIn(this, other), later: () => { view.later(); } });
+    this.#others = new Together<WordSelection>(this.editor, { isSelection: (value) => isTextSelection(value) || isDrawingSelection(value), seen: (other) => (this.letter ? undefined : seenIn(this, other)), later: () => { view.later(); } });
     view.all.append(this.#others.element);
     view.over = this;
     view.later();
@@ -126,10 +129,12 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   get selection(): WordSelection { return this.editor.selection!; }
   get at(): TextSelection { return textAt(this.selection); }
   get takesText(): boolean { return !isDrawn(this.selection); }
-  get isReadOnly(): boolean { return this.shell.isReadOnly; }
+  // Also while a letter is seen that was made of the document: what is written would have no place in it.
+  get isReadOnly(): boolean { return this.shell.isReadOnly || this.letter !== undefined; }
   set isReadOnly(isReadOnly: boolean) {
-    if (isReadOnly === this.isReadOnly) return;
+    if (isReadOnly === this.shell.isReadOnly) return;
     if (isReadOnly) {
+      this.merging?.end();
       if (this.#look) this.pickLook();
       if (this.#tool) void this.tool(undefined);
       if (this.#mode) void this.mode(undefined);
@@ -139,7 +144,12 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
     this.view.now();
   }
   // What is seen: while something is dragged as it would be then, which only somebody can do who may change it.
-  get shown(): { readonly document: WordDocument; readonly selection: WordSelection } { return this.isReadOnly ? this : this.input.shown; }
+  get shown(): { readonly document: WordDocument; readonly selection: WordSelection } {
+    const { letter } = this;
+    return letter ? { document: letter, selection: this.selection } : this.isReadOnly ? this : this.input.shown;
+  }
+  // The one to somebody of the list, in place of the document, while that is looked at.
+  get letter(): WordDocument | undefined { return this.merging?.letter; }
   get canInsert(): boolean { return this.takesText; }
 
   #known: Known | undefined;
@@ -197,6 +207,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
     return this.input.run((document, selection) => isDrawn(selection) ? editDrawingList(document, selection, action) : undefined);
   }
   select(selection: WordSelection): void {
+    if (this.letter) this.merging!.isShown = false;
     this.input.select(selection);
     this.focus();
   }
@@ -266,6 +277,13 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
 
   get tracks(): boolean { return this.document.settings.trackChanges ?? false; }
   get #recording(): Revision | undefined { return this.tracks ? revisionBy(this.author) : undefined; }
+  // Somebody goes through what a comparison has found, until nothing of it is left.
+  #reviewed: WordDocument | true | undefined;
+  review(): void { this.#reviewed = true; }
+  get isReviewing(): boolean {
+    if (this.#reviewed && this.#reviewed !== this.document) this.#reviewed = hasRevisions(this.document) ? this.document : undefined;
+    return this.#reviewed !== undefined;
+  }
   #through(document: WordDocument, selection: TextSelection, edit: TextEdit): TextEdit {
     if (this.isReadOnly) return { ops: [], selection };
     const who = this.#recording;
@@ -274,16 +292,22 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
 
   // ---- the pages ----
 
+  // After something else is to be seen than before, though the document is the same.
+  refresh(): void {
+    setStyle(this.view.all, { 'pointer-events': this.letter ? 'none' : undefined });
+    this.#changed();
+  }
   #changed(): void {
     const { document, selection } = this.shown;
-    this.view.update(document, this.input.isOwn ? textAt(selection).focus : undefined);
+    this.view.update(document, this.input.isOwn && !this.letter ? textAt(selection).focus : undefined);
     this.shell.done();
   }
 
-  marks(page: number): ReturnType<Over['marks']> { return this.isReadOnly && isDrawn(this.selection) ? [] : this.input.marks(page); }
+  marks(page: number): ReturnType<Over['marks']> { return this.letter || (this.isReadOnly && isDrawn(this.selection)) ? [] : this.input.marks(page); }
 
   #rects: { readonly shown: ShownPages; readonly selection: WordSelection; readonly found: unknown; readonly rects: readonly (PlacedRects & { found?: true })[] } | undefined;
   rects(shown: ShownPages): readonly (PlacedRects & { found?: true })[] {
+    if (this.letter) return [];
     const { selection } = this.shown, { found } = this;
     if (this.#rects?.shown === shown && this.#rects.selection === selection && this.#rects.found === found) return this.#rects.rects;
     const { layout, seen } = shown, others = found.flatMap(({ path, from, to }) => selectedRects(layout, select(path, from, to), seen).map((rects) => ({ ...rects, found: true as const })));
@@ -311,7 +335,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
       this.#said = said;
       this.shell.done();
     }
-    const { selection } = this.shown, { scale } = this.view, place = placeOf(shown.layout, selection, shown.layout.pages);
+    const { selection } = this.shown, { scale } = this.view, place = this.letter ? undefined : placeOf(shown.layout, selection, shown.layout.pages);
     this.zoom.fits = this.view.fits;
     this.#caret.hidden = !place || isDrawn(selection) || this.isReadOnly;
     if (!place) return;
@@ -341,7 +365,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   #pinched = 1;
 
   openMenu(event: MouseEvent): void {
-    this.shell.openMenu(event, menuAt(this));
+    if (!this.letter) this.shell.openMenu(event, menuAt(this));
   }
 
   // ---- the others ----
@@ -351,9 +375,9 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   seeOthers(who: Person, send: (sign: SelectionSign) => void): Others { return this.#others.see(who, send); }
   // What is seen, for others who are to see the same (kit/place.ts).
   readonly #place = new PlaceTeller();
-  get place(): WordPlace | undefined { return placeIn(this); }
+  get place(): WordPlace | undefined { return this.letter ? undefined : placeIn(this); }
   set onPlace(told: (() => void) | undefined) { this.#place.told = told; this.view.later(); }
-  goToPlace(place: unknown): void { goToPlace(this, place); }
+  goToPlace(place: unknown): void { if (!this.letter) goToPlace(this, place); }
 
   // As it is to be saved. Nothing has to be entered or worked out before that, as in a workbook.
   finish(): boolean { return true; }

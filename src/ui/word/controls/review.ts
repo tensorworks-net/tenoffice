@@ -1,5 +1,6 @@
 // Comments, and changes that are tracked.
 import { acceptRevisions, nextRevision, rejectRevisions, type RevisionAt, revisionsAt, revisionsIn } from '../../../word/edit/revisions.ts';
+import { chooseOther } from '../../file/controls.ts';
 import type { Control, Look } from '../../kit/control.ts';
 import { comment } from '../../kit/icons/insert.ts';
 import * as icons from '../../kit/icons/review.ts';
@@ -48,6 +49,13 @@ export const WORD_REVIEW: readonly Control<WordUi>[] = [
   {
     id: 'markup', label: 'Show changes', icon: icons.markup, kind: 'menu', group: 'Review', words: 'markup final original',
     entries: (ui) => MARKUPS.map(([markup, label]) => ({ label, on: (ui.view.options.markup ?? 'all') === markup, one: true, run: () => { ui.view.set({ markup }); } })),
+  },
+  {
+    id: 'compare', label: 'Compare', icon: icons.compare, group: 'Review', picks: true, words: 'versions differences redline combine', look: mayEdit,
+    run: async (ui) => {
+      const other = await chooseOther(ui.kit, 'word');
+      if (other) await (await import('../dialogs/compare.ts')).compareDialog(ui, other);
+    },
   },
   {
     id: 'protect', label: 'Protection', icon: icons.protect, kind: 'menu', group: 'Review', words: 'restrict editing lock read only', look: mayEdit,

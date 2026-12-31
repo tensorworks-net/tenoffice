@@ -66,7 +66,10 @@ Firefox and WebKit.
 - [x] Comments: on a selection, a word, cells; answers, resolving, deleting with their markers, next
 - [x] Fields: insert, what they say worked out by `word/fields`, bring up to date, lock, make text of them; page numbers, captions, cross references, tables of contents
 - [x] Indexes, tables of figures and of authorities, and the entries for them: one, or each paragraph's first of the same words
-- [x] Merge fields, for `mailMerge` of `word` to fill
+- [x] Merge fields, for `mailMerge` of `word` to fill. In `ui/word`: a list of people from a workbook, a CSV file or a table in a document (`recipients.ts`), the fields that fit it, each letter as it will be, and all of them as one document, a file for each or a PDF
+- [~] The list of a merge is not kept in the document: whoever opens it later chooses the file again. Single people cannot be left out of it, and nothing is sent by e-mail
+- [x] Citations and the list of sources (`edit/sources.ts`), in APA, MLA, Chicago and IEEE: cite, one more in the same place, pages, without author or year; sources of 17 kinds, new, changed, removed, and everything that names them brought up to date
+- [~] The other styles of Word (Harvard, GOST, ISO 690, SIST02, Turabian) are kept in the document and shown as Word left them, not offered
 - [x] Content controls: insert around text or paragraphs, checkboxes, lists, dates, remove. The fields of old forms
 - [x] Equations inserted and replaced as OMML. Editing within them is `core/math/edit`, and what it tracks is accepted and rejected here
 - [x] Document properties, settings
@@ -95,8 +98,10 @@ Firefox and WebKit.
 - [x] Text by words, then by letters where a word differs only in part; paragraphs, tables by rows and cells, sections with their headers, notes, text boxes, pictures, fields
 - [x] Formatting of text, paragraphs, tables and sections, or without it (`formatting: false`)
 - [x] Documents of thousands of paragraphs in seconds, also where nothing is alike
+- [x] Into the document that is open (`compareInto`), as one edit that is undone at once: what is the same stays the same text, with the carets of others in it. In `ui/word` that is Compare, with a file that is the older or the newer one; the result can be a new file, and is one if there are tracked changes already
 - [~] What cannot be tracked is as in the second document: styles, settings, theme, controls around paragraphs and unknown XML between them, the widths of columns. Bookmarks are those of both. Where one of these needs a paragraph to stand in, an empty one stays with it when the changes are rejected
 - [~] A comment that begins in a new paragraph right before a table keeps that paragraph, empty, when the changes are rejected: it has nowhere else to begin
+- [~] A bookmark that begins in a deleted paragraph right before a table and ends after it keeps that paragraph, empty, when the changes are accepted (seed 1523)
 - [~] Where a table goes and another comes right after it there is a paragraph between them, which goes either way
 - [-] Moved paragraphs are deleted in one place and new in the other, as Word can do as well
 
@@ -240,15 +245,15 @@ What a button would call. Where nothing is said of it, a function is in `word/ed
 | Mark an entry, all entries, a citation | `markIndexEntry`, `markCitation` (F) |
 | Footnote, endnote, next, show, their numbers, convert | `insertNote`, `nextNote`, `followNote`, `setNoteProps`, `convertNotes` |
 | Caption | `insertCaption` (F) |
-| Citations and bibliography | `insertFragment` with `citation` and `bibliography` of `word`, then `refreshFields` (F) |
-| Merge field, rules (IF, NEXT), finish and merge | `insertMergeField`, `insertField` (F), `mailMerge` of `word` |
+| Citations and bibliography | `citeNew`, `insertCitation`, `setCitation`, `addSource`, `changeSource`, `removeSource`, `setCitationStyle`, `insertBibliography` of `edit/sources.ts` |
+| Merge field, rules (IF, NEXT), finish and merge | `insertMergeField`, `insertField` (F), `mailMerge` and `lettersOf` of `word` |
 
 | Review | |
 |---|---|
 | Word count | `statisticsOf` (D) |
 | Comments: new, reply, resolve, delete, next | `addComment`, `replyToComment`, `resolveComment`, `removeComment`, `nextComment` |
 | Track changes; accept and reject, next and previous | `tracked`, `acceptRevisions`, `rejectRevisions`, `nextRevision` |
-| Compare | `compareDocuments` (C) |
+| Compare | `compareDocuments`, `compareInto` (C) |
 | Restrict editing | `setSettings` (D), `canEdit`, `guarded` |
 | Language, no proofing | `formatText` with `language`, `noProof` |
 

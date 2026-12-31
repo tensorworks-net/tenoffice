@@ -12,7 +12,7 @@ export {
 export { COLUMN_BREAK, LINE_BREAK, PAGE_BREAK, plainText, type Block, type Inline, type Paragraph, type RichText } from '../core/text/text.ts';
 export { pictureFrom } from '../core/drawing/edit/media.ts';
 export { type Row } from './fields/context.ts';
-export { mailMerge } from './fields/merge.ts';
+export { columnsIn, isLetter, letterFor, lettersOf, mailMerge, type Letter } from './fields/merge.ts';
 export { updateFields, type Updated, type UpdateOptions } from './fields/update.ts';
 export { joinDocuments } from './edit/join.ts';
 export { fillForm, formValues, type FormValue } from './form.ts';

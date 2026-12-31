@@ -26,6 +26,17 @@ export const SHEET_STYLES = `
 .to-cell { position: absolute; display: flex; flex-direction: column; background: #fff; color: #000; outline: 2px solid var(--to-accent); outline-offset: -1px; box-shadow: 0 4px 14px -4px #0005; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
 .to-cell[data-wrong] { outline-color: #d02c2c; }
 
+.to-traces, .to-traces > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.to-traces g { --of: #2c5bd6; }
+.to-traces .wrong { --of: #d02c2c; }
+.to-traces path { fill: none; stroke: var(--of); stroke-width: 1.5; }
+.to-traces .frame { stroke-width: 1; }
+.to-traces .head { fill: var(--of); stroke: none; }
+.to-away { position: absolute; display: grid; justify-items: start; gap: 2px; }
+.to-office .to-away > * { padding: 1px 7px; border: 0; border-radius: 4px; background: #2c5bd6; color: #fff; font: inherit; font-size: 12px; line-height: 18px; white-space: nowrap; pointer-events: auto; }
+.to-office .to-away > button { cursor: pointer; }
+.to-office .to-away > button:is(:hover, :focus-visible) { background: #1f45ab; outline: none; }
+
 .to-typing { position: fixed; z-index: 20; min-width: 200px; max-width: min(420px, calc(100vw - 16px)); padding: 4px; border-radius: 6px; background: var(--to-flyout); color: #fff; box-shadow: 0 14px 28px -12px #0009; }
 .to-typing .to-item { min-height: 28px; padding: 2px 8px; }
 .to-typing p { margin: 0; padding: 4px 8px 6px; color: #ffffffc4; font-size: 12px; }

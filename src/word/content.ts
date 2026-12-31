@@ -135,16 +135,23 @@ export interface Cited {
   readonly volume?: string;
   readonly before?: string;                // 'see'
   readonly after?: string;
+  readonly without?: readonly ('author' | 'year' | 'title')[]; // which the text around it says already
 }
 
 // '(Kramer & Chen, 2006, p. 5; John, 1995)', or whatever the style of the document's `bibliography` makes of it. This and the
 // list of the sources are filled in by `updateFields`, or by Word.
 export function citation(...sources: readonly (string | Cited)[]): Inline[] {
   const all = sources.map((source) => (typeof source === 'string' ? { tag: source } : source));
-  const instruction = all.map(({ tag, pages, volume, before, after }, i) =>
-    [i ? '\\m' : 'CITATION', word(tag), ...[['p', pages], ['v', volume], ['f', before], ['s', after]].flatMap(([letter, text]) => (text === undefined ? [] : [`\\${letter} ${word(text)}`]))].join(' ')).join(' ');
-  return control('citation', {}, unfinished(instruction, `[${all.map(({ tag }) => tag).join(', ')}]`));
+  return control('citation', {}, unfinished(citationCode(all), `[${all.map(({ tag }) => tag).join(', ')}]`));
 }
+
+// The code of the field: each source with what is said of it, and before the others the language, which is that of the whole.
+const WITHOUT = { author: '\\n', year: '\\y', title: '\\t' } as const;
+export const citationCode = (sources: readonly Cited[], language?: string): string =>
+  sources.map(({ tag, pages, volume, before, after, without = [] }, i) => [
+    i ? '\\m' : 'CITATION', word(tag), ...(!i && language ? [`\\l ${language}`] : []),
+    ...[['p', pages], ['v', volume], ['f', before], ['s', after]].flatMap(([letter, text]) => (text === undefined ? [] : [`\\${letter} ${word(text)}`])), ...without.map((part) => WITHOUT[part]),
+  ].join(' ')).join(' ');
 
 export const bibliography = ({ title = 'References' }: { readonly title?: string } = {}): Block[] =>
   inGallery('Bibliographies', [...(title ? [heading(1, title)] : []), ...around({ kind: 'bibliography' }, [paragraph(unfinished('BIBLIOGRAPHY', 'Update this field to see the sources.'))])]);

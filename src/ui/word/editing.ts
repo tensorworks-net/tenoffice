@@ -12,7 +12,8 @@ const isThere = (ui: WordUi) => (when: string): boolean => {
     case 'table': return ui.takesText && ui.cells !== undefined;
     case 'chart': return ui.chart !== undefined;
     case 'drawing': return isDrawn(ui.selection) && ui.chart === undefined;
-    case 'tracking': return ui.tracks;
+    case 'tracking': return ui.tracks || ui.isReviewing;
+    case 'merge': return ui.merging !== undefined;
     default: return false;
   }
 };

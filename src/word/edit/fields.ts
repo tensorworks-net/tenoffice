@@ -3,8 +3,8 @@ import { chain, get, type Op, type Path } from '../../core/document/op.ts';
 import { newId, setProps } from '../../core/document/patch.ts';
 import { thereIs } from '../../core/error.ts';
 import {
-  caret, edited, insertedLength, insertion, isCaret, isUnmarkedEnd, mapSelection, markersIn, newMark, piecesIn, rangeOf, Splices, textOf, textsIn,
-  type Insertion, type Pair, type TextEdit, type TextSelection,
+  caret, edited, insertedLength, insertion, isCaret, isUnmarkedEnd, mapSelection, markersIn, newMark, rangeOf, Splices, textOf, textsIn,
+  type Insertion, type TextEdit, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { embedded, plainText, run, type Inline, type RichText } from '../../core/text/text.ts';
@@ -13,27 +13,15 @@ import { updateFields, type UpdateOptions } from '../fields/index.ts';
 import type { FieldEnd, FieldStart, WordDocument } from '../model.ts';
 import { cellsAround, rangesOf } from './cells.ts';
 import { builtInStyle } from './context.ts';
+import { asField, fieldAt, type FieldAt } from './field-at.ts';
 import { addBookmark, isBookmarkName } from './marks.ts';
+import { putInLine } from './put.ts';
 import { paragraphAt } from './text.ts';
-import { insertFragment, whole } from './whole.ts';
+import { whole } from './whole.ts';
+
+export { fieldAt, type FieldAt } from './field-at.ts';
 
 // ---- which one ----
-
-export interface FieldAt {
-  readonly path: Path;                     // of its start
-  readonly field: FieldStart;
-  readonly from: number;                   // its result
-  readonly to: number;
-}
-
-const asField = (path: Path, { start, end, embed }: Pair): FieldAt => ({ path: [...path, start], field: embed as FieldStart, from: start + 1, to: end });
-
-// The innermost field a selection is in.
-export function fieldAt(document: WordDocument, selection: TextSelection): FieldAt | undefined {
-  const { path, from, to } = rangeOf(document, selection);
-  const pair = markersIn(textOf(document, path)).pairs.findLast(({ start, end, embed }) => embed.type === 'fieldStart' && start <= from && end + 1 >= to && (from < to || (start < from && from <= end)));
-  return pair && asField(path, pair);
-}
 
 // All that a selection touches: those in it, or the one it is in.
 function fieldsOf(document: WordDocument, selection: TextSelection): FieldAt[] {
@@ -58,33 +46,24 @@ export function refreshFields(document: WordDocument, selection: TextSelection, 
 export function insertField(document: WordDocument, selection: TextSelection, instruction: string, { result = '', props, facts = {}, ...more }: Partial<Omit<FieldStart, 'type' | 'instruction'>> & { readonly result?: string; readonly props?: CharacterProps; readonly facts?: UpdateOptions } = {}): TextEdit {
   const start: FieldStart = { type: 'fieldStart', instruction, ...more };
   return chain(document, selection,
-    (document, selection) => {
-      const look = props ?? lookAt(document, selection);
-      return insertFragment(document, selection, open([embedded(start, look), ...(result ? [run(result, look)] : []), embedded({ type: 'fieldEnd' } satisfies FieldEnd, look)]));
-    },
+    (document, selection) => putInLine(document, selection, (own) => {
+      const look = props ?? own;
+      return [embedded(start, look), ...(result ? [run(result, look)] : []), embedded({ type: 'fieldEnd' } satisfies FieldEnd, look)];
+    }),
     (document, selection) => {
       const { ops } = updateFields(document, { ...facts, which: ({ field }) => field === start });
       return { ops, selection: mapSelection(selection, ops, document) };
     });
 }
 
-const open = (content: readonly Inline[]): RichText => ({ blocks: [{ type: 'paragraph', props: {}, content, open: true }] });
-
-// The formatting that text typed there would have.
-function lookAt(document: WordDocument, selection: TextSelection): CharacterProps {
-  const { path, from } = rangeOf(document, selection), text = textOf(document, path), at = paragraphAt(document, caret(path, from));
-  const before = at && [...piecesIn(text, at.start, from)].findLast((piece) => piece.text !== undefined && !piece.props.link);
-  const { style: _, ...look } = before?.props ?? at?.paragraph.mark ?? {};
-  return { ...look, ...(before?.props.style !== undefined && { style: before.props.style }), ...clean(selection.pending) };
-}
-const clean = (pending: TextSelection['pending']): CharacterProps => Object.fromEntries(Object.entries(pending ?? {}).filter(([, value]) => value !== null)) as CharacterProps;
-
 // 'Page 2 of 7', with the letters in place of # the number and ## how many there are.
 export function insertPageNumber(document: WordDocument, selection: TextSelection, pattern = '#', format = ''): TextEdit {
-  const switches = format ? ` \\* ${format}` : '', parts = pattern.split(/(##|#)/).filter(Boolean), look = lookAt(document, selection);
+  const switches = format ? ` \\* ${format}` : '', parts = pattern.split(/(##|#)/).filter(Boolean);
   const start = (name: string): FieldStart => ({ type: 'fieldStart', instruction: name + switches }), end: FieldEnd = { type: 'fieldEnd' };
-  const field = (name: string): Inline[] => [embedded(start(name), look), run('1', look), embedded(end, look)];
-  return insertFragment(document, selection, open(parts.flatMap((part) => (part === '#' ? field('PAGE') : part === '##' ? field('NUMPAGES') : [run(part, look)]))));
+  return putInLine(document, selection, (look) => {
+    const field = (name: string): Inline[] => [embedded(start(name), look), run('1', look), embedded(end, look)];
+    return parts.flatMap((part) => (part === '#' ? field('PAGE') : part === '##' ? field('NUMPAGES') : [run(part, look)]));
+  });
 }
 
 // Works something out in a table. Without a formula it is the sum of the numbers above, or of those to the left if there is none
@@ -97,7 +76,7 @@ export function insertFormula(document: WordDocument, selection: TextSelection, 
 
 // What `mailMerge` fills in from a column of its rows.
 export const insertMergeField = (document: WordDocument, selection: TextSelection, column: string, options?: Omit<Parameters<typeof mergeField>[1] & {}, 'props'>): TextEdit =>
-  insertFragment(document, selection, open(mergeField(column, { ...options, props: lookAt(document, selection) })));
+  putInLine(document, selection, (props) => mergeField(column, { ...options, props }));
 
 export type ReferenceTo = 'text' | 'page' | 'number' | 'position';
 const REFERENCES: Readonly<Record<ReferenceTo, (name: string) => string>> = {

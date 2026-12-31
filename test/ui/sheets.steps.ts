@@ -2,6 +2,7 @@ import type { Trying } from '../ui.browser.ts';
 import { asFiles } from './file.ts';
 import { arrows, switches } from './menus.ts';
 import { opens } from './opening.ts';
+import { traces } from './tracing.ts';
 import { turns } from './turning.ts';
 import { zooms } from './zooming.ts';
 
@@ -294,6 +295,7 @@ export default async (trying: Trying): Promise<void> => {
   }, ['headings', 'Headings'], ['zeros', 'Zeros']);
   await act('gridlines');
   await opens(trying);
+  await traces(trying);
   await asFiles(trying, 'Spreadsheet', [['PDF', 'pdf'], ['Excel', 'xlsx'], ['OpenDocument', 'ods']]);
   await ask('app.open(undefined, { readOnly: true })');
   await click('B4');

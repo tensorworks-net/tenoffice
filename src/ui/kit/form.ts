@@ -15,6 +15,7 @@ export type FormField =
   | Asked & { readonly kind: 'choice'; readonly value?: string; readonly options: readonly (readonly [value: string, label: string])[] }
   | Asked & { readonly kind: 'check'; readonly value?: boolean }
   | Asked & { readonly kind: 'date'; readonly value?: string }
+  | Asked & { readonly kind: 'password'; readonly value?: undefined }
   | Asked & { readonly kind: 'color'; readonly value?: Color | null; readonly palette: Palette; readonly none: string };
 export type Fields = Readonly<Record<string, FormField>>;
 

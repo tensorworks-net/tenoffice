@@ -1,6 +1,9 @@
 import type { Trying } from '../ui.browser.ts';
+import { cites } from './citing.ts';
+import { compares } from './comparing.ts';
 import { asFiles } from './file.ts';
 import { arrows } from './menus.ts';
+import { merges } from './merging.ts';
 import { opens } from './opening.ts';
 import { turns } from './turning.ts';
 import { zooms } from './zooming.ts';
@@ -136,6 +139,10 @@ export default async (trying: Trying): Promise<void> => {
   await arrows(trying);
   await opens(trying);
   await asFiles(trying, 'Document', [['PDF', 'pdf'], ['Word', 'docx'], ['OpenDocument', 'odt'], ['Rich text', 'rtf']]);
+
+  await compares(trying);
+  await cites(trying);
+  await merges(trying);
 
   // ---- toolbars as somebody wants them ----
   await act('customize');

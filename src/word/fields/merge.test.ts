@@ -4,7 +4,8 @@ import { field, mergeField, paragraph, section, table, type Blocks, type Content
 import { plainText, type Paragraph } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import type { FieldFacts, Row } from './context.ts';
-import { mailMerge } from './merge.ts';
+import { columnsIn, isLetter, letterFor, lettersOf, mailMerge } from './merge.ts';
+import { greetingFor, hasColumn, rowName } from './rows.ts';
 
 // What Word made of the same fields and rows (docx4j's merge-probe-r1 and address-probe-r1).
 const ROWS: readonly Row[] = [
@@ -83,6 +84,27 @@ test('greetings', () => {
   expect(greet('<<_BEFORE_ Dear >><<_FIRST0_>><<_AFTER_ ,>>', 'Dear friend,')).toEqual(['Dear John,', 'Dear Jane,', 'Dear Pat,', 'Dear Sam,']);
   expect(greet('<<_BEFORE_ To >><<_TITLE0_ >><<_FIRST0_>><< _LAST0_>><<_AFTER_ :>>', 'To whom it may concern:')).toEqual(Array(4).fill('To whom it may concern:'));
   expect(merge([line('GREETINGLINE \\f "<<_BEFORE_ Dear >><<_FIRST0_>>" \\e "Dear friend"')], [{}])).toEqual(['Dear friend']);
+});
+
+test('the greeting that suits what is known of people', () => {
+  const greet = (row: Row): string[] => merge([line(greetingFor(Object.keys(row)))], [row]);
+  expect([{ Title: 'Dr.', 'First name': 'Ann', 'Last name': 'Lee' }, { 'First name': 'Ann', 'Last name': 'Lee' }, { Name: 'Lee' }, { Town: 'Oslo' }, { 'First name': '' }].map(greet))
+    .toEqual([['Dear Dr. Lee,'], ['Dear Ann,'], ['Dear Lee,'], ['Dear Sir or Madam,'], ['Dear Sir or Madam,']]);
+});
+
+test('one letter by itself, and whom each is for', () => {
+  const template = createDocument([line('IF \x13 MERGEFIELD Name \x15 = "Bo" "yes" "no"'), line('MERGEFIELD Name')]), rows: Row[] = [{ Name: 'Ann' }, { Name: 'Bo' }, { Name: 'Cy' }], labels = createDocument([line('MERGEFIELD Name'), line('NEXT'), line('MERGEFIELD Name')]);
+  expect(letterFor(template, rows, 1)).toEqual(mailMerge(template, rows)[1]);
+  expect(Array.from(lettersOf(template, rows), ({ row }) => row)).toEqual([0, 1, 2]);
+  expect(Array.from(lettersOf(labels, rows), ({ row }) => row)).toEqual([0, 2]);
+  expect(letterFor(createDocument([line('SKIPIF \x13 MERGEFIELD Name \x15 = "Bo"')]), rows, 1)).toBeUndefined();
+});
+
+test('what a document asks of a list', () => {
+  expect(columnsIn(createDocument([line('MERGEFIELD "First name"'), line('MERGEFIELD Town'), line('MERGEFIELD Town \\* Upper'), line('PAGE')]))).toEqual(['First name', 'Town']);
+  expect(['First_Name', 'town', 'Street'].map((name) => hasColumn(['First name', 'Town'], name))).toEqual([true, true, false]);
+  expect([line('ADDRESSBLOCK'), line('NEXT'), line('PAGE'), 'Dear all'].map((block) => isLetter(createDocument([block])))).toEqual([true, false, false, false]);
+  expect([{ 'First name': 'Ann', 'Last name': 'Lee' }, { Order: 7, Town: 'Oslo' }, { Order: 7 }].map((row) => rowName(row, createDocument()))).toEqual(['Ann Lee', 'Oslo', '']);
 });
 
 test('columns go by what the data source of the document says they are', () => {

@@ -21,8 +21,9 @@ const GROUPS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   insert: {
     picture: 'photo', pictureAdd: 'photo-plus', table: 'table', tableAdd: 'table-plus', shapes: 'triangle-square-circle', textBox: 'text-resize', chart: 'chart-bar', diagram: 'sitemap', comment: 'message', commentAdd: 'message-plus',
     symbol: 'omega', calendar: 'calendar', hash: 'hash', bookmark: 'bookmark', pageBreak: 'page-break', rule: 'separator-horizontal', header: 'layout-navbar', footer: 'layout-bottombar', note: 'superscript', fieldCode: 'braces',
-    video: 'video', sound: 'volume', checkbox: 'checkbox', list: 'list-details', caption: 'tag', signature: 'signature', cover: 'book', smile: 'mood-smile', pen: 'pencil', marker: 'highlight',
+    video: 'video', sound: 'volume', checkbox: 'checkbox', list: 'list-details', caption: 'tag', signature: 'signature', cover: 'book', smile: 'mood-smile', pen: 'pencil', marker: 'highlight', books: 'books',
   },
+  mail: { merge: 'mail', field: 'braces', finish: 'mail-forward', letter: 'file-text', letters: 'files' },
   page: {
     page: 'file-text', margins: 'box-margin', landscape: 'rectangle', portrait: 'rectangle-vertical', columns: 'columns-2', section: 'section', watermark: 'droplet-half-2', borders: 'border-outer', lineNumbers: 'list-numbers',
     hyphens: 'separator', contents: 'list-search', index: 'abc', ruler: 'ruler-2', pageNumber: 'number', theme: 'palette', navigation: 'list-tree', wordCount: 'abacus', paper: 'dimensions', verticalAlign: 'layout-align-middle',
@@ -51,7 +52,7 @@ const GROUPS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     conditions: 'color-filter', validation: 'checklist', names: 'tag', sheetAdd: 'table-plus', hide: 'eye-off', show: 'eye', rowHeight: 'arrow-autofit-height', columnWidth: 'arrow-autofit-width', groupRows: 'list-tree', top: 'align-box-center-top',
     middle: 'align-box-center-middle', bottom: 'align-box-center-bottom', rotate: 'text-orientation', duplicates: 'copy-x', textToColumns: 'columns', table: 'table-options', slicer: 'filter-cog', sparkline: 'chart-sankey', goalSeek: 'target',
     recalculate: 'refresh', gridlines: 'grid-4x4', insertRow: 'row-insert-top', insertColumn: 'column-insert-left', deleteRow: 'row-remove', deleteColumn: 'column-remove', fillDown: 'arrow-bar-to-down', fillRight: 'arrow-bar-to-right',
-    palette: 'palette', protect: 'shield-lock', precedents: 'arrow-ramp-right', calendar: 'calendar', clock: 'clock', fraction: 'math-1-divide-2', scientific: 'superscript', general: 'abc', accounting: 'coin', eraser: 'eraser', subtotal: 'list-tree',
+    palette: 'palette', protect: 'shield-lock', precedents: 'arrow-ramp-right', dependents: 'arrow-ramp-left', traced: 'route', wrong: 'alert-triangle', calendar: 'calendar', clock: 'clock', fraction: 'math-1-divide-2', scientific: 'superscript', general: 'abc', accounting: 'coin', eraser: 'eraser', subtotal: 'list-tree',
   },
   visio: {
     pointer: 'pointer', hand: 'hand-stop', pencil: 'pencil', eraser: 'eraser', laser: 'focus-2', rectangle: 'square', ellipse: 'circle', diamond: 'square-rotated', line: 'line', arrow: 'arrow-narrow-right', text: 'letter-t',

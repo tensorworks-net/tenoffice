@@ -1,10 +1,12 @@
 // Working with what is in cells: sums and functions, sorting and filtering, lists, tables, and what is said of them.
 import { filterAt } from '../../../sheets/edit/filter.ts';
+import { isError } from '../../../sheets/formula/values.ts';
 import type { Control } from '../../kit/control.ts';
 import * as base from '../../kit/icons/base.ts';
 import * as insert from '../../kit/icons/insert.ts';
 import * as icons from '../../kit/icons/sheet.ts';
 import { pivotHere, tableHere } from '../here.ts';
+import type { Way } from '../tracing.ts';
 import type { SheetsUi } from '../ui.ts';
 import { act, dialog, edits, menu, onCells } from './edits.ts';
 
@@ -13,6 +15,12 @@ const inTable = (ui: SheetsUi) => (!ui.isReadOnly && tableHere(ui) ? {} : { off:
 const isFiltered = (ui: SheetsUi) => (!ui.isReadOnly && ui.hasCells && filterAt(ui.document, ui.cells) ? {} : { off: true });
 
 const SUMS: readonly (readonly [string, string, string])[] = [['SUM', 'Sum', icons.sum], ['AVERAGE', 'Average', icons.average], ['COUNT', 'Count of numbers', icons.count], ['MAX', 'Largest', base.up], ['MIN', 'Smallest', base.down]];
+
+// Arrows change nothing, so they are there for a sheet that is protected as well.
+const traced = (way: Way, label: string, icon: string, words: string, isFor: (ui: SheetsUi) => boolean): Control<SheetsUi> => ({
+  id: `trace-${way}`, label, icon, group: 'Formulas', words, look: (ui) => (ui.hasCells && isFor(ui) ? {} : { off: true }),
+  run: async (ui) => { const { Tracing } = await import('../tracing.ts'); (ui.tracing ??= new Tracing(ui)).trace(way); },
+});
 
 export const NUMBERS: readonly Control<SheetsUi>[] = [
   {
@@ -23,6 +31,11 @@ export const NUMBERS: readonly Control<SheetsUi>[] = [
   ...SUMS.map(([name, label, icon]) => doSum(`sum-${name}`, label, icon, ({ addSums }) => (document, selection, { context }) => addSums(document, selection, { ...context, function: name }), { says: 'There are no numbers for this' })),
   dialog('Formulas')('functions', 'Functions', icons.functions, async (ui) => { (await import('../dialogs/functions.ts')).functionsDialog(ui); }, { keys: 'Shift+F3', words: 'formula insert browse' }),
   { id: 'recalculate', label: 'Calculate again', icon: icons.recalculate, group: 'Formulas', keys: 'F9', typed: true, run: (ui) => { ui.calculation.recalculate(); ui.calculate(); } },
+  menu('Formulas')('trace', 'Trace', icons.traced, ['trace-to', 'trace-from', 'trace-error', '-', 'trace-clear'], { words: 'arrows precedents dependents audit error', look: ({ hasCells }) => (hasCells ? {} : { off: true }) }),
+  traced('to', 'What this formula uses', icons.precedents, 'precedents arrows audit', ({ document, index, selected: { active: { row, column } } }) => document.sheets[index]!.grid.cell(row, column)?.formula !== undefined),
+  traced('from', 'What uses this cell', icons.dependents, 'dependents arrows audit', () => true),
+  traced('error', 'Where the error comes from', icons.wrong, 'arrows audit', ({ calculation, index, selected: { active: { row, column } } }) => isError(calculation.value(index, row, column))),
+  { id: 'trace-clear', label: 'Remove the arrows', icon: base.close, group: 'Formulas', words: 'trace', look: ({ tracing }) => (tracing && !tracing.isEmpty ? {} : { off: true }), run: (ui) => { ui.tracing?.clear(); } },
   dialog('Formulas')('goal-seek', 'Goal seek', icons.goalSeek, async (ui) => (await import('../dialogs/goal.ts')).goalDialog(ui), { words: 'what if' }),
   dialog('Formulas')('names', 'Named ranges', icons.names, async (ui) => { (await import('../dialogs/names.ts')).namesDialog(ui); }, { keys: 'Mod+F3' }),
 

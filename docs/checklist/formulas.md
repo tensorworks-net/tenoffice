@@ -370,7 +370,7 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] In a half-typed formula: the function and argument at the cursor, what a name could go on with (functions, names, tables, columns), the places to be colored
 - [x] On the first edit, formulas that give several values are marked as spilling even before their functions have loaded
 - [x] Names, arguments and a few words about each function, without loading the functions. English only
-- [x] What users call "Formula Auditing" and "What-If Analysis", as an entry of its own (`analysis/`): what a cell uses and is used by, level by level; where an error comes from; a
+- [x] What users call "Formula Auditing" and "What-If Analysis", as an entry of its own (`analysis/`): what a cell uses and is used by, level by level, also as arrows (`arrowsTo`, `arrowsFrom`, `arrowsOfError`); where an error comes from; a
   formula evaluated step by step (`stepsOf`); goal seek (`seekGoal`); making a data table (`insertDataTable`); error checking with Excel's rules over a whole workbook (`findProblems`)
 - [ ] Scenarios, a forecast sheet and a solver (simplex, branch and bound, smooth nonlinear): not begun. They are to be pure functions in `analysis/`, with commands in `edit/`, and
   scenarios need a place in the model and in reading and writing xlsx

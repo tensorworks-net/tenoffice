@@ -241,6 +241,9 @@ the same workbook, and takes all of it back. `test/sheets-input.browser.ts` does
   above, boxes. Those that open a dialog go to the application
 - [x] To the cells that a formula uses and to those that use a cell (Ctrl+[ and Ctrl+], with Shift all the way), F9 for the value of a
   part of a formula, Ctrl+` for formulas instead of results
+- [x] Arrows from what a formula uses and to what uses a cell, a level further each time, and in red to where an error comes from (`ui/sheets/tracing.ts`).
+  They go along with their cells; what is on another sheet is named beside the cell, and pressing the name goes there
+- [~] The arrows are not saved in the file, and there are 2,000 of them at most
 - [x] Typing over a cell or into it, completed from the column; Enter, Tab and back to where the row began; a formula that cannot
   be read stays open and says why
 - [x] References picked by pointer and arrows, whole rows and columns, several, on other sheets, in tables by the names of the columns;

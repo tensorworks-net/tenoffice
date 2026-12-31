@@ -64,6 +64,19 @@ export function revisionsIn(document: WordDocument): RevisionAt[] {
   return found.map((one) => ({ one, start: startOf(one) })).sort((a, b) => compare(a.start, b.start)).map(({ one }) => one);
 }
 
+// Whether there are any, which is known as soon as the first of them is found.
+export function hasRevisions(document: WordDocument): boolean {
+  const isMarked = (props: object | undefined): boolean => props !== undefined && REVISIONS.some((kind) => (props as Marked)[kind] !== undefined);
+  if (document.section.formatChange) return true;
+  for (const { path, text } of textsIn(document)) {
+    for (const { props, mark, paragraph, embed, offset } of piecesIn(text, 0, textLength(text))) {
+      if (isMarked(props) || (mark && (isMarked(paragraph!.props) || isMarked(sectionOf(paragraph!.props)))) || (embed?.type === 'table' && inTable(path, offset, embed as Table).length)
+        || (embed?.type === 'math' && mathRevisions((embed as MathEmbed).omml).length)) return true;
+    }
+  }
+  return false;
+}
+
 const isSame = (a: Revision, b: Revision): boolean => a.author === b.author && a.date === b.date;
 
 function inTable(path: Path, from: number, table: Table): RevisionAt[] {

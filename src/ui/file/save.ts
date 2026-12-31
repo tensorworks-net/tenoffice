@@ -56,9 +56,14 @@ export async function download(ui: FileUi, { format, type }: Offered): Promise<v
   const file = await patiently(ui, async (document, name) => ({ name: `${name}.${format}`, type, data: await dataOf(ui, document, format, name) }));
   giveFile(ui, file);
 }
+// Of a document that was made from the one that is open, or of several.
+export const typeOf = (kind: Kind, format: string): string => OFFERED[kind].find((offered) => offered.format === format)!.type;
+export async function giveDocument(ui: FileUi, document: AnyDocument, format: string, name: string): Promise<void> {
+  giveFile(ui, { name: `${name}.${format}`, type: typeOf(document.kind, format), data: await dataOf(ui, document, format, name) });
+}
 export const giveFile = ({ options }: Pick<FileUi, 'options'>, file: OfficeFile): void => { (options.onFile ?? downloaded)(file); };
 
-async function dataOf({ view: { web }, index = 0 }: FileUi, document: AnyDocument, format: string, title: string): Promise<Uint8Array<ArrayBuffer>> {
+export async function dataOf({ view: { web }, index = 0 }: FileUi, document: AnyDocument, format: string, title: string): Promise<Uint8Array<ArrayBuffer>> {
   const paper = { fonts: web, now: new Date(), fileName: title };
   if (format === 'pdf') return write(document, 'pdf', { ...paper, title: document.properties?.title ?? title });
   if (format === 'png' || format === 'svg') return picture(document, { ...paper, slides: { hidden: true }, page: index + 1, type: format });
@@ -68,18 +73,18 @@ async function dataOf({ view: { web }, index = 0 }: FileUi, document: AnyDocumen
 
 // On paper, or as a PDF for whoever prints it instead: a page in a frame may not be let open the browser's dialog. Of a workbook that is the
 // sheet that is seen unless something else is said.
-export async function printOf(ui: FileUi, chosen: Pick<PrintDocumentOptions, 'sheets' | 'slides'> = ui.document.kind === 'sheets' ? { sheets: [ui.index ?? 0] } : {}): Promise<void> {
+export async function printOf(ui: FileUi, chosen: Pick<PrintDocumentOptions, 'sheets' | 'slides'> = ui.document.kind === 'sheets' ? { sheets: [ui.index ?? 0] } : {}, make?: () => Promise<AnyDocument>): Promise<void> {
   const { onPrint } = ui.options;
   const given = (title: string): PrintDocumentOptions & { readonly title: string } => ({ fonts: ui.view.web, now: new Date(), fileName: title, title, ...chosen });
-  if (!onPrint) { await patiently(ui, (document, name) => print(document, given(name))); return; }
-  onPrint(await patiently(ui, async (document, name) => ({ name: `${name}.pdf`, type: PDF.type, data: await write(document, 'pdf', given(name)) })));
+  if (!onPrint) { await patiently(ui, (document, name) => print(document, given(name)), make); return; }
+  onPrint(await patiently(ui, async (document, name) => ({ name: `${name}.pdf`, type: PDF.type, data: await write(document, 'pdf', given(name)) }), make));
 }
 
 // A long document takes a while, in which somebody should know that something is happening.
-async function patiently<T>(ui: FileUi, make: (document: AnyDocument, name: string) => Promise<T>): Promise<T> {
+export async function patiently<T, D extends AnyDocument = AnyDocument>(ui: FileUi, make: (document: D, name: string) => Promise<T>, from: () => Promise<AnyDocument> = () => ui.toSave()): Promise<T> {
   const timer = setTimeout(() => { ui.kit.say('One moment\u2026'); }, 400);
   try {
-    const document = await ui.toSave();
+    const document = await from() as D;
     return await make(document, nameOf(document, ui.options.fileName));
   } finally { clearTimeout(timer); }
 }

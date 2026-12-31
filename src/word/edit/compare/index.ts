@@ -18,6 +18,8 @@ import { changed, mergeAll, mergeTexts, type Merger } from './merge.ts';
 import { Sections } from './sections.ts';
 import { Tokenizer } from './tokens.ts';
 
+export { compareInto, type IntoOptions } from './into.ts';
+
 export interface CompareOptions {
   readonly by?: 'word' | 'letter';         // what a change in a text is told by. Default: words
   readonly formatting?: boolean;           // false: what only looks different is as in the second, and no change
