@@ -318,7 +318,8 @@ function writeGroupLook({ frame, inner: box, fill, effects, scene3d }: Group, na
 
 function writeInk(ink: InkDrawing, words: Vocabulary, context: WriteContext): XmlElement {
   const own = { p: 'p14', xdr: 'xdr14', cdr: 'xdr14', wps: 'w14' }[words];
-  return xml(words === 'wps' ? 'wpg:contentPart' : `${words}:contentPart`, { 'r:id': relateMedia(ink.data, context, 'customXml') ?? '' },
+  // Both a Word canvas and a group use the Word 2010 content part, as does a standalone stroke.
+  return xml(words === 'wps' ? 'w14:contentPart' : `${words}:contentPart`, { 'r:id': relateMedia(ink.data, context, 'customXml') ?? '' },
     xml(`${own}:nvContentPartPr`, null, writeCommon(`${own}:cNvPr`, ink, context), xml(`${own}:cNvContentPartPr`), words === 'p' && xml('p14:nvPr')),
     writeFrame(ink.frame ?? NO_FRAME, `${own}:xfrm`));
 }
@@ -367,7 +368,7 @@ export function writeGraphic(given: Drawing, context: WriteContext): { readonly 
         item.type === 'group' ? withExtra(writeWordGroup(item, context, 'canvas'), item.extra, context) : writeDrawing(item, 'wps', context))), 'http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas']
       : [writeWordGroup(drawing, context, 'page'), 'http://schemas.microsoft.com/office/word/2010/wordprocessingGroup'])
     : drawing.type === 'picture' ? [writePicture(drawing, 'pic', context), 'http://schemas.openxmlformats.org/drawingml/2006/picture']
-    : drawing.type === 'ink' ? [{ ...writeInk(drawing, 'wps', context), name: 'w14:contentPart' }, 'http://schemas.microsoft.com/office/word/2010/wordprocessingInk'] : [];
+    : drawing.type === 'ink' ? [writeInk(drawing, 'wps', context), 'http://schemas.microsoft.com/office/word/2010/wordprocessingInk'] : [];
   return {
     properties: withExtra(writeCommon('wp:docPr', drawing, context), drawing.extra, context),
     frameProperties: xml('wp:cNvGraphicFramePr', null, writeLocks('a:graphicFrameLocks', drawing.locks)),

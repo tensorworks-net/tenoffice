@@ -46,7 +46,7 @@ const UNDERSTOOD: Readonly<Record<string, string>> = {
   cNvCnPr: 'stCxn endCxn >cxnSpLocks',
   cNvCxnSpPr: 'stCxn endCxn >cxnSpLocks',
   cNvPicPr: '>picLocks',
-  cNvGrpSpPr: '>grpSpLocks',
+  cNvGrpSpPr: '@bwMode >grpSpLocks', // bwMode belongs on grpSpPr, never on the nonvisual properties
   cNvGraphicFramePr: '>graphicFrameLocks',
   spLocks: LOCKS, cxnSpLocks: LOCKS, picLocks: LOCKS, grpSpLocks: LOCKS, graphicFrameLocks: LOCKS,
   nvPr: 'ph audioFile videoFile wavAudioFile quickTimeFile >extLst',
@@ -125,6 +125,8 @@ function strip(element: XmlElement): XmlElement | undefined {
   }
   for (const node of element.children) {
     if (!isElement(node)) continue;
+    // PowerPoint's application properties have no place in a DrawingML picture (image_empty_link.docx).
+    if (node.name === 'pic:nvPr' && element.name === 'pic:nvPicPr') continue;
     const name = localName(node);
     if (model.whole.has(name) || (name === 'ext' && EXTENSIONS.has(node.attributes['uri'] ?? ''))) continue;
     if (EMPTY.has(name) && !node.children.length) continue;

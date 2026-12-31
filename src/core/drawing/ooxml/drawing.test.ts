@@ -13,7 +13,7 @@ import { readTableStyles, writeTableStyles } from './table.ts';
 import { readColorMap, readTheme, writeColorMap, writeTheme } from './theme.ts';
 
 const PART = '/ppt/slides/slide1.xml';
-const PREFIXES = ['a', 'a14', 'p', 'p14', 'xdr', 'wps', 'wpg', 'wp', 'pic', 'wpc', 'mc', 'r', 'm', 'c', 'dgm', 'dsp', 'w'];
+const PREFIXES = ['a', 'a14', 'p', 'p14', 'xdr', 'wps', 'wpg', 'wp', 'pic', 'wpc', 'w14', 'mc', 'r', 'm', 'c', 'dgm', 'dsp', 'w'];
 const declared = PREFIXES.map((prefix) => `xmlns:${prefix}="${namespaces[prefix]}"`).join(' ');
 const element = (xml: string): XmlElement => parseXml(xml.replace(/^<([\w:]+)/, `<$1 ${declared}`));
 
@@ -210,6 +210,32 @@ test('groups in groups keep only what is not known of them', () => {
   expect(group).toMatchObject({ type: 'group', children: [{ type: 'group', name: 'Group 6' }] });
   expect(group.type === 'group' && group.children[0]!.extra).toBeUndefined();
   expect(serialize(writeGraphic(group, write([group])).graphic).match(/Group 6/g)).toHaveLength(1);
+});
+
+test('Word ink parts use the same vocabulary standalone, in groups and in canvases', () => {
+  for (const parent of ['wpg:wgp', 'wpc:wpc']) {
+    const ink = '<w14:contentPart r:id="rId1"><w14:nvContentPartPr><w14:cNvPr id="4" name="Ink"/><w14:cNvContentPartPr/></w14:nvContentPartPr></w14:contentPart>';
+    const props = parent === 'wpc:wpc' ? '<wpc:bg/><wpc:whole/>' : '<wpg:cNvGrpSpPr bwMode="auto"/><wpg:grpSpPr/>';
+    const graphic = element(`<a:graphic><a:graphicData uri="u"><${parent}>${props}${ink}</${parent}></a:graphicData></a:graphic>`);
+    const { read, write } = open((pack) => {
+      pack.set('/ppt/ink/ink1.xml', 'application/inkml+xml', '<ink/>');
+      pack.relate(PART, 'customXml', '/ppt/ink/ink1.xml');
+    });
+    const group = readGraphic(graphic, read(graphic), { width: 10, height: 20 })!;
+    const saved = serialize(writeGraphic(group, write([group])).graphic);
+    expect(saved).toContain('<w14:contentPart r:id="rId1">');
+    expect(saved).not.toContain('bwMode=');
+  }
+});
+
+test('a Word picture excludes presentation-only nonvisual properties', () => {
+  const picture = '<pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="Photo"/><pic:cNvPicPr><a:picLocks noChangeAspect="1"/></pic:cNvPicPr>'
+    + '<pic:nvPr isPhoto="0" userDrawn="0"/></pic:nvPicPr><pic:blipFill><a:blip/></pic:blipFill><pic:spPr/></pic:pic>';
+  const graphic = element(`<a:graphic><a:graphicData uri="u">${picture}</a:graphicData></a:graphic>`);
+  const { read, write } = open(), drawing = readGraphic(graphic, read(graphic), { width: 10, height: 20 })!;
+  const saved = serialize(writeGraphic(drawing, write([drawing])).graphic);
+  expect(saved).not.toContain('pic:nvPr');
+  expect(saved).toContain('noChangeAspect="1"');
 });
 
 test('groups on a Word canvas keep their names and are wgp, only those in them are grpSp', () => { // tdf158339
