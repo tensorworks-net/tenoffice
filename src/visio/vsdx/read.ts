@@ -11,7 +11,7 @@ import type { Contents, DrawingSettings, Master, ShapeImage, Sheet, StyleSheet, 
 import { isTrue, readSheet } from './cells.ts';
 import { readComments } from './comments.ts';
 import { checkCopies } from './copies.ts';
-import { DOCUMENT_PART, SETTINGS, SHAPE_TYPES, SHORTCUT } from './names.ts';
+import { DOCUMENT_PART, SETTINGS, SHAPE_TYPES, SHORTCUT, THEME_TYPE } from './names.ts';
 import { numbers, readConnect } from './shared.ts';
 import { readText } from './text.ts';
 
@@ -99,10 +99,14 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     else extra += keep(element);
   }
 
-  const themeParts = file.relationships(source).filter(({ type, external }) => type === 'theme' && !external).flatMap(({ target }): ThemePart[] => {
-    const bytes = file.data(target), id = target.slice(target.lastIndexOf('/') + 1).replace(/\.\w+$/, '');
-    return bytes ? [{ id, xml: decodeXml(bytes) }] : [];
-  });
+  // Some third-party exporters supply the theme and its content type, but omit the document relationship.
+  // Only recover standard parts when none of the explicit links works. A package may contain unused themes.
+  const linked = file.relationships(source).filter(({ type, external, target }) => type === 'theme' && !external && file.has(target)).map(({ target }) => target);
+  const themes = linked.length ? linked : file.names.filter((part) => /^\/visio\/theme\/theme\d+\.xml$/i.test(part) && file.type(part) === THEME_TYPE);
+  const themeParts: ThemePart[] = themes.map((target) => ({
+    id: target.slice(target.lastIndexOf('/') + 1).replace(/\.\w+$/, ''),
+    xml: decodeXml(file.data(target)!),
+  }));
 
   const commentsPart = file.related(source, 'comments'), comments = commentsPart === undefined ? [] : readComments(load(commentsPart, 'list of comments'), keeping(commentsPart));
 

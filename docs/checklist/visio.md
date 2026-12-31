@@ -13,6 +13,7 @@ shapes and checking parallel connectors for jumps on large drawings.
 
 - [x] vsdx vstx vssx, and with macros vsdm vstm vssm, read and written, with a password too
 - [x] Pages, those that lie behind others, masters, style sheets, themes, colors, pictures, properties of the document
+- [x] Recover a theme without a document relationship at its standard path when no linked theme exists, and restore the link on save
 - [x] Cells with value, unit, formula and error; rows and sections, also those that only say that the master's is gone
 - [x] Named rows written with only `LocalName` by third-party exporters can be used in formulas and saved as VSDX or VDX
 - [x] What the model has no place for is kept and written again: windows, data connections, macros, embedded files, icons of masters
