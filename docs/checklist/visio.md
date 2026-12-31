@@ -78,6 +78,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] A page can combine the color, effects, font and connector schemes of different theme parts. Quick style samples use the same combination. Changing a theme keeps parts in use elsewhere.
 - [x] `THEME` reads the older fixed palettes, effects and custom scheme masters. `THEMECBV` applies gradient stops to a data graphic’s color. Formulas distinguish a palette index from the fractional value for no color.
 - [x] `FONT` and `FONTTOID` resolve drawing font names. `DEPENDSON` accepts shape references and contributes zero to arithmetic.
+- [x] [`EVALCELL`](https://learn.microsoft.com/en-us/office/client-developer/visio/evalcell-function) calls custom formulas on the same or another sheet. [`ARG`](https://learn.microsoft.com/en-us/office/client-developer/visio/arg-function) supplies named values and defaults. Path offsets and text contrast update with their inputs.
 - [x] Functions for numbers, texts, dates, colors, points and angles, conditions, and those about shapes, pages, the document and themes
 - [x] Format pictures for numbers, units, fractions, dates and texts
 - [x] Dimension labels follow changes of units and precision, including a unit selected by INDEX, a zero added to a length, and the same length in another shape’s field. VDX retains a copy’s unit override when the number matches the master.

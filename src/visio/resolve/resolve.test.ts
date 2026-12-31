@@ -88,6 +88,24 @@ test('a control row may refer to its own coordinates by name, without masking or
   expect(view.number(placeOf('DynX', 'Control', 'Width'))).toBe(2);
 });
 
+test('custom ShapeSheet functions keep arguments local to each call and use the requested default lazily', () => {
+  const row = (formula: string) => ({ cells: cellsOf({ Value: [-1, formula] }) });
+  const shape = shapeOf('1', PLACED, { sections: { User: { rows: {
+    Length: row('ARG("length",3 mm)'), Distance: row('EVALCELL(User.Length,"length",20 cm)'),
+    Default: row('EVALCELL(User.Length)'), Implicit: row('ARG("absent")'),
+    Choose: row('ARG("x",1/0)'), Chosen: row('EVALCELL(User.Choose,"x",0)'),
+    Outer: row('EVALCELL(User.Choose,"x",ARG("x")*2)+ARG("x")'), Nested: row('EVALCELL(User.Outer,"x",6)'),
+    Missing: row('IFERROR(EVALCELL(User.NoSuchCell),20)'), Invalid: row('IFERROR(EVALCELL(User.Length,"name"),25)'),
+    Loop: row('EVALCELL(User.Loop)'), Stopped: row('IFERROR(EVALCELL(User.Loop),42)'),
+  } } } });
+  const view = viewIn(drawingOf([shape]), '1', true), at = (key: string) => placeOf('Value', 'User', key);
+  expect(view.value(at('Distance'))).toBeCloseTo(20 / 2.54, 10);
+  expect(view.unit(at('Distance'))).toBe('CM');
+  expect(view.value(at('Default'))).toBeCloseTo(3 / 25.4, 10);
+  expect(view.unit(at('Default'))).toBe('MM');
+  expect(['Implicit', 'Chosen', 'Nested', 'Missing', 'Invalid', 'Stopped'].map((key) => view.value(at(key)))).toEqual([0, 0, 18, 20, 25, 42]);
+});
+
 test('long flat expressions keep the order of operations, units, errors and the first referenced sheet', () => {
   const zeros = '0+'.repeat(12_000), shape = shapeOf('1', { ...PLACED,
     Many: [0, '16000' + '-1'.repeat(12_000)],

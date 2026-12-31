@@ -522,7 +522,18 @@ export class Place implements Scope {
   }
 
   color(index: number): string { return paletteColor(this.view.page.common.drawing, index) ?? ''; }
-  call(node: CallNode): Value | undefined { return callAbout(node, this); }
+  call(node: CallNode, result?: ResultUnit): Value | undefined {
+    if (node.name === 'EVALCELL') return invoke(node, this, result);
+    if (node.name === 'ARG') {
+      const [name, fallback] = node.arguments;
+      if (!name) throw errorOf('#VALUE!');
+      const input = argumentsOf.get(this)?.get(textOf(evaluate(name, this)).toLowerCase());
+      if (!input) return fallback ? evaluate(fallback, this, result) : 0;
+      if (result) result.name = input.name;
+      return input.value;
+    }
+    return callAbout(node, this);
+  }
 
   // The sheet that a formula calls so.
   sheet(reference: SheetReference): SheetView { return this.view.uses(this.#sheet(reference)); }
@@ -565,6 +576,43 @@ export class Place implements Scope {
       throw this.#level > 1 ? unknown() : errorOf('#REF!');
     }
     return view;
+  }
+}
+
+// EVALCELL evaluates its arguments at the call site and the expression in
+// the target sheet. Neither the ordinary value of that cell nor a previous
+// invocation's arguments are valid inside the new expression.
+interface Input extends ResultUnit { value: Value }
+const argumentsOf = new WeakMap<Place, ReadonlyMap<string, Input>>();
+let nesting = 0, calls = 0;
+function invoke(node: CallNode, caller: Place, result?: ResultUnit): Value {
+  const args = node.arguments, first = args[0];
+  if (first?.kind !== 'cell' || args.length % 2 !== 1) throw errorOf('#VALUE!');
+  const sheet = first.sheet ?? node.sheet, target = sheet ? caller.sheet(sheet) : caller.view;
+  const cell = target.address(first), found = target.find(cell);
+  if (!found) throw errorOf('#REF!');
+  if (!found.formula || found.formula === NO_FORMULA || isEvent(cell.cell, cell.section)) {
+    if (result) result.name = target.unit(cell);
+    return target.read(cell);
+  }
+  // Bound both recursive calls and branching cycles. Each top-level
+  // expression gets a fresh allowance, including the next copy of a master.
+  if (!nesting) calls = 0;
+  if (nesting >= 32 || ++calls > 4096) throw errorOf('#REF!');
+  nesting++;
+  try {
+    const inputs = new Map<string, Input>();
+    for (let i = 1; i < args.length; i += 2) {
+      const name = args[i], argument = args[i + 1];
+      if (!name || !argument) throw errorOf('#VALUE!');
+      const key = textOf(evaluate(name, caller)).toLowerCase(), unit: ResultUnit = {};
+      inputs.set(key, { value: evaluate(argument, caller, unit), name: unit.name });
+    }
+    const inside = new Place(target, cell, found.level, caller.front);
+    argumentsOf.set(inside, inputs);
+    return evaluate(parseFormula(found.formula), inside, result);
+  } finally {
+    nesting--;
   }
 }
 

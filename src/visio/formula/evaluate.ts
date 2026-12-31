@@ -11,7 +11,7 @@ export interface Scope {
   cell(node: CellNode, result?: ResultUnit): Value;
   color(index: number): string;            // '#RRGGBB', empty for an index outside the drawing's palette
   // Functions that are about shapes, pages or themes. Undefined: it is not one of them.
-  call(node: CallNode): Value | undefined;
+  call(node: CallNode, result?: ResultUnit): Value | undefined;
 }
 
 // Numbers are the same if they are nearly so, for lengths come from many roundings.
@@ -236,7 +236,7 @@ function call(node: CallNode, scope: Scope, result?: ResultUnit): Value {
     case 'REF': throw errorOf('#REF!');
     case 'NA': throw errorOf('#N/A');
   }
-  const known = scope.call(node);
+  const known = scope.call(node, result);
   if (known !== undefined) return known;
   const plain = node.sheet ? undefined : entryOf(FUNCTIONS, name);
   if (!plain) throw unknown();

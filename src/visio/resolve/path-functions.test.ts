@@ -60,3 +60,25 @@ test('a dependent shape follows an edited path through save and reopen', async (
     expect(drawing.pages[0]!.shapes[1]!.cells).toMatchObject({ PinX: { value: 4 }, Width: { value: 8 } });
   }
 });
+
+test('EVALCELL measures a path in the target and parameters in the caller across edits and saves', async () => {
+  const formula = 'POINTALONGPATH(Geometry1.Path,ARG("fraction",0.5),ARG("side offset",0))';
+  const line = shapeOf('1', PLACED, { sections: {
+    Geometry1: rowsOf(['MoveTo', { X: 0, Y: 1 }], ['LineTo', { X: [2, 'Width'], Y: 1 }]),
+    User: { rows: { At: { cells: cellsOf({ Value: ['PNT(1,1)', formula] }) } } },
+  } });
+  const marker = shapeOf('2', { ...PLACED, Width: 0.5, Height: 0.25,
+    PinX: [1, 'PNTX(EVALCELL(Sheet.1!User.At,"fraction",Width))'],
+    PinY: [1.25, 'PNTY(EVALCELL(Sheet.1!User.At,"side offset",Height))'],
+    LocPinX: [0.5, 'PNTX(EVALCELL(Sheet.1!User.At,"fraction",0.25))'],
+  });
+  const before = drawingOf([line, marker]);
+  const change = setCell(before, undefined, ['pages', 0, 'shapes', 0], 'Width', 8);
+  const wider = applyAll(before, settled(before, change).ops);
+  const up = setCell(wider, undefined, ['pages', 0, 'shapes', 1], 'Height', 0.75);
+  const after = applyAll(wider, settled(wider, up).ops);
+  for (const drawing of [after, await read(await write(after)), await read(await write(after, 'vdx'))]) {
+    expect(drawing.pages[0]!.shapes[1]!.cells).toMatchObject({ PinX: { value: 4 }, PinY: { value: 1.75 }, LocPinX: { value: 2 } });
+    expect(viewIn(drawing, '1', true).value(placeOf('Value', 'User', 'At'))).toEqual({ x: 4, y: 1 });
+  }
+});
