@@ -17,10 +17,13 @@ const OLE = 'application/vnd.openxmlformats-officedocument.oleObject';
 const ENDINGS: Readonly<Record<string, string>> = { 'image/jpeg': 'jpeg', 'image/x-emf': 'emf', 'image/x-wmf': 'wmf', 'image/tiff': 'tiff', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/png': 'png' };
 
 export class Pictures {
-  readonly media: Record<string, Media> = {};
+  readonly media: Record<string, Media>;
+  readonly #previews = new WeakMap<Uint8Array, Map<number, string | undefined>>();
   readonly #images = new WeakMap<Uint8Array, string>();
   readonly #known = new Map<string, string[]>();
   #count = 0;
+
+  constructor(media: Record<string, Media> = {}) { this.media = media; }
 
   // Equal-sized metafiles often have identical headers and footers. Only reuse an image after comparing all its bytes.
   #put(data: Uint8Array, type: string, name: string, more: Partial<Media> = {}): string {
@@ -31,7 +34,9 @@ export class Pictures {
       while (at < data.length && other[at] === data[at]) at++;
       if (at === data.length) return id;
     }
-    const id = `${name}${++this.#count}.${type === OLE ? 'bin' : entryOf(ENDINGS, type) ?? 'bin'}`;
+    const ending = type === OLE ? 'bin' : entryOf(ENDINGS, type) ?? 'bin';
+    let id: string;
+    do { id = `${name}${++this.#count}.${ending}`; } while (Object.hasOwn(this.media, id));
     setEntry(this.media, id, { type, data, ...more });
     if (known) known.push(id);
     else this.#known.set(key, [id]);
@@ -49,9 +54,20 @@ export class Pictures {
     return id;
   }
 
+  // In a package, many shapes can share a single embedded file with no separate preview part.
+  preview(data: Uint8Array, attributes: Attributes): string | undefined {
+    const aspect = aspectOf(attributes);
+    let views = this.#previews.get(data);
+    if (!views) this.#previews.set(data, views = new Map());
+    if (views.has(aspect)) return views.get(aspect);
+    const shown = previewOf(data, attributes), media = shown && this.picture(shown);
+    views.set(aspect, media);
+    return media;
+  }
+
   // What stands for an embedded file, and the file itself.
   object(data: Uint8Array, attributes: ShapeImage['attributes'] = {}): Pick<ShapeImage, 'media' | 'object'> {
-    const control = (Number(attributes['ObjectType']) & 0x400) !== 0, shown = previewOf(data, attributes), media = shown && this.picture(shown);
+    const control = (Number(attributes['ObjectType']) & 0x400) !== 0, media = this.preview(data, attributes);
     const object = this.#put(data, control ? CONTROL : OLE, control ? 'activeX' : 'oleObject', media === undefined ? {} : { relationships: [{ id: 'rId1', type: 'image', target: media }] });
     return { ...(media !== undefined && { media }), object };
   }

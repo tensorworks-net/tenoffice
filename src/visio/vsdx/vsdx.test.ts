@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
+import { bytesOf } from '../../core/ole/biff/bytes.ts';
 import { writeCfb } from '../../core/package/cfb.ts';
 import { Package } from '../../core/package/opc.ts';
 import { readZip, writeZip } from '../../core/package/zip.ts';
@@ -97,6 +98,25 @@ describe('files', () => {
     const doc = await read(file);
     expect(doc.pages[0]!.shapes[0]!.image).toEqual(picture.image);
     expect(doc.media['book.bin']!.data).toEqual(data);
+  });
+
+  test('an embedded object with no image relationship can carry its own preview without hiding another picture', async () => {
+    const dib = bytesOf((out) => out.u32(40).u32(1).u32(1).u16(1).u16(24).zeros(24).bytes([0, 0, 255, 0]));
+    const shown = bytesOf((out) => out.u32(0xffffffff).u32(8).u32(4).u32(1).zeros(20).u32(dib.length).bytes(dib));
+    const object = writeCfb({ entries: [['\x02OlePres000', shown]] });
+    const embedded = (id: string) => shapeOf(id, PLACED, { type: 'picture', image: { object: 'book.bin' } });
+    const other = shapeOf('1', PLACED, { type: 'picture', image: { media: 'image1.bmp' } });
+    const doc = await again(drawingOf([other, embedded('2'), embedded('3')], { media: {
+      'book.bin': { type: 'application/vnd.ms-excel', data: object },
+      'image1.bmp': { type: 'image/bmp', data: Uint8Array.of(2, 7) },
+    } }));
+    for (const file of [doc, await again(doc)]) {
+      const [first, second, third] = file.pages[0]!.shapes.map(({ image }) => image!.media!);
+      expect(second).toBe(third);
+      expect(file.media[second!]!.data.subarray(14)).toEqual(dib);
+      expect(file.media[first!]!.data).toEqual(Uint8Array.of(2, 7));
+      expect(file.media['book.bin']!.data).toEqual(object);
+    }
   });
 
   test('a preview only brings along its own background chain and comments', async () => {

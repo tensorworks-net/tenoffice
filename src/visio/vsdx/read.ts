@@ -10,6 +10,7 @@ import { child, decodeXml, elements, XmlError, type XmlElement } from '../../cor
 import { withDocumentLanguage } from '../languages.ts';
 import type { Contents, DrawingSettings, Master, ShapeImage, Sheet, StyleSheet, ThemePart, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { rememberPageCount } from '../resolve/preview.ts';
+import { Pictures } from '../vdx/pictures.ts';
 import { isTrue, readSheet } from './cells.ts';
 import { readComments } from './comments.ts';
 import { checkCopies } from './copies.ts';
@@ -35,7 +36,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
   const source = file.related('', 'document') ?? DOCUMENT_PART, root = load(source, 'drawing');
   if (root?.name !== 'vis:VisioDocument') throw new DocumentError('damaged', 'There is no drawing in the file');
 
-  const media = new MediaReader(file), keeper = documentKeeper(file, source, (part) => OWN_PARTS.test(file.type(part)));
+  const media = new MediaReader(file), previews = new Pictures(media.media), keeper = documentKeeper(file, source, (part) => OWN_PARTS.test(file.type(part)));
   const keeping = (part: string): Keep => (element) => keeper.keep(element, part);
   let extra = '';
 
@@ -57,7 +58,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
       name: name ?? universal ?? `Page-${id}`,
       ...(universal !== undefined && universal !== (name ?? universal) && { universalName: universal }),
       sheet: sheet ? readSheet(sheet, keeping(list)) : EMPTY_SHEET,
-      shapes: readShapes(child(content, 'vis:Shapes'), { file, part: part ?? list, media, keep, repair, claim: claimer(content) }),
+      shapes: readShapes(child(content, 'vis:Shapes'), { file, part: part ?? list, media, previews, keep, repair, claim: claimer(content) }),
       ...(connects.length > 0 && { connects }),
       ...(Object.keys(attributes).length > 0 && { attributes }),
       ...(more && { extra: more }),
@@ -190,6 +191,7 @@ interface ShapeContext {
   readonly file: Package;
   readonly part: string;
   readonly media: MediaReader;
+  readonly previews: Pictures;
   readonly keep: Keep;
   readonly repair: ReturnType<typeof nestedMasters> | undefined;
   readonly claim: (wanted: string | undefined) => string;
@@ -232,11 +234,12 @@ function readShape(element: XmlElement, context: ShapeContext): VisioShape {
   };
 }
 
-function readImage(element: XmlElement, { file, part, media }: ShapeContext): ShapeImage {
+function readImage(element: XmlElement, { file, part, media, previews }: ShapeContext): ShapeImage {
   const relationship = file.relationship(part, child(element, 'vis:Rel')?.attributes['r:id']);
   const id = relationship && !relationship.external && PICTURE.has(relationship.type) ? media.add(relationship.target) : undefined;
   // An embedded object leads to the picture of it
   const isObject = relationship ? relationship.type !== 'image' : element.attributes['ForeignType'] === 'Object';
-  const picture = isObject ? id && entryOf(media.media, id)?.relationships?.find(({ type, external }) => type === 'image' && !external)?.target : id;
+  const object = isObject && id !== undefined ? entryOf(media.media, id) : undefined;
+  const picture = isObject ? object && (object.relationships?.find(({ type, external }) => type === 'image' && !external)?.target ?? previews.preview(object.data, element.attributes)) : id;
   return { ...(picture && { media: picture }), ...(isObject && id && { object: id }), ...(Object.keys(element.attributes).length > 0 && { attributes: element.attributes }) };
 }
