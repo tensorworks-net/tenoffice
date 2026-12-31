@@ -8,7 +8,7 @@ import type { Master, VisioDocument } from '../model.ts';
 import { sizeOf } from '../resolve/pages.ts';
 import FLOWCHART from '../stencils/flowchart.ts';
 import { cellsOf, drawingOf, PLACED, shapeOf } from '../testing.ts';
-import { copyShapes, deleteMasters, dropMasters, frameOf, lookOf, makeMaster, mastersInUse, pasteShapes, renameMaster, selectShapes, setLook, settled, stencilOf, viewAt } from './index.ts';
+import { applyLook, copyLook, copyShapes, deleteMasters, dropMasters, frameOf, lookOf, makeMaster, mastersInUse, pasteShapes, renameMaster, selectShapes, setLook, settled, stencilOf, viewAt } from './index.ts';
 
 const P: Path = ['pages', 0], at = (i: number): Path => [...P, 'shapes', i], done = (drawing: VisioDocument, change: Edit<unknown>): VisioDocument => applyAll(drawing, settled(drawing, change).ops);
 const RED = { rgb: 'CC2222' }, two = (): VisioDocument => createDrawing({ pages: [{ shapes: [{ name: 'a', x: 40, y: 60, width: 100, height: 60, text: 'Order', look: { fill: { type: 'solid', color: RED } } }, { name: 'b', x: 300, y: 80, width: 80, height: 40 }], lines: [{ from: 'a', to: 'b', route: 'corners' }] }] });
@@ -92,6 +92,18 @@ describe('masters used as patterns', () => {
     const target = drawingOf([], { masters: [ink('6', 'Fabric')] }), pasted = done(target, pasteShapes(target, P, source));
     expect(pasted.pages[0]!.shapes[0]!.cells['FillPattern']?.formula).toBe('GUARD(USE("Cloth"))');
     expect([...mastersInUse(pasted)]).toEqual([pasted.masters[1]!.id]);
+  });
+
+  it('survive a new line color and the format painter, even in another drawing', () => {
+    const source = drawingOf([shape], { masters: [cloth, ink('9', 'Cord', 1)] });
+    const colored = done(source, setLook(source, picked, { line: { fill: { type: 'solid', color: RED } } }));
+    expect(colored.pages[0]!.shapes[0]!.cells['LinePattern']).toMatchObject({ value: 254, formula: 'USE("Cord")' });
+    const other = drawingOf([shapeOf('2')], { masters: [ink('4', 'Fabric')] });
+    const painted = done(other, applyLook(other, picked, copyLook(view(colored, 0))));
+    const { cells } = painted.pages[0]!.shapes[0]!;
+    expect(cells['FillPattern']?.formula).toBe('GUARD(USE("Fabric-2"))');
+    expect(cells['LinePattern']?.formula).toBe('USE("Cord")');
+    expect(painted.masters.map(({ name }) => name)).toEqual(['Fabric', 'Cord', 'Fabric-2']);
   });
 
   it('come along when only a style names them and the other drawing already has that style name', () => {

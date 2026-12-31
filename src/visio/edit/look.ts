@@ -10,6 +10,7 @@ import { DIRECTIONS, HATCHES } from '../layout/fills.ts';
 import { STEADY } from '../layout/sketch.ts';
 import type { Cell, Row, VisioDocument } from '../model.ts';
 import { colorCell } from '../resolve/colors.ts';
+import { CUSTOM } from '../resolve/patterns.ts';
 import type { SheetView } from '../resolve/sheets.ts';
 import { isLocked, pickedIn, plain, putCell, setByHand, viewAt, type Command, type Picked } from './context.ts';
 
@@ -104,7 +105,11 @@ export function lookCells({ fill, line, ends, rounding, shadow, glow, softEdge, 
 
 export function putLook(draft: Draft<VisioDocument>, path: Path, view: SheetView, look: ShapeLook): void {
   const pattern = view.number('LinePattern', 1), isColorOnly = look.line?.fill?.type === 'solid' && look.line.dash === undefined && pattern !== 0; // its dashes stay, also when it has them from a theme, which may change
-  for (const [name, cell] of Object.entries(lookCells(look))) setByHand(draft, path, view, name, isColorOnly && name === 'LinePattern' ? number(pattern) : cell);
+  for (const [name, cell] of Object.entries(lookCells(look))) {
+    // A custom line is identified by USE, never by its cached number alone.
+    if (isColorOnly && name === 'LinePattern' && pattern === CUSTOM) continue;
+    setByHand(draft, path, view, name, isColorOnly && name === 'LinePattern' ? number(pattern) : cell);
+  }
   for (const [kind, fill] of [['Fill', look.fill], ['Line', look.line?.fill]] as const) if (fill?.type === 'gradient') putGradient(draft, path, view, kind, fill);
 }
 

@@ -7,8 +7,10 @@ import type { Cell, VisioDocument } from '../model.ts';
 import { gradientOf } from '../layout/fills.ts';
 import type { GradientFill } from '../../core/drawing/model.ts';
 import { outlinesOf } from '../resolve/geometry.ts';
+import { CUSTOM, PATTERN_CELLS, patternIn } from '../resolve/patterns.ts';
 import { cellAt, type SheetView } from '../resolve/sheets.ts';
-import { pickedIn, putCell, selectShapes, setByHand, type Command } from './context.ts';
+import { Carrier } from './carry.ts';
+import { isGuarded, pickedIn, putCell, selectShapes, setByHand, type Command } from './context.ts';
 import { isLine } from './frames.ts';
 import { openLeaves, putGradient } from './look.ts';
 import { setTextLook, textLookOf, type TextLook } from './text.ts';
@@ -17,12 +19,13 @@ const words = (text: string): readonly string[] => text.split(' ');
 const LINE = words('LineWeight LineColor LineColorTrans LinePattern LineCap CompoundType LineGradientEnabled LineGradientDir LineGradientAngle QuickStyleLineColor QuickStyleLineMatrix');
 const ENDS = words('BeginArrow BeginArrowSize EndArrow EndArrowSize');
 const AREA = words('FillForegnd FillForegndTrans FillBkgnd FillBkgndTrans FillPattern FillGradientEnabled FillGradientDir FillGradientAngle RotateGradientWithShape Rounding ShdwForegnd ShdwForegndTrans ShdwPattern ShapeShdwType ShapeShdwOffsetX ShapeShdwOffsetY '
-  + 'ShapeShdwObliqueAngle ShapeShdwScaleFactor ShapeShdwBlur GlowColor GlowColorTrans GlowSize SoftEdgesSize ReflectionTrans ReflectionSize ReflectionDist ReflectionBlur QuickStyleFillColor QuickStyleShadowColor QuickStyleFillMatrix QuickStyleEffectsMatrix');
+  + 'ShapeShdwObliqueAngle ShapeShdwScaleFactor ShapeShdwBlur ShapeShdwShow GlowColor GlowColorTrans GlowSize SoftEdgesSize ReflectionTrans ReflectionSize ReflectionDist ReflectionBlur QuickStyleFillColor QuickStyleShadowColor QuickStyleFillMatrix QuickStyleEffectsMatrix');
 const LETTERS = words('QuickStyleFontColor QuickStyleFontMatrix'), THEMED_LETTERS = words('Font AsianFont ComplexScriptFont Color').map((name) => cellAt('Character', '0', name));
 
 export interface CopiedLook {
   readonly isLine: boolean;
   readonly cells: ReadonlyMap<string, Cell>;
+  readonly patterns?: VisioDocument;         // source of masters referenced by USE
   readonly gradients: { readonly Fill?: GradientFill; readonly Line?: GradientFill }; // of its own
   readonly text: TextLook;
   readonly letters: readonly (readonly [CellPlace, Cell])[]; // what of the text goes by the theme
@@ -46,24 +49,42 @@ function shown(view: SheetView): SheetView {
 export function copyLook(whole: SheetView): CopiedLook {
   const view = shown(whole), line = isLine(view), { character, paragraph, body } = textLookOf(view), { language: _, ...letters } = character as CharacterProps, { tabs: __, defaultTabSize: ___, bullet: ____, rtl: _____, ...lines } = paragraph as ParagraphProps;
   const cells = new Map([...LINE, ...LETTERS, ...(line ? ENDS : AREA)].flatMap((name) => { const cell = cellOf(view, placeOf(name)); return cell ? [[name, cell] as const] : []; }));
+  let patterns: VisioDocument | undefined;
+  for (const name of PATTERN_CELLS) {
+    const cell = cells.get(name);
+    if (cell?.value !== CUSTOM) continue;
+    const formula = view.find(placeOf(name))?.formula, { drawing } = view.page.common;
+    if (formula && patternIn(drawing.masters, name, formula)) {
+      patterns = drawing;
+      cells.set(name, { ...cell, formula });
+    }
+  }
   const gradients = Object.fromEntries((['Fill', 'Line'] as const).flatMap((kind) => { const fill = cells.get(`${kind}GradientEnabled`)?.formula === undefined ? gradientOf(view, kind) : undefined; return fill ? [[kind, fill]] : []; }));
   const { anchor, insetLeft, insetRight, insetTop, insetBottom } = body;
   return {
-    isLine: line, cells, gradients, text: { character: letters, paragraph: lines, ...(!line && { body: { ...(anchor && { anchor }), ...(insetLeft !== undefined && { insetLeft }), ...(insetRight !== undefined && { insetRight }), ...(insetTop !== undefined && { insetTop }), ...(insetBottom !== undefined && { insetBottom }) } }) },
+    isLine: line, cells, ...(patterns && { patterns }), gradients, text: { character: letters, paragraph: lines, ...(!line && { body: { ...(anchor && { anchor }), ...(insetLeft !== undefined && { insetLeft }), ...(insetRight !== undefined && { insetRight }), ...(insetTop !== undefined && { insetTop }), ...(insetBottom !== undefined && { insetBottom }) } }) },
     letters: THEMED_LETTERS.flatMap((place) => { const cell = cellOf(view, place); return cell?.formula !== undefined ? [[place, cell] as const] : []; }),
   };
 }
 
 // A line has no fill to take, and a shape no ends.
-export const applyLook: Command<[look: CopiedLook]> = (drawing, selection, { isLine: fromLine, cells, gradients, text, letters }) => {
+export const applyLook: Command<[look: CopiedLook]> = (drawing, selection, { isLine: fromLine, cells, patterns, gradients, text, letters }) => {
   const draft = new Draft(drawing), leaves = [...openLeaves(drawing, pickedIn(drawing, selection))], { body: _, ...words } = text;
+  const carrier = patterns && patterns.masters !== drawing.masters ? new Carrier(draft, patterns) : undefined, imported = new Map<string, Cell>();
   for (const { path, view } of leaves) {
     const line = isLine(view), left = new Set(line ? AREA : ENDS);
     for (const [name, cell] of cells) {
+      if (left.has(name)) continue;
+      let moved = cell;
+      if (carrier && cell.value === CUSTOM && cell.formula) {
+        if (isGuarded(view, name)) continue;
+        moved = imported.get(name) ?? carrier.sheet({ cells: { [name]: cell }, sections: {} }).cells[name]!;
+        imported.set(name, moved);
+      }
+      // It has that already from its master or a style.
       const there = view.find(placeOf(name));
-      // It has that already from its master or a style
-      if (left.has(name) || (there && !there.own && there.formula === cell.formula && view.value(name) === cell.value)) continue;
-      setByHand(draft, path, view, name, cell);
+      if (there && !there.own && there.formula === moved.formula && view.value(name) === moved.value) continue;
+      setByHand(draft, path, view, name, moved);
     }
     for (const kind of ['Fill', 'Line'] as const) if (gradients[kind] && !(kind === 'Fill' && line)) putGradient(draft, path, view, kind, gradients[kind]);
   }
