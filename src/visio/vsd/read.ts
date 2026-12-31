@@ -9,6 +9,7 @@ import { decodeBytes } from '../../core/image/charsets.ts';
 import { isCfb, readCfb, readStream } from '../../core/package/cfb.ts';
 import { withDocumentLanguage } from '../languages.ts';
 import type { DrawingSettings, Master, Sheet, StyleSheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
+import { rememberPageCount } from '../resolve/preview.ts';
 import { commentsIn } from '../vdx/comments.ts';
 import { withoutInherited } from '../vdx/inherited.ts';
 import { Pictures } from '../vdx/pictures.ts';
@@ -26,7 +27,7 @@ const COLORS = 0x16, OLD_FONTS = 0x18, OLD_FONT = 0x19, STYLES = 0x1a, MASTERS =
 const STYLE = 0x4a, DOCUMENT_SHEET = 0x4f, NAME_LIST = 0xc9, PROMPT = 0x0a, ICON = 0x23;
 const OLDEST = 2, NEWEST = 11, LONGEST_NAME = 255;
 
-export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptions = {}): VisioDocument {
+export function read(data: Uint8Array, { onWarning: warn = () => {}, first = Infinity }: ReadOptions = {}): VisioDocument {
   const file = isCfb(data) ? readCfb(data) : undefined, stream = file ? readStream(file, STREAM) : data;
   if (!stream) throw new DamagedError('There is no drawing in the file');
   let lost = 0, told = 0;
@@ -35,19 +36,25 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
   if (version < 5 && !root.parts.length) throw new DamagedError('The parts of the drawing cannot be found');
   const list = (type: number, from: Part | undefined = root): Part | undefined => open(from?.parts.find((one) => one.type === type));
   // One part that is damaged takes nothing else with it. What is said of it is said once.
-  const each = <T, Of>(what: string, all: readonly Of[], make: (one: Of) => T | undefined): T[] => all.flatMap((one) => {
-    const before = lost;
-    try {
-      const made = make(one);
-      if (made !== undefined && lost > before) { told += lost - before; warn({ message: `${what} could not be read completely` }); }
-      if (made !== undefined) return [made];
-    } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
+  const each = <T, Of>(what: string, all: Iterable<Of>, make: (one: Of) => T | undefined): T[] => {
+    const result: T[] = [];
+    for (const one of all) {
+      const before = lost;
+      try {
+        const made = make(one);
+        if (made !== undefined) {
+          if (lost > before) { told += lost - before; warn({ message: `${what} could not be read completely` }); }
+          result.push(made);
+          continue;
+        }
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+      }
+      told += lost - before;
+      warn({ message: `${what} could not be read` });
     }
-    told += lost - before;
-    warn({ message: `${what} could not be read` });
-    return [];
-  });
+    return result;
+  };
   const those = (part: Part | undefined, type: number): (readonly [number, Pointer])[] => (part?.parts ?? []).flatMap((one, i) => (one.type === type && one.length ? [[i, one] as const] : [])); // what was deleted has no length
 
   const fonts = fontsOf(container, list(FONTS), treeAt(container, root.parts.find(({ type }) => type === OLD_FONTS)));
@@ -76,24 +83,31 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
 
   // Those that only lie behind others are not in the order.
   const pageList = list(PAGES), pageNames = namesOfList(pageList), pagesInFile = new Map(those(pageList, PAGE)), front = new Set(pageList?.order.filter((id) => pagesInFile.has(id)));
-  const pages = each('A page', [...front, ...[...pagesInFile.keys()].filter((id) => !front.has(id))], (id): VisioPage | undefined => {
+  // For a preview, the set grows as each page names its background. A set also bounds a cycle of backgrounds.
+  const order = [...front, ...[...pagesInFile.keys()].filter((id) => !front.has(id))];
+  const wanted = first >= 1 && first >= front.size ? undefined : new Set(order.slice(0, Math.max(0, first)));
+  const selected = each('A page', wanted ?? order, (id): VisioPage | undefined => {
     const page = treeAt(container, pagesInFile.get(id));
     if (!page) return undefined;
     const at = names.isOld ? 0 : BEHIND_AT, behind = page.data.length < at + (names.isOld ? 2 : 4) ? -1 : names.isOld ? viewOf(page.data).getInt16(at, true) : viewOf(page.data).getInt32(at, true);
+    if (wanted && pagesInFile.has(behind)) wanted.add(behind);
     return { id: String(id), ...titled(pageNames.get(id), `Page-${id + 1}`), ...readContents(page.children, reader), ...(!front.has(id) && { background: true }), ...(behind >= 0 && { behind: String(behind) }) };
   });
 
+  const pages = wanted ? inOrder(selected, order) : selected;
   const [sheet] = each('What is said about the document', root.parts.filter(({ type }) => type === DOCUMENT).slice(0, 1), (pointer): Sheet => {
     const chunk = treeAt(container, pointer)?.children.find(({ type }) => type === DOCUMENT_SHEET);
     return chunk ? readSheet(chunk, { ...sheets, inherits: false }) : { cells: {}, sections: {} };
   }), colors = colorsOf(list(COLORS)), settings = settingsOf(root.data, names.isOld);
   if (lost > told) warn({ message: 'Some of what the drawing refers to could not be found' });
   const { drawing, comments } = commentsIn({
-    kind: 'visio', pages, masters: inStencilOrder(masters, masterList?.order), styles, media: reader.pictures.media, properties: file ? readOleProperties(readStream(file, SUMMARY), readStream(file, DOCUMENT_SUMMARY)) : {},
+    kind: 'visio', pages, masters: inOrder(masters, masterList?.order), styles, media: reader.pictures.media, properties: file ? readOleProperties(readStream(file, SUMMARY), readStream(file, DOCUMENT_SUMMARY)) : {},
     ...(sheet && { sheet }), ...(Object.keys(colors).length > 0 && { colors }), ...(settings && { settings }),
   });
   checkCopies(drawing);
-  return withDocumentLanguage(withoutInherited({ ...drawing, ...(comments.length > 0 && { comments }) }));
+  const result = withDocumentLanguage(withoutInherited({ ...drawing, ...(comments.length > 0 && { comments }) }));
+  if (wanted) rememberPageCount(result, front.size);
+  return result;
 }
 
 const BEHIND_AT = 8, BUILT_IN = ['No Style', 'Text Only', 'None', 'Normal']; // the first styles of every drawing, which have no names in the file
@@ -101,14 +115,14 @@ const BEHIND_AT = 8, BUILT_IN = ['No Style', 'Text Only', 'None', 'Normal']; // 
 const titled = (named: NamedRow | undefined, fallback: string): { readonly name: string; readonly universalName?: string } =>
   (named ? { name: named.local, ...(named.name !== named.local && { universalName: named.name }) } : { name: fallback });
 
-// Read masters in storage order for the copies that refer to them, then put them in the order shown in the stencil.
-// Keep a master even if its position is missing, and ignore positions that refer to a deleted master.
-function inStencilOrder(masters: Master[], order: readonly number[] = []): Master[] {
-  if (!order.some((id, i) => id !== Number(masters[i]?.id))) return masters;
-  const rest = new Map(masters.map((master) => [Number(master.id), master])), result: Master[] = [];
+// Restore the order in the drawing after following references to masters and background pages.
+// Keep items even if their position is missing, and ignore references to deleted items.
+function inOrder<T extends Master | VisioPage>(items: T[], order: readonly number[] = []): T[] {
+  if (!order.some((id, i) => id !== Number(items[i]?.id))) return items;
+  const rest = new Map(items.map((item) => [Number(item.id), item])), result: T[] = [];
   for (const id of order) {
-    const master = rest.get(id);
-    if (master) { result.push(master); rest.delete(id); }
+    const item = rest.get(id);
+    if (item) { result.push(item); rest.delete(id); }
   }
   return result.concat([...rest.values()]);
 }

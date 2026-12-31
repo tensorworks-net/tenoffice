@@ -93,6 +93,28 @@ describe('pages and shapes', () => {
     expect(read(data).pages.map(({ id, background, behind }) => [id, background, behind])).toEqual([['1', undefined, undefined], ['0', undefined, '2'], ['2', true, undefined]]);
   });
 
+  test('a binary preview follows background links once and retains the full foreground page count', async () => {
+    const count = record(0xa1, 1, cells(11, 0xa1, { Value: 0, UICat: 5, UICod: 2 }));
+    const linked = (id: number, behind: number) => stream(0x15, holder(0x15, 0, [
+      holder(0x46, 0, [], head()), shape(id, [holder(0x66, 0, [count])]),
+    ], (out) => { out.u32(behind).zeros(20); }));
+    const file = drawing(11, [linked(1, 3), linked(2, 4), linked(3, 3), linked(4, 2), linked(5, 2)], [], [0, 1]);
+    const preview = await openDrawing(file, { first: 1 });
+    expect(preview.pages.map(({ id }) => id)).toEqual(['0', '2', '3']);
+    expect(viewIn(preview, '1', true).number(placeOf('Value', 'Field', '0'))).toBe(2);
+    expect(read(file, { first: 0 }).pages).toEqual([]);
+    expect(read(file, { first: 2 }).pages).toEqual(read(file).pages);
+  });
+
+  test('the first page can be previewed without touching a damaged later part', () => {
+    const lost = { ...stream(0x15, page(11, [])), pointer: [0x7fffffff, 100] as const };
+    const file = drawing(11, [stream(0x15, page(11, [shape(1, [])])), lost]);
+    const warnings: Warning[] = [];
+    const preview = read(file, { first: 1, onWarning: (warning) => { warnings.push(warning); } });
+    expect(preview.pages[0]!.shapes[0]!.id).toBe('1');
+    expect(warnings).toEqual([]);
+  });
+
   test('groups hold the shapes that their lists name, each of which stands in one place', () => {
     const inner = shape(2, [order(3, 1, 3)], { type: 0x47 }), outer = shape(1, [order(2)], { type: 0x47 });
     expect(shapesOf(one(11, outer, inner, shape(3, [])))).toMatchObject([{ id: '1', type: 'group', shapes: [{ id: '2', shapes: [{ id: '3' }] }] }]);
