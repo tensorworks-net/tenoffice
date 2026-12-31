@@ -5,7 +5,7 @@
 // What a cell last came to stands in the file beside its formula, and there it counts, as it does for Visio: not all
 // programs that write drawings write the formulas right. Only what a shape has from others is worked out. Every change is to
 // leave the values right again, see edit/recalculate.ts, which asks for the sheets `anew`: from their formulas alone.
-import { languageId, languageTag } from '../../core/text/languages.ts';
+import { languageId, languageTag } from '../languages.ts';
 import type { RichText } from '../../core/text/text.ts';
 import { storedCurrency } from '../formula/currency.ts';
 import { daysOf } from '../formula/dates.ts';

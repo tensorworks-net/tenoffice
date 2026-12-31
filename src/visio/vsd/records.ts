@@ -1,7 +1,7 @@
 // Turns the records of a sheet into its cells and sections. layouts.ts says where in a record they are.
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { readGuid } from '../../core/package/cfb.ts';
-import { languageTag } from '../../core/text/languages.ts';
+import { languageTag } from '../languages.ts';
 import { INHERITED, type Cell, type Cells, type Row, type Section, type Sheet } from '../model.ts';
 import { currencyOf, currencyText } from '../formula/currency.ts';
 import { fieldPicture } from '../formula/format.ts';

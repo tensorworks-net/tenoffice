@@ -3,7 +3,7 @@
 // style. In the model as in the files of today these are left out, see inherited.ts.
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { elements, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
-import { languageId, languageTag } from '../../core/text/languages.ts';
+import { languageId, languageTag } from '../languages.ts';
 import { unitInFile } from '../formula/units.ts';
 import { INHERITED, NO_FORMULA, type Cell, type Cells, type Row, type Section, type Sheet } from '../model.ts';
 import { isTrue, readValue } from '../vsdx/cells.ts';

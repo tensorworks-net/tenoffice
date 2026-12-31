@@ -1,7 +1,7 @@
 // Values as texts, by format pictures like Excel's: `0.00 u` with the unit behind it, `# #/# u` in fractions, `MMM d, yyyy`,
 // and `@` for texts. In front may stand what the number is in, and what it is to be shown in: `<FT,IN>0.0 u`.
 import { entryOf } from '../../core/entries.ts';
-import { languageId, languageTag } from '../../core/text/languages.ts';
+import { languageId, languageTag } from '../languages.ts';
 import { storedCurrency } from './currency.ts';
 import { dateOf, daysOf } from './dates.ts';
 import { formatNumber } from './numbers.ts';

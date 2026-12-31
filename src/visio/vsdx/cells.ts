@@ -3,6 +3,7 @@
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { unitInFile } from '../formula/units.ts';
+import { languageTag } from '../languages.ts';
 import type { Cell, Cells, Row, Section, Sheet } from '../model.ts';
 import { sectionKey, sectionName } from './names.ts';
 
@@ -20,7 +21,11 @@ export function readValue(text: string, unit: string | undefined): number | stri
 function readCell({ attributes }: XmlElement): Cell {
   const { V: value, U: unit, F: formula, E: error } = attributes;
   const cell: { value?: number | string; unit?: string; formula?: string; error?: string } = {};
-  if (value !== undefined) cell.value = readValue(value, unit);
+  if (value !== undefined) {
+    // Some producers use the old numeric LCID even in the newer XML.
+    const language = (attributes['N'] === 'LangID' || attributes['N'] === 'DocLangID') && /^\d{1,5}$/.test(value);
+    cell.value = (language ? languageTag(Number(value)) : undefined) ?? readValue(value, unit);
+  }
   if (unit !== undefined) cell.unit = unit;
   if (formula !== undefined) cell.formula = formula;
   if (error !== undefined) cell.error = error;

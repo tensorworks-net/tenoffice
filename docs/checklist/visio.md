@@ -20,6 +20,7 @@ saved as both VSDX and VDX. Reopening checks the shapes, connections, pictures, 
 - [x] Pages, those that lie behind others, masters, style sheets, themes, colors, pictures, properties of the document
 - [x] Recover a theme without a document relationship at its standard path when no linked theme exists, and restore the link on save
 - [x] Cells with value, unit, formula and error; rows and sections, also those that only say that the master's is gone
+- [x] Visio language tags and Windows numbers, including neutral languages, scripts, and numeric LangID values from third-party VSDX writers
 - [x] Named rows written with only `LocalName` by third-party exporters can be used in formulas and saved as VSDX or VDX
 - [x] What the model has no place for is kept and written again: windows, data connections, macros, embedded files, icons of masters
 - [x] What was not changed is written as it was read, and the same drawing gives the same bytes

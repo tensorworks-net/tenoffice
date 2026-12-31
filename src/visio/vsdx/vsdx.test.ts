@@ -9,9 +9,10 @@ import { createDrawing } from '../create.ts';
 import { formatText, viewAt } from '../edit/index.ts';
 import { read, VISIO_FORMATS, write } from '../files.ts';
 import type { VisioDocument } from '../model.ts';
+import { languageId, languageTag } from '../languages.ts';
 import { pageCount } from '../resolve/preview.ts';
 import { characterProps } from '../resolve/text.ts';
-import { cellsOf, drawingOf, PLACED, rowsOf, shapeOf } from '../testing.ts';
+import { cellsOf, drawingOf, PLACED, rowsOf, shapeOf, viewIn } from '../testing.ts';
 
 const text = (data: Uint8Array | undefined): string => new TextDecoder().decode(data);
 const again = async (drawing: VisioDocument): Promise<VisioDocument> => read(await write(drawing));
@@ -23,6 +24,28 @@ async function patched(drawing: VisioDocument, change: Readonly<Record<string, (
 }
 
 describe('files', () => {
+  test('numeric languages from older producers resolve on import, in formulas, and after conversion to VDX', async () => {
+    const labels = { rows: { 0: { cells: cellsOf({ LangID: 1033 }) }, 1: { cells: cellsOf({ LangID: 9 }) }, 2: { cells: cellsOf({ LangID: 0x7c04 }) } } };
+    const shape = shapeOf('1', { ...PLACED, LangID: 1031, Code: [0, 'Char.LangID[2]'] }, { sections: { Character: labels } });
+    const file = await again(drawingOf([shape], { sheet: { cells: cellsOf({ DocLangID: 1041 }), sections: {} } }));
+    expect(file.sheet!.cells['DocLangID']?.value).toBe('ja-JP');
+    for (const doc of [file, await read(await write(file, 'vdx'))]) {
+      const view = viewIn(doc, '1');
+      expect(view.string('LangID')).toBe('de-DE');
+      expect(['0', '1', '2'].map((row) => characterProps(view, row).language)).toEqual(['en-US', 'en', 'zh-Hant']);
+    }
+    expect(viewIn(file, '1', true).number('Code')).toBe(9);
+  });
+
+  test('a language and script need not imply a country, and unknown regional numbers stay numeric', async () => {
+    for (const [id, name] of [[4, 'zh-Hans'], [0x7804, 'zh'], [0x6c1a, 'sr-Cyrl'], [0x141a, 'bs-Latn-BA'], [0x7c14, 'nb'], [0x14, 'no'], [0x3c, 'ga']] as const) {
+      expect(languageTag(id)).toBe(name);
+      expect(languageId(name.toUpperCase())).toBe(id);
+    }
+    const file = await again(drawingOf([shapeOf('1', { LangID: 0xf009 })]));
+    expect(file.pages[0]!.shapes[0]!.cells['LangID']?.value).toBe(0xf009);
+  });
+
   test('hundreds of copies of a group of hundreds are refused', async () => {
     const drawing = drawingOf(Array.from({ length: 300 }, (_, i) => shapeOf(String(i + 1), {}, { type: 'group', master: '2' }))), many = Array.from({ length: 300 }, (_, i) => shapeOf(String(i + 2)));
     const masterOf = (shapes: typeof many) => [{ id: '2', name: 'Large', sheet: { cells: {}, sections: {} }, shapes: [shapeOf('1', {}, { type: 'group', shapes })] }];
