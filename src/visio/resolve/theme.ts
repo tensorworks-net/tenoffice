@@ -3,10 +3,12 @@
 // THEMEVAL(), and others ask for something by name: THEMEVAL("FillColor").
 import { BLACK, parseRgb, toHex, toHsl, type ColorContext, type Rgba } from '../../core/color.ts';
 import type { Fill, GradientFill } from '../../core/drawing/model.ts';
+import { depthOf, type Depth } from '../../core/drawing/paint/depth/scene.ts';
 import { entryOf } from '../../core/entries.ts';
 import { placeOf, type CellPlace } from '../formula/parse.ts';
 import { errorOf, unknown, type Value } from '../formula/value.ts';
 import type { Contents } from '../model.ts';
+import { BEVELS, LIGHTS, MATERIALS } from './bevel.ts';
 import { USUAL_COLORS } from './colors.ts';
 import type { Place, SheetView } from './sheets.ts';
 import { rgbaIn, themeOf, type Formats, type LineLook, type VisioTheme } from './theme-part.ts';
@@ -167,6 +169,11 @@ const shadowFor = (view: SheetView) => {
 };
 const effect = (get: (found: NonNullable<ReturnType<typeof shadowFor>>, view: SheetView) => Value | undefined): Ask => (view) => { const found = shadowFor(view); return found && formatFor(view, 'effect')!.number ? get(found, view) : undefined; };
 const INCH = 72, RADIAN = Math.PI / 180;
+const bevel = (get: (depth: Depth) => number): Ask => effect(({ effects }) => {
+  const depth = depthOf(effects?.scene3d);
+  return depth ? get(depth) : 0;
+});
+const lightFrom = ['t', 'tr', 'r', 'br', 'b', 'bl', 'l', 'tl'];
 
 // A fill's angle turns the other way round, and is measured in a box that is higher than wide the same
 const gradientAngle = (fill: Fill | undefined): number => (fill?.type === 'gradient' && !fill.path ? ((360 - (fill.angle ?? 0)) % 360) * RADIAN : 0);
@@ -247,6 +254,17 @@ const PROPERTIES: ReadonlyMap<string, Property> = new Map<string, Property>([
   ['ShadowYOffset', { value: effect(({ shadow }) => (shadow ? -shadow.distance * Math.sin(shadow.direction * RADIAN) / INCH : 0)), cell: 'ShapeShdwOffsetY' }],
   ['ShadowMagnification', { value: effect(({ shadow }) => shadow?.scaleX ?? 1), cell: 'ShapeShdwScaleFactor' }], ['ShadowDirection', { value: effect(({ shadow }) => -(shadow?.skewX ?? 0) * RADIAN), cell: 'ShapeShdwObliqueAngle' }],
   ['ShadowBlur', { value: effect(({ shadow }) => (shadow?.blur ?? 0) / INCH), cell: 'ShapeShdwBlur' }],
+  ['BevelTopType', { value: bevel((d) => Math.max(0, BEVELS.indexOf(d.bevel?.preset ?? ''))), cell: 'BevelTopType' }],
+  ['BevelTopWidth', { value: bevel((d) => (d.bevel?.width ?? 0) / INCH), cell: 'BevelTopWidth' }],
+  ['BevelTopHeight', { value: bevel((d) => (d.bevel?.height ?? 0) / INCH), cell: 'BevelTopHeight' }],
+  ['BevelContourSize', { value: bevel((d) => d.contour / INCH), cell: 'BevelContourSize' }],
+  ['BevelContourColor', { value: effect(({ effects, theme }, view) => {
+    const ink = depthOf(effects?.scene3d)?.contourColor;
+    return hex(ink ? rgbaIn(ink, theme, colored(view, 'Fill')) : BLACK);
+  }), cell: 'BevelContourColor' }],
+  ['BevelMaterial', { value: bevel((d) => Math.max(0, MATERIALS.indexOf(d.material))), cell: 'BevelMaterialType' }],
+  ['BevelLightingType', { value: bevel((d) => Math.max(0, LIGHTS.indexOf(d.light))), cell: 'BevelLightingType' }],
+  ['BevelLightingAngle', { value: bevel((d) => (Math.max(0, lightFrom.indexOf(d.lightFrom)) * 45 + (d.lightTurn?.[2] ?? 0) + 360) % 360), cell: 'BevelLightingAngle' }],
   ['GlowSize', { value: effect(({ effects }) => (effects?.glow?.radius ?? 0) / INCH), cell: 'GlowSize' }],
   ['GlowColor', { value: effect(({ effects, theme }, view) => hex(effects?.glow ? rgbaIn(effects.glow.color, theme, colored(view, 'Shadow')) : BLACK)), cell: 'GlowColor' }],
   ['GlowColorTrans', { value: effect(({ effects, theme }, view) => (effects?.glow ? 1 - rgbaIn(effects.glow.color, theme, colored(view, 'Shadow'))[3] : 0)), cell: 'GlowColorTrans' }],

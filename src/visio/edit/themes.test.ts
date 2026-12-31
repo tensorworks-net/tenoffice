@@ -5,6 +5,7 @@ import { newPage } from '../blank.ts';
 import { createDrawing } from '../create.ts';
 import { read, write } from '../files.ts';
 import { gradientOf } from '../layout/fills.ts';
+import { loadPainters } from '../layout/index.ts';
 import type { VisioDocument } from '../model.ts';
 import { placeOf } from '../formula/parse.ts';
 import { pageSheets } from '../resolve/sheets.ts';
@@ -190,4 +191,25 @@ it('gets line stops from the line style, including THEMEVAL references and direc
   const fill = { type: 'gradient', stops: [{ at: 0, color: { rgb: 'ABCDEF' } }, { at: 1, color: { rgb: 'C0FFEE' } }] } as const;
   const changed = done(docWithLine, setLook(docWithLine, selectShapes(at(0)), { line: { fill } }));
   for (const drawing of [changed, await read(await write(changed))]) expect(gradientOf(viewAt(drawing, at(0))!, 'Line')?.stops).toEqual(fill.stops);
+});
+
+it('loads 3D only when the theme actually gives the quick style a bevel', async () => {
+  const start = two(), doc = done(start, applyTheme(start, undefined, theme('Harbor'))), part = doc.themeParts![0]!;
+  expect((await loadPainters(doc)).space).toBeUndefined();
+  const rig = '<a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="morning" dir="tr"/></a:scene3d>';
+  const face = '<a:sp3d prstMaterial="metal" contourW="25400"><a:bevelT prst="cross" w="76200" h="38100"/><a:contourClr><a:srgbClr val="ABCDEF"/></a:contourClr></a:sp3d>';
+  const xml = part.xml.replace('</a:effectStyle>', rig + face + '</a:effectStyle>');
+  const shape = shapeOf('1', { EffectSchemeIndex: 65534, ColorSchemeIndex: 65534, QuickStyleEffectsMatrix: 1, Width: [0, 'THEMEVAL("BevelMaterial")'] });
+  const made = { ...doc, themeParts: [{ ...part, xml }], pages: [{ ...doc.pages[0]!, shapes: [shape] }] };
+  for (const one of [made, await read(await write(made))]) {
+    expect((await loadPainters(one)).space).toBeDefined();
+    const view = pageSheets(one, one.pages[0]!, true).shapes[0]!;
+    expect(view.number('Width')).toBe(4);
+    expect(view.number('BevelTopType')).toBe(3);
+    expect(view.number('BevelMaterialType')).toBe(4);
+    expect(view.number('BevelLightingType')).toBe(7);
+    expect(view.number('BevelLightingAngle')).toBe(45);
+    expect(view.string('BevelContourColor').toUpperCase()).toBe('#ABCDEF');
+    expect(['BevelTopWidth', 'BevelTopHeight', 'BevelContourSize'].map((key) => view.number(key) * 72)).toEqual([6, 3, 2]);
+  }
 });

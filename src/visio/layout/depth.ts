@@ -5,13 +5,11 @@ import type { Bevel, Depth, Turn } from '../../core/drawing/paint/depth/scene.ts
 import type { Space } from '../../core/drawing/paint/depth/space.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { invertMatrix, transformPoint, type Matrix } from '../../core/paint/scene.ts';
+import { BEVELS, LIGHTS, MATERIALS } from '../resolve/bevel.ts';
 import { colorAt } from '../resolve/colors.ts';
 import { INCH, matrixOf, matrixOnPage, type PageSize } from '../resolve/pages.ts';
 import type { SheetView } from '../resolve/sheets.ts';
 
-const BEVELS = ['', 'circle', 'relaxedInset', 'cross', 'coolSlant', 'angle', 'softRound', 'convex', 'slope', 'divot', 'riblet', 'hardEdge', 'artDeco'];
-const LIGHTS = ['', 'threePt', 'balanced', 'soft', 'harsh', 'flood', 'contrasting', 'morning', 'sunrise', 'sunset', 'chilly', 'freezing', 'flat', 'twoPt', 'glow', 'brightRoom'];
-const MATERIALS = ['', 'matte', 'warmMatte', 'plastic', 'metal', 'dkEdge', 'softEdge', 'flat', 'legacyWireframe', 'powder', 'translucentPowder', 'clear'];
 const CAMERAS = ['orthographicFront', 'orthographicFront', 'perspectiveFront', 'obliqueTopLeft', 'obliqueTopRight', 'obliqueBottomLeft', 'obliqueBottomRight'];
 const degrees = (angle: number): number => angle * 180 / Math.PI;
 const length = (view: SheetView, name: string, usual = 0) => Math.max(0, Math.min(1584, view.number(name, usual / INCH) * INCH));
@@ -34,7 +32,8 @@ function settings(view: SheetView): Depth | undefined {
   const camera = rotation === 2 && field <= 0 ? 'orthographicFront' : CAMERAS[rotation] ?? 'orthographicFront';
   const extrusion = top || bottom ? length(view, 'BevelDepthSize') : 0, contour = top || bottom ? length(view, 'BevelContourSize') : 0;
   const extrusionColor = extrusion && colorAt(view, 'BevelDepthColor'), contourColor = contour && colorAt(view, 'BevelContourColor');
-  const light = LIGHTS[view.number('BevelLightingType')] || 'threePt', material = MATERIALS[view.number('BevelMaterialType')] || 'warmMatte';
+  const light = LIGHTS[view.number('BevelLightingType')] || 'threePt';
+  const material = ((top || bottom) && MATERIALS[view.number('BevelMaterialType')]) || 'warmMatte';
   return {
     camera, turn, zoom: 1, ...(field > 0 && { fieldOfView: field }),
     height: rotation ? Math.max(-4000, Math.min(4000, view.number('DistanceFromGround') * INCH)) : 0,

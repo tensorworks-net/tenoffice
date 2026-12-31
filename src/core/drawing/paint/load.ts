@@ -148,11 +148,13 @@ const known = new WeakMap<object, number>();
 // and a few sheet cells call for additional painters. Look at masters and
 // styles as well, since a page can inherit the effect without a local cell.
 const bySheet = new WeakMap<object, number>();
+const THEMED_BEVEL = 1 << 20;
 interface SheetTree {
   readonly pages?: readonly SheetTree[];
   readonly masters?: readonly SheetTree[];
   readonly styles?: readonly SheetTree[];
   readonly shapes?: readonly SheetTree[];
+  readonly themeParts?: readonly { readonly xml: string }[];
   readonly text?: unknown;
   readonly cells?: Readonly<Record<string, { readonly value?: number | string; readonly formula?: string }>>;
 }
@@ -160,13 +162,16 @@ interface SheetTree {
 function diagramNeeds(part: object): number {
   let needs = bySheet.get(part);
   if (needs !== undefined) return needs;
-  const { pages, masters, styles, shapes, text, cells } = part as SheetTree;
+  const { pages, masters, styles, shapes, text, cells, themeParts } = part as SheetTree;
   needs = needsIn(text);
   if (cells) for (const key of ['RotationType', 'BevelTopType', 'BevelBottomType']) {
     const cell = entryOf(cells, key);
-    if (cell && (Number(cell.value) > 0 || (cell.value === undefined && cell.formula))) needs |= SPACE;
+    if (!cell) continue;
+    if (Number(cell.value) > 0 || (cell.value === undefined && cell.formula)) needs |= SPACE;
+    else if (cell.value === 'Themed' || cell.formula === 'THEMEVAL()') needs |= THEMED_BEVEL;
   }
   for (const children of [pages, masters, styles, shapes]) if (children) for (const child of children) needs |= diagramNeeds(child);
+  if (needs & THEMED_BEVEL && themeParts?.some(({ xml }) => /<(?:[\w.-]+:)?bevelT\b/.test(xml))) needs |= SPACE;
   bySheet.set(part, needs);
   return needs;
 }

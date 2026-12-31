@@ -79,6 +79,7 @@ export const themeColors = (drawing: VisioDocument, page: Path): NonNullable<Col
 
 const NUMBERS = ['ColorSchemeIndex', 'EffectSchemeIndex', 'ConnectorSchemeIndex', 'FontSchemeIndex', 'ThemeIndex'] as const, VARIANTS = ['VariationColorIndex', 'VariationStyleIndex'] as const;
 const LOOKS = ('LineWeight LineColor LinePattern Rounding LineCap LineColorTrans CompoundType FillForegnd FillBkgnd FillPattern FillForegndTrans FillBkgndTrans ShdwForegnd ShdwPattern ShdwForegndTrans ShapeShdwType ShapeShdwOffsetX ShapeShdwOffsetY ShapeShdwObliqueAngle ShapeShdwScaleFactor ShapeShdwBlur '
+  + 'BevelTopType BevelTopWidth BevelTopHeight BevelContourColor BevelContourSize BevelMaterialType BevelLightingType BevelLightingAngle '
   + 'LineGradientDir LineGradientAngle FillGradientDir FillGradientAngle LineGradientEnabled FillGradientEnabled RotateGradientWithShape UseGroupGradient ReflectionTrans ReflectionSize ReflectionDist ReflectionBlur GlowColor GlowColorTrans GlowSize SoftEdgesSize').split(' ');
 const LETTERS = ['Font', 'Color', 'Style', 'AsianFont', 'ComplexScriptFont'], FOLLOWS: Cell = { value: THEMED, formula: 'THEMEVAL()' }, STOPS = 10;
 const all = (names: readonly string[], cell: Cell): Record<string, Cell> => Object.fromEntries(names.map((name) => [name, cell]));
