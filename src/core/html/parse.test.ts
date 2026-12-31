@@ -27,6 +27,12 @@ test('overlapping formatting goes on in the next paragraph', () => {
   expect(body('<a href=1>a<a href=2>b</a>')).toBe('<a href="1">a</a><a href="2">b</a>');
 });
 
+test('Office XML in an HTML page can close its own tags', () => {
+  const group = '<v:group><o:lock/><v:shape><v:imagedata/><x:clientdata/></v:shape></v:group>';
+  expect(body(group)).toBe(group);
+  expect(body('<span/>word')).toBe('<span>word</span>');
+});
+
 test('formatting ends with its cell', () => {
   expect(body('<table><tr><td><b>a<td>b</table>c')).toBe('<table><tbody><tr><td><b>a</b></td><td>b</td></tr></tbody></table>c');
 });

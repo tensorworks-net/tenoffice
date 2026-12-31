@@ -111,7 +111,9 @@ class TreeBuilder implements HtmlHandler {
       while (this.foreign) this.#open.pop();
       name = lower;
     }
-    if (this.#isXml && selfClosing && !VOID.has(name)) {
+    // Even in HTML, Office puts XML in its conditional comments. A group's <o:lock/> and its
+    // shapes are siblings, as are the entries of a VML path or an Excel control.
+    if (selfClosing && (this.#isXml || /^(?:[ovwx]|w10):/.test(name)) && !VOID.has(name)) {
       this.open(name, attributes, false);
       this.close(name);
       return undefined;
