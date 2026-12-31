@@ -15,12 +15,13 @@ import { outlinesOf } from '../resolve/geometry.ts';
 import { pageSheets, type SheetView } from '../resolve/sheets.ts';
 import { characterCells, characterProps } from '../resolve/text.ts';
 import { Carrier, onLayers } from './carry.ts';
-import { contentsAt, isLocked, newId, nothing, pickedIn, putCell, rounded, selectShapes, viewAt, type Command, type Picked, type ShapeSelection } from './context.ts';
+import { contentsAt, isGuarded, isLocked, newId, nothing, pickedIn, putCell, rounded, selectShapes, viewAt, type Command, type Picked, type ShapeSelection } from './context.ts';
 import { standalone } from './detach.ts';
 import { endsOf, frameOf, isLine, setEnd, setFrame, setFrames } from './frames.ts';
 import { hold, holdOf, type End, type EndPlace, type Hold } from './glue.ts';
 import { putLook } from './look.ts';
 import { newLine, newShape, type NewLine, type NewShape } from './make.ts';
+import { setByHand } from './redirect.ts';
 import { idsOf, letGo } from './refs.ts';
 import { leaving, passOn, withContents } from './structure.ts';
 
@@ -172,16 +173,46 @@ export const deleteShapes: Command = (drawing, selection) => {
 
 // ---- order ----
 
+// A shape moved outside its DisplayLevel band takes Visio's reserved
+// value. A guarded level can move among peers, but cannot leave its band.
+const FREE_LEVEL = -32768;
 export const reorderShapes: Command<[to: Reorder]> = (drawing, selection, to) => {
-  const draft = new Draft(drawing), lists = Map.groupBy(pickedIn(drawing, selection), ({ path }) => path.slice(0, -1).join('/')), up = to === 'front' || to === 'forward';
+  const draft = new Draft(drawing), up = to === 'front' || to === 'forward', end = to === 'front' || to === 'back', step = up ? 1 : -1;
+  const lists = Map.groupBy(pickedIn(drawing, selection).filter(({ view }) => !isLocked(view, 'Select')), ({ path }) => path.slice(0, -1).join('/'));
+  const moves: { list: Path; from: number; target: number }[] = [];
   for (const picked of lists.values()) {
-    const list = picked[0]!.path.slice(0, -1), indexes = picked.map(({ path }) => path.at(-1) as number), { length } = draft.get<readonly unknown[]>(list)!;
-    let taken = 0;                         // how many are at that end already
-    for (const from of up ? indexes.reverse() : indexes) {
-      const last = up ? length - 1 - taken++ : taken++;
-      draft.move(list, from, 1, to === 'forward' ? Math.min(last, from + 1) : to === 'backward' ? Math.max(last, from - 1) : last);
+    const list = picked[0]!.path.slice(0, -1), shapes = draft.get<readonly VisioShape[]>(list)!;
+    let limit = up ? shapes.length - 1 : 0, next = limit;
+    const crossed = new Set<number>();
+    // Start at the destination end. Adjacent selected shapes pass the same
+    // neighbors, so inspect each unselected shape at most once.
+    for (const { path, view } of up ? picked.reverse() : picked) {
+      const from = Number(path.at(-1));
+      if (!Number.isInteger(from) || from < 0 || from >= shapes.length) continue;
+      if (!end && next !== from) { next = from + step; crossed.clear(); }
+      for (; next !== from; next -= step) {
+        const level = view.page.get(shapes[next]!.id)?.number('DisplayLevel');
+        if (level !== undefined && level !== FREE_LEVEL) crossed.add(level);
+      }
+      next -= step;
+      const target = end || limit === from ? limit : from + step;
+      if (from !== target) {
+        const level = view.number('DisplayLevel');
+        if (level !== FREE_LEVEL && crossed.size && (crossed.size > 1 || !crossed.has(level))) {
+          if (isGuarded(view, 'DisplayLevel') || !setByHand(draft, path, view, 'DisplayLevel', { value: FREE_LEVEL })) {
+            limit = from - step;
+            crossed.clear();
+            continue;
+          }
+        }
+        moves.push({ list, from, target });
+      }
+      limit -= step;
     }
   }
+  // Write any redirected cells before paths move. Reorder the children
+  // of groups before a sibling of the group can change its path.
+  for (const { list, from, target } of moves.sort((a, b) => b.list.length - a.list.length)) draft.move(list, from, 1, target);
   return { ops: draft.ops, selection: { shapes: selection.shapes.flatMap(({ path }) => { const now = draft.now(path); return now ? [{ path: now }] : []; }) } };
 };
 

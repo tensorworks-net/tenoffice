@@ -10,6 +10,7 @@ import { measuring, sizeOf } from '../layout/index.ts';
 import type { VisioDocument } from '../model.ts';
 import { outlinesOf } from '../resolve/geometry.ts';
 import { toPage } from '../resolve/transform.ts';
+import { drawingOf, shapeOf } from '../testing.ts';
 import * as edit from './index.ts';
 
 const measure = measuring({ fonts: fixedFonts() }), P: Path = ['pages', 0], at = (...path: number[]): Path => [...P, ...path.flatMap((i) => ['shapes', i])], pick = (...indexes: number[]) => edit.selectShapes(...indexes.map((i) => at(i)));
@@ -178,6 +179,50 @@ describe('groups', () => {
 test('order, front to back', () => {
   const three = done(two, edit.insertShapes(two, P, [{ x: 0, y: 0, width: 9, height: 9 }])), ids = three.pages[0]!.shapes.map(({ id }) => id), order = (to: edit.Reorder, ...which: number[]) => done(three, edit.reorderShapes(three, pick(...which), to)).pages[0]!.shapes.map(({ id }) => ids.indexOf(id));
   expect([order('front', 0), order('back', 1, 2), order('forward', 0), order('backward', 0)]).toEqual([[1, 2, 0], [1, 2, 0], [1, 0, 2], [0, 1, 2]]);
+});
+
+describe('display levels', () => {
+  const band = (id: string, level: number, guarded = false) => shapeOf(id, { DisplayLevel: guarded ? [level, `GUARD(${level})`] : level });
+  const order = (drawing: VisioDocument) => drawing.pages[0]!.shapes.map(({ id, cells }) => [id, cells['DisplayLevel']?.value]);
+
+  test('crossing a band sets the reserved value only on shapes that leave their band', async () => {
+    const start = drawingOf([band('1', -25000), band('2', 0), band('3', 0), band('4', 25000)]);
+    const moved = edit.reorderShapes(start, pick(0, 1), 'forward'), result = done(start, moved);
+    expect(moved.selection).toEqual(pick(1, 2));
+    for (const doc of [result, await read(await write(result)), await read(await write(result, 'vdx'))]) {
+      expect(order(doc)).toEqual([['3', 0], ['1', -32768], ['2', 0], ['4', 25000]]);
+    }
+    expect(order(done(start, edit.reorderShapes(start, pick(2, 3), 'backward')))).toEqual([['1', -25000], ['3', 0], ['4', -32768], ['2', 0]]);
+    expect(order(done(start, edit.reorderShapes(start, pick(3), 'back')))[0]).toEqual(['4', -32768]);
+  });
+
+  test('a guard allows same-band moves but prevents a change of band, even through a master', () => {
+    const master = { id: '6', name: 'Box', sheet: { cells: {}, sections: {} }, shapes: [band('2', 1, true)] };
+    const start = drawingOf([shapeOf('1', {}, { master: '6' }), band('2', 1), band('3', -32768), band('4', 2)], { masters: [master] });
+    expect(edit.reorderShapes(start, pick(0), 'front').ops).toEqual([]);
+    expect(order(done(start, edit.reorderShapes(start, pick(0), 'forward'))).map(([id]) => id)).toEqual(['2', '1', '3', '4']);
+    expect(order(done(start, edit.reorderShapes(start, pick(1), 'forward')))[2]).toEqual(['2', 1]);
+    const locked = drawingOf([shapeOf('1', { LockSelect: 1 }), band('2', 1)]);
+    expect(edit.reorderShapes(locked, pick(0), 'front').ops).toEqual([]);
+  });
+
+  test('a protected selection retains its place when another member can move, and redirects remain formulas', () => {
+    const redirect = shapeOf('2', { DisplayLevel: [1, 'SETATREF(User.Level)'] }, { sections: { User: { rows: { Level: { cells: { Value: { value: 1 } } } } } } });
+    const drawing = drawingOf([band('1', 0, true), redirect, band('3', 2)]);
+    const moved = edit.reorderShapes(drawing, pick(0, 1), 'front'), result = done(drawing, moved);
+    expect(moved.selection).toEqual(pick(0, 2));
+    const copy = result.pages[0]!.shapes[2]!;
+    expect(copy.cells['DisplayLevel']).toEqual({ value: -32768, formula: 'SETATREF(User.Level)' });
+    expect(copy.sections['User']!.rows['Level']!.cells['Value']?.value).toBe(-32768);
+  });
+
+  test('a sibling can move past a group while its members are being reordered', () => {
+    const group = shapeOf('2', {}, { type: 'group', shapes: [band('3', 4), band('4', 5)] });
+    const drawing = drawingOf([band('1', 0), group]);
+    const moved = edit.reorderShapes(drawing, edit.selectShapes(at(0), at(1, 0)), 'front'), result = done(drawing, moved);
+    expect(moved.selection).toEqual(edit.selectShapes(at(1), at(0, 1)));
+    expect(result.pages[0]!.shapes[0]!.shapes?.map(({ id }) => id)).toEqual(['4', '3']);
+  });
 });
 
 describe('elsewhere', () => {
