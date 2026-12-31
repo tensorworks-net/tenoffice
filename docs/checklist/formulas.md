@@ -221,6 +221,9 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   DCOUNT and DCOUNTA distinguish omitted arguments from references to empty cells
 - [x] In arrays, AVERAGEA counts text as zero while MINA, MAXA, STDEVA, STDEVPA, VARA and VARPA skip it.
   These functions all count text in cell ranges as zero
+- [x] In mixed Calc ranges, COUNTIF and two-argument SUMIF apply numeric comparisons to TRUE and FALSE as 1 and 0.
+  A numeric COUNTIF key ignores numeric strings. Text keys also count their literal spelling, so `"01"` and
+  `"1"` can give different totals. [Tests](../../src/sheets/ods/ods.test.ts)
 - [x] Calc's GCD and LCM use zero for an omitted factor. Cell ranges ignore text and blanks,
   while a single cell can supply a numeric string. ROWS and COLUMNS add multiple arguments.
   COUNTBLANK counts each reference in a union, including overlaps. [Tests](../../src/sheets/ods/ods.test.ts)

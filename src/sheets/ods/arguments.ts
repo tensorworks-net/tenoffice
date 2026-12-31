@@ -7,9 +7,11 @@ import type { Node } from '../formula/ast.ts';
 import { calcTimeOf, LAST_DATE, offsetOf, timeOf } from '../formula/dates.ts';
 import { Directory } from '../formula/directory.ts';
 import { isDateFormat, readNumber } from '../formula/input.ts';
+import { LONGEST } from '../formula/named-array.ts';
 import { calcDates, DATE_INPUT, differentDate } from '../formula/odf-dates.ts';
 import { tryParse } from '../formula/parse.ts';
 import { constantText, print } from '../formula/print.ts';
+import { numericCriteria, SINGLE_TEST } from './numeric-criteria.ts';
 import { calcRanks, PERCENT_RANK } from './percent-rank.ts';
 import { calcCharacters, CHARACTERS } from './characters.ts';
 import { calcDatabase, DATABASE } from './database-criteria.ts';
@@ -21,12 +23,13 @@ import { calcMeasures, MEASURE } from './units.ts';
 const DATE_PARTS = /\b(?:YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)\s*\(/i;
 
 export const usesTypedInputs = (formula: string): boolean => DATE_PARTS.test(formula) || LOOKUP_KEY.test(formula) || DATE_INPUT.test(formula) || BLANK_TEST.test(formula) || countInput(formula)
-  || PERCENT_RANK.test(formula) || DATABASE.test(formula) || CHARACTERS.test(formula) || CURRENCY.test(formula) || MEASURE.test(formula);
+  || SINGLE_TEST.test(formula) || PERCENT_RANK.test(formula) || DATABASE.test(formula) || CHARACTERS.test(formula) || CURRENCY.test(formula) || MEASURE.test(formula);
 
 export function withTypedInputs(book: Workbook, settings: SearchSettings): Workbook {
   const date1904 = book.calculation.date1904 === true, first = date1904 ? 0 : 61;
   let directory: Directory | undefined;
   const names = () => directory ??= new Directory(book, () => -1);
+  const conditional = numericCriteria(book, (name) => names().sheetIndex(name));
   const lookup = lookupKeys(book, (name) => names().sheetIndex(name));
 
   function serialOf(arg: Node, sheet: number): number | undefined {
@@ -56,15 +59,18 @@ export function withTypedInputs(book: Workbook, settings: SearchSettings): Workb
       const test = tryParse(formula);
       return test && book.sheets[sheet] ? blankLookup(test, book.sheets[sheet]) ?? formula : formula;
     }
-    if (!counts && !DATE_PARTS.test(formula) && !LOOKUP_KEY.test(formula)) return calcDates(formula, date1904);
+    const single = !settings.partial && SINGLE_TEST.test(formula) && !formula.includes('_twTest,');
+    if (!counts && !single && !DATE_PARTS.test(formula) && !LOOKUP_KEY.test(formula)) return calcDates(formula, date1904);
     const tree = tryParse(formula);
     if (!tree) return formula;
     const typed = print(tree, (node) => {
       if (node.type !== 'call' || node.prefix || !node.name) return undefined;
       if (counts && /^COUNTIFS?$/i.test(node.name)) {
         const page = book.sheets[sheet]!, matrix = row !== undefined && !!page.grid.cell(row, column)?.array;
-        return calcCount(node, page.name, matrix, settings);
+        const replacement = calcCount(node, page.name, matrix, settings);
+        if (replacement !== undefined) return replacement;
       }
+      if (single && /^(?:COUNT|SUM)IF$/i.test(node.name)) return conditional(node, sheet);
       if (node.args.length !== 1) return lookup(node, sheet);
       const name = node.name.toUpperCase();
       if (!/^(YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)$/.test(name)) return undefined;
@@ -92,6 +98,6 @@ export function withTypedInputs(book: Workbook, settings: SearchSettings): Workb
       const firstYear = -693593 - offsetOf(date1904);
       return `(${projected}+400*INT((${days})/146097)-(INT(${source})<${firstYear}))`;
     });
-    return calcDates(typed, date1904);
+    return calcDates(single && typed.length > LONGEST ? formula : typed, date1904);
   }));
 }

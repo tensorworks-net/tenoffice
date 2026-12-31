@@ -11,6 +11,7 @@ import { GridBuilder } from '../grid.ts';
 import type { Cell, RowInfo, Sheet, Workbook } from '../model.ts';
 import { xlsx } from '../xlsx/index.ts';
 import { fods, ods } from './index.ts';
+import { originalCriteria } from './numeric-criteria.ts';
 import { calcRanks, originalRanks } from './percent-rank.ts';
 import { calcMeasures, originalMeasures } from './units.ts';
 import { dateText } from './values.ts';
@@ -1050,4 +1051,38 @@ test('Calc rounds ranks to significant digits and preserves the requested precis
   const changed = calcRanks(nested).replaceAll('_twDigits-1', '_twDigits-2');
   expect(originalRanks(calcRanks(nested))).toBe(nested);
   expect(originalRanks(changed)).toBe(changed);
+});
+
+test('Calc criteria distinguish numeric strings, values and logical cells, even in unions', async () => {
+  const values = [0, 1, '=TRUE()', '=FALSE()', '0', '1', '01', 'TRUE', 'FALSE', 2, null, -1];
+  await checkCounts(values, [
+    '=COUNTIF([.A1:.A12];0)', '=COUNTIF([.A1:.A12];1)', '=COUNTIF([.A1:.A12];"1")',
+    '=COUNTIF([.A1:.A12];"=01")', '=COUNTIF([.A1:.A12];"<>0")', '=COUNTIF([.A1:.A12];">=1")',
+    '=COUNTIF([.A1:.A12];TRUE())', '=COUNTIF([.A1:.A12];"FALSE")', '=COUNTIF([.A1:.A12];[.A7])',
+    '=COUNTIF([.A1:.A12];[.A11])', '=SUMIF([.A1:.A12];1)', '=SUMIF([.A1:.A12];"<>0")', '=SUMIF([.A1:.A12];"<>")',
+    '=COUNTIF(([.A1:.A4]~[.A3:.A7]);1)', '=SUMIF(([.A1:.A4]~[.A3:.A7]);TRUE())', '=SUMIF(([.A1:.A4]~[.A10:.A12]);-1)',
+  ], [2, 2, 3, 3, 9, 3, 2, 3, 3, 2, 2, 3, 3, 3, 3, -1]);
+});
+
+test('Calc criteria stay editable and only unchanged conversions become native on ODS output', async () => {
+  const book = await read({ table: '<table:table-row><table:table-cell office:value-type="float" office:value="1"/>'
+    + '<table:table-cell office:value-type="boolean" office:boolean-value="true"/>'
+    + '<table:table-cell office:value-type="string" office:string-value="01"/>'
+    + '<table:table-cell table:formula="of:=COUNTIF([.A1:.C1];[.A1])"/></table:table-row>' });
+  const formula = book.sheets[0]!.grid.cell(0, 3)!.formula!;
+  expect(originalCriteria(formula)).toBe('COUNTIF(A1:C1,A1)');
+  const changed = formula.replace('_twNumber=1', '_twNumber=2');
+  expect(changed).not.toBe(formula);
+  expect(originalCriteria(changed)).toBe(changed);
+  expect(new TextDecoder().decode(await fods.write!(book))).toContain('of:=COUNTIF([.A1:.C1];[.A1])');
+  for (const copy of [book, await again(book), await xlsx.read!(await xlsx.write!(book))]) {
+    const calc = new Calculation(copy, { all: true });
+    await calc.finish();
+    expect(calc.value(0, 0, 3)).toBe(2);
+    const sheet = copy.sheets[0]!;
+    const grid = sheet.grid.edited({ cells: [[0, 0, { value: '01' }], [1, 0, { formula: 'COUNTIF(A1:C1,1)' }]] });
+    const edited = new Calculation({ ...copy, sheets: [{ ...sheet, grid }] }, { all: true });
+    await edited.finish();
+    expect([edited.value(0, 0, 3), edited.value(0, 1, 0)]).toEqual([3, 2]);
+  }
 });

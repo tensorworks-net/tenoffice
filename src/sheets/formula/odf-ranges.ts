@@ -5,7 +5,7 @@ import { LONGEST } from './named-array.ts';
 import { tryParse } from './parse.ts';
 import { print } from './print.ts';
 
-const INPUT = /\b(?:ROWS|COLUMNS|COUNTBLANK|COUNTIF|SUMIF|GCD|LCM)\s*\(/i;
+const INPUT = /\b(?:(?:ROWS|COLUMNS|GCD|LCM)\s*\(|(?:COUNTBLANK|COUNTIF|SUMIF)\s*\(\s*\()/i;
 
 function places(node: Node, ranges = false): readonly string[] | undefined {
   while (node.type === 'parentheses') node = node.inner;
@@ -68,7 +68,8 @@ export function calcRanges(formula: string): string {
     const areas = places(args[0]!);
     if (!areas) return undefined;
     const key = args[1];
-    if (key && key.type !== 'number' && key.type !== 'text' && key.type !== 'logical' && !(key.type === 'area' && !key.to)) return undefined;
+    if (key && key.type !== 'number' && key.type !== 'text' && key.type !== 'logical' && !(key.type === 'area' && !key.to)
+        && !(key.type === 'unary' && key.operand.type === 'number') && !(key.type === 'call' && !key.args.length && /^(?:TRUE|FALSE)$/i.test(key.name ?? ''))) return undefined;
     const criterion = key ? ',' + print(key) : '';
     return `SUM(${areas.map((area) => `${name}(${area}${criterion})`)})`;
   });
