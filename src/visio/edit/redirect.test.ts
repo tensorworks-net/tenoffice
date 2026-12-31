@@ -3,6 +3,7 @@ import { applyAll, type Edit } from '../../core/document/op.ts';
 import { read, write } from '../files.ts';
 import type { VisioDocument } from '../model.ts';
 import { sizeOf } from '../resolve/pages.ts';
+import { characterProps } from '../resolve/text.ts';
 import { cellsOf, drawingOf, PLACED, shapeOf, viewIn } from '../testing.ts';
 import { cellNamed, flipShapes, moveControl, moveEnd, moveShapes, placeShapes, resizeShapes, selectShapes, setCell, setDatum, setTextLook, settled } from './index.ts';
 
@@ -106,8 +107,27 @@ test('control handles and text use the same redirects while data strings stay li
   const text = done(moved, setTextLook(moved, pick, { character: { size: 18, bold: true } })), view = viewIn(text, '1');
   expect(view.find(cellNamed('Char.Size'))?.formula).toBe('BOUND(18PT,0,FALSE,1PT,12PT)');
   expect(view.number(cellNamed('Char.Size'))).toBeCloseTo(12 / 72);
-  expect(view.number(cellNamed('Char.Style'))).toBe(1);
+  expect(view.number(cellNamed('Char.Style'))).toBe(17);
   const value = '="GUARD(7), SETATREF(User.Target)"', data = done(text, setDatum(text, pick, 'Name', { value }));
   expect(viewIn(data, '1').string(next)).toBe(value);
   expect(viewIn(data, '1').find(cellNamed('Prop.Name'))?.formula).toBe('SETATREF(User.Next)');
+});
+
+test('a bold toggle applies to both scripts without changing a separate italic or underline setting', async () => {
+  const style = cellNamed('Char.Style'), before = drawingOf([shapeOf('1', PLACED, { sections: {
+    Character: { rows: { 0: { cells: cellsOf({ Style: [2, 'BOUND(2,0,FALSE,0,30)'] }) } } },
+  } })]);
+  const bold = done(before, setTextLook(before, pick, { character: { bold: true } }));
+  expect(viewIn(bold, '1').find(style)?.formula).toBe('BOUND(19,0,FALSE,0,30)');
+  expect(characterProps(viewIn(bold, '1'))).toMatchObject({ bold: true, italic: true, italicComplex: false });
+  const complex = done(before, setCell(before, undefined, path, 'Char.Style', 32));
+  const underlined = done(complex, setTextLook(complex, pick, { character: { underline: 'single' } }));
+  expect(viewIn(underlined, '1').number(style)).toBe(36);
+  expect(characterProps(viewIn(underlined, '1'))).toMatchObject({ italic: false, italicComplex: true });
+  const split = done(bold, setTextLook(bold, pick, { character: { boldComplex: false, underline: 'single' } }));
+  for (const file of [split, await read(await write(split)), await read(await write(split, 'vdx'))]) {
+    const view = viewIn(file, '1');
+    expect(view.number(style)).toBe(7);
+    expect(characterProps(view)).toMatchObject({ bold: true, boldComplex: false, italic: true, italicComplex: false, underline: 'single' });
+  }
 });

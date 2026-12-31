@@ -17,16 +17,18 @@ const INCH = 72, SMALLEST = 1;             // point. Letters of size 0 are shown
 type Read = (cell: string) => ReturnType<typeof placeOf>;
 const cellsOf = (section: string, row: string): Read => (cell) => placeOf(cell, section, row);
 
-const BOLD = 1, ITALIC = 2, UNDERLINE = 4, SMALL_CAPS = 8;
+const BOLD = 1, ITALIC = 2, UNDERLINE = 4, SMALL_CAPS = 8, COMPLEX_BOLD = 16, COMPLEX_ITALIC = 32;
 const flag = (value: number, bit: number): boolean => (value & bit) !== 0;
 
 export function characterProps(view: SheetView, row = '0'): CharacterProps {
   const at = cellsOf('Character', row), style = view.number(at('Style')), color = colorAt(view, at('Color'), at('ColorTrans'));
+  const bold = flag(style, BOLD), italic = flag(style, ITALIC), boldComplex = flag(style, COMPLEX_BOLD), italicComplex = flag(style, COMPLEX_ITALIC);
   const name = (cell: string): string | undefined => { const value = view.string(at(cell)); return value === '' || value === '0' || /^\d+$/.test(value) ? undefined : value; };
   const latin = name('Font'), eastAsian = name('AsianFont'), complex = name('ComplexScriptFont'), language = view.string(at('LangID')), position = view.number(at('Pos'));
   const spacing = view.number(at('Letterspace')) * INCH, scale = view.number(at('FontScale'), 1), small = view.number(at('ComplexScriptSize'), -1), size = Math.max(SMALLEST, view.number(at('Size'), 1 / 6) * INCH);
   return {
-    font: { ...(latin && { latin }), ...(eastAsian && { eastAsian }), ...(complex && { complex }) }, size, bold: flag(style, BOLD), italic: flag(style, ITALIC),
+    font: { ...(latin && { latin }), ...(eastAsian && { eastAsian }), ...(complex && { complex }) }, size, bold, italic,
+    ...(bold !== boldComplex && { boldComplex }), ...(italic !== italicComplex && { italicComplex }),
     ...(small !== -1 && small !== 0 && { sizeComplex: small > 0 ? small * INCH : size * -small }),
     ...(flag(style, UNDERLINE) || view.is(at('DblUnderline')) ? { underline: view.is(at('DblUnderline')) ? 'double' as const : 'single' as const } : {}),
     ...(view.is(at('DoubleStrikethrough')) ? { strike: 'double' as const } : view.is(at('Strikethru')) ? { strike: 'single' as const } : {}),
@@ -117,9 +119,14 @@ const alphaOf = (color: Color): number => color.changes?.reduce((alpha, [name, v
 // `before` is what counts now: bold, italic and the like share one cell.
 export function characterCells(props: CharacterProps, before: CharacterProps): Written {
   const all = { ...before, ...props }, has = (...names: (keyof CharacterProps)[]): boolean => names.some((name) => name in props), cells: Record<string, Cell> = {};
-  if (has('bold', 'italic', 'underline', 'caps')) {
+  if (has('bold', 'italic', 'boldComplex', 'italicComplex', 'underline', 'caps')) {
     const underline = all.underline !== undefined && all.underline !== 'none';
-    cells['Style'] = number((all.bold ? BOLD : 0) | (all.italic ? ITALIC : 0) | (underline && all.underline !== 'double' ? UNDERLINE : 0) | (all.caps === 'small' ? SMALL_CAPS : 0));
+    // The drawing-window Bold and Italic commands set both scripts together.
+    // An explicit script-specific setting wins, even when the ordinary bit differs.
+    const boldComplex = props.boldComplex ?? props.bold ?? before.boldComplex ?? before.bold;
+    const italicComplex = props.italicComplex ?? props.italic ?? before.italicComplex ?? before.italic;
+    cells['Style'] = number((all.bold ? BOLD : 0) | (all.italic ? ITALIC : 0) | (underline && all.underline !== 'double' ? UNDERLINE : 0) | (all.caps === 'small' ? SMALL_CAPS : 0)
+      | (boldComplex ? COMPLEX_BOLD : 0) | (italicComplex ? COMPLEX_ITALIC : 0));
   }
   if (has('underline')) cells['DblUnderline'] = number(all.underline === 'double' ? 1 : 0);
   if (has('caps')) cells['Case'] = number(all.caps === 'all' ? 1 : 0);
