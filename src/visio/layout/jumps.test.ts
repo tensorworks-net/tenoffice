@@ -29,6 +29,22 @@ test('a line may say that it never jumps, or always', () => {
   expect(lines(done(never, edit.setLineJumps(never, line(5), 'always')))).toEqual(['ML', 'MLCCL']);
 });
 
+test('last routed follows a newly routed lower connector across saves and later edits', async () => {
+  const last = done(crossed, edit.setPageJumps(crossed, undefined, 0, { which: 'last' }));
+  expect(lines(last)).toEqual(['ML', 'MLCCL']);
+  const moved = done(last, edit.moveShapes(last, line(0), [12, 0]));
+  expect(lines(moved)).toEqual(['MLCCL', 'ML']);
+  for (const drawing of [moved, await read(await write(moved)), await read(await write(moved, 'vdx'))]) {
+    expect(lines(drawing)).toEqual(['MLCCL', 'ML']);
+    const tinted = done(drawing, edit.setCell(drawing, undefined, ['pages', 0, 'shapes', 5], 'LineColor', 3));
+    expect(lines(tinted)).toEqual(['MLCCL', 'ML']);
+    const gap = done(tinted, edit.setPageJumps(tinted, undefined, 0, { style: 'gap' }));
+    expect(lines(gap)).toEqual(['MLML', 'ML']);
+    expect(lines(done(gap, edit.moveShapes(gap, line(2), [0, 10])))).toEqual(['ML', 'MLML']);
+    expect(lines(done(tinted, edit.setPageJumps(tinted, undefined, 0, { which: 'upper' })))).toEqual(['ML', 'MLCCL']);
+  }
+});
+
 test('only the page breaks a tie and neither connector overrides a prohibition', async () => {
   const off = done(crossed, edit.setPageJumps(crossed, undefined, 0, { which: 'none' }));
   const first = done(off, edit.setLineJumps(off, line(4), 'always'));

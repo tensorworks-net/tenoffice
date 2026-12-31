@@ -49,6 +49,15 @@ test('a change elsewhere leaves the stored jump alone until the peer goes away',
   expect(lines(done(pair, edit.setLineJumps(pair, edit.selectShapes(path), 'never')))).toEqual(['ML', 'ML']);
 });
 
+test('a saved crossing identifies the last routed connector even below its peer', async () => {
+  const last = applyAll(pair, [{ path: ['pages', 0, 'sheet', 'cells', 'LineJumpCode'], set: { value: 3 } }]);
+  for (const drawing of [last, await read(await write(last)), await read(await write(last, 'vdx'))]) {
+    expect(lines(drawing)).toEqual(['MLCCL', 'ML']);
+    expect(lines(set(drawing, { style: 'gap' }))).toEqual(['MLML', 'ML']);
+    expect(lines(set(drawing, { which: 'none' }))).toEqual(['ML', 'ML']);
+  }
+});
+
 test('page choices and both size factors survive both saves without rounding untouched settings', async () => {
   const first = { which: 'lower', style: 'sevenSides', horizontal: 'down', vertical: 'right', factorX: 1.5, factorY: 0 } as const;
   const document = set(pair, first);

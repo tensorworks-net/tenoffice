@@ -3,10 +3,10 @@
 // A pen lift or an ArcTo on its own is not evidence that it may be removed.
 import { entryOf } from '../../core/entries.ts';
 import { placeOf, writtenCalls, type WrittenCell } from '../formula/parse.ts';
-import { findJumps, stretches, type Jumps } from '../layout/jumps.ts';
+import { findJumps, LAST_ROUTED, stretches, type Jumps } from '../layout/jumps.ts';
 import { NO_FORMULA, type Cell, type Row, type Section, type VisioDocument, type VisioShape } from '../model.ts';
 import { formulasOf, pageReaders, readsPage } from '../resolve/formulas.ts';
-import { hiddenLayers, sizeOf } from '../resolve/pages.ts';
+import { hiddenLayers, matrixOnPage, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { byId, pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { isLine } from './frames.ts';
 import type { Point } from './route.ts';
@@ -41,7 +41,7 @@ function simple(cell: Cell | undefined, axis?: string): cell is Cell & { value: 
 }
 
 function routeOf(view: SheetView, scale: number): Route | undefined {
-  if (!view.copied || !isLine(view) || view.number('ObjType') !== 2 || view.number('ConLineRouteExt') === 2 ||
+  if (!isLine(view) || view.number('ObjType') !== 2 || view.number('ConLineRouteExt') === 2 ||
     !view.is(placeOf('NoFill', WAY)) || view.is(placeOf('NoLine', WAY)) || view.is(placeOf('NoShow', WAY)) ||
     view.sections().some((name) => name !== WAY && /^Geometry\d+$/.test(name))) return undefined;
   const height = view.number('Height'), own = view.sheet.sections[WAY], raw: Row[] = [], rows: Row[] = [], keys: string[] = [], points: Point[] = [];
@@ -107,12 +107,23 @@ function cachedOn(sheets: PageSheets): Saved {
 }
 
 // These are also the handles for dragging bends. A cached arc has none.
-export const routeKeys = (view: SheetView) => view.copied && interrupted(view.sheet.sections[WAY]) ? cachedOn(view.page).routes.get(view.id)?.keys : undefined;
+export const routeKeys = (view: SheetView) => interrupted(view.sheet.sections[WAY]) ? cachedOn(view.page).routes.get(view.id)?.keys : undefined;
 
 const pageCells = ['LineJumpCode', 'LineJumpStyle', 'LineJumpFactorX', 'LineJumpFactorY', 'LineToLineX', 'LineToLineY', 'PageLineJumpDirX', 'PageLineJumpDirY'];
 const ownCells = ['ConLineJumpCode', 'ConLineJumpStyle', 'ConLineJumpDirX', 'ConLineJumpDirY'];
 const changed = (before: SheetView, now: SheetView, keys: string[]) => before.sheet !== now.sheet && keys.some((key) => before.number(key, -1) !== now.number(key, -1));
-const maybeSaved = (shape: VisioShape): boolean => !!shape.master && interrupted(shape.sections[WAY]) || !!shape.shapes?.some(maybeSaved);
+const maybeSaved = (shape: VisioShape): boolean => (!!shape.master || shape.cells['ObjType']?.value === 2) && interrupted(shape.sections[WAY]) || !!shape.shapes?.some(maybeSaved);
+
+// Changing a line's label, style or stacking order does not reroute it.
+function rerouted({ view, rows }: Route, past: PageSheets, page: PageSize): boolean {
+  const was = past.get(view.id);
+  if (!was) return true;
+  if (!view.parent && !was.parent && view.identity === was.identity) return false;
+  const before = routeOf(was, page.scale);
+  if (!before || !sameRows(rows, before.rows)) return true;
+  const old = matrixOnPage(was, page);
+  return matrixOnPage(view, page).some((n, i) => Math.abs(n - old[i]!) > TINY);
+}
 
 // Renumbering a row changes the meaning of references to it, even those
 // on other pages. Leave these connectors and their saved values together.
@@ -144,19 +155,22 @@ function referenced(sheets: PageSheets): Set<string> {
 
 export function jumpEdits(before: VisioDocument, after: VisioDocument) {
   const edits: { page: number; view: SheetView; rows: readonly Row[] }[] = [];
-  if (!after.masters.length || before.pages === after.pages) return edits;
+  if (before.pages === after.pages) return edits;
   const old = byId(before.pages);
   for (const [index, contents] of after.pages.entries()) {
     const was = old.get(contents.id);
     if (contents.board || !was || was === contents) continue;
+    if (!after.masters.length && was.sheet.cells['LineJumpCode']?.value !== LAST_ROUTED && contents.sheet.cells['LineJumpCode']?.value !== LAST_ROUTED) continue;
     const past = pageSheets(before, was), now = pageSheets(after, contents);
+    const last = now.sheet.number('LineJumpCode') === LAST_ROUTED;
     const cached = was.shapes.some(maybeSaved) ? cachedOn(past) : undefined;
-    if (!cached?.routes.size && !changed(past.sheet, now.sheet, pageCells) && !contents.shapes.some((shape) => {
+    if (!last && !cached?.routes.size && !changed(past.sheet, now.sheet, pageCells) && !contents.shapes.some((shape) => {
       const one = shape.master && past.get(shape.id), two = one && now.get(shape.id);
       return one && two && changed(one, two, ownCells);
     })) continue;
-    const page = sizeOf(after, contents), paths = new Map<string, readonly Point[]>(), routes: Route[] = [];
+    const page = sizeOf(after, contents), paths = new Map<string, readonly Point[]>(), routes: Route[] = [], recent = new Set<string>();
     for (const view of now.all()) {
+      if (!last && !view.copied && !cached?.routes.has(view.id)) continue;
       const route = routeOf(view, page.scale);
       if (!route) continue;
       if (route.raw.length !== route.rows.length) {
@@ -164,14 +178,15 @@ export function jumpEdits(before: VisioDocument, after: VisioDocument) {
         if (!original || !sameRows(original.raw, route.raw)) continue;
         paths.set(view.id, route.points);
       }
+      if (last && rerouted(route, past, page)) recent.add(view.id);
       routes.push(route);
     }
     if (!routes.length) continue;
-    const jumps = findJumps(now, page, hiddenLayers(now), false, paths);
+    const jumps = findJumps(now, page, hiddenLayers(now), false, paths, recent);
     let used: Set<string> | undefined;
     for (const route of routes) {
-      const { view, raw } = route, jump = jumps.get(view.id);
-      if (cached?.jumps.get(view.id)?.key === jump?.key) continue;
+      const { view, raw } = route, jump = last || view.copied ? jumps.get(view.id) : undefined;
+      if (!recent.has(view.id) && cached?.jumps.get(view.id)?.key === jump?.key) continue;
       const rows = withCrossings(route, jump);
       if (sameRows(raw, rows) || (used ??= referenced(now)).has(view.id)) continue;
       edits.push({ page: index, view, rows });
