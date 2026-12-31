@@ -6,7 +6,7 @@ import { read, write } from '../files.ts';
 import { placeOf } from '../formula/parse.ts';
 import type { VisioDocument } from '../model.ts';
 import { DOCUMENT_PART, relationshipOf } from '../vsdx/names.ts';
-import { editDrawing, recordsetsIn, settled, updateRecordset, viewAt, type RecordsetChange } from './index.ts';
+import { deletePages, deleteShapes, duplicatePage, editDrawing, recordsetsIn, selectShapes, settled, updateRecordset, viewAt, type RecordsetChange } from './index.ts';
 
 const sample = (overwrite = false): Uint8Array => new TextEncoder().encode(`<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core"
   xmlns:vx="http://schemas.microsoft.com/visio/2006/extension">
@@ -164,4 +164,53 @@ test('each primary key column stores one value per linked row, including nulls, 
   }
   editor.undo();
   expect(keys(editor.document)).toEqual(keys(before));
+});
+
+test('a copied page stays linked to the saved rows and only the last shape deletion drops its stored key', async () => {
+  const source = new TextDecoder().decode(sample()).replace('</vx:DataColumns>', '</vx:DataColumns><vx:PrimaryKey>Unit cost</vx:PrimaryKey>');
+  const editor = editDrawing(await read(new TextEncoder().encode(source))), before = editor.document;
+  const links = (doc: VisioDocument) => recordsetsIn(doc)[0]!.rows[0]!.links;
+  const keys = (doc: VisioDocument) => {
+    const root = parseXml(doc.kept!.parts['/visio/data/recordsets.xml']!.data);
+    return elements(child(root, 'vis:DataRecordSet', 'vis:PrimaryKey'), 'vis:RowKeyValue').map((node) => node.attributes['Value']);
+  };
+  editor.apply(settled(before, duplicatePage(before, undefined, 0)).ops);
+  const twice = editor.document, page = twice.pages[1]!.id;
+  expect(links(twice)).toHaveLength(4);
+  expect(keys(twice)).toEqual(['7']);
+  const changed = updateRecordset(twice, undefined, '17', [{ id: '8', values: { 'Unit cost': 12 } }]);
+  editor.apply(settled(twice, changed).ops);
+  const updated = editor.document;
+  expect(inner(updated).number(value('_VisDM_Price'))).toBe(12);
+  expect(viewAt(updated, ['pages', 1, 'shapes', 1])?.number(placeOf('Value', 'User', 'Total'))).toBe(24);
+  editor.apply(settled(updated, deletePages(updated, undefined, [0])).ops);
+  const single = editor.document;
+  expect(links(single)).toEqual([{ page, shape: '4' }, { page, shape: '9' }]);
+  const removeFirst = (doc: VisioDocument) => settled(doc, deleteShapes(doc, selectShapes(['pages', 0, 'shapes', 0]))).ops;
+  editor.apply(removeFirst(single));
+  const last = editor.document;
+  editor.apply(removeFirst(last));
+  const none = editor.document;
+  for (const doc of [last, await read(await write(last)), await read(await write(last, 'vdx'))]) {
+    expect(links(doc)).toEqual([{ page, shape: '9' }]);
+    expect(keys(doc)).toEqual(['12']);
+  }
+  for (const doc of [none, await read(await write(none)), await read(await write(none, 'vdx'))]) {
+    expect(links(doc)).toEqual([]);
+    expect(keys(doc)).toEqual([]);
+    expect(recordsetsIn(doc)[0]!.rows[0]!.values['Unit cost']).toBe('12');
+  }
+  for (let i = 0; i < 5; i++) editor.undo();
+  expect(editor.document).toEqual(before);
+});
+
+test('a shape linked to two VDX recordsets keeps both sets of properties active', async () => {
+  const source = new TextDecoder().decode(sample()).replace('</vx:DataRecordSets>', `<vx:DataRecordSet ID="18">
+    <vx:DataColumns><vx:DataColumn ColumnNameID="Color" Name="Color"/></vx:DataColumns>
+    <vx:RowMap PageID="0" ShapeID="4" RowID="1"/></vx:DataRecordSet></vx:DataRecordSets>`);
+  const before = await read(new TextEncoder().encode(source)), view = inner(before);
+  expect(view.number(placeOf('DataLinked', 'Property', '_VisDM_Price'))).toBe(1);
+  expect(view.number(placeOf('DataLinked', 'Property', 'Color'))).toBe(1);
+  const changed = updateRecordset(before, undefined, '17', [{ id: '8', values: { 'Unit cost': 22 } }]);
+  expect(inner(applyAll(before, settled(before, changed).ops)).number(value('_VisDM_Price'))).toBe(22);
 });

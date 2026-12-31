@@ -91,7 +91,7 @@ export function keepLists(root: XmlElement, kept: Kept): Kept {
 export function linkedPages(root: XmlElement, pages: readonly VisioPage[]): readonly VisioPage[] {
   const sets = elements(root).find(({ name }) => localName(name) === 'DataRecordSets');
   if (!sets) return pages;
-  const byPage = new Map<string, Map<string, ReadonlySet<string>>>();
+  const byPage = new Map<string, Map<string, Set<string>>>(), combined = new WeakSet<Set<string>>();
   for (const set of elements(sets)) {
     const fields = elements(set).find(({ name }) => localName(name) === 'DataColumns');
     const names = new Set(elements(fields).flatMap(({ name, attributes }) => localName(name) === 'DataColumn' && attributes['Name'] ? [attributes['Name']] : []));
@@ -100,7 +100,15 @@ export function linkedPages(root: XmlElement, pages: readonly VisioPage[]): read
       if (localName(name) !== 'RowMap' || !PageID || !ShapeID) continue;
       let shapes = byPage.get(PageID);
       if (!shapes) byPage.set(PageID, shapes = new Map());
-      shapes.set(ShapeID, names);
+      let previous = shapes.get(ShapeID);
+      if (!previous) { shapes.set(ShapeID, names); continue; }
+      if (previous === names) continue;
+      if (!combined.has(previous)) {
+        previous = new Set(previous); // stop sharing only for shapes linked to more than one set
+        combined.add(previous);
+        shapes.set(ShapeID, previous);
+      }
+      for (const key of names) previous.add(key);
     }
   }
   return pages.map((page) => {

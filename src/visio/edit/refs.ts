@@ -7,6 +7,7 @@ import { placeOf } from '../formula/parse.ts';
 import type { Cell, Cells, Connect, DrawingComment, Section, Sheet, VisioDocument, VisioShape } from '../model.ts';
 import { relationsFormula, relationsIn, type Relations } from '../resolve/relations.ts';
 import { contentsAt, placeIn, putCell } from './context.ts';
+import { changeRecordsetLinks } from './recordsets.ts';
 
 // Leave strings, bracketed names and references qualified by another page, master or style alone.
 // Only local Sheet.5! and 'Sheet.5'! tokens capture a number. A quote after a number can be an inch or a foot.
@@ -79,7 +80,10 @@ export function dropComments(draft: Draft<VisioDocument>, isGone: (comment: Draw
 export function letGo(draft: Draft<VisioDocument>, page: Path, gone: ReadonlySet<string>): void {
   const contents = contentsAt(draft.document, page);
   if (!contents) return;
-  if (page[0] === 'pages') dropComments(draft, (one) => one.page === contents.id && one.shape !== undefined && gone.has(one.shape));
+  if (page[0] === 'pages') {
+    dropComments(draft, (one) => one.page === contents.id && one.shape !== undefined && gone.has(one.shape));
+    changeRecordsetLinks(draft, { remove: (id, shape) => id === contents.id && gone.has(shape) });
+  }
   const { connects = [] } = contents, isGone = ({ from, to }: Connect): boolean => gone.has(from) || gone.has(to);
   for (let i = connects.length - 1; i >= 0; i--) if (isGone(connects[i]!)) draft.remove([...page, 'connects'], i);
   const free = (path: Path, sheet: Sheet): void => {

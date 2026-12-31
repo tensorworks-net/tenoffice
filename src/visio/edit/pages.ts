@@ -16,6 +16,7 @@ import { setByHand } from './redirect.ts';
 import { frameOf } from './frames.ts';
 import { dropComments } from './refs.ts';
 import { pageReferences } from './page-refs.ts';
+import { changeRecordsetLinks } from './recordsets.ts';
 
 const MOST = 72 * 1000;                    // points: larger than any paper, and something is wrong with where a shape is
 const need = (drawing: VisioDocument, index: number): VisioPage => { const page = drawing.pages[index]; if (!page) throw new RangeError(`There is no page ${index}`); return page; };
@@ -54,6 +55,7 @@ export function deletePages<S>(drawing: VisioDocument, selection: S, indexes: re
   for (const index of [...gone].sort((a, b) => b - a)) draft.remove(['pages'], index);
   for (const [i, { behind }] of draft.document.pages.entries()) if (behind !== undefined && ids.has(behind)) draft.set(['pages', i, 'behind'], undefined);
   dropComments(draft, ({ page }) => ids.has(page));
+  changeRecordsetLinks(draft, { remove: (page) => ids.has(page) });
   const top = drawing.settings?.topPage;
   if (top !== undefined && ids.has(top)) draft.set(['settings', 'topPage'], undefined);
   return { ops: draft.ops, selection };
@@ -63,7 +65,10 @@ const anonymous = ({ uniqueId: _, shapes, ...shape }: VisioShape): VisioShape =>
 
 export function duplicatePage<S>(drawing: VisioDocument, selection: S, index: number): Edit<S> & { readonly index: number } {
   const { universalName: _, ...page } = need(drawing, index), name = freeName(drawing.pages, page.name), copy: VisioPage = { ...page, id: freshId(drawing.pages), name, shapes: page.shapes.map(anonymous) };
-  return { ops: [{ path: ['pages'], at: index + 1, remove: 0, insert: [copy] }], selection, index: index + 1 };
+  const draft = new Draft(drawing);
+  draft.insert(['pages'], index + 1, [copy]);
+  changeRecordsetLinks(draft, { source: page.id, copy: copy.id });
+  return { ops: draft.ops, selection, index: index + 1 };
 }
 
 // `to` is counted without the page that is moved.

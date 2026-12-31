@@ -5,7 +5,7 @@ import type { Edit, Path } from '../../core/document/op.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { DocumentError } from '../../core/error.ts';
-import { child, elements, isElement, parseXml, writeXml, type XmlElement } from '../../core/package/xml.ts';
+import { child, elements, isElement, parseXml, writeXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { currencyOf, currencyText, storedCurrency } from '../formula/currency.ts';
 import { daysOf } from '../formula/dates.ts';
 import { placeOf } from '../formula/parse.ts';
@@ -90,16 +90,26 @@ function saved(part: string, index: Index, root: XmlElement): Saved | undefined 
   return { index, part, root, data, rows, fields, links, id, name: name ?? id, all: overwrite === '1' || overwrite === 'true' };
 }
 
+function parse(bytes: Uint8Array): XmlElement | undefined {
+  try { return parseXml(bytes); }
+  catch (error) { if (!(error instanceof DocumentError)) throw error; return undefined; }
+}
+
+// Keep just the mappings handy. The much larger saved rows are only loaded
+// when they are needed, never when a page or shape is copied or removed.
+const indexes = new WeakMap<Uint8Array, XmlElement | null>();
+function indexOf(bytes: Uint8Array): XmlElement | undefined {
+  let index = indexes.get(bytes);
+  if (index === undefined) indexes.set(bytes, index = parse(bytes) ?? null);
+  return index ?? undefined;
+}
+
 function* stored({ kept }: VisioDocument, id?: string): Generator<Saved> {
   if (!kept) return;
-  const parse = (bytes: Uint8Array): XmlElement | undefined => {
-    try { return parseXml(bytes); }
-    catch (error) { if (!(error instanceof DocumentError)) throw error; return undefined; }
-  };
   for (const [path, list] of Object.entries(kept.parts)) {
     if (list.from?.source !== DOCUMENT_PART || list.from.type !== 'recordsets') continue;
     const targets = new Map(list.relationships?.filter((link) => !link.external && link.type === 'recordset').map((link) => [link.id, link.target]));
-    const doc = parse(list.data);
+    const doc = indexOf(list.data);
     if (!doc) continue;
     for (const set of elements(doc, 'vis:DataRecordSet')) {
       if (id !== undefined && set.attributes['ID'] !== id) continue;
@@ -110,6 +120,53 @@ function* stored({ kept }: VisioDocument, id?: string): Generator<Saved> {
       const root = parse(file.data), one = root && saved(part, { path, list: doc, set }, root);
       if (one) yield one;
     }
+  }
+}
+
+type LinkChange = { readonly remove: (page: string, shape: string) => boolean } | { readonly source: string; readonly copy: string };
+
+// Shape IDs are local to a page. Visio allows several shapes to share a row
+// (Page.GetShapesLinkedToDataRow). Keep its primary key until the last link
+// disappears (MS-VSDX 2.3.4.2.83).
+function mapped(set: XmlElement, change: LinkChange): XmlElement {
+  const removed = new Set<string>(), kept = new Set<string>(), nodes: XmlNode[] = [];
+  let changed = false;
+  for (const node of set.children) {
+    if (!isElement(node) || (node.name !== 'vis:RowMap' && node.name !== 'vis:RefreshConflict')) { nodes.push(node); continue; }
+    const { PageID: page, ShapeID: shape, RowID: row } = node.attributes;
+    if (!page || !shape || !row) { nodes.push(node); continue; }
+    if ('remove' in change && change.remove(page, shape)) {
+      if (node.name === 'vis:RowMap') removed.add(row);
+      changed = true;
+      continue;
+    }
+    nodes.push(node);
+    if (node.name === 'vis:RowMap') {
+      kept.add(row);
+      if ('copy' in change && page === change.source) {
+        nodes.push({ ...node, attributes: { ...node.attributes, PageID: change.copy } });
+        changed = true;
+      }
+    }
+  }
+  if (!changed) return set;
+  for (const row of kept) removed.delete(row);
+  if (!removed.size) return { ...set, children: nodes };
+  return { ...set, children: nodes.map((node) => {
+    if (!isElement(node) || node.name !== 'vis:PrimaryKey') return node;
+    return { ...node, children: node.children.filter((key) => !isElement(key) || key.name !== 'vis:RowKeyValue' || !removed.has(key.attributes['RowID'] ?? '')) };
+  }) };
+}
+
+export function changeRecordsetLinks(draft: Draft<VisioDocument>, change: LinkChange): void {
+  const kept = draft.get<VisioDocument['kept']>(['kept']);
+  if (!kept) return;
+  for (const [path, file] of Object.entries(kept.parts)) {
+    if (file.from?.source !== DOCUMENT_PART || file.from.type !== 'recordsets') continue;
+    const index = indexOf(file.data);
+    if (!index) continue;
+    const children = index.children.map((node) => isElement(node) && node.name === 'vis:DataRecordSet' ? mapped(node, change) : node);
+    if (children.some((one, i) => one !== index.children[i])) draft.set(['kept', 'parts', path, 'data'], new TextEncoder().encode(writeXml({ ...index, children })));
   }
 }
 
