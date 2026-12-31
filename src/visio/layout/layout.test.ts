@@ -25,7 +25,12 @@ describe('painting', () => {
     for (const Rounding of [0, 0.05]) {
       const drawing = drawingOf([shapeOf('1', { ...PLACED, Rounding }, { sections })]);
       const [inside, outside] = itemsOf(drawing).filter((item) => item.type === 'path');
-      expect(inside?.path.length).toBe(count * 128 * (Rounding ? 2 : 1) + 3);
+      const path = inside!.path;
+      expect(path.filter(([op]) => op === 'L').length).toBe(count * 128 + 1);
+      const arcs = path.filter(([op]) => op === 'C').length;
+      if (Rounding) expect(arcs).toBeGreaterThan(count * 64);
+      else expect(arcs).toBe(0);
+      expect(path.length).toBe(count * 128 + 3 + arcs);
       expect(inside?.path.at(-1)).toEqual(['Z']);
       expect(inside?.path).toBe(outside?.path);
     }

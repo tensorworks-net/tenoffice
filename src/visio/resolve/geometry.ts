@@ -300,14 +300,14 @@ function pathOf(view: SheetView, section: string, width: number, height: number,
 type Vertex = Extract<PathCommand, readonly ['M' | 'L', number, number]>;
 const ROUND = 0.5523;                      // of the way to a corner: where the points of a curve stand that is nearly a quarter of a circle
 
-// On a board the corners of a shape take no more than a quarter of each side, and always as much, however pointed they are.
 function withRoundCorners(path: readonly PathCommand[], radius: number, onBoard: boolean): PathData {
+  if (!onBoard) return roundGeometry(path, radius);
   const out: PathCommand[] = [];
   for (let from = 0; from < path.length;) {
     let to = from + 1;
     while (to < path.length && path[to]![0] !== 'M') to++;
     const part = from === 0 && to === path.length ? path : path.slice(from, to);
-    const roundedPart = part.length > 2 && part.every(([name]) => name === 'M' || name === 'L' || name === 'Z') ? rounded(part, radius, onBoard) : part;
+    const roundedPart = part.length > 2 && part.every(([name]) => name === 'M' || name === 'L' || name === 'Z') ? roundBoard(part, radius) : part;
     if (part === path) return roundedPart;
     for (const command of roundedPart) out.push(command);
     from = to;
@@ -315,17 +315,17 @@ function withRoundCorners(path: readonly PathCommand[], radius: number, onBoard:
   return out;
 }
 
-function rounded(part: PathData, radius: number, onBoard: boolean): PathData {
+// On a board the corners of a shape take no more than a quarter of each side, and always as much, however pointed they are.
+function roundBoard(part: PathData, radius: number): PathData {
   const isClosed = part.at(-1)![0] === 'Z', spots = part as readonly Vertex[];
   let count = spots.length - (isClosed ? 1 : 0);
   if (isClosed && count > 1 && Math.hypot(spots[0]![1] - spots[count - 1]![1], spots[0]![2] - spots[count - 1]![2]) < 1e-4) count--;
   if (count < 3) return part;
-  const out: PathCommand[] = [], share = onBoard && isClosed ? 4 : 2;
+  const out: PathCommand[] = [], share = isClosed ? 4 : 2;
   const corner = (index: number): void => {
     const before = spots[(index + count - 1) % count]!, at = spots[index]!, after = spots[(index + 1) % count]!;
     const x = at[1], y = at[2], ax = before[1] - x, ay = before[2] - y, bx = after[1] - x, by = after[2] - y;
-    const a = Math.hypot(ax, ay), b = Math.hypot(bx, by), cosine = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (a * b || 1)));
-    const cut = Math.min(onBoard ? radius : radius / Math.max(Math.tan(Math.acos(cosine) / 2), 1e-3), a / share, b / share);
+    const a = Math.hypot(ax, ay), b = Math.hypot(bx, by), cut = Math.min(radius, a / share, b / share);
     const start = cut / (a || 1), stop = cut / (b || 1), first = start * (1 - ROUND), last = stop * (1 - ROUND);
     out.push([out.length ? 'L' : 'M', x + ax * start, y + ay * start],
       ['C', x + ax * first, y + ay * first, x + bx * last, y + by * last, x + bx * stop, y + by * stop]);
@@ -334,5 +334,62 @@ function rounded(part: PathData, radius: number, onBoard: boolean): PathData {
   out.push(spots[0]!);
   for (let i = 1; i < count - 1; i++) corner(i);
   out.push(spots[count - 1]!);
+  return out;
+}
+
+// Rounding is a radius. Walk the section in pen order: a turn can use
+// whatever is left of the incoming line and half of the next. The very
+// first line initially offers half, reserving the rest for the last turn.
+function roundGeometry(path: PathData, radius: number): PathData {
+  if (path.length < 3) return path;
+  const out: PathCommand[] = [path[0]!];
+  let used = 0, first = 0, parts = 1;
+  for (let i = 1; i < path.length; i++) {
+    const at = path[i]!;
+    if (at[0] === 'M') parts++;
+    const before = path[i - 1]!, last = i === path.length - 2 && parts === 1 && path[i + 1]?.[0] === 'Z';
+    const after = last ? path[1] : path[i + 1];
+    if (at[0] !== 'L' || after?.[0] !== 'L' || before[0] === 'Z') {
+      out.push(at);
+      used = 0;
+      continue;
+    }
+    const x = at[1], y = at[2], bx = after[1] - x, by = after[2] - y;
+    const ax = (before[0] === 'C' ? before[5] : before[0] === 'Q' ? before[3] : before[1]) - x;
+    const ay = (before[0] === 'C' ? before[6] : before[0] === 'Q' ? before[4] : before[2]) - y;
+    const a = Math.sqrt(ax * ax + ay * ay), b = Math.sqrt(bx * bx + by * by);
+    const cross = Math.abs(ax * by - ay * bx);
+    // A repeated point, straight continuation or reversal has no arc.
+    if (!(cross > a * b * 1e-12)) {
+      out.push(at);
+      used = 0;
+      continue;
+    }
+    // tan(turn/2) is the length taken along each side per unit radius.
+    // Choose the identity that avoids subtracting nearly equal numbers.
+    const dot = ax * bx + ay * by;
+    const tangent = dot > 0 ? (a * b + dot) / cross : cross / (a * b - dot);
+    const cut = Math.min(radius * tangent, i === 1 ? a / 2 : a - used, last ? b - first : b / 2);
+    if (i === 1) first = cut;
+    used = cut;
+    const ux = ax / a, uy = ay / a, vx = bx / b, vy = by / b;
+    const endX = x + vx * cut, endY = y + vy * cut;
+    out.push(['L', x + ux * cut, y + uy * cut]);
+    if (last) out[0] = ['M', endX, endY];
+    // For a circular arc a cubic's handles have length 4r/3 tan(turn/4).
+    // Split turns over 90 degrees at the midpoint of the arc.
+    const cosine = 1 / Math.sqrt(1 + tangent * tangent);
+    if (tangent <= 1 + 1e-12) {
+      const left = cut * (1 - 4 / 3 * cosine / (1 + cosine));
+      out.push(['C', x + ux * left, y + uy * left, x + vx * left, y + vy * left, endX, endY]);
+    } else {
+      const length = (4 / 3) * (cut / tangent) * Math.sqrt((1 - cosine) / 2) / (1 + Math.sqrt((1 + cosine) / 2));
+      const left = cut - length, along = cut / (2 * (1 + cosine));
+      const mx = x + (ux + vx) * along, my = y + (uy + vy) * along;
+      const dx = (vx - ux) * length / (2 * cosine), dy = (vy - uy) * length / (2 * cosine);
+      out.push(['C', x + ux * left, y + uy * left, mx - dx, my - dy, mx, my],
+        ['C', mx + dx, my + dy, x + vx * left, y + vy * left, endX, endY]);
+    }
+  }
   return out;
 }

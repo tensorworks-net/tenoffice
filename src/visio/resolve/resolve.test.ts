@@ -159,6 +159,42 @@ describe('outlines', () => {
     expect(paths(['MoveTo', { X: 0, Y: 0 }], ['PolylineTo', { X: 2, Y: 1, A: 'POLYLINE(0,0,0.5,1)' }])).toEqual([[['M', 0, 72], ['L', 72, 0], ['L', 144, 0]]]);
   });
 
+  const rounded = (...rows: Rows) => outlinesOf(viewIn(drawingOf([shapeOf('1', { ...PLACED, Rounding: 2 }, { sections: { Geometry1: rowsOf(...rows) } })]), '1'), 72)[0]!.path;
+  test('a turn can take the unused part of its incoming edge but only half of the outgoing one', () => {
+    const path = rounded(['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: 0.5, Y: 0 }], ['LineTo', { X: 0.5, Y: 1 }], ['LineTo', { X: 3, Y: 1 }]);
+    expect(path.map((entry) => entry.slice(-2))).toEqual([[0, 72], [18, 72], [36, 54], [36, 54], [90, 0], [216, 0]]);
+  });
+
+  test('obtuse turns use two cubics tangent to one another and stay on the same circle', () => {
+    const down = Math.sqrt(3) / 2;
+    const path = rounded(['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: 1, Y: 0 }], ['LineTo', { X: 0.5, Y: down }]);
+    expect(path.map(([op]) => op).join('')).toBe('MLCCL');
+    const a = path[2]!, b = path[3]!;
+    if (a[0] !== 'C' || b[0] !== 'C') throw new Error('Expected two arcs');
+    expect(a[5] - a[3]).toBeCloseTo(b[1] - a[5], 9);
+    expect(a[6] - a[4]).toBeCloseTo(b[2] - a[6], 9);
+    const r = 36 / Math.sqrt(3);
+    for (const end of [a, b]) expect(Math.hypot(end[5] - 36, end[6] - (72 - r))).toBeCloseTo(r, 9);
+  });
+
+  test('only a single closed part rounds through its initial move, even if the second part is a point', () => {
+    const box: Rows = [['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: 2, Y: 0 }], ['LineTo', { X: 2, Y: 1 }], ['LineTo', { X: 0, Y: 1 }], ['LineTo', { X: 0, Y: 0 }]];
+    const single = rounded(...box);
+    expect(single.map(([op]) => op).join('')).toBe('MLCLCLCLCZ');
+    expect(single[0]).toEqual(['M', 36, 72]);
+    expect(single.at(-2)?.slice(-2)).toEqual(single[0]!.slice(1));
+    const parts = rounded(...box, ['MoveTo', { X: 3, Y: 0 }]);
+    expect(parts.map(([op]) => op).join('')).toBe('MLCLCLCLZM');
+    expect(parts[0]).toEqual(['M', 0, 72]);
+  });
+
+  test('a repeated point remains sharp, and the following turn still gets its radius', () => {
+    const path = rounded(['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: 1, Y: 0 }], ['LineTo', { X: 1, Y: 0 }],
+      ['LineTo', { X: 1, Y: 1 }], ['LineTo', { X: 3, Y: 1 }]);
+    expect(path.map(([op]) => op).join('')).toBe('MLLLCL');
+    expect(path[4]?.slice(-2)).toEqual([144, 0]);
+  });
+
   test('arcs go through what they say', () => {
     const [arc] = paths(['MoveTo', { X: 0, Y: 0 }], ['ArcTo', { X: 2, Y: 0, A: -1 }]) as [Command[]];
     expect(arc.at(-1)!.slice(-2)).toEqual([144, 72]);
