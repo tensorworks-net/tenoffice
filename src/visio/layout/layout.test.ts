@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import { pathBounds } from '../../core/paint/bounds.ts';
 import type { Item, Scene } from '../../core/paint/scene.ts';
 import { embedded, paragraph, richText, run } from '../../core/text/text.ts';
 import { createDrawing } from '../create.ts';
-import { addLayer, selectShapes, setLayer, setLook, setShapeLayers } from '../edit/index.ts';
+import { addLayer, selectShapes, setLayer, setLook, setShapeLayers, setTextLook } from '../edit/index.ts';
 import { read, write } from '../files.ts';
 import { placeOf } from '../formula/parse.ts';
 import type { VisioDocument, VisioField } from '../model.ts';
@@ -165,6 +166,27 @@ test('texts are measured with their margins, in one line or in a block', () => {
   expect(narrow.width).toBeLessThanOrEqual(0.8 + 1e-6);
   expect(narrow.height).toBeGreaterThan(wide.height * 1.5);
   expect(measure(view)).toBe(wide);
+});
+
+test('overlines can be added and cleared without disturbing double rules or marking the final blanks', async () => {
+  const drawing = drawingOf([shapeOf('1', { ...PLACED, VerticalAlign: 0, LeftMargin: 0, TopMargin: 0 }, { text: richText('Hxg  ') })]);
+  const selection = selectShapes(['pages', 0, 'shapes', 0]);
+  const styled = applyAll(drawing, setTextLook(drawing, selection, { character: {
+    font: { latin: 'Calibri' }, size: 30, overline: true, underline: 'double', strike: 'double',
+  } }).ops);
+  const rules = (doc: VisioDocument) => itemsOf(doc).flatMap((item) => item.type === 'path' && item.fill ? [pathBounds(item.path)] : [])
+    .sort((a, b) => a.y - b.y);
+  for (const file of [styled, await read(await write(styled)), await read(await write(styled, 'vdx'))]) {
+    const lines = rules(file);
+    expect(lines).toHaveLength(5);
+    for (const [i, top] of [-0.58, 17.54, 21.46, 28.44, 32.36].entries()) {
+      expect(lines[i]!.y).toBeCloseTo(top, 1);
+      expect(lines[i]!.height).toBeCloseTo(i < 3 ? 1.96 : 0.98, 1);
+      expect(lines[i]!.width).toBeCloseTo(45);
+    }
+    const cleared = applyAll(file, setTextLook(file, selection, { character: { overline: false } }).ops);
+    expect(rules(cleared)).toEqual(lines.slice(1));
+  }
 });
 
 test('measuring uses the paragraph mark and line advances before alignment, along the writing direction', () => {

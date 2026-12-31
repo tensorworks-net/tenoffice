@@ -16,7 +16,7 @@ import { hasLabFonts } from '../tools/lab-fonts.ts';
 import { checkGraphics } from './interop/visio-graphics.ts';
 import { checkJumps } from './interop/visio-jumps.ts';
 import { input, type Source } from './interop/visio-source.ts';
-import { checkMixed, checkPositions, checkScales, checkVertical } from './interop/visio-text.ts';
+import { checkDecorations, checkMixed, checkPositions, checkScales, checkVertical } from './interop/visio-text.ts';
 
 const { values: { root = join(LAB, 'cache/visio-native'), fetch: download } } = parseArgs({ options: {
   root: { type: 'string' }, fetch: { type: 'boolean' },
@@ -129,5 +129,7 @@ if (hasLabFonts) {
   await checkPositions(await bytes('text-lines-native.vsdx'), await readings('text-lines-native'), 44);
   await checkPositions(await bytes('text-fonts-native.vsdx'), await readings('text-fonts-native'), 318);
   await checkVertical(await bytes('vertical-text-native.vsdx'), await readings('vertical-text-native'));
+  await checkDecorations(await bytes('text-decorations-native.vsdx'), await readings('text-decorations-native'), false);
+  await checkDecorations(await bytes('vertical-lines-native.vsdx'), await readings('vertical-lines-native'), true);
   await checkMixed(await bytes('mixed-direction-native.vsdx'), await readings('mixed-direction-native'));
 } else console.log('Text controls need the lab fonts');

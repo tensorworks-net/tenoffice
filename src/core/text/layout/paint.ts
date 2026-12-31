@@ -3,7 +3,7 @@ import { equal } from '../../equal.ts';
 import type { FontMetrics } from '../../fonts/fonts.ts';
 import { rectPath, translation, type Item, type Paint, type PathCommand, type Rect, type Scene,
   type Stroke, type TextItem } from '../../paint/scene.ts';
-import type { Fragment, FragmentPart, Line, ParagraphLayout, TextStyle } from '../layout.ts';
+import type { Fragment, FragmentPart, Line, LineCompatibility, ParagraphLayout, TextStyle } from '../layout.ts';
 import type { UnderlineStyle } from '../properties.ts';
 import { isVisible, roomOfBorder, strokeBeside } from '../strokes.ts';
 import { standingOf } from '../unicode/vertical.ts';
@@ -11,14 +11,15 @@ import { familyFor, graphemes } from './characters.ts';
 import { underlines } from './underlines.ts';
 
 // The scene of a paragraph whose top left is at (x, y), or of some of its lines.
-export function paintLines(layout: Pick<ParagraphLayout, 'lines'>, x: number, y: number,
+export function paintLines(layout: Pick<ParagraphLayout, 'lines'> & Partial<Pick<ParagraphLayout, 'paragraph'>>, x: number, y: number,
   lines: readonly Line[] = layout.lines): Scene {
-  return lines.flatMap((line) => paintLine(line, x, y + line.top));
+  const letterLines = layout.paragraph?.compatibility?.letterLines;
+  return lines.flatMap((line) => paintLine(line, x, y + line.top, letterLines));
 }
 
 type Same = (a: Fragment, b: Fragment) => boolean;
 
-function paintLine(line: Line, x: number, y: number): Item[] {
+function paintLine(line: Line, x: number, y: number, letterLines: LineCompatibility['letterLines']): Item[] {
   const items: Item[] = [];
   const { fragments } = line, visible = fragments.filter(takesRoom);
   // From the back to the front: what is behind the text, the text with its lines, frames around it.
@@ -26,7 +27,7 @@ function paintLine(line: Line, x: number, y: number): Item[] {
     && a.y === b.y && a.height === b.height)) {
     items.push({ type: 'path', path: rectPath(isDrawn(group[0]!) ? behindLetters(group, x, y) : around(group, x, y)), fill: group[0]!.style.background! });
   }
-  for (const group of stretches(visible, underlineOf, sameUnderline)) items.push(...underline(group, line, x, y));
+  if (!letterLines) for (const group of stretches(visible, underlineOf, sameUnderline)) items.push(...underline(group, line, x, y));
   const isEmpty = visible.every(isBlank);
   for (const fragment of isEmpty ? [] : fragments.filter((one) => takesRoom(one) || one.kind === 'break')) {
     if (!fragment.style.fillAt || fragment.kind === 'label')
@@ -36,7 +37,9 @@ function paintLine(line: Line, x: number, y: number): Item[] {
     const fill = group[0]!.style.fillAt!(around(group, x, y));
     for (const fragment of group) items.push(...withEffects(fragment, content(fragment, line, x, y, fill), x, y));
   }
-  for (const group of stretches(visible, ({ style, hangs }) => (hangs ? undefined : style.strike), (a, b) => a.style.strike === b.style.strike
+  if (letterLines) {
+    for (const item of letterLines(visible, x, y)) items.push(item);
+  } else for (const group of stretches(visible, ({ style, hangs }) => (hangs ? undefined : style.strike), (a, b) => a.style.strike === b.style.strike
     && a.baseline === b.baseline && sizeOf(a) === sizeOf(b) && a.style.fill === b.style.fill)) {
     items.push(...strike(group, x, y));
   }

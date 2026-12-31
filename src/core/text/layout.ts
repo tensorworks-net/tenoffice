@@ -32,6 +32,7 @@ export interface TextStyle {
   readonly stroke?: Stroke;
   readonly underline?: { readonly style: UnderlineStyle; readonly paint?: Paint; readonly width?: number }; // where it is not the font's
   readonly strike?: 'single' | 'double';
+  readonly overline?: boolean;
   readonly lines?: 'drawing';               // under, through and behind letters: as Office has them in drawings, and not as in Word
   readonly background?: Paint;             // highlight or shading
   readonly border?: BorderLine & { readonly paint: Paint };
@@ -170,6 +171,7 @@ export interface LineCompatibility {
   readonly lineHeight?: 'word' | 'writer' | 'solid' | 'slides' | 'charts' | 'cells' | 'visio';
   readonly typographicAscent?: (font: Font) => number; // share of the size above the baseline
   readonly verticalType?: (font: Font) => VerticalType;
+  readonly letterLines?: (fragments: readonly Fragment[], x: number, y: number) => Scene; // Visio measures its lines across runs
   readonly bidiLevels?: (text: string, rtl: boolean) => Uint8Array;
   readonly fullFirstLine?: boolean;        // multiples of less than one do not make the first line of a paragraph lower
   readonly trailingSpaces?: 'hang' | 'count'; // at the end of a paragraph: outside of its line (default), or part of its width

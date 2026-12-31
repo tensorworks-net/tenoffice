@@ -32,6 +32,7 @@ export function characterProps(view: SheetView, row = '0'): CharacterProps {
     ...(bold !== boldComplex && { boldComplex }), ...(italic !== italicComplex && { italicComplex }),
     ...(small !== -1 && small !== 0 && { sizeComplex: small > 0 ? small * INCH : size * -small }),
     ...(flag(style, UNDERLINE) || view.is(at('DblUnderline')) ? { underline: view.is(at('DblUnderline')) ? 'double' as const : 'single' as const } : {}),
+    ...(view.is(at('Overline')) ? { overline: true } : {}),
     ...(view.is(at('DoubleStrikethrough')) ? { strike: 'double' as const } : view.is(at('Strikethru')) ? { strike: 'single' as const } : {}),
     ...(flag(style, SMALL_CAPS) ? { caps: 'small' as const } : view.number(at('Case')) === 1 ? { caps: 'all' as const } : {}),
     ...(position === 1 ? { script: 'super' as const } : position === 2 ? { script: 'sub' as const } : {}),
@@ -183,6 +184,7 @@ export function characterCells(props: CharacterProps, before: CharacterProps): W
       | (boldComplex ? COMPLEX_BOLD : 0) | (italicComplex ? COMPLEX_ITALIC : 0));
   }
   if (has('underline')) cells['DblUnderline'] = number(all.underline === 'double' ? 1 : 0);
+  if (has('overline')) cells['Overline'] = number(all.overline ? 1 : 0);
   if (has('caps')) cells['Case'] = number(all.caps === 'all' ? 1 : 0);
   if (has('strike')) { cells['Strikethru'] = number(all.strike === 'single' ? 1 : 0); cells['DoubleStrikethrough'] = number(all.strike === 'double' ? 1 : 0); }
   if (has('script')) cells['Pos'] = number(all.script === 'super' ? 1 : all.script === 'sub' ? 2 : 0);

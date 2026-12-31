@@ -488,7 +488,9 @@ class ParagraphLayouter {
         + (spread?.before && i === spread.from ? spread.each : 0);
       const part = this.partOf(item, start, end, width - inset + (extra?.width ?? 0), hangs ? baseLevel : item.level,
         inUnit ? { width: 0, spacing: inUnit } : extra, tab);
-      list.push({ ...part, ...(hangs && !filled.ends && { fragment: { ...part.fragment, hangs } }), ...(Math.abs(lead) > 0.001 && { lead }) });
+      // Visio stops the lines on the letters before trailing spaces even
+      // at a hard break or the end of the paragraph.
+      list.push({ ...part, ...(hangs && (!filled.ends || visio) && { fragment: { ...part.fragment, hangs } }), ...(Math.abs(lead) > 0.001 && { lead }) });
       if (placed[stop - 1]!.hyphen) {
         const { fragment, ...rest } = list.pop()!, hyphen = this.filler.hyphenWidth(item);
         list.push({ ...rest, fragment: { ...fragment, width: fragment.width - hyphen } });

@@ -1,6 +1,7 @@
 // The two measurements of a font Visio uses for lines are its typographic
 // ascent and descent, normalized to its size. Its script offsets are also
-// different from PowerPoint's. The numbers are from the fonts' OS/2 tables.
+// different from PowerPoint's. The numbers are from the fonts' OS/2, post
+// and vertical metrics tables.
 import { entryOf } from '../../core/entries.ts';
 import type { Font } from '../../core/paint/scene.ts';
 import type { LineCompatibility, TextStyle, VerticalType } from '../../core/text/layout.ts';
@@ -9,8 +10,9 @@ import { isParagraph, type Block, type Inline, type RichText } from '../../core/
 import { bidiClassOf } from '../../core/text/unicode/bidi.ts';
 import { BIDI_CLASS } from '../../core/text/unicode/data.ts';
 import { TYPOGRAPHY } from './font-data.ts';
+import { letterLines, type LineMeasures } from './letter-lines.ts';
 
-interface Face extends VerticalType {
+interface Face extends VerticalType, LineMeasures {
   readonly superscript: number;
   readonly up: number;
   readonly subscript: number;
@@ -26,7 +28,8 @@ function faceOf(family: string, { bold, italic }: Pick<Font, 'bold' | 'italic'>)
     if (!data) return undefined;
     all = data.split('|').map((record) => {
       if (!record) return undefined;
-      const [above, below, units, superscript, up, subscript, down, kind, winAbove, winBelow, step] = record.split(',').map(Number);
+      const [above, below, units, superscript, up, subscript, down, kind, winAbove, winBelow, step,
+        underline, thickness, strike, strikeThickness] = record.split(',').map(Number);
       const ascent = above! / (above! + below!), sum = (winAbove! + winBelow!) / units!;
       // The line lies about the middle of the font's Windows box. Approximate
       // the correction for extra leading in a face without vertical metrics.
@@ -35,6 +38,8 @@ function faceOf(family: string, { bold, italic }: Pick<Font, 'bold' | 'italic'>)
         ascent, baseline, advance: step ? step / units! : 1, forms: !!step,
         superscript: superscript! / units!, up: up! / units!,
         subscript: subscript! / units!, down: down! / units!, family: kind!,
+        above: winAbove! / units!, under: -underline! / units!, thickness: thickness! / units!,
+        strike: strike! / units!, strikeThickness: strikeThickness! / units!,
       };
     });
     faces.set(key, all);
@@ -62,11 +67,13 @@ function bidiLevels(text: string, rtl: boolean): Uint8Array {
 export const compatibility: LineCompatibility = {
   lineHeight: 'visio', bidiLevels, stretchesEastAsian: false, typographicAscent: (font) => faceOf(font.family, font)?.ascent ?? 0.75,
   verticalType: (font) => faceOf(font.family, font) ?? unknown,
+  letterLines: (parts, x, y) => letterLines(parts, x, y, (font) => faceOf(font.family, font) ?? faceOf('Calibri', font)!),
 };
 
 // The usual Office fonts and those of East Asia use common offsets, even
 // where the font has measurements for superscripts and subscripts of its own.
-export function character(style: TextStyle, { script }: CharacterProps): TextStyle {
+export function character(style: TextStyle, { script, overline }: CharacterProps): TextStyle {
+  if (overline) style = { ...style, overline };
   if (!style.shift || (script !== 'super' && script !== 'sub')) return style;
   const { latin } = style.font, face = faceOf(latin, style);
   const usual = !face || face.family === 2 || /^(?:Calibri|Cambria)$/i.test(latin);

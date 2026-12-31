@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { paintText } from '../../src/core/drawing/paint/text.ts';
 import type { Fonts } from '../../src/core/fonts/fonts.ts';
+import { pathBounds, transformRect } from '../../src/core/paint/bounds.ts';
 import { IDENTITY, multiply, transformPoint, type Matrix, type Scene } from '../../src/core/paint/scene.ts';
 import { read, write } from '../../src/visio/files.ts';
 import { placeOf } from '../../src/visio/formula/parse.ts';
@@ -110,24 +111,81 @@ function checkSize(name: string, source: SheetView, view: SheetView, scale: numb
   }
 }
 
-type Columns = Record<string, { letters: Position[] }>;
+type Span = [from: number, middle: number, length: number, thickness?: number];
+
+// PDF can split or join adjacent spans in the same place. A double
+// underline may also repeat an overline at exactly the same coordinates.
+function combined(spans: Span[]): Span[] {
+  const unique = new Map(spans.map((s) => [s.join(), s])), result: Span[] = [];
+  for (const [start, middle, length, weight] of [...unique.values()].sort(([a], [b]) => a - b)) {
+    const adjacent = result.find(([x, y, width, height]) => Math.abs(x + width - start) < 0.04 && Math.abs(y - middle) < 0.011
+      && Math.abs((weight ?? 0) - (height ?? 0)) < 0.011);
+    if (adjacent) adjacent[2] += length;
+    else result.push(weight === undefined ? [start, middle, length] : [start, middle, length, weight]);
+  }
+  return result;
+}
+
+function checkRules(scene: Scene, name: string, expected: Span[], vertical: boolean): number {
+  const paths: Span[] = [];
+  function visit(items: Scene, matrix: Matrix): void {
+    for (const item of items) {
+      if (item.type === 'group') visit(item.items, item.transform ? multiply(matrix, item.transform) : matrix);
+      if (item.type !== 'path' || !item.fill) continue;
+      const { x, y, width, height } = transformRect(matrix, pathBounds(item.path));
+      paths.push(vertical ? [y, x + width / 2, height, width] : [x, y + height / 2, width, height]);
+    }
+  }
+  visit(scene, IDENTITY);
+  const wanted = combined(expected), actual = combined(paths);
+  for (const span of wanted) {
+    const at = actual.findIndex((a) => span.every((value, i) => Math.abs(a[i]! - value!) < 0.08));
+    assert.ok(at >= 0, `${name} lacks ${span}, remaining: ${JSON.stringify(actual)}`);
+    actual.splice(at, 1);
+  }
+  assert.deepEqual(actual, [], name);
+  return wanted.length;
+}
+
+type Rules = Record<string, [number, number, number, number][]>;
+export async function checkDecorations(data: Uint8Array, expected: Rules, centers: boolean): Promise<void> {
+  const original = await read(data), environment = { fonts: officeFonts() }, controls = Object.entries(expected);
+  let decorations = 0;
+  for (const drawing of [original, await read(await write(original)), await read(await write(original, 'vdx'))]) {
+    assert.equal(drawing.pages.length, controls.length);
+    const paint = environmentFor(drawing, environment);
+    for (const [index, page] of drawing.pages.entries()) {
+      const [name, rules] = controls[index]!, view = pageSheets(drawing, page).shapes[0]!, body = textBody(view);
+      const layout = shapeText(view, sizeOf(drawing, page), paint, undefined, [false, false])!;
+      const vertical = body.direction === 'eastAsian';
+      const wanted = rules.map(([x, y, length, weight]): Span => vertical ? [y, x, length, weight]
+        : [x, centers ? y : y + weight / 2, length, weight]);
+      decorations += checkRules(paintText(layout, body, paint), name, wanted, vertical);
+    }
+  }
+  assert.equal(decorations, (centers ? 33 : 127) * 3);
+  console.log({ decorations });
+}
+
+type Columns = Record<string, { letters: Position[]; lines?: [number, number, number][] }>;
 export async function checkVertical(data: Uint8Array, expected: Columns): Promise<void> {
   const original = await read(data), environment = { fonts: officeFonts() }, controls = Object.entries(expected);
   // These signs are turned or shifted in their squares to simulate a
   // vertical variant. The PDF uses a different glyph with its own origin.
   const simple = ([letter]: Position) => !'、。「」ー，（）：〜…ァッ→'.includes(letter);
   const measure = measuring(environment);
-  let vertical = 0;
+  let vertical = 0, rules = 0;
   for (const drawing of [original, await read(await write(original)), await read(await write(original, 'vdx'))]) {
     assert.equal(drawing.pages.length, controls.length);
     const paint = environmentFor(drawing, environment);
     for (const [index, page] of drawing.pages.entries()) {
-      const [name, { letters }] = controls[index]!;
+      const [name, { letters, lines }] = controls[index]!;
       const size = sizeOf(drawing, page), view = pageSheets(drawing, page, measure).shapes[0]!;
       checkSize(name, pageSheets(original, original.pages[index]!).shapes[0]!, view, size.scale);
       if (!letters.length) continue; // outlines only
       const layout = shapeText(view, size, paint, undefined, [false, false])!;
-      const placed = origins(paintText(layout, textBody(view), paint), environment.fonts);
+      const scene = paintText(layout, textBody(view), paint), placed = origins(scene, environment.fonts);
+      if (lines?.length) rules += checkRules(scene, name, lines.map(([x, y, length]) => [y, x, length]), true);
       assert.deepEqual(placed.map(([c]) => c).sort(), letters.map(([c]) => c).sort(), name);
       for (const [c, x, y] of letters.filter(simple)) {
         const at = placed.findIndex(([shown, left, top]) => shown === c && Math.abs(left - x) < 0.35 && Math.abs(top - y) < 0.35);
@@ -138,7 +196,8 @@ export async function checkVertical(data: Uint8Array, expected: Columns): Promis
     }
   }
   assert.equal(vertical, 255 * 3);
-  console.log({ vertical, measurements: controls.length * 6 });
+  assert.equal(rules, 29 * 3);
+  console.log({ vertical, rules, measurements: controls.length * 6 });
 }
 
 type Mixed = { pages: Record<string, [word: string, x: number][][]> };

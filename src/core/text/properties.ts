@@ -79,6 +79,7 @@ export interface CharacterProps {
   readonly italic?: boolean;
   readonly italicComplex?: boolean;
   readonly underline?: UnderlineStyle;
+  readonly overline?: boolean;             // Visio character row
   readonly underlineColor?: Color;
   readonly underlineLine?: Line;         // slides: what the line under it is drawn with. Its color loses to `underlineColor`
   readonly strike?: 'none' | 'single' | 'double';
