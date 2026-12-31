@@ -282,8 +282,9 @@ function shown(from: number, to: number, isHidden: (at: number) => boolean | und
   return result;
 }
 
+// Remove the characters that cannot be shown before deciding where a browser would collapse spaces.
 const lines = (text: string): XmlNode[] =>
-  text
+  text.replace(/[\0-\x08\v\f\x0e-\x1f]/g, '')
     .split(/\r\n?|\n/)
     .flatMap((line, i): XmlNode[] =>
       i ? [html('br', { style: 'mso-data-placement:same-cell' }), ...spaced(line)] : spaced(line),
@@ -305,8 +306,10 @@ function holds(value: Scalar | undefined, text: string): Record<string, string> 
   if (typeof value === 'boolean') return { 'x:bool': String(value).toUpperCase() };
   if (typeof value === 'object') return { 'x:err': value.error };
   if (value === undefined) return {};
+  // A lone UTF-16 surrogate would turn into U+FFFD in UTF-8. Google Sheets' JSON can quote it exactly.
+  if (!value.isWellFormed()) return holdsForOthers(value, undefined, true);
   // Its format may put words around it, or hide it
-  if (value !== text || /^\s|\s$/.test(value) || value.split(/\r\n?|\n/).some((line) => SPACES.test(line))) return { 'x:str': value };
+  if (value !== text || /^\s|\s$|[\0-\x08\v\f\x0e-\x1f]/.test(value) || value.split(/\r\n?|\n/).some((line) => SPACES.test(line))) return { 'x:str': value };
   return /\d|^[-+=.$(@'#]|^(?:true|false)$/i.test(value) ? { 'x:str': '' } : {}; // else it might be taken for a number, or a day
 }
 
@@ -449,12 +452,22 @@ class Looks {
   }
 
   rich({ blocks }: RichText, around: CellFont | undefined): XmlNode[] {
-    return blocks.filter(isParagraph).flatMap((block, i): XmlNode[] => [
-      ...(i ? [html('br', { style: 'mso-data-placement:same-cell' })] : []),
-      ...block.content.map(({ text = '', props }): XmlNode => {
+    // Excel's _x000D_ can occur within a run. A CR at its end and the LF of the next run or
+    // paragraph together mean one break.
+    const result: XmlNode[] = [];
+    let cr = false;
+    for (const [i, block] of blocks.filter(isParagraph).entries()) {
+      if (i && !cr) result.push(html('br', { style: 'mso-data-placement:same-cell' }));
+      cr = false;
+      for (const { text, props } of block.content) {
+        if (!text) continue;
+        const content = lines(cr && text.startsWith('\n') ? text.slice(1) : text);
+        cr = text.endsWith('\r');
         const style = this.#font(props as CellFont | undefined, around).join(';');
-        return style ? html('span', { style }, text) : text;
-      }),
-    ]);
+        if (style) result.push(html('span', { style }, content));
+        else for (const node of content) result.push(node);
+      }
+    }
+    return result;
   }
 }

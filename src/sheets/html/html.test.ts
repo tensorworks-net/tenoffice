@@ -3,7 +3,7 @@ import { paragraph, plainText, richText } from '../../core/text/text.ts';
 import { createWorkbook } from '../create.ts';
 import { gridOf, type GridData } from '../grid.ts';
 import type { Sheet } from '../model.ts';
-import { readHtml, writeHtml } from './index.ts';
+import { html, readHtml, writeHtml } from './index.ts';
 
 const sheetOf = (html: string): Sheet => readHtml(html).sheets[0]!;
 const valuesOf = (html: string) => [...sheetOf(html).grid.cells()].map(([row, column, { value }]) => [row, column, value]);
@@ -373,6 +373,23 @@ test('cells that hold only space are not empty, and spaces before the end of a l
   const cells = [' ', '\xa0', '\n', 'a\n', 'a \r\nb'].map((value) => ({ value }));
   expect([...sheetOf(writeHtml(createWorkbook({ sheets: [{ name: 'S', rows: [cells] }] }))).grid.cells()].map(([, , { value }]) => value))
     .toEqual([' ', '\xa0', '\n', 'a\n', 'a \nb']);
+});
+
+test('a carriage return can split a rich run or be the first half of a break across runs or paragraphs', async () => {
+  const rich = richText([
+    paragraph([{ text: 'A\rB\r', props: { bold: true } }, { text: '\nC\r', props: {} }]),
+    paragraph('D'),
+  ]);
+  const book = createWorkbook({ sheets: [{ name: 'S', cells: { A1: { value: rich } } }] });
+  const cell = (await html.read!(await html.write!(book))).sheets[0]!.grid.cell(0, 0)!;
+  expect(cell.value && typeof cell.value === 'object' && 'blocks' in cell.value && plainText(cell.value)).toBe('A\nB\nC\nD');
+});
+
+test('the UTF-8 file keeps the spaces either side of a removed control and quotes a lone surrogate', async () => {
+  const book = createWorkbook({ sheets: [{ name: 'S', rows: [['EC \u0016 H', '\ud8018', '😀']] }] });
+  const bytes = await html.write!(book);
+  expect(new TextDecoder().decode(bytes)).toContain('\\ud8018');
+  expect([...(await html.read!(bytes)).sheets[0]!.grid.cells()].map(([, , cell]) => cell.value)).toEqual(['EC  H', '\ud8018', '😀']);
 });
 
 test('texts that look like numbers or days stay texts', () => {
