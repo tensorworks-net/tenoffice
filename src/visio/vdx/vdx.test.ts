@@ -86,6 +86,15 @@ describe('pictures', () => {
     expect(written).toContain(`CompressionType="PNG">${toBase64(PNG)}<`);
   });
 
+  test('interleaved pictures with the same length and ends still share their bytes', async () => {
+    const bitmap = (red: number): Uint8Array => bytesOf((out) => out.u32(40).u32(64).u32(1).u16(1).u16(24).zeros(24 + 95).u8(red).zeros(96));
+    const first = foreign(bitmap(0)), second = foreign(bitmap(255)), drawing = await read(file(page(first + second + first + second)));
+    const ids = drawing.pages[0]!.shapes.map(({ image }) => image!.media);
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(ids.slice(2)).toEqual(ids.slice(0, 2));
+    expect(Object.keys(drawing.media)).toHaveLength(2);
+  });
+
   test('an embedded file is shown as the picture in it', async () => {
     const shown = bytesOf((out) => out.u32(0xffffffff).u32(3).u32(4).zeros(16).u32(2540).u32(1270).u32(metafile.length).bytes(metafile)), object = writeCfb({ entries: [['\x02OlePres000', shown], ['Data', PNG]] });
     const drawing = await read(file(page(foreign(object, "ForeignType='Object' ObjectType='1'")))), { image } = drawing.pages[0]!.shapes[0]!;

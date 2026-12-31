@@ -5,6 +5,7 @@ import type { Media } from '../../core/document/document.ts';
 import { FILE_HEADER, isDib, readDibHeader } from '../../core/image/dib-header.ts';
 import { sniff } from '../../core/image/sniff.ts';
 import { bytes, concat } from '../../core/package/bytes.ts';
+import { crc32 } from '../../core/package/checksum.ts';
 import { isCfb, readCfb, readStream, type CfbStorage } from '../../core/package/cfb.ts';
 import { DocumentError } from '../../core/error.ts';
 import type { ShapeImage } from '../model.ts';
@@ -14,16 +15,22 @@ const ENDINGS: Readonly<Record<string, string>> = { 'image/jpeg': 'jpeg', 'image
 
 export class Pictures {
   readonly media: Record<string, Media> = {};
-  readonly #known = new Map<string, string>();
+  readonly #known = new Map<string, string[]>();
   #count = 0;
 
-  // The same bytes are one medium. Those of a drawing are few and large, so their length and a part of them tell most apart.
+  // Equal-sized metafiles often have identical headers and footers. Only reuse an image after comparing all its bytes.
   #put(data: Uint8Array, type: string, name: string, more: Partial<Media> = {}): string {
-    const key = `${type} ${data.length} ${String.fromCharCode(...data.subarray(0, 64), ...data.subarray(-64))}`, known = this.#known.get(key), before = known === undefined ? undefined : entryOf(this.media, known);
-    if (known !== undefined && before && before.data.every((byte, i) => byte === data[i])) return known;
+    const key = `${type} ${data.length} ${crc32(data)}`, known = this.#known.get(key);
+    if (known) for (const id of known) {
+      const other = this.media[id]!.data;
+      let at = 0;
+      while (at < data.length && other[at] === data[at]) at++;
+      if (at === data.length) return id;
+    }
     const id = `${name}${++this.#count}.${type === OLE ? 'bin' : entryOf(ENDINGS, type) ?? 'bin'}`;
     setEntry(this.media, id, { type, data, ...more });
-    this.#known.set(key, id);
+    if (known) known.push(id);
+    else this.#known.set(key, [id]);
     return id;
   }
 
