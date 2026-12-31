@@ -2,6 +2,7 @@
 // 0.5, times. Parentheses are in them as well, so that they can be written as somebody typed them. Whatever is not known here
 // makes a formula unreadable as a whole, and then its cell has a value only.
 import { entryOf } from '../../core/entries.ts';
+import { readGuid } from '../../core/package/cfb.ts';
 import { UNITS as SIZES } from '../formula/units.ts';
 import { viewOf } from './container.ts';
 import { GROUP_ROWS, layoutsFor } from './layouts.ts';
@@ -95,7 +96,7 @@ const FUNCTIONS: Readonly<Record<number, readonly [name: string, count: number]>
 // ---- reading ----
 
 const OPERATORS: Readonly<Record<number, string>> = { 0x03: '+', 0x04: '-', 0x05: '*', 0x06: '/', 0x07: '^', 0x08: '&', 0x09: '<', 0x0a: '<=', 0x0b: '=', 0x0c: '>=', 0x0d: '>', 0x0e: '<>' };
-const PLUS = 0x12, MINUS = 0x13, PERCENT = 0x14, TEXT = 0x60, TRUTH = 0x61, WHOLE = 0x62, LONG_TEXT = 0x69, CELL_OF_OTHER_ROW = 0x70, CELL_OF_ROW = 0x72, CELL_OF_OTHER = 0x74, CELL = 0x75, REFERENCE = 0x76, END_OF_IF = 0x90, AND = 0x91, OR = 0x92, ELSE = 0x93, NOTHING = 0xf0; // where a reference was to something that is gone
+const PLUS = 0x12, MINUS = 0x13, PERCENT = 0x14, GUID = 0x5f, TEXT = 0x60, TRUTH = 0x61, WHOLE = 0x62, LONG_TEXT = 0x69, CELL_OF_OTHER_ROW = 0x70, CELL_OF_ROW = 0x72, CELL_OF_OTHER = 0x74, CELL = 0x75, REFERENCE = 0x76, END_OF_IF = 0x90, AND = 0x91, OR = 0x92, ELSE = 0x93, NOTHING = 0xf0; // where a reference was to something that is gone
 const NURBS = 0x8a, POLYLINE = 0x8b, FIXED = new Set([0x7a, 0x80]), COUNTED = new Set([0x7b, 0x81]), JUMPS = new Set([0xa0, 0xa1, 0xa2, 0xa3]), POINT = 0xe1, PARENTHESES = 0xe4, MISSING = 0xe5, END = 0xfe;
 const CELL_NUMBERS = 0x60, FUNCTION_NUMBERS = 0x40, LONGEST = 65_536;
 
@@ -197,6 +198,10 @@ export function readFormula(data: Uint8Array, names: Names): string | undefined 
     if (token === WHOLE) { at += 2; return put(String(view.getUint16(from, true))); }
     if (token === TRUTH) { at += 1; return put(data[from] ? 'TRUE' : 'FALSE'); }
     if (token === MISSING) return put('');
+    if (token === GUID) { // USE can refer to the UniqueID of a data graphic or a theme, even after its master is renamed.
+      at += 16;
+      return at <= data.length && put(`"{${readGuid(data, from).toUpperCase()}}"`);
+    }
     if (token === TEXT || token === LONG_TEXT) {
       const count = token === TEXT ? data[from]! : view.getUint32(from, true), letter = names.isWide ? 2 : 1, start = from + (token === TEXT ? 1 : 4);
       at = start + (count + 1) * letter;

@@ -20,6 +20,12 @@ test('functions with a fixed number of arguments, and those that say how many th
   expect(said((out) => out.u8(0x7a).u32(0x40ffffff))).toBeUndefined();               // which nobody knows
 });
 
+test('data graphics and themes can name a master by its unique ID', () => {
+  const id = Uint8Array.of(0xb4, 0x10, 0x16, 0x4c, 6, 0, 0, 0, 0x8e, 0x40, 0, 0x60, 0x8c, 0xf3, 5, 0xb2);
+  expect(said((out) => out.u8(0x5f).bytes(id).u8(0x7b).u32(1).u32(0x4000008b))).toBe('USE("{4C1610B4-0006-0000-8E40-00608CF305B2}")');
+  expect(said((out) => out.u8(0x5f).bytes(id.subarray(0, 12)))).toBeUndefined();
+});
+
 test('timeline coordinates, old angles and editable rack heights retain their formulas', () => {
   expect(said((out) => number(number(out.u8(0xe1), 4.5, 0x41), 0.1875, 0x40))).toBe('PNT(4.5IN,0.1875)');
   expect(said((out) => out.u8(0xe1).u8(0x41).f64(2))).toBeUndefined();
