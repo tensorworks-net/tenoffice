@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { tinyFont } from '../../../test/tiny-font.ts';
 import { canvasFonts, type CanvasFontsOptions } from './canvas-fonts.ts';
 import { documentFonts, fontsFor } from './document-fonts.ts';
+import { fontExtent } from '../text/layout/height.ts';
 
 const THAI = 'Noto Sans Thai';           // has nothing but Thai
 const WIDTHS: Readonly<Record<string,
@@ -84,6 +85,15 @@ describe('fonts of a canvas', () => {
     const own = fontsFor(document, fonts), word = (family: string) => own.width('word', { family, size: 10 }, { features: ['-kern'] });
     expect([fonts.resolve('Nobody'), own.resolve('Nobody'), own.resolve('Brought')]).toEqual(['Nobody', 'Carlito', face!.family]);
     expect(word('Brought')).toBeCloseTo(32);
+  });
+  test('MS Mincho reserves the height of the font that supplies each presentation form in Word', () => {
+    const { fonts } = make({ isThere: (family) => family === 'Noto Serif CJK JP' }), font = { family: 'MS Mincho', size: 6 };
+    const height = (text: string) => {
+      const { ascent, descent } = fontExtent(fonts.metrics(font, text));
+      return Math.round((ascent + descent) * 10) / 10;
+    };
+    expect(['永', '\ufe44', '\ufe4f'].map(height)).toEqual([7.8, 8.6, 10.4]);
+    expect(fontExtent(fonts.metrics(font, '\ufe44'), 'slides')).toEqual(fontExtent(fonts.metrics(font), 'slides'));
   });
   test('else the heights the canvas tells',
     () => expect(make().fonts.metrics({ family: 'Unknown', size: 10 })).toMatchObject({ ascent: 9, descent: 3, lineGap: 0, xHeight: 5 }));

@@ -124,6 +124,17 @@ describe('measures of the fonts of Office', () => {
     expect(officeFont({ family: 'Verdana' })!.width('中')).toBeUndefined();
     expect(height('DengXian') * 1.3 * 10.5).toBeLessThan(15.6); // the grid of Word's Chinese pages of 44 lines
   });
+  test('MS Mincho and MS Gothic punctuation can take either half a square or a whole one', () => {
+    for (const family of ['MS Mincho', 'MS Gothic']) {
+      const face = officeFont({ family })!;
+      expect(face.width('永›∶‧')).toBe(2.5);
+      expect(face.width('「永」！￠')).toBe(5);
+      expect(face.width('ＡAｶﾀｶﾅ')).toBe(3.5);
+      expect(face.width('永ー…—‐')).toBe(4.5);
+      expect(face.width('永🦅')).toBeUndefined();
+    }
+    expect(officeFont({ family: 'MS PMincho' })!.width('a!')).toBeUndefined();
+  });
   test('Word gives East Asian fonts their horizontal ascent and descent with equal leading on each side', () => {
     // word-unicode2 G5 to G16, and the room below the pictures of word-mixed-heights MH5.
     const at = (family: string) => {

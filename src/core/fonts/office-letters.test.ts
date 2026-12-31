@@ -2,6 +2,8 @@ import { expect, test } from 'vitest';
 import { tinyFont } from '../../../test/tiny-font.ts';
 import { fileFonts, readFonts } from './files/index.ts';
 import { lettersOf } from './office-letters.ts';
+import { solid } from '../paint/scene.ts';
+import { layoutParagraph } from '../text/layout.ts';
 
 const width = (family: string, text: string, rest: { bold?: boolean; italic?: boolean } = {}, isSerif = false): number | undefined => {
   const value = lettersOf({ family, ...rest }, isSerif)?.width(text);
@@ -28,6 +30,18 @@ test('a font without a script takes them from Arial or Times New Roman, Thai fro
   expect(width('Garamond', 'שלום', {}, true)).toBe(width('Times New Roman', 'שלום'));
   expect(width('Verdana', 'שלום')).toBe(width('Arial', 'שלום'));
   expect(width('Garamond', 'ภาษา', {}, true)).toBe(width('Tahoma', 'ภาษา'));
+});
+test('a taller font lends a vertical CJK form to one line and leaves the others alone', () => {
+  const faces = readFonts(tinyFont({ family: 'Noto Serif CJK JP' })), fonts = fileFonts(faces);
+  const style = { font: { latin: 'MS Mincho' }, size: 6, fill: solid([0, 0, 0, 1]) };
+  // Same widths and break positions as the labels S ja-JP in Word's PDF of word-unicode2, second page.
+  const heights = (char: string) => layoutParagraph({ inlines: [{ text: '永'.repeat(40) + char + '永永永', style }], mark: style },
+    { fonts, width: 240 }).lines.map(({ height }) => Math.round(height * 10) / 10);
+  expect(heights('永')).toEqual([7.8, 7.8]);
+  expect(heights('\ufe44')).toEqual([7.8, 8.6]);
+  expect(heights('\ufe4f')).toEqual([7.8, 10.4]);
+  const other = fileFonts(faces, { lineMeasures: 'hhea' }), font = { family: 'MS Mincho', size: 6 };
+  expect(other.metrics(font, '\ufe44')).toEqual(other.metrics(font, '永'));
 });
 
 test('text in a font that stands in is as wide and as high as it would be', () => {

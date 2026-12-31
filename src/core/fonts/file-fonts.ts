@@ -169,6 +169,8 @@ class FontFiles implements FileFonts {
       gap = !(office ?? file.measures).eastAsian ? 0 : this.options.lineMeasures === 'hhea' ? 0.27 : EAST_ASIAN_GAP;
     const across = gap && this.options.lineMeasures !== 'hhea' ? (office ? office.across : acrossOf(file)) : undefined;
     if (!text || this.options.lineMeasures === 'hhea') return scaled(own, size, gap, across);
+    const borrowed = office?.borrowedLine?.(text);
+    if (borrowed) return scaled(own, size, gap, borrowed);
     let ascent = 0, descent = 0, some = false;
     for (const { source, face, from, to } of this.split(text, font, chosen)) {
       const part = text.slice(from, to), letters = hasLetters(part) ? chosen.letters?.() : undefined, other = letters?.borrowedFrom(part);

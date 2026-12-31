@@ -15,6 +15,8 @@ export interface OfficeFont {
   readonly heights: readonly number[];
   readonly eastAsian: boolean;
   readonly across?: readonly [ascent: number, descent: number];
+  // A taller face may supply the presentation forms that are missing from this one.
+  readonly borrowedLine?: (text: string) => readonly [number, number] | undefined;
   // undefined: not known, for fonts that have a replacement with the same widths, or for other scripts. Kerned but for '-kern'
   width(text: string, features?: readonly string[]): number | undefined;
   readonly average: number | undefined;    // of the small letters
@@ -25,8 +27,26 @@ const SAMPLE = 'abcdefghijklmnopqrstuvwxyz';
 // What fills the whole square in the fonts of East Asia, however wide their letters are. In the one for Japanese menus
 // only the Chinese characters do.
 const SQUARE = /^[\p{Script=Han}\u3000-\u303f\u3041-\u3096\u30a0-\u30ff\uff01-\uff5e]$/u, HAN = /^\p{Script=Han}$/u, HANGUL = /^[\uac00-\ud7a3]$/;
-// And the boxes to check, which Word takes from these.
-const BOXES = /^[\u2610-\u2612]+$/, WITH_BOXES = new Set(['ms gothic', 'ms mincho']);
+// In MS Mincho and MS Gothic the punctuation between East Asian letters can take
+// either a whole square or half, irrespective of the font that supplies the glyph.
+// Measured in Word's word-unicode and word-unicode2 PDFs and the MS Gothic font.
+const FIXED_JAPANESE = new Set(['ms gothic', 'ms mincho']);
+const FULL = /^[§¨°±´¶×÷‐―‖‘’“”†‡‥…‰′″※⁑℃№℡Å\u2610-\u2612\u309b-\u309f\uff5f\uff60\uffe0-\uffe6]$/;
+const HALF = /^[\x20-\x7e\u00a0-\u00ffˇˉ\u2010-\u2027\u2030-\u2049∶\uff61-\uff9f]$/;
+const YU_GOTHIC = [0.8799, 0.2222] as const, JHENG_HEI = [1.0757, 0.2544] as const;
+const TALL_FORMS = /[\ufe30\ufe31\ufe33\ufe35-\ufe44\ufe59-\ufe5e]/, TALL_LINES = /[\ufe34\ufe4f]/;
+// Word takes the brackets and dashes from Yu Gothic, the two low lines from Microsoft JhengHei (word-unicode2).
+const borrowedLine = (text: string) => TALL_LINES.test(text) ? JHENG_HEI : TALL_FORMS.test(text) ? YU_GOTHIC : undefined;
+function fixedJapanese(text: string): number | undefined {
+  if (PLAIN.test(text)) return text.length / 2;
+  let sum = 0;
+  for (const char of baseLetter(text).replaceAll('\u00ad', '')) {
+    if (SQUARE.test(char) || FULL.test(char) || TALL_FORMS.test(char) || TALL_LINES.test(char)) sum++;
+    else if (HALF.test(char)) sum += 0.5;
+    else return undefined;
+  }
+  return sum;
+}
 
 // Fonts that were not there to be measured, drawn on the same square as one that was: East Asian fonts of one time are
 // alike in this. The Chinese ones also have letters half as wide as they are high, as that has.
@@ -94,9 +114,9 @@ function read(name: string, style: number): OfficeFont | undefined {
   const part = [style, style & 1, style & 2, 0].map((i) => styles[i]).find(Boolean)!;
   const [heights, widths = ''] = part.split('|'), codes = readWidths(widths, 1 / 2048);
   const values = (heights || styles[0]!.split('|')[0]!).split(' '), eastAsian = values[8] === 'E';
-  const square = name === 'ms ui gothic' ? HAN : SQUARE;
+  const square = name === 'ms ui gothic' ? HAN : SQUARE, fixed = FIXED_JAPANESE.has(name);
   const width = (text: string, features?: readonly string[]): number | undefined => {
-    if (WITH_BOXES.has(name) && BOXES.test(text)) return text.length;
+    if (fixed) return fixedJapanese(text);
     if (!codes.size) return undefined;
     let sum = 0;
     for (const char of PLAIN.test(text) ? text : baseLetter(text).replaceAll('\u00ad', '')) {
@@ -109,6 +129,5 @@ function read(name: string, style: number): OfficeFont | undefined {
   const sample = width(SAMPLE, ['-kern']);
   // Yu Gothic and Yu Mincho have the same horizontal measures, despite their different Windows metrics (G5 and G6).
   return { heights: values.slice(0, 8).map((value) => Number(value) / 10000), eastAsian, width,
-    ...(name === 'yu gothic' && { across: [0.8799, 0.2222] as const }), average: sample
-    && sample / SAMPLE.length };
+    ...(name === 'yu gothic' && { across: YU_GOTHIC }), ...(fixed && { borrowedLine }), average: sample && sample / SAMPLE.length };
 }

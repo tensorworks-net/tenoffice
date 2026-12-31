@@ -20,6 +20,9 @@ import { fontRole, type FontRole, graphemes, letterCount } from './characters.ts
 
 export type Vertical = 'eastAsian' | 'stacked' | undefined;
 
+// A taller fallback can supply a CJK presentation form. Only its line needs the extra room.
+const presentationForm = (code: number): boolean => code >= 0xfe30 && code <= 0xfe6f;
+
 export interface Item {
   readonly kind: 'text' | 'tab' | 'object' | 'break' | 'mark'; // 'mark': takes no room
   readonly start: number;
@@ -286,9 +289,11 @@ class Analyzer {
         continue;
       }
       let now = forced ?? (style.font.symbol && isSign(code) ? 'symbol' : this.roles?.[i] ?? fontRole(code, style.font.hint)), nowSmall: boolean = smallCaps && (shown[i] !== text[i] || (code === SPACE && style.smallCapitals !== undefined));
+      let attached = false;
       if (i > start && code >= 0x300) {                       // a mark stays with the letter it belongs to
         const type = lineBreakClassOf(code);
         if (type === MARK || type === JOINER || text[i - 1] === '\u200d') {
+          attached = true;
           now = role;
           nowSmall = small;
         }
@@ -296,6 +301,7 @@ class Analyzer {
       const changes = nowSmall !== small
         || (now !== role && settingOf(style, now).font.family !== settingOf(style, role).font.family)
         || (now === 'complex') !== (role === 'complex') || (now === 'eastAsian') !== (role === 'eastAsian')
+        || (now === 'eastAsian' && !attached && (presentationForm(code) || presentationForm(text.charCodeAt(start))))
         || (this.vertical === 'eastAsian' && i > start && isHalfWide(code) !== isHalfWide(text.charCodeAt(start)));
       if (i > start && (changes || (levels && levels[i] !== levels[i - 1]))) { finish(i); start = i; }
       if (i === start || now !== 'latin') role = now;
