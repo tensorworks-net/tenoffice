@@ -65,6 +65,26 @@ export const sheetOpenFormula: readonly Example<Workbook>[] = [
     },
   },
   {
+    file: folder + 'tdf141914.ods', issue: 'tdf#141914',
+    source: source + 'subsequent_filters_test3.cxx#L1853', office: true,
+    title: 'INDIRECT combines the accented sheet name with a calculated address',
+    async check(book) {
+      const calc = await recalculate(book);
+      assert.deepEqual([2, 3, 4, 5].map((row) => calc.value(0, row, 9)), [0, 9, 9, 9]);
+    },
+  },
+  {
+    file: 'libreoffice/sc/qa/unit/uicalc/data/tdf131455-fixed.ods', issue: 'tdf#131455',
+    source: source + 'uicalc/uicalc2.cxx#L252', office: true,
+    title: 'INDIRECT reads labels and blank ranges from the other two sheets',
+    async check(book) {
+      const calc = await recalculate(book);
+      assert.deepEqual([2, 3, 4, 5].map((column) => calc.value(1, 6, column)), ['User Label 1', 'User Label 2', 'User Label 3', 'User Label 4']);
+      assert.equal(calc.value(1, 5, 9), '');
+      assert.equal(calc.value(2, 1, 1), 'Monthly Totals');
+    },
+  },
+  {
     file: folder + 'tdf170292.ods', issue: 'tdf#170292',
     source: source + 'subsequent_export_test3.cxx#L2093', office: true,
     title: 'OFFSET refers to the renamed array constant instead of the grid address CAT1',

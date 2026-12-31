@@ -3,6 +3,7 @@ import { MAX_COLUMNS, MAX_ROWS } from '../../grid.ts';
 import { areaName, columnName, prefixName, scanR1C1 } from '../../refs.ts';
 import type { CellError } from '../../model.ts';
 import { toLogical, toNumber } from '../coerce.ts';
+import { addressPrefix, indirectAddress } from '../odf-address.ts';
 import {
   any, type At, forCells, type Functions, fn, fnAt, floored, integer, number, logical, matrix, omittable, optional, type Param, raw, rawArray, reference, text,
   present, toMatrix, variadicAt,
@@ -103,7 +104,8 @@ const firstArea = (at: At, where: Reference | undefined): Area =>
 function indirect(at: At, source: string, a1 = true): Result {
   const name = source.trim();
   if (name === '' || name.startsWith('!')) return REF; // the name of the sheet is missing
-  let formula = name;
+  // A calculated text or another cell can supply a Calc address too. R1C1 always uses !.
+  let formula = a1 && at.book.workbook.dialect === 'opendocument' ? indirectAddress(name) ?? name : name;
   if (!a1) {
     const split = name.lastIndexOf('!') + 1;
     if ([...name.slice(split).matchAll(/[RC]\[(-?\d+)\]/gi)].some(([part, by]) => Math.abs(Number(by)) >= (/^r/i.test(part) ? MAX_ROWS : MAX_COLUMNS))) return REF;
@@ -181,7 +183,7 @@ export const functions: Functions = {
   AREAS: fn([place(reference)], ({ areas }) => areas.length, { position: true }),
   TRANSPOSE: fn([matrix], (values) => values.transposed()),
 
-  ADDRESS: fn([integer, present(integer), omittable(integer), omittable(logical), optional(text)], (row, column, kind = 1, a1 = true, sheet) => {
+  ADDRESS: fnAt([integer, present(integer), omittable(integer), omittable(logical), optional(text)], (at, row, column, kind = 1, a1 = true, sheet) => {
     if (kind < 1 || kind > 4) return VALUE;
     const fixedRow = kind <= 2, fixedColumn = kind % 2 === 1;
     if (a1 || fixedRow ? row < 1 || row > MAX_ROWS : Math.abs(row) >= MAX_ROWS) return VALUE;
@@ -191,6 +193,7 @@ export const functions: Functions = {
       ? `${fixedColumn ? '$' : ''}${columnName(column - 1)}${fixedRow ? '$' : ''}${row}`
       : `R${fixedRow ? row : relative(row)}C${fixedColumn ? column : relative(column)}`;
     if (sheet === undefined) return cell;
+    if (at.book.workbook.dialect === 'opendocument') return addressPrefix(sheet, a1) + cell;
     // Excel treats surrogate pairs as ordinary letters and only quotes [Book1]Sheet1 in R1C1 addresses.
     const plain = a1 ? /^(\[[\p{L}\p{N}_.]+\])?[\p{L}\p{N}_.\u{10000}-\u{10ffff}]*$/u : /^[\p{L}\p{N}_.\u{10000}-\u{10ffff}]*$/u;
     return (plain.test(sheet) && !/^[\d.]/.test(sheet) && !(a1 && /^(?:[A-Z]{1,3}\d{1,7}|R\d*C\d*|R|C|TRUE|FALSE)$/i.test(sheet)) ? `${sheet}!` : prefixName({ sheet })) + cell;

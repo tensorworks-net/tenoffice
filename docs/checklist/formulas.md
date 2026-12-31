@@ -46,6 +46,9 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 
 - [x] From it and to it: `of:=SUM([.A1:.B2])`, `[$Sheet1.A1]`, `~` and `!`, inline arrays, functions with other names, `oooc:`, `msoxl:`, workbooks by address
 - [x] Table references, which it does not have, are written as the places they are now
+- [x] Calc ADDRESS and INDIRECT use dotted A1 addresses. Literal ranges and sheet prefixes joined to ADDRESS
+  also work in XLSX. [tdf#131455 and tdf#141914](../../test/interop/sheets-openformula.ts) cover the saved files.
+- [~] INDIRECT can also get a dotted address from another cell in ODS. Excel needs an exclamation mark in that cell.
 - [x] Calc's infix AND and OR are translated to function calls. [Array tests](../../test/interop/sheets-arrays.ts) recalculate the results.
 - [x] When a reference loses only its row or column, import the cached answer as Excel does.
   A complete `[.#REF!]` still gives an error formula. Quoted text stays literal.

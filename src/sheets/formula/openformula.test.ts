@@ -127,3 +127,29 @@ test('what is no formula stays what it is', () => {
 test('both ways of writing give the same tree', () => {
   expect(parseOpenFormula('of:=SUM([.A1:.B2];[$Sheet2.C3])')).toEqual(parse('SUM(A1:B2,Sheet2!C3)'));
 });
+
+test('INDIRECT translates Calc A1 text for Excel and leaves names, R1C1 and other strings alone', () => {
+  const cases = {
+    'INDIRECT("Data.A1")': 'INDIRECT("Data!A1")',
+    'INDIRECT("Data.$A1:Data.B$2")': 'INDIRECT("Data!$A1:B$2")',
+    'SUM(INDIRECT("Data.A:A"))': 'SUM(INDIRECT("Data!A:A"))',
+    'INDIRECT("densité_HQ."&ADDRESS(1;2))': 'INDIRECT("densité_HQ!"&ADDRESS(1,2))',
+    'INDIRECT("Data.A1";FALSE())': 'INDIRECT("Data.A1",FALSE())',
+    'INDIRECT("Rate.today")&"Data.A1"': 'INDIRECT("Rate.today")&"Data.A1"',
+    'INDIRECT("Rate."&"today")': 'INDIRECT("Rate."&"today")',
+    'INDIRECT("Data.A"&[.B1])': 'INDIRECT("Data.A"&B1)',
+    'INDIRECT("Data.A1:.B1")': 'INDIRECT("Data.A1:.B1")',
+  };
+  for (const [source, expected] of Object.entries(cases)) {
+    expect(fromOpenFormula('of:=' + source)).toBe(expected);
+    expect(fromOpenFormula(toOpenFormula(expected))).toBe(expected);
+  }
+  expect(fromOpenFormula(`of:=INDIRECT("$'A.B''s'.$A$1")`)).toBe(`INDIRECT("'A.B''s'!$A$1")`);
+  expect(fromOpenFormula('msoxl:=INDIRECT("Data.A1")')).toBe('INDIRECT("Data.A1")');
+});
+
+test('a long sum of calls with translated arguments avoids recursive rewrites', () => {
+  const count = 5000;
+  expect(fromOpenFormula('of:=' + Array(count).fill('INDIRECT("Data.A1")').join('+')))
+    .toBe(Array(count).fill('INDIRECT("Data!A1")').join('+'));
+});

@@ -9,6 +9,7 @@ import type { DefinedName, Workbook } from '../model.ts';
 import type { CellRange } from '../grid.ts';
 import { areaName, parseArea, parseRange, prefixName, rangeName, sameName, type SheetPrefix } from '../refs.ts';
 import type { Node, TableNode } from './ast.ts';
+import { indirectAddress } from './odf-address.ts';
 import { parseTokens, tryParse } from './parse.ts';
 import { constantText, print, printChain } from './print.ts';
 import { tableArea } from './table-area.ts';
@@ -70,7 +71,7 @@ function openName(name: string): string {
 }
 
 export function parseOpenFormula(source: string): Node {
-  return parseTokens(tokenizeOpenFormula(source));
+  return parseTokens(withArguments(withOperators(tokenizeOpenFormula(source))));
 }
 
 // The formula in Excel's grammar. What cannot be read is given back as it is.
@@ -88,17 +89,51 @@ export function fromOpenFormula(source: string, nameOf?: (name: string) => strin
 type Tokens = readonly Token[];
 const isWord = (tokens: Tokens, word: string): boolean => tokens.map(({ text }) => text.trim()).join('').toUpperCase().replace('()', '') === word;
 const REWRITTEN: Readonly<Record<string, (args: readonly Tokens[]) => readonly [name: string, args: readonly Tokens[]] | undefined>> = {
+  INDIRECT: (args) => {
+    // Both programs accept Sheet!A1, also when the cell is supplied at run time by ADDRESS (tdf#141914).
+    const [first, mode] = args;
+    if (!first || (mode && !isWord(mode, 'TRUE') && !isWord(mode, '1'))) return undefined;
+    const [literal, next, cell] = first.filter(({ type }) => type !== 'space');
+    if (literal?.type !== 'text') return undefined;
+    const source = literal.text.slice(1, -1).replaceAll('""', '"');
+    const prefix = next?.text === '&' && source.endsWith('.') && cell?.type === 'function' && cell.text.toUpperCase() === 'ADDRESS';
+    if (next && !prefix) return undefined;
+    const address = indirectAddress(prefix ? source + 'A1' : source);
+    if (!address) return undefined;
+    const text = '"' + (prefix ? address.slice(0, -2) : address).replaceAll('"', '""') + '"';
+    return ['INDIRECT', [first.map((token) => token === literal ? { ...token, text } : token), ...args.slice(1)]];
+  },
   LOGNORMDIST: (args) => (args.length !== 4 ? undefined : isWord(args[3]!, 'TRUE') ? ['LOGNORMDIST', args.slice(0, 3)] : ['LOGNORM.DIST', args]),
   HYPGEOMDIST: (args) => (args.length !== 5 ? undefined : isWord(args[4]!, 'FALSE') ? ['HYPGEOMDIST', args.slice(0, 4)] : ['HYPGEOM.DIST', args]),
   BETADIST: (args) => (args.length === 6 ? ['BETA.DIST', [0, 1, 2, 5, 3, 4].map((i) => args[i]!)] : undefined),
   CHISQDIST: (args) => (args.length === 3 ? ['CHISQ.DIST', args] : undefined),
 };
+// Rewrite innermost calls first, walking the input once even for a long sum of INDIRECT calls.
 function withArguments(tokens: Tokens): Tokens {
-  const from = tokens.findIndex(({ type, text }) => type === 'function' && entryOf(REWRITTEN, text.toUpperCase())), end = from < 0 ? -1 : closing(tokens, from + 1);
-  if (end < 0) return tokens;
-  const call = tokens[from]!, args = argumentsOf(tokens.slice(from + 2, end)).map(withArguments);
-  const [name, those] = entryOf(REWRITTEN, call.text.toUpperCase())!(args) ?? [call.text, args], comma: Token = { type: ',', text: ',', at: call.at };
-  return [...tokens.slice(0, from), { ...call, text: name }, tokens[from + 1]!, ...those.flatMap((arg, i) => (i ? [comma, ...arg] : arg)), ...withArguments(tokens.slice(end))];
+  const first = tokens.findIndex(({ type, text }) => type === 'function' && entryOf(REWRITTEN, text.toUpperCase()));
+  if (first < 0) return tokens;
+  const out = tokens.slice(0, first), calls: { at: number; depth: number }[] = [];
+  let depth = 0;
+  for (let i = first; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (token.type === 'function' && entryOf(REWRITTEN, token.text.toUpperCase())) calls.push({ at: out.length, depth });
+    else if (token.type === '(') depth++;
+    else if (token.type === ')' && --depth === calls.at(-1)?.depth) {
+      const { at } = calls.pop()!, call = out[at]!;
+      const changed = entryOf(REWRITTEN, call.text.toUpperCase())!(argumentsOf(out.slice(at + 2)));
+      if (changed) {
+        const [name, args] = changed;
+        out[at] = { ...call, text: name };
+        out.length = at + 2;
+        for (const [index, arg] of args.entries()) {
+          if (index) out.push({ type: ',', text: ',', at: call.at });
+          for (const part of arg) out.push(part);
+        }
+      }
+    }
+    out.push(token);
+  }
+  return out;
 }
 function argumentsOf(tokens: Tokens): Tokens[] {
   const args: Token[][] = [[]];

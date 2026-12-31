@@ -139,3 +139,23 @@ test('INDEX of an entire row or column retains the array even for one value', ()
   'SUM(INDEX({"1";"2"},2))': 0, 'SUM(INDEX({"1","2"},2))': 2,
   'INDEX(,3)': '#VALUE!', 'INDEX({1,2},-0.2)': '#VALUE!', 'SUM(INDEX("1",0))': 0, 'SUM(INDEX("1",1))': 1, 'COUNT(INDEX(TRUE,0,0))': 0,
 }));
+
+test('OpenDocument text addresses can come from cells and formulas and switch sheets after an edit', async () => {
+  const sheets = {
+    Main: {
+      A1: 'Data.A1:Data.A2', B1: '=SUM(INDIRECT(A1))', C1: '=ADDRESS(2,1,1,TRUE,"Data")', D1: '=INDIRECT(C1)',
+      E1: '=ADDRESS(2,1,1,FALSE,"Data")', F1: '=INDIRECT(E1,FALSE)', G1: '=INDIRECT("Data.R2C1",FALSE)',
+      A2: '=ADDRESS(2,3,1,TRUE,"")', B2: '=ADDRESS(2,3,1,TRUE,"A1")', C2: '=ADDRESS(2,3,1,TRUE,"A.B")',
+    },
+    Data: { A1: 2, A2: 5 }, "A.B's": { A1: 15 },
+  };
+  const calc = await Bench.of(sheets, { dialect: 'opendocument' });
+  expect(calc.range('B1', 'G1')).toEqual([[7, 'Data.$A$2', 5, 'Data!R2C1', 5, '#REF!']]);
+  expect(calc.range('A2', 'C2')).toEqual([['$C$2', "'A1'.$C$2", "'A.B'.$C$2"]]);
+  await calc.set({ A1: "$'A.B''s'.$A$1" });
+  expect(calc.at('B1')).toBe(15);
+  await calc.set({ A1: 8 }, 2);
+  expect(calc.at('B1')).toBe(8);
+  const excel = await Bench.of(sheets);
+  expect(excel.range('B1', 'D1')).toEqual([['#REF!', 'Data!$A$2', 5]]);
+});
