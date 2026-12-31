@@ -79,7 +79,17 @@ export function hold(draft: Draft<VisioDocument>, path: Path, end: End, to: Hold
   const key = target && to?.site && target.address(placeOf('X', 'Connection', to.site)).row;
   const index = key && target ? (/^\d+$/.test(key) ? Number(key) : Math.max(0, target.rows('Connection').indexOf(key))) : 0;
   const said = to && fastened(id, end, to, index);
-  if (at >= 0) draft.remove(list, at);
+  if (at >= 0) {
+    const old = connects[at]!;
+    // Cell.GlueTo can record both coordinates of an end at a guide.
+    // On release, remove the companion record without touching the other end.
+    if (old.toCell === 'Angle' || old.toPart === 4) {
+      for (let i = connects.length - 1; i >= 0; i--) {
+        const one = connects[i]!;
+        if (i === at || (one.from === id && one.to === old.to && fromCellOf(one) === end + 'Y')) draft.remove(list, i);
+      }
+    } else draft.remove(list, at);
+  }
   if (said) { if (draft.get(list) === undefined) draft.set(list, [said.connect]); else draft.insert(list, draft.get<readonly Connect[]>(list)!.length, [said.connect]); }
   for (const axis of ['X', 'Y'] as const) {
     const own = draft.get<Cell>([...path, 'cells', end + axis])?.value;
@@ -171,7 +181,12 @@ const STRAIGHT_STYLES: ReadonlySet<number> = new Set([2, 16]), CURVED = 2, NEVER
 export const isConnector = (view: SheetView): boolean => view.number('ObjType') === 2;
 
 interface Held { readonly end: End; readonly to: Hold; readonly view: SheetView | undefined }
-const heldBy = (view: SheetView): Held[] => ENDS.flatMap((end) => { const to = holdOf(view, end); return to ? [{ end, to, view: view.page.get(to.shape) }] : []; });
+const heldBy = (view: SheetView): Held[] => ENDS.flatMap((end) => {
+  const to = holdOf(view, end), target = to && view.page.get(to.shape);
+  // A guide is an infinite line, not a box. Its INTERSECTX/Y formulas
+  // have already placed the end, often against a second guide as well.
+  return to && target?.type !== 'guide' ? [{ end, to, view: target }] : [];
+});
 
 export const isWhereItWas = (now: SheetView, before: SheetView | undefined): boolean => {
   let a: SheetView | undefined = now, b = before;

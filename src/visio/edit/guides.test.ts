@@ -7,7 +7,7 @@ import { guidesOn, selectableOn } from '../input/places.ts';
 import { paintPage } from '../layout/index.ts';
 import type { VisioDocument } from '../model.ts';
 import { cellsOf, drawingOf, shapeOf, viewIn } from '../testing.ts';
-import { addGuide, deleteShapes, editDrawing, guidesIn, moveGuide, selectShapes, settled, validate } from './index.ts';
+import { addGuide, deleteShapes, editDrawing, guidesIn, moveEnd, moveGuide, selectShapes, settled, validate } from './index.ts';
 
 const page: Path = ['pages', 0], at = (index: number): Path => [...page, 'shapes', index];
 const done = (drawing: VisioDocument, change: Edit<unknown>) => applyAll(drawing, settled(drawing, change).ops);
@@ -78,4 +78,35 @@ test('oblique guides do not snap a shape to the wrong axis and locked or guarded
   expect(deleteShapes(start, selectShapes(at(0))).ops).toEqual([]);
   expect(guidesIn(done(start, moveGuide(start, at(0), [0, 144])), page)[0]!.at).toEqual([72, 144]);
   expect(() => addGuide(start, page, 'point', [Infinity, 12])).toThrow(RangeError);
+});
+
+// An AlignRight edge and an X/Y end pair both meet Sheet.55!Angle.
+// The endpoint is already fixed by its own intersection, away from the pin.
+test('glued shape edges follow guides once and line ends keep the intersection until disconnected', async () => {
+  const args = 'Sheet.55!PinX,Sheet.55!PinY,Sheet.55!Angle,1DL,2.65DL,Sheet.55!Angle+90DEG';
+  const aligned = { Width: 2, Height: 1, PinY: 2.65, AlignRight: [5, `INTERSECTX(${args})`] as const };
+  const doc = drawingOf([
+    shapeOf('55', { PinX: 5, PinY: 6, Width: 8.5, Height: 0, Angle: Math.PI / 2 }, { type: 'guide' }),
+    shapeOf('43', { ...aligned, PinX: 4 }),
+    shapeOf('44', { ...aligned, PinX: [4, 'AlignRight-Width/2'] }),
+    shapeOf('45', { ...aligned, PinX: 4, LockMoveX: 1 }),
+    shapeOf('46', { BeginX: [5, `INTERSECTX(${args})`], BeginY: [2.65, `INTERSECTY(${args})`], EndX: 7, EndY: 3 }),
+  ]), p = doc.pages[0]!;
+  const links = [
+    { from: '43', fromCell: 'AlignRight', fromPart: 3 }, { from: '44', fromPart: 3 }, { from: '45', fromPart: 3 },
+    { from: '46', fromCell: 'BeginX', fromPart: 7 }, { from: '46', fromCell: 'BeginY', fromPart: 8 },
+  ].map((one) => ({ ...one, to: '55', toCell: 'Angle', toPart: 4 }));
+  const start = { ...doc, pages: [{ ...p, connects: links }] };
+  const moved = done(start, moveGuide(start, at(0), [432, 72]));
+  for (const drawing of [moved, await read(await write(moved)), await read(await write(moved, 'vdx'))]) {
+    expect(viewIn(drawing, '43').number('PinX')).toBeCloseTo(5);
+    expect(viewIn(drawing, '44').number('PinX')).toBeCloseTo(5);
+    expect(viewIn(drawing, '44').shape!.cells['PinX']!.formula).toBe('AlignRight-Width/2');
+    expect(viewIn(drawing, '45').number('PinX')).toBe(4);
+    expect(viewIn(drawing, '46').number('BeginX')).toBeCloseTo(6);
+    expect(viewIn(drawing, '46').number('BeginY')).toBeCloseTo(2.65);
+    const released = done(drawing, moveEnd(drawing, at(4), 'Begin', [72, 72]));
+    expect(released.pages[0]!.connects!.map(({ from }) => from)).toEqual(['43', '44', '45']);
+    expect(viewIn(released, '46').number('BeginX')).toBe(1);
+  }
 });

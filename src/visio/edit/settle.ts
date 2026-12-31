@@ -6,6 +6,7 @@ import type { Edit } from '../../core/document/op.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
 import type { VisioDocument } from '../model.ts';
 import { placeIn } from './context.ts';
+import { followGuides } from './edge-guides.ts';
 import { follow, putRows } from './glue.ts';
 import { jumpEdits } from './jumps.ts';
 import { recalculate } from './recalculate.ts';
@@ -20,6 +21,7 @@ export function settled<S>(drawing: VisioDocument, { ops, selection }: Edit<S>, 
   draft.add(ops);
   recalculate(draft, drawing, measure);
   let halfway = draft.document;
+  if (followGuides(draft, drawing)) { recalculate(draft, halfway, measure); halfway = draft.document; }
   // A title wraps differently in another width, and then there is another height left below it
   for (let round = 0; round < MOST_ROUNDS && arrangeContainers(draft, drawing); round++) { recalculate(draft, halfway, measure); halfway = draft.document; }
   const isLed = follow(draft, drawing);
