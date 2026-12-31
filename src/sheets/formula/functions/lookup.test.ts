@@ -205,3 +205,15 @@ test('LOOKUP vectors follow Excel for one-cell references, calculated arrays and
   const calc = { 'LOOKUP(E1,{0;1;2})': '#N/A', 'LOOKUP(,{0;1;2})': 0, 'LOOKUP(1,A1:A3,)': 0, 'LOOKUP(2,A1:A3,B1:C3)': '#REF!' };
   expect(await results(calc, cells, { dialect: 'opendocument' })).toEqual(calc);
 });
+
+test('Excel limits legacy search keys and criteria to 255 UTF-16 units', () => check({
+  'COUNTIF(A1:A3,REPT("*",255))': 3, 'COUNTIF(A1:A3,D1)': '#VALUE!', 'COUNTIFS(A1:A3,D1)': '#VALUE!',
+  'SUMIF(A1:A3,D1,B1:B3)': '#VALUE!', 'AVERAGEIF(A1:A3,D1,B1:B3)': '#VALUE!',
+  'SUMIFS(B1:B3,A1:A3,D1)': '#VALUE!', 'AVERAGEIFS(B1:B3,A1:A3,D1)': '#VALUE!',
+  'MAXIFS(B1:B3,A1:A3,D1)': '#VALUE!', 'MINIFS(B1:B3,A1:A3,D1)': '#VALUE!',
+  'MATCH(D1,A1:A3,0)': '#VALUE!', 'VLOOKUP(D1,A1:B3,2,0)': '#VALUE!', 'HLOOKUP(D1,A1:B3,2,0)': '#VALUE!',
+  'LOOKUP(D1,A1:A3,B1:B3)': '#VALUE!', 'SEARCH(D1,A1)': '#VALUE!', 'SEARCHB(D1,A1)': '#VALUE!',
+  'COUNTIF(A1:A3,REPT(UNICHAR(128578),127))': 0, 'COUNTIF(A1:A3,REPT(UNICHAR(128578),128))': '#VALUE!',
+  'FIND(D1,A3)': 1, 'FINDB(D1,A3)': 1, 'XMATCH(D1,A1:A3,0)': 3, 'XLOOKUP(D1,A1:A3,B1:B3)': 3,
+  'XMATCH(REPT("*",7900),A1:A3,2)': 1, 'XLOOKUP(REPT("a*",4000),A1:A3,B1:B3,0,2)': 2,
+}, { A1: 'abc', A2: 'a'.repeat(4000), A3: 'a'.repeat(256), B1: 1, B2: 2, B3: 3, D1: 'a'.repeat(256) }));

@@ -2,7 +2,13 @@
 import { entryOf } from '../../../core/entries.ts';
 import { compare, round15, sameText } from '../coerce.ts';
 import { readNumber } from '../input.ts';
+import type { At } from '../signature.ts';
 import { isError, type Value } from '../values.ts';
+
+// Excel's older lookups, conditional aggregates and SEARCH limit the key to
+// 255 UTF-16 units. This does not apply to XLOOKUP, XMATCH, FIND or Calc.
+export const longKey = (value: Value, at: At): boolean =>
+  typeof value === 'string' && value.length > 255 && at.book.workbook.dialect !== 'opendocument';
 
 export interface Criterion {
   test(value: Value): boolean;
@@ -71,15 +77,71 @@ function textEqualTo(target: string, begins: boolean): Criterion {
 
 // ? is any character, * any number of them, and ~ takes that meaning from the character behind it, or means nothing.
 // Match a prefix separately. Appending * to the text would let a trailing ~ escape it.
-export function wildcards(text: string, whole: boolean | 'prefix' = true): RegExp {
-  const [first = '', ...others] = (text.match(/~.?|[^~]/gsu) ?? []).reduce<string[]>((parts, char) => {
-    if (char === '*') return [...parts, ''];
-    const plain = char[0] === '~' ? char.slice(1) : char;
-    return [...parts.slice(0, -1), parts.at(-1)! + (char === '?' ? '.' : plain.replace(/[\\^$.|+()[\]{}/*?]/, '\\$&'))];
-  }, ['']);
-  const last = others.pop();
+export function wildcards(text: string, whole: boolean | 'prefix' = true, flags = 'isu'): RegExp | WildcardSequence {
+  const parts: string[] = [];
+  let part = '', escape = false;
+  for (const char of text) {
+    if (!escape && char === '~') {
+      escape = true;
+      continue;
+    }
+    if (!escape && char === '*') {
+      if (part || !parts.length) parts.push(part);
+      part = '';
+      continue;
+    }
+    part += !escape && char === '?' ? '.' : char.replace(/[\\^$.|+()[\]{}/*?]/, '\\$&');
+    escape = false;
+  }
+  const prefix = whole ? '^' : '', suffix = whole === true ? '$' : '';
+  if (!parts.length) return new RegExp(prefix + part + suffix, flags);
+  const first = prefix + parts.shift()!, last = '.*' + part + suffix;
   // What stands between two * may well be the first there is. Saying so keeps "*a*b*c*" from trying every combination.
-  const between = others.map((part, i) => `(?=(.*?${part}))\\${i + 1}`).join('');
-  const source = first + between + (last === undefined ? '' : `.*${last}`);
-  return new RegExp(whole === 'prefix' ? `^${source}` : whole ? `^${source}$` : source, 'isu');
+  // Thousands of captures exhaust the regular expression engine's stack. Visit the same pieces iteratively instead.
+  if (parts.length > 64) return new WildcardSequence(first, parts, last, flags);
+  const between = parts.map((piece, i) => `(?=(.*?${piece}))\\${i + 1}`).join('');
+  return new RegExp(first + between + last, flags);
+}
+
+class WildcardSequence {
+  readonly #pieces: RegExp[];
+  readonly #end: RegExp;
+
+  constructor(first: string, parts: string[], last: string, flags: string) {
+    const options = flags.replace('g', ''), known = new Map<string, RegExp>();
+    this.#pieces = [first, ...parts].map((part) => {
+      let search = known.get(part);
+      if (!search) known.set(part, search = new RegExp(part, options + 'g'));
+      return search;
+    });
+    this.#end = new RegExp(last, options + 'y');
+  }
+
+  #find(text: string, start: number): { index: number; end: number } | undefined {
+    let index = -1;
+    for (const piece of this.#pieces) {
+      piece.lastIndex = start;
+      const next = piece.exec(text);
+      if (!next) return undefined;
+      if (index < 0) index = next.index;
+      start = piece.lastIndex;
+    }
+    this.#end.lastIndex = start;
+    return this.#end.test(text) ? { index, end: this.#end.lastIndex } : undefined;
+  }
+
+  test(text: string): boolean { return this.#find(text, 0) !== undefined; }
+  [Symbol.search](text: string): number { return this.#find(text, 0)?.index ?? -1; }
+
+  // Called by the editor for wildcard replacements. Each match contains at
+  // least one character for every nonempty piece between two stars.
+  *matches(text: string) {
+    let at = 0;
+    while (at < text.length) {
+      const next = this.#find(text, at);
+      if (!next) break;
+      yield { 0: text.slice(next.index, next.end), index: next.index };
+      at = next.end;
+    }
+  }
 }

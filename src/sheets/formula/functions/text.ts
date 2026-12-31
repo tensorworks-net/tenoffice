@@ -11,7 +11,7 @@ import {
   variadic, variadicAt,
 } from '../signature.ts';
 import { CALC, hasCells, isError, Matrix, NA, Reference, type Result, VALUE, type Value } from '../values.ts';
-import { wildcards } from './criteria.ts';
+import { longKey, wildcards } from './criteria.ts';
 import { regex } from './regex.ts';
 
 const LONGEST = 32_767;
@@ -24,8 +24,8 @@ const find = (wanted: string, source: string, start = 1): number | CellError => 
   const index = start < 1 || start > source.length + 1 ? -1 : source.indexOf(wanted, start - 1);
   return index < 0 ? VALUE : index + 1;
 };
-const search = (wanted: string, source: string, start = 1): number | CellError => {
-  if (start < 1 || start > source.length) return VALUE;
+const search = (at: At, wanted: string, source: string, start = 1): number | CellError => {
+  if (start < 1 || start > source.length || longKey(wanted, at)) return VALUE;
   const index = /[*?~]/.test(wanted) ? source.slice(start - 1).search(wildcards(wanted, false)) : source.toLowerCase().indexOf(wanted.toLowerCase(), start - 1) - start + 1;
   return index < 0 ? VALUE : index + start;
 };
@@ -228,13 +228,13 @@ export const functions: Functions = {
   MIDB: fn([text, integer, integer], (source, start, count) => (start < 1 || count < 0 ? VALUE : byteSlice(source, start - 1, start - 1 + count))),
 
   FIND: fn([text, text, optional(integer)], find),
-  SEARCH: fn([text, text, optional(integer)], search),
+  SEARCH: fnAt([text, text, optional(integer)], search),
   FINDB: fn([text, text, optional(integer)], (wanted, source, start = 1) => {
     const place = start < 1 ? VALUE : find(wanted, source, charactersIn(source, start - 1) + 1);
     return typeof place === 'number' ? bytesOf(source.slice(0, place - 1)) + 1 : place;
   }),
-  SEARCHB: fn([text, text, optional(integer)], (wanted, source, start = 1) => {
-    const place = start < 1 ? VALUE : search(wanted, source, charactersIn(source, start - 1) + 1);
+  SEARCHB: fnAt([text, text, optional(integer)], (at, wanted, source, start = 1) => {
+    const place = start < 1 ? VALUE : search(at, wanted, source, charactersIn(source, start - 1) + 1);
     return typeof place === 'number' ? bytesOf(source.slice(0, place - 1)) + 1 : place;
   }),
   REPLACE: fn([text, integer, integer, text], (source, start, count, other) =>

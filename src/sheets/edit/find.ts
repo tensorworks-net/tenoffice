@@ -33,12 +33,14 @@ export interface CellQuery {
 
 export interface FoundCell extends Place { readonly sheet: number }
 
+type Pattern = ReturnType<typeof wildcards>;
+
 // Throws a SyntaxError if the regular expression is none.
-export function patternOf({ text, regex, matchCase, whole = false, anyWord }: CellQuery): RegExp | undefined {
+export function patternOf({ text, regex, matchCase, whole = false, anyWord }: CellQuery): Pattern | undefined {
   if (!text) return undefined;
   if (anyWord) return new RegExp(anyWordOf(text) || '(?!)', 'gimu');
   if (regex) return new RegExp(whole ? `^(?:${text})$` : text, matchCase ? 'gmu' : 'gimu');
-  return new RegExp(wildcards(text, whole).source, matchCase ? 'gsu' : 'gisu');
+  return wildcards(text, whole, matchCase ? 'gsu' : 'gisu');
 }
 
 export function find(workbook: Workbook, selection: SheetSelection, query: CellQuery, context: EditContext = {}): FoundCell[] {
@@ -76,8 +78,8 @@ export function find(workbook: Workbook, selection: SheetSelection, query: CellQ
   return found;
 }
 
-const saysIt = (pattern: RegExp) => (text: string): boolean => {
-  pattern.lastIndex = 0;
+const saysIt = (pattern: Pattern) => (text: string): boolean => {
+  if (pattern instanceof RegExp) pattern.lastIndex = 0;
   return pattern.test(text);
 };
 
@@ -112,7 +114,7 @@ export function replace(
         if (!cell || isResult || cutsWhole(sheet, [cellRange({ row, column })])) return [];
         if ((cell.array !== undefined && !cell.dynamic) || cell.table) return [];
         if (isRichText(cell.value)) return [[row, column, { ...cell, value: replacedIn(cell.value, pattern, insert) }]];
-        const old = textOfCell(book, cell, locale), now = old.replace(pattern, insert);
+        const old = textOfCell(book, cell, locale), now = pattern instanceof RegExp ? old.replace(pattern, insert) : replaceLong(old, pattern, text!);
         return now === old ? [] : [[row, column, keepSpill(cell, cellFrom(book, sheet, row, column, now, locale))]];
       });
       return withTables(book, index, { ops: putCells(index, sheet, changes), selection });
@@ -148,11 +150,22 @@ const keepSpill = ({ dynamic }: Cell, cell: Cell | null): Cell | null =>
   (dynamic && cell?.formula !== undefined ? { ...cell, dynamic } : cell);
 
 // Keeps the look of what is around. The new letters are as the first of the old ones.
-function replacedIn(value: RichText, pattern: RegExp, insert: string): RichText {
-  const text = plainText(value), once = new RegExp(pattern.source, pattern.flags.replace('g', ''));
+function replaceLong(text: string, pattern: Exclude<Pattern, RegExp>, replacement: string): string {
+  let at = 0, result = '';
+  for (const match of pattern.matches(text)) {
+    result += text.slice(at, match.index) + replacement;
+    at = match.index + match[0].length;
+  }
+  return result + text.slice(at);
+}
+
+function replacedIn(value: RichText, pattern: Pattern, insert: string): RichText {
+  const text = plainText(value);
+  const once = pattern instanceof RegExp ? new RegExp(pattern.source, pattern.flags.replace('g', '')) : undefined;
+  const matches = pattern instanceof RegExp ? [...text.matchAll(pattern)] : [...pattern.matches(text)];
   // The last match first, so that the others stay where they are.
-  return [...text.matchAll(pattern)].filter(([all]) => all).reverse().reduce((now, match) => {
-    const [all] = match, replaced = all.replace(once, insert), before = match.index ? [{ retain: match.index }] : [];
+  return matches.filter((match) => match[0]).reverse().reduce((now, match) => {
+    const all = match[0], replaced = once ? all.replace(once, insert) : insert.replaceAll('$$', '$'), before = match.index ? [{ retain: match.index }] : [];
     const there = replaced ? [{ insert: replaced, props: propsAt(value, match.index) }] : [];
     return applyDelta(now, [...before, ...there, { delete: all.length }]);
   }, value);

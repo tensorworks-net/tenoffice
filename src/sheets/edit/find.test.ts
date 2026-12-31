@@ -130,3 +130,18 @@ describe('duplicates', () => {
     expect(removeDuplicates(list, at('A1:A5'), { header: false }).ops).toEqual([]);
   });
 });
+
+test('long wildcard searches find and replace in plain and styled cells without exhausting the regex stack', () => {
+  const letters = 'Aa'.repeat(2000);
+  const data = workbook([sheet('S', {
+    A1: 'one ' + letters + '! end', B1: { value: richText([paragraph([run('one ', {}), run(letters + '!', { bold: true }), run(' end', {})])]) },
+  })]);
+  const query = { text: 'a*'.repeat(4000) + '!' };
+  expect(find(data, at('A1'), { ...query, whole: true })).toHaveLength(0);
+  expect(find(data, at('A1'), { ...query, matchCase: true })).toHaveLength(0);
+  const edit = replaceAll(data, at('A1'), query, { text: '$1' });
+  expect(edit.count).toBe(2);
+  const grid = after(data, edit).sheets[0]!.grid;
+  expect(grid.cell(0, 0)?.value).toBe('one $1 end');
+  expect(grid.cell(0, 1)?.value).toEqual(richText([paragraph([run('one ', {}), run('$1', { bold: true }), run(' end', {})])]));
+});

@@ -9,6 +9,7 @@ import {
   present, toMatrix, variadicAt,
 } from '../signature.ts';
 import { type Area, beyond, heightOf, isError, Matrix, NA, Reference, REF, type Result, VALUE, type Value, widthOf } from '../values.ts';
+import { longKey } from './criteria.ts';
 import { findByHalving, findDescending, findExact, findNearest, findSorted, type Line, lineOf, scan, type Table, tableOf } from './finding.ts';
 import { regex } from './regex.ts';
 
@@ -126,8 +127,13 @@ const oneTable = place({ ...look, takes: 'array', convert: (result, at) => (resu
 const lookIn = { ...look, convert: ((result, at) => (result === undefined || result === null ? VALUE : look.convert(result, at))) as typeof look.convert };
 const lookInCells = { ...look, convert: ((result, at) => (result instanceof Reference || result instanceof Matrix || isError(result ?? null) ? look.convert(result, at) : typeof result === 'string' ? VALUE : NA)) as typeof look.convert };
 
+const legacyKey: Param<Value> = { ...any, convert: (result, at) => {
+  const key = any.convert(result, at);
+  return longKey(key, at) ? VALUE : key;
+} };
+
 // An omitted key is numeric zero. Calc distinguishes it from a reference to an empty cell.
-const lookupKey: Param<Value> = { ...any, convert: (result, at) => result === undefined ? 0 : any.convert(result, at) };
+const lookupKey: Param<Value> = { ...any, convert: (result, at) => result === undefined ? 0 : legacyKey.convert(result, at) };
 const lookupVector = (output: boolean): Param<Table> => ({
   takes: 'array',
   convert: (result, at) => {
@@ -139,9 +145,9 @@ const lookupVector = (output: boolean): Param<Table> => ({
 });
 
 export const functions: Functions = {
-  VLOOKUP: fnAt([any, wide, any, optional(any)], (at, value, table, column, sorted = true) => inTable(at, value, table, column, sorted, true)),
-  HLOOKUP: fnAt([any, wide, any, optional(any)], (at, value, table, row, sorted = true) => inTable(at, value, table, row, sorted, false)),
-  MATCH: fnAt([any, lookInCells, optional({ ...integer, errors: true } as Param<number | CellError>)], (at, value, table, type = 1) => {
+  VLOOKUP: fnAt([legacyKey, wide, any, optional(any)], (at, value, table, column, sorted = true) => inTable(at, value, table, column, sorted, true)),
+  HLOOKUP: fnAt([legacyKey, wide, any, optional(any)], (at, value, table, row, sorted = true) => inTable(at, value, table, row, sorted, false)),
+  MATCH: fnAt([legacyKey, lookInCells, optional({ ...integer, errors: true } as Param<number | CellError>)], (at, value, table, type = 1) => {
     if (isError(value)) return value;
     if (isError(type)) return type;
     const line = onlyLine(table);

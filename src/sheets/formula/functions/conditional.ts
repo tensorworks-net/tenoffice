@@ -8,7 +8,7 @@ import { any, type At, type Functions, fnAt, onceAgain, optional, type Param, ra
 import { tokenize } from '../tokens.ts';
 import { columnCounts } from '../totals.ts';
 import { type Area, areaSize, beyond, DIV0, heightOf, isError, Matrix, NUM, Reference, type Result, VALUE, type Value, widthOf } from '../values.ts';
-import { type Criterion, criterion, keyOf } from './criteria.ts';
+import { type Criterion, criterion, keyOf, longKey } from './criteria.ts';
 import * as series from './series.ts';
 
 interface Condition { readonly area: Area; readonly criterion: Criterion }
@@ -197,7 +197,7 @@ function runningTarget({ book }: At, { area: { sheet, top, left }, statistic }: 
 function pairedCount(at: At, pairs: readonly (Reference | Value)[]): number | undefined {
   const [a, one, b, two] = pairs;
   if (!(a instanceof Reference) || !(b instanceof Reference) || a.areas.length !== 1 || b.areas.length !== 1 ||
-      typeof one !== 'string' || typeof two !== 'string') return undefined;
+      typeof one !== 'string' || typeof two !== 'string' || longKey(one, at) || longKey(two, at)) return undefined;
   const area = a.areas[0]!;
   if (area.left !== area.right || heightOf(area) < STEP || !sameArea(area, b.areas[0]!)) return undefined;
   let key: string | undefined;
@@ -217,7 +217,9 @@ function conditionsOf(at: At, pairs: readonly (Reference | Value)[]): Condition[
   for (let i = 0; i < pairs.length; i += 2) {
     const place = pairs[i];
     if (!(place instanceof Reference) || place.areas.length !== 1 || i + 1 >= pairs.length) return VALUE;
-    list.push({ area: place.areas[0]!, criterion: criterion(pairs[i + 1] as Value, at.book.date1904) });
+    const key = pairs[i + 1] as Value;
+    if (longKey(key, at)) return VALUE;
+    list.push({ area: place.areas[0]!, criterion: criterion(key, at.book.date1904) });
   }
   return list;
 }
