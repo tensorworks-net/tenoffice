@@ -70,7 +70,7 @@ export function* measuring(context: Context, format: TableFormat, available: num
     && needs[r]!.given === old!.needs[r]!.given && !needs[r]!.merged.length && !old!.needs[r]!.merged.length;
   return { format, grid, x: tableLeft(context, format, available, width, beyond), width, edges,
     rows: unchanged && others.every(isAsHigh) ? old.rows : rowHeights(format, needs),
-    headerRows: old?.headerRows ?? countHeaders(format), dynamic: others.some((r) => needs[r]!.dynamic), needs, ...(widths && { widths }) };
+    headerRows: old?.headerRows ?? countHeaders(format, grid), dynamic: others.some((r) => needs[r]!.dynamic), needs, ...(widths && { widths }) };
 }
 
 // Something for each row, of which `old` has all but that of the edited ones.
@@ -108,10 +108,15 @@ function tableLeft({ pageless, tableTextLinesUp }: Context, { props, rows }: Tab
   return (props.indent ?? 0) - left;
 }
 
-// If all rows are headers none is repeated, but they stay together all the same.
-const countHeaders = ({ rows }: TableFormat): number => {
-  const count = rows.findIndex((row) => !row.props.header);
-  return count < 0 ? rows.length : count;
+// A header ends below all the cells begun in it. Repeating part of a merged cell would
+// print its first lines over the continuation (word-stops-tables.docx RW10).
+const countHeaders = ({ rows }: TableFormat, grid: TableGrid): number => {
+  let count = 0;
+  for (let row = 0; row < rows.length && (row < count || rows[row]!.props.header); row++) {
+    count = Math.max(count, row + 1);
+    for (const cell of grid.cells[row]!) count = Math.max(count, row + cell.rows);
+  }
+  return count;
 };
 
 // ---- cells ----

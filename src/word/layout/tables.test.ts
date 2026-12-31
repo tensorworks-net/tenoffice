@@ -110,6 +110,16 @@ test('a cell merged over several header rows is repeated with them', () => {
   expect(second!.slice(0, 4)).toEqual(['10,10 both', '60,10 up', '60,20 down', '10,30 r8']);
 });
 
+test('a merged header that reaches the body continues across pages without duplicate text', () => { // word-stops-tables.docx RW10
+  const rows: Parameters<typeof table>[1] = Array.from({ length: 4 }, (_, i) => ({ cells: [
+    { text: i ? '' : lines(16), props: { merge: i ? 'continue' : 'start' } }, `row ${i + 1}`,
+  ], props: { header: i < 2 } }));
+  const body = textsOf(layBlocks([paragraph('above'), table([50, 50], rows), end]));
+  expect(body.map((page) => page.length)).toEqual([1, 6, 11, 4]);
+  expect(body.flat().filter((text) => text.startsWith('row '))).toEqual(['row 1', 'row 2', 'row 3', 'row 4']);
+  expect(body.flat().filter((text) => text.startsWith('l'))).toEqual(lines(16).split('\v'));
+});
+
 test('header rows go to the next page together, also if there are no others', () => {
   const headers = Array.from({ length: 4 }, (_, i) => ({ cells: [`h${i}`], props: { header: true } })),
     before = paragraph('1\v2\v3\v4\v5\v6\v7');
@@ -351,6 +361,31 @@ test('a page that has no room beside the header rows is without them', () => {
   const header = { cells: ['1\v2\v3\v4\v5\v6\v7\v8'], props: { header: true } };
   const pages = (props: RowProps) => textsOf(layBlocks([table([100], [header, { cells: ['a\vb\vc'], props }, { cells: ['d\ve\vf'], props }])])).map((page) => page.length);
   expect(pages({ cantSplit: true })).toEqual([8, 6]);
+});
+
+test('a repeated header too tall for any page leaves the next page to the table body', () => { // RW5b, RW18
+  const high = { cells: ['header'], props: { header: true, height: { points: 120, rule: 'exactly' } } } as const;
+  const laid = layBlocks([paragraph('above'), table([80], [high, ['first'], ['last']]), end]);
+  expect(textsOf(laid)).toEqual([['above'], ['header'], ['first', 'last'], ['end']]);
+});
+
+test('an overlong row kept together starts on the next page even in columns', () => { // RW11, RW19a, RW19b
+  const section = { columns: { count: 2, gap: 10 } };
+  const pages = (cell: CellSpec, props: RowProps = {}) => textsOf(layBlocks([
+    paragraph(lines(5)), table([40], [{ cells: [cell], props }]), end,
+  ], { section })).map((body) => body.length);
+  expect(pages(lines(12), { cantSplit: true })).toEqual([5, 10, 3]);
+  expect(pages([paragraph(lines(12), { keepLines: true })])).toEqual([5, 10, 3]);
+  expect(pages('tall', { height: { points: 120, rule: 'exactly' } })).toEqual([5, 1, 1]);
+  expect(pages(lines(8), { cantSplit: true })).toEqual([14]);
+});
+
+test('a table keeps its grid when it continues in a narrower column', () => { // word-watertight-stops.docx SP16
+  const columns = { count: 2, gap: 10, widths: [{ width: 60, gap: 10 }, { width: 30, gap: 0 }] };
+  const block = table([30, 30], Array.from({ length: 12 }, () => ['a', 'b']), { layout: 'auto', width: { percent: 1 } });
+  const [first] = layBlocks([block, end], { section: { columns } }).pages;
+  const widths = first!.bands[0]!.columns.map(({ blocks }) => blocks.find((one) => one.type === 'table')!.width);
+  expect(widths).toEqual([60, 60]);
 });
 
 test('lines that are kept together take their row to the next page, since Word 2013', () => { // word-rules2.docx Q3a

@@ -739,7 +739,9 @@ class Flow {
     // For contextual spacing the first paragraph of a table comes right after the one before the table (asked with ten tables).
     const alike = above?.props.contextualSpacing && above.style === format.begins;
     const top = this.#y + (this.#started || this.#room.above ? this.#together(before, alike ? 0 : undefined) : context.olderSpacing.noneAtStart ? 0 : before);
-    const measured = context.table(format, width, facts);
+    // The grid goes on with the table, even where the column that it continues in
+    // is narrower than the one where it began (word-watertight-stops.docx SP16).
+    const columnWidth = from.columnWidth ?? width, measured = context.table(format, columnWidth, facts);
     // A table does not go around things: it moves beside them, or below.
     let left = measured.x, down = top;
     while (obstacles.near(x, width, y + down, 1)) {
@@ -751,7 +753,7 @@ class Flow {
       down = lower - y;
     }
     const laid = layTable({
-      measured, from, facts, context, height: Math.min(height - down, limit), page: height, forced: !this.#occupied,
+      measured, from, facts, context, height: Math.min(height - down, limit), page: height, forced: !this.#occupied && !this.#room.afterColumn,
       repeatsHeaders: this.#repeatsHeaders, ...(enough && this.#nothingBelow(down) && { enough: enough.height - down }),
       ...(notes && { roomForNotes: (found, top, least) => notes.roomForRow(found, down + top, least),
         takeNotes: (found, bottom, forced) => notes.take(found, down + bottom, forced) }),
@@ -762,7 +764,7 @@ class Flow {
     return {
       fragment: { type: 'table', format, grid: measured.grid, x: left, y: down, width: measured.width, height: laid.height,
         rows: this.#withDrawingsOnPage(laid.rows, left, down), ...laid.parted },
-      ...(laid.next && { next: { block: index, ...laid.next }, stop: laid.stop ?? 'full' }),
+      ...(laid.next && { next: { block: index, ...laid.next, ...(this.#room.breaks && !context.spacesColumns && { columnWidth }) }, stop: laid.stop ?? 'full' }),
     };
   }
 

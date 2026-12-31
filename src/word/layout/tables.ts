@@ -128,7 +128,12 @@ class TableFlow {
         }
       }
       // A page that has no room beside the header rows is without them. Before Word 2013 the row runs off the end there, which is not done here.
-      if (forced && repeated) return new TableFlow({ ...this.#room, repeatsHeaders: false }).run();
+      if (forced && repeated) {
+        const body = new TableFlow({ ...this.#room, repeatsHeaders: false }).run();
+        // When the header itself is taller than a page, Word leaves the remaining rows
+        // a page of their own (word-stops-tables.docx RW5b, word-stops-rows2.docx RW18).
+        return body && this.#y >= this.#room.page && context.keepsHeaders ? { ...body, height: Math.max(limit, body.height) } : body;
+      }
       if (forced) { // higher than a page and not to be broken: it runs off the end
         this.#place(row, height, cells);
         this.#takesNotes(true);
@@ -261,7 +266,7 @@ class TableFlow {
   // Header rows are not divided either: those at the top, and before Word 2013 any row that is said to be one (asked with 220 tables).
   #staysWhole(row: number): boolean {
     const { cantSplit, header } = this.#format.rows[row]!.props, { context, measured } = this.#room;
-    return cantSplit === true || (header === true && (row < measured.headerRows || !context.keepsHeaders));
+    return cantSplit === true || row < measured.headerRows || (header === true && !context.keepsHeaders);
   }
 
   #least(row: number): number {

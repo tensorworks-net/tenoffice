@@ -15,8 +15,14 @@ export function breaksBefore(format: BlockFormat): boolean {
 // Where a paragraph kept together is too tall for a whole column, Word breaks it between
 // pages, never between columns on the same page (word-keep-together.docx K1 to K4).
 export function splitsKept(story: Story, next: Cursor): boolean {
-  if (!next.offset) return false;
+  if (!next.offset && !next.cells) return false;
   const format = story.format(next.block);
+  if (format.kind === 'table' && next.row !== undefined) {
+    // A row kept as one, and lines kept together within a cell, break in the same places
+    // (word-stops-tables.docx RW11, word-stops-rows2.docx RW19).
+    return !!format.rows[next.row]?.props.cantSplit || !!next.cells?.some(({ row, cell, from }) =>
+      from && splitsKept(format.rows[row]!.cells[cell]!.story, from));
+  }
   return format.kind === 'paragraph' && format.props.keepLines === true;
 }
 

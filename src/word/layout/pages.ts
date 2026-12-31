@@ -322,7 +322,12 @@ class PageFiller {
       this.#reach = Math.max(this.#reach, flowed.reach);
       from = flowed.next ?? (flowed.tables.length ? { block: to } : undefined);
       ({ stop, tables } = flowed);
-      if (!from || stop === 'page' || (stop === 'full' && !this.#context.spacesColumns && splitsKept(story, from))) break;
+      if (!from || stop === 'page') break;
+      if (stop === 'full' && !this.#context.spacesColumns) {
+        if (splitsKept(story, from)) break;
+        // A row whose exact height runs off the page is the last of that page (RW19b).
+        if (flowed.bottom > height + TOLERANCE && flowed.fragment.blocks.at(-1)?.type === 'table') break;
+      }
       earlier ||= flowed.fragment.blocks.length > 0;
       // Without a width for the next column Word 2021 keeps the text, but prints
       // nothing more in this section, even below the bottom of the page.

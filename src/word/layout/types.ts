@@ -19,6 +19,7 @@ export interface Cursor {
   readonly block: number;
   readonly offset?: number;                // a paragraph: what comes from here on
   readonly row?: number;                   // a table: from this row on,
+  readonly columnWidth?: number;           // measured in the column where it began
   readonly cells?: readonly CellRest[];    // of which, and of merged cells from above, some content has been placed
 }
 export interface CellRest {
