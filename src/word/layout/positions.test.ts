@@ -116,11 +116,23 @@ test('a caret on some pages only is found, or not, without a layout of any other
   expect(selectionRects(layout, ['body'], 2, 13).map(({ page }) => page)).toEqual([0]);
   expect(layout.pages).toHaveLength(1);
   const edge = { path: ['body'], offset: first.next!.at.offset! };
+  expect(caret(layout, edge, -1, undefined, layout.pages)?.page).toBe(0);
+  expect(caret(layout, edge, 1, undefined, layout.pages)).toBeUndefined();
+  expect(layout.pages).toHaveLength(1);
   expect(caret(layout, edge, -1)?.page).toBe(0);
   expect(caret(layout, edge, 1)?.page).toBe(1);
   expect(layout.pages).toHaveLength(2);
+  expect(caret(layout, edge, 1, undefined, layout.pages)?.page).toBe(1);
+  expect(caret(layout, edge, 1, undefined, [first])).toBeUndefined();
   expect(caret(layout, { path: ['body'], offset: 1500 })!.page).toBeGreaterThan(1);
   expect(layout.complete).toBe(false);
+});
+
+test('finding a caret in the pages already laid out leaves an empty layout untouched', () => {
+  const previous = lay(wordDocument([paragraph('before')]));
+  const layout = previous.update(wordDocument([paragraph('after')]));
+  expect(caret(layout, { path: ['body'], offset: 0 }, 1, undefined, layout.pages)).toBeUndefined();
+  expect(layout.pages).toHaveLength(0);
 });
 
 test('a selection over lines, a table and pages', () => {

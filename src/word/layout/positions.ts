@@ -139,6 +139,8 @@ const topOf = (paragraph: ParagraphFragment): number => paragraph.y + paragraph.
 
 // `page`: which one to look at first, for a header is on many.
 function find(layout: WordLayout, { path, offset }: TextPosition, side: -1 | 1, preferred?: number, pages: Iterable<LaidPage> = pagesWith(layout, path, offset, preferred)): Found | undefined {
+  // The editor asks about all the pages already laid out, often for each keystroke on the last one.
+  if (pages === layout.pages && path.length === 1 && path[0] === 'body') pages = pagesAt(layout, path, offset, true);
   for (const page of pages) {
     for (const area of areasWith(layout.context, page, path)) {
       const paragraph = paragraphAt(area, offset, side);
@@ -169,7 +171,7 @@ function* pagesWith(layout: WordLayout, path: Path, offset: number, preferred?: 
   else yield* new Set(boxes.flatMap((box) => [...pagesAt(layout, box.path, 0)]));
 }
 
-function* pagesAt(layout: WordLayout, path: Path, offset: number): Generator<LaidPage> {
+function* pagesAt(layout: WordLayout, path: Path, offset: number, laidOnly = false): Generator<LaidPage> {
   const { body } = layout.document, inNote = path[0] === 'body' && path.length > 1 ? noteIn(layout, path)?.note : undefined;
   if (path[0] !== 'body' || inNote) {
     for (let i = 0, page; (page = layout.pageAt(i)); i++) {
@@ -182,7 +184,8 @@ function* pagesAt(layout: WordLayout, path: Path, offset: number): Generator<Lai
   // of a line break. For a nested text keep all the pages of its enclosing block, e.g. every row of a table.
   const { pages } = layout, starts = blockStarts(body), nested = path.length > 1, wanted = nested ? starts[locate(body, path[1] as number).index]! : offset;
   const compare = (at: Cursor): number => (starts[at.block] ?? Infinity) + (nested ? 0 : at.offset ?? 0) - wanted;
-  while (!layout.complete && (!pages.length || compare(pages.at(-1)!.next!.at) <= 0)) layout.pageAt(pages.length);
+  while (!laidOnly && !layout.complete && (!pages.length || compare(pages.at(-1)!.next!.at) <= 0)) layout.pageAt(pages.length);
+  if (!pages.length) return;
   let low = 0, high = pages.length - 1;
   while (low < high) {
     const middle = (low + high + 1) >> 1;
