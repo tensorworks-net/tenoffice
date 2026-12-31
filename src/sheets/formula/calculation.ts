@@ -263,6 +263,8 @@ export class Calculation implements Book, Context, WhatIfHost {
   }
 
   remember<T>(area: Area, what: string, make: () => T): T {
+    // A look at values during calculation can see the previous answers of pending cells. A formula must wait for them.
+    if (this.#peeking && this.#schedule.size) return make();
     const key = `${what}:${area.sheet}:${area.top}:${area.left}:${area.bottom}:${area.right}`;
     const version = this.sheets[area.sheet]?.version(area.left, area.right) ?? 0;
     const known = this.#remembered.get(key);

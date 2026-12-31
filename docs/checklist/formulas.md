@@ -112,7 +112,7 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   `rearrange.fuzz.test.ts` failed before)
 - [ ] Two people, one inserting rows while the other writes formulas, with both still calculating: no case is known where they end with different values, but there is no test of its own.
   Workbooks that are shared tell the calculation of changed cells without `follows` (`edit/shared.ts`), so there an inserted row goes the slow way
-- [x] 100,000 formulas are calculated again in 0.02 to 0.8 seconds, up to 2.5 seconds on a server busy with other work; 1 to 2 seconds for running totals over 10,000 rows (`SUM($A$1:A1)` filled down)
+- [x] 100,000 formulas are calculated again in 0.02 to 0.8 seconds, up to 2.5 seconds on a server busy with other work; 48 ms for running totals over 10,000 rows (`SUM($A$1:A1)` filled down)
 - [ ] More than one worker for one workbook
 
 ## Functions (`functions/`, `numeric/`)

@@ -34,6 +34,7 @@ const typed = (row: number, column: number, value: number): readonly Op[] => [{ 
 const rowAbove = (book: Workbook): readonly Op[] => insertLines(book, select(0, [{ top: 0, left: 0, bottom: 0, right: 0 }]), 'rows').ops;
 const HUNDRED = 100_000, MILLION = 1_000_000;
 const CASES: Readonly<Record<string, Case>> = {
+  'typing above 10,000 growing ranges': { book: () => bookOf(10_000, (r) => [`SUM($A$1:A${r})`]), ops: () => typed(0, 0, 5), at: [30, 2], shows: 470 },
   'typing where 100,000 use the cell': { book: () => bookOf(HUNDRED, (r) => [`$A$1+B${r}`]), ops: () => typed(0, 0, 5), at: [30, 2], shows: 35 },
   'typing at the start of a chain of 100,000': { book: () => bookOf(HUNDRED, (r) => [r === 1 ? 'A1' : `C${r - 1}+1`]), ops: () => typed(0, 0, 5), at: [30, 2], shows: 35 },
   'typing where 100,000 look something up': { book: () => bookOf(HUNDRED, (r) => [`VLOOKUP(A${r},$A$1:$B$100,2,FALSE)`]), ops: () => typed(30, 1, 500), at: [30, 2], shows: 500 },

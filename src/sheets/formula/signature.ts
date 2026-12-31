@@ -10,6 +10,7 @@ import type { CellError, Workbook } from '../model.ts';
 import type { SheetValues } from './cells.ts';
 import { toLogical, toNumber, toText } from './coerce.ts';
 import { ascending } from './functions/series.ts';
+import { columnTotals, type Totals } from './totals.ts';
 import { type Area, areaSize, isCell, isError, Lambda, Matrix, NA, NUM, Reference, type Result, VALUE, type Value } from './values.ts';
 
 // Where a formula is calculated.
@@ -132,8 +133,8 @@ export const sortedNumbers: Param<readonly number[]> = known('sorted', (result, 
   const list = numbers.convert(result, at);
   return isError(list) ? list : ascending(list);
 });
-export interface Totals { readonly count: number; readonly sum: number; readonly last: number; readonly least: number; readonly greatest: number }
-export const totals: Param<Totals> = known('totals', (result, at) => {
+export type { Totals } from './totals.ts';
+const ordinaryTotals: Param<Totals> = known('totals', (result, at) => {
   let count = 0, sum = 0, last = 0, least = Infinity, greatest = -Infinity;
   const failure = eachNumber(result, at, (value) => {
     count++;
@@ -144,6 +145,15 @@ export const totals: Param<Totals> = known('totals', (result, at) => {
   });
   return failure ?? { count, sum, last, least, greatest };
 });
+export const totals: Param<Totals> = {
+  ...ordinaryTotals,
+  convert: (result, at) => {
+    const area = result instanceof Reference && result.areas.length === 1 ? result.areas[0] : undefined;
+    // Missing cells of a closed external workbook can stand for #REF! even before the first stored value.
+    return area && area.left === area.right && area.bottom - area.top >= LARGE && area.sheet < at.book.workbook.sheets.length
+      ? columnTotals(at.book, area) : ordinaryTotals.convert(result, at);
+  },
+};
 // Those of a matrix row by row, for functions to which the order matters.
 export const arrayNumbers: Param<number[]> = {
   takes: 'array',
