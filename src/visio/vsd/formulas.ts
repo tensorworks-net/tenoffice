@@ -1,6 +1,7 @@
 // Formulas as binary drawings have them: what they are made of in the order in which it is worked out, so `Width*0.5` is Width,
 // 0.5, times. Parentheses are in them as well, so that they can be written as somebody typed them. Whatever is not known here
 // makes a formula unreadable as a whole, and then its cell has a value only.
+import { fromBase64 } from '../../core/base64.ts';
 import { entryOf } from '../../core/entries.ts';
 import { readGuid } from '../../core/package/cfb.ts';
 import { UNITS as SIZES } from '../formula/units.ts';
@@ -88,19 +89,21 @@ function cellOfRow(row: number, section: number, index: number, names: Names): s
 // By number: the name, and how many arguments there are if a formula does not say it.
 const FUNCTIONS: Readonly<Record<number, readonly [name: string, count: number]>> = {
   0x08: ['SUM', 0], 0x09: ['MAX', 0], 0x0a: ['MIN', 0], 0x0b: ['PNT', 2], 0x0c: ['PNTX', 1], 0x0d: ['PNTY', 1], 0x0e: ['LOC', 1], 0x0f: ['ABS', 1], 0x11: ['SQRT', 1], 0x12: ['ATAN2', 2], 0x14: ['RAD', 1], 0x15: ['DEG', 1], 0x16: ['IF', 3], 0x1d: ['AND', 0], 0x1e: ['OR', 0], 0x1f: ['NOT', 1],
-  0x20: ['BITAND', 2], 0x22: ['BITXOR', 2], 0x24: ['COS', 1], 0x26: ['SIN', 1], 0x28: ['TAN', 1], 0x2d: ['TEXTWIDTH', 0], 0x2e: ['TEXTHEIGHT', 2], 0x31: ['REF', 0], 0x33: ['PAR', 1], 0x34: ['_ELLIPSE_THETA', 6], 0x35: ['_ELLIPSE_ECC', 7], 0x3c: ['NOW', 0], 0x3d: ['INT', 1], 0x3e: ['_MOD', 2], 0x3f: ['ROUND', 2], 0x40: ['TRUNC', 2],
-  0x41: ['GUARD', 1], 0x4a: ['NA', 0], 0x4b: ['DEFAULTEVENT', 0], 0x4c: ['OPENTEXTWIN', 0], 0x4d: ['OPENGROUPWIN', 0], 0x51: ['RUNADDON', 1], 0x53: ['ISERROR', 1], 0x54: ['ISERR', 1], 0x58: ['ACOS', 1], 0x5b: ['SIGN', 0], 0x5d: ['ANG360', 1], 0x5f: ['CEILING', 0], 0x60: ['GRAVITY', 0], 0x62: ['MODULUS', 2],
-  0x70: ['_WALKGLUE', 3], 0x73: ['_XFTRIGGER', 1], 0x79: ['RUNADDONWARGS', 2], 0x7a: ['DEPENDSON', 0], 0x7c: ['FORMAT', 2], 0x7d: ['CHAR', 1], 0x7e: ['SETF', 2], 0x7f: ['LOOKUP', 0], 0x80: ['INDEX', 0], 0x82: ['DOCMD', 1], 0x83: ['RGB', 3], 0x84: ['HSL', 3], 0x85: ['RED', 1], 0x86: ['GREEN', 1], 0x87: ['BLUE', 1], 0x88: ['HUE', 1],
-  0x89: ['SAT', 1], 0x8a: ['LUM', 1], 0x8b: ['USE', 0], 0x8c: ['DATEVALUE', 1], 0x97: ['CY', 0], 0x9a: ['FORMATEX', 0], 0x9b: ['CALLTHIS', 0], 0x9c: ['HYPERLINK', 0], 0x9d: ['INTERSECTX', 6], 0x9e: ['INTERSECTY', 6], 0x9f: ['POLYLINE', 0], 0xa1: ['NURBS', 0], 0xa2: ['LOCTOLOC', 3], 0xa3: ['LOCTOPAR', 3], 0xa4: ['ANGLETOLOC', 3], 0xa5: ['ANGLETOPAR', 3], 0xa6: ['DOCCREATION', 0], 0xa8: ['DOCLASTEDIT', 0], 0xa9: ['DOCLASTSAVE', 0], 0xaa: ['PAGECOUNT', 0],
-  0xab: ['CREATOR', 0], 0xac: ['DESCRIPTION', 0], 0xad: ['DIRECTORY', 0], 0xae: ['FILENAME', 0], 0xaf: ['KEYWORDS', 0], 0xb0: ['SUBJECT', 0], 0xb1: ['TITLE', 0], 0xb2: ['MANAGER', 0], 0xb3: ['CATEGORY', 0], 0xb4: ['COMPANY', 0], 0xb8: ['PAGENUMBER', 0], 0xbd: ['ID', 0], 0xc0: ['NAME', 0], 0xc1: ['MASTERNAME', 0],
+  0x20: ['BITAND', 2], 0x22: ['BITXOR', 2], 0x24: ['COS', 1], 0x26: ['SIN', 1], 0x28: ['TAN', 1], 0x2d: ['TEXTWIDTH', 0], 0x2e: ['TEXTHEIGHT', 2], 0x31: ['REF', 0], 0x33: ['PAR', 1], 0x34: ['_ELLIPSE_THETA', 6], 0x35: ['_ELLIPSE_ECC', 7], 0x37: ['EVALTEXT', 1], 0x3c: ['NOW', 0], 0x3d: ['INT', 1], 0x3e: ['_MOD', 2], 0x3f: ['ROUND', 2], 0x40: ['TRUNC', 2],
+  0x41: ['GUARD', 1], 0x42: ['MAGNITUDE', 4], 0x4a: ['NA', 0], 0x4b: ['DEFAULTEVENT', 0], 0x4c: ['OPENTEXTWIN', 0], 0x4d: ['OPENGROUPWIN', 0], 0x51: ['RUNADDON', 1], 0x53: ['ISERROR', 1], 0x54: ['ISERR', 1], 0x58: ['ACOS', 1], 0x59: ['ASIN', 1], 0x5a: ['ATAN', 1], 0x5b: ['SIGN', 0], 0x5d: ['ANG360', 1], 0x5f: ['CEILING', 0], 0x60: ['GRAVITY', 0], 0x62: ['MODULUS', 2],
+  0x6d: ['_UCON_SIMPLE', 8], 0x6e: ['_UCON_BEGTYP', 5], 0x6f: ['_UCON_ENDTYP', 5], 0x70: ['_WALKGLUE', 3], 0x73: ['_XFTRIGGER', 1], 0x78: ['_UCON_GEOTYP', 2],
+  0x79: ['RUNADDONWARGS', 2], 0x7a: ['DEPENDSON', 0], 0x7c: ['FORMAT', 2], 0x7d: ['CHAR', 1], 0x7e: ['SETF', 2], 0x7f: ['LOOKUP', 0], 0x80: ['INDEX', 0], 0x82: ['DOCMD', 1], 0x83: ['RGB', 3], 0x84: ['HSL', 3], 0x85: ['RED', 1], 0x86: ['GREEN', 1], 0x87: ['BLUE', 1], 0x88: ['HUE', 1],
+  0x89: ['SAT', 1], 0x8a: ['LUM', 1], 0x8b: ['USE', 0], 0x8c: ['DATEVALUE', 1], 0x8e: ['DATETIME', 0], 0x97: ['CY', 0], 0x9a: ['FORMATEX', 0], 0x9b: ['CALLTHIS', 0], 0x9c: ['HYPERLINK', 0], 0x9d: ['INTERSECTX', 6], 0x9e: ['INTERSECTY', 6], 0x9f: ['POLYLINE', 0], 0xa1: ['NURBS', 0], 0xa2: ['LOCTOLOC', 3], 0xa3: ['LOCTOPAR', 3], 0xa4: ['ANGLETOLOC', 3], 0xa5: ['ANGLETOPAR', 3], 0xa6: ['DOCCREATION', 0], 0xa8: ['DOCLASTEDIT', 0], 0xa9: ['DOCLASTSAVE', 0], 0xaa: ['PAGECOUNT', 0],
+  0xab: ['CREATOR', 0], 0xac: ['DESCRIPTION', 0], 0xad: ['DIRECTORY', 0], 0xae: ['FILENAME', 0], 0xaf: ['KEYWORDS', 0], 0xb0: ['SUBJECT', 0], 0xb1: ['TITLE', 0], 0xb2: ['MANAGER', 0], 0xb3: ['CATEGORY', 0], 0xb4: ['COMPANY', 0], 0xb8: ['PAGENUMBER', 0], 0xbc: ['LISTSEP', 0], 0xbd: ['ID', 0], 0xc0: ['NAME', 0], 0xc1: ['MASTERNAME', 0],
   0xc2: ['FIELDPICTURE', 1], 0xc3: ['STRSAME', 0], 0xc5: ['SHAPETEXT', 0], 0xc8: ['FORMULAEXISTS', 1], 0xca: ['FIND', 0], 0xd3: ['BOUND', 0], 0xd8: ['SETATREF', 0], 0xd9: ['SETATREFEXPR', 0], 0xda: ['SETATREFEVAL', 1], 0xdb: ['THEME', 1], 0xdc: ['TINT', 2], 0xdd: ['SHADE', 2], 0xde: ['TONE', 2], 0xdf: ['LUMDIFF', 2],
-  0xe3: ['THEMEGUARD', 1], 0xe4: ['CELLISTHEMED', 1], 0xec: ['MSOTINT', 2], 0x10f: ['THEMEVAL', 0], 0x110: ['ISTHEMED', 0],
+  0xe2: ['BLEND', 3], 0xe3: ['THEMEGUARD', 1], 0xe4: ['CELLISTHEMED', 1], 0xec: ['MSOTINT', 2], 0x10f: ['THEMEVAL', 0], 0x110: ['ISTHEMED', 0],
 };
 
 // ---- reading ----
 
 const OPERATORS: Readonly<Record<number, string>> = { 0x03: '+', 0x04: '-', 0x05: '*', 0x06: '/', 0x07: '^', 0x08: '&', 0x09: '<', 0x0a: '<=', 0x0b: '=', 0x0c: '>=', 0x0d: '>', 0x0e: '<>' };
 const PLUS = 0x12, MINUS = 0x13, PERCENT = 0x14, GUID = 0x5f, TEXT = 0x60, TRUTH = 0x61, WHOLE = 0x62, LONG_TEXT = 0x69, CELL_OF_OTHER_ROW = 0x70, CELL_OF_ROW = 0x72, CELL_OF_OTHER = 0x74, CELL = 0x75, REFERENCE = 0x76, END_OF_IF = 0x90, AND = 0x91, OR = 0x92, ELSE = 0x93, NOTHING = 0xf0; // where a reference was to something that is gone
+const IF_ERROR = 0x94, TEST_ERROR = 0x95, INDIRECT = 0xeb;
 const NURBS = 0x8a, POLYLINE = 0x8b, FIXED = new Set([0x7a, 0x80]), COUNTED = new Set([0x7b, 0x81]), JUMPS = new Set([0xa0, 0xa1, 0xa2, 0xa3]), POINT = 0xe1, PARENTHESES = 0xe4, MISSING = 0xe5, END = 0xfe;
 const CELL_NUMBERS = 0x60, FUNCTION_NUMBERS = 0x40, LONGEST = 65_536;
 
@@ -160,6 +163,12 @@ export function readFormula(data: Uint8Array, names: Names): string | undefined 
     if (JUMPS.has(token)) { at += size; return true; } // where to go on, for whoever works the formula out
     if (token === ELSE || token === NOTHING) return true;
     if (token === END_OF_IF) return call('IF', 3);
+    if (token === TEST_ERROR) { // IFERROR tests a copy of the value with ISERROR and keeps the original.
+      if (data[at++] !== 0x80 || numberOf(FUNCTION_NUMBERS, at) !== 0x53) return false;
+      at += size;
+      return stack.length > 0;
+    }
+    if (token === IF_ERROR) return call('IFERROR', 2);
     if (token === AND || token === OR) { // the number counts what they are of and the jumps between
       at += names.isOld ? 1 : 4;
       return call(token === AND ? 'AND' : 'OR', ((names.isOld ? view.getUint8(from) : view.getUint32(from, true)) + 1) / 2);
@@ -173,6 +182,16 @@ export function readFormula(data: Uint8Array, names: Names): string | undefined 
       const counted = names.isOld ? 1 : 4;
       at += counted + size;
       return call(FUNCTIONS[numberOf(FUNCTION_NUMBERS, from + counted)]?.[0], names.isOld ? view.getUint8(from) : view.getUint32(from, true));
+    }
+    if (token === INDIRECT) {
+      // A function such as CONTAINERSHEETREF finds the sheet. The last argument names its row.
+      // The type and section of the reference follow as a Base64-encoded descriptor.
+      if (!names.isWide || data[at++] !== TEXT || data[at++] !== 32 || at + 66 > data.length) return false;
+      const bytes = fromBase64(lettersIn(data.subarray(at, at + 64), true)), descriptor = viewOf(bytes);
+      at += 66;
+      if (bytes.length !== 24 || descriptor.getUint32(0, true) !== 3 || descriptor.getUint32(4, true) !== 0x400000f8 || bytes[16] !== 0xf2 || bytes[17] !== 0) return false;
+      const [index, category, named] = take(3) ?? [], row = named && /^"([\p{L}_][\p{L}\p{N}_]*)"$/u.exec(named)?.[1];
+      return put(row && `CONTAINERSHEETREF(${index},${category})!User.${row}`);
     }
     if (token === CELL) { at += size; return put(cell(from)); }
     if (token === CELL_OF_OTHER) {

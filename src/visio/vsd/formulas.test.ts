@@ -45,6 +45,24 @@ test('geometry can follow different tab stops of the same paragraph', () => {
   expect(said((out) => tab(out, 0, 181))).toBeUndefined();
 });
 
+test('swimlane labels read their container through IFERROR', () => {
+  const body = (out: Writer, descriptor: string) => text(text(text(out.u8(0x62).u16(1), 'Swimlane'), 'VISHEADINGTEXT').u8(0xeb), descriptor);
+  const tail = (out: Writer) => text(out.u8(0x95).u8(0x80).u32(0x40000053).u8(0xa1).u32(10).u8(0xa3).u32(12).u8(0x93).u8(0x93), '').u8(0x94);
+  expect(said((out) => tail(body(out, 'AwAAAPgAAED///////////IACP//////')))).toBe('IFERROR(CONTAINERSHEETREF(1,"Swimlane")!User.VISHEADINGTEXT,"")');
+  expect(said((out) => tail(body(out, 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')))).toBeUndefined();
+  expect(said((out) => out.u8(0x95))).toBeUndefined();
+});
+
+test('the old connector and color formulas keep their arguments', () => {
+  expect(said((out) => width(out).u8(0x80).u32(0x40000059))).toBe('ASIN(Width)');
+  expect(said((out) => width(out).u8(0x80).u32(0x4000005a))).toBe('ATAN(Width)');
+  expect(said((out) => out.u8(0x75).u32(0x6000004c).u8(0x80).u32(0x40000037))).toBe('EVALTEXT(TheText)');
+  expect(said((out) => number(number(number(number(out, 1), 3), 1), 4).u8(0x80).u32(0x40000042))).toBe('MAGNITUDE(1,3,1,4)');
+  expect(said((out) => number(number(number(out, 0), 1), 0.5).u8(0x80).u32(0x400000e2))).toBe('BLEND(0,1,0.5)');
+  expect(said((out) => number(number(out, 1), 2).u8(0x80).u32(0x40000078))).toBe('_UCON_GEOTYP(1,2)');
+  expect(said((out) => number(out, 44280.5).u8(0x81).u32(1).u32(0x4000008e))).toBe('DATETIME(44280.5)');
+});
+
 test('timeline coordinates, old angles and editable rack heights retain their formulas', () => {
   expect(said((out) => number(number(out.u8(0xe1), 4.5, 0x41), 0.1875, 0x40))).toBe('PNT(4.5IN,0.1875)');
   expect(said((out) => out.u8(0xe1).u8(0x41).f64(2))).toBeUndefined();
