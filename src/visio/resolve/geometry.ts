@@ -12,6 +12,7 @@ export interface Outline {
   readonly path: PathData;
   readonly filled: boolean;
   readonly lined: boolean;
+  readonly fillBreaks?: ReadonlySet<PathCommand>;
 }
 
 const FAR = 200;                           // inches: how long lines without an end are drawn
@@ -22,6 +23,7 @@ const isNear = (a: Point, b: Point): boolean => Math.hypot(a.x - b.x, a.y - b.y)
 
 class Pen {
   readonly path: PathCommand[] = [];
+  fillBreaks?: Set<PathCommand>;
   readonly #height: number;
   readonly #size: number;
   at: Point = { x: 0, y: 0 };
@@ -87,6 +89,7 @@ function ellipticalTo(pen: Pen, to: Point, through: Point, angle: number, ratio:
 function ellipse(pen: Pen, { x, y }: Point, a: Point, b: Point): void {
   const start = pen.at, ux = a.x - x, uy = a.y - y, vx = b.x - x, vy = b.y - y, spot = (p: number, q: number): Point => ({ x: x + p * ux + q * vx, y: y + p * uy + q * vy });
   pen.move(spot(1, 0));
+  if (pen.path.length > 1 && !pen.local) (pen.fillBreaks ??= new Set()).add(pen.path.at(-1)!);
   for (const [x1, y1, x2, y2, x3, y3] of circular(pen, 0, 0, 1, 0, 2 * Math.PI)) pen.curve(spot(x1, y1), spot(x2, y2), spot(x3, y3));
   pen.path.push(['Z']);
   pen.at = start;
@@ -164,19 +167,58 @@ export function outlinesOf(view: SheetView, size: number, isSharp = false): Outl
   return view.sections().filter((name) => /^Geometry\d+$/.test(name)).sort((a, b) => Number(a.slice(8)) - Number(b.slice(8))).flatMap((section): Outline[] => {
     const says = (cell: string): boolean => view.is(placeOf(cell, section));
     if (says('NoShow')) return [];
-    const path = pathOf(view, section, width, height, size), rounded = rounding > 0 ? withRoundCorners(path, rounding, boardOf(view) !== undefined) : path;
-    return path.length > 1 ? [{ section, path: rounded, filled: !says('NoFill'), lined: !says('NoLine') }] : [];
+    const { path, fillBreaks } = pathOf(view, section, width, height, size), rounded = rounding > 0 ? withRoundCorners(path, rounding, boardOf(view) !== undefined) : path;
+    return path.length > 1 ? [{ section, path: rounded, filled: !says('NoFill'), lined: !says('NoLine'), ...(fillBreaks && { fillBreaks }) }] : [];
   });
+}
+
+// Lifting the pen interrupts the stroke, but the fill continues in a straight
+// line to the next part. An Ellipse starts a fresh area. A following part
+// joins to its start point just as it would after any other closed loop.
+export function filledPath({ path, fillBreaks, filled }: Outline): PathData {
+  if (!filled || path.length < 2 || path.length === 2 && path[1]![0] === 'L') return [];
+  let first = 1;
+  while (first < path.length && path[first]![0] !== 'M') first++;
+  if (first === path.length) return path.at(-1)![0] === 'Z' ? path : [...path, ['Z']];
+  const out: PathCommand[] = [];
+  for (let from = 0, to = first; from < path.length; from = to) {
+    if (from) {
+      to = from + 1;
+      while (to < path.length && path[to]![0] !== 'M') to++;
+    }
+    const move = path[from]!;
+    if (move[0] !== 'M' || to === from + 1) continue;
+    if (!out.length) out.push(move);
+    else if (fillBreaks?.has(move)) out.push(['Z'], move);
+    else out.push(['L', move[1], move[2]]);
+    for (let i = from + 1; i < to; i++) {
+      const command = path[i]!;
+      if (command[0] !== 'Z') out.push(command);
+      else {
+        // Rounding can leave the last edge implicit in the close command.
+        const last = path[i - 1]!;
+        if (last.at(-2) !== move[1] || last.at(-1) !== move[2]) out.push(['L', move[1], move[2]]);
+      }
+    }
+  }
+  if (out.length) out.push(['Z']);
+  return out;
+}
+
+// Separate sections make one even-odd fill. Keep the same command array for
+// a single closed outline, including very large polylines.
+export function filledArea(outlines: readonly Outline[]): PathData {
+  return outlines.length === 1 ? filledPath(outlines[0]!) : outlines.flatMap(filledPath);
 }
 
 // A path reference in a formula uses local inches, y up, even on a hidden geometry.
 // Keep the boundaries between logical segments. Several cubics can make up one arc.
 export function localPath(view: SheetView, section: string): { path: PathData; ends: number[] } {
   const ends: number[] = [];
-  return { path: pathOf(view, section, view.number('Width'), view.number('Height'), 1, ends), ends };
+  return { path: pathOf(view, section, view.number('Width'), view.number('Height'), 1, ends).path, ends };
 }
 
-function pathOf(view: SheetView, section: string, width: number, height: number, size: number, ends?: number[]): PathCommand[] {
+function pathOf(view: SheetView, section: string, width: number, height: number, size: number, ends?: number[]): Pen {
   const pen = new Pen(height, size, !!ends);
   let knotted: { degree: number; last: number; points: Point[]; knots: number[] } | undefined;
   const finish = (): void => {
@@ -234,7 +276,7 @@ function pathOf(view: SheetView, section: string, width: number, height: number,
     }
   }
   finish();
-  return pen.path;
+  return pen;
 }
 
 // ---- round corners ----

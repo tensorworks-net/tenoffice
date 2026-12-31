@@ -9,12 +9,12 @@ import { IDENTITY, invertMatrix, multiply, transformPoint, type Matrix, type Rec
 import * as lines from '../../core/text/layout.ts';
 import type { TextRange } from '../../core/text/edit/index.ts';
 import type { Contents, VisioDocument, VisioShape } from '../model.ts';
-import { outlinesOf } from '../resolve/geometry.ts';
+import { filledPath, outlinesOf } from '../resolve/geometry.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { atCentre, projectionOf, type Projection } from './depth.ts';
 import { environmentFor, type VisioEnvironment } from './environment.ts';
 import { emptyGradient, gradientOf } from './fills.ts';
-import { hiddenLayers, inPaintOrder, matrixOnPage, sizeOf, type PageSize } from '../resolve/pages.ts';
+import { boardOf, hiddenLayers, inPaintOrder, matrixOnPage, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { shapeText, textRect } from './paint.ts';
 
 export interface Hit {
@@ -92,12 +92,16 @@ function linesOf(view: SheetView, { scale }: PageSize): Outlines {
   const inside: Polyline[] = [], hollow: Polyline[] = [], along: Polyline[] = [];
   const filled = view.is('FillGradientEnabled') ? gradientOf(view, 'Fill') : view.is('FillPattern');
   const lined = view.number('LinePattern', 1) && (view.is('LineGradientEnabled') ? gradientOf(view, 'Line') : view.number('LineColorTrans') < 1);
-  const halfWidth = Math.max(0, view.number('LineWeight') * 36);
+  const halfWidth = Math.max(0, view.number('LineWeight') * 36), board = boardOf(view);
   let bounds = NOWHERE;
   for (const outline of emptyGradient(view) ? [] : outlinesOf(view, scale)) {
-    for (const line of flatten(outline.path, 0.25)) {
-      // A path without a closing edge casts no fill, even when the shape has one.
-      if (outline.filled && line.closed) (filled ? inside : hollow).push(line);
+    const lines = flatten(outline.path, 0.25);
+    if (filled && outline.filled && !board) {
+      const area = filledPath(outline);
+      for (const line of area === outline.path ? lines : flatten(area, 0.25)) inside.push(line);
+    }
+    for (const line of lines) {
+      if (board && outline.filled && line.closed) (filled ? inside : hollow).push(line);
       if (lined && outline.lined) along.push(line);
       bounds = union(bounds, pointBounds(line.points));
     }

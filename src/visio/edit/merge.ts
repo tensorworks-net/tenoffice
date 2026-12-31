@@ -8,8 +8,8 @@ import { transformPath } from '../../core/drawing/geometry/transform.ts';
 import type { PathData } from '../../core/paint/scene.ts';
 import { placeOf } from '../formula/parse.ts';
 import type { VisioDocument, VisioShape } from '../model.ts';
-import { outlinesOf } from '../resolve/geometry.ts';
-import { matrixOnPage, sizeOf, type PageSize } from '../resolve/pages.ts';
+import { filledArea, outlinesOf } from '../resolve/geometry.ts';
+import { boardOf, matrixOnPage, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { isContainer } from '../resolve/relations.ts';
 import type { SheetView } from '../resolve/sheets.ts';
 import { contentsAt, isLocked, newId, nothing, pathTo, pickedIn, plain, putCell, selectShapes, type ShapeSelection } from './context.ts';
@@ -22,8 +22,10 @@ export type { Merging };
 
 // All that is filled in a shape, on the page.
 function areaOf(view: SheetView, page: PageSize): PathData[] {
-  const matrix = matrixOnPage(view, page);
-  return [...outlinesOf(view, page.scale).filter(({ filled }) => filled).map(({ path }) => transformPath(path, matrix)), ...view.shapes.flatMap((one) => areaOf(one, page))];
+  const matrix = matrixOnPage(view, page), outlines = outlinesOf(view, page.scale);
+  const inside = boardOf(view) ? outlines.flatMap(({ path, filled }) => filled ? path : []) : filledArea(outlines);
+  const area = inside.length ? [transformPath(inside, matrix)] : [];
+  return [...area, ...view.shapes.flatMap((one) => areaOf(one, page))];
 }
 
 // The one that was selected first gives the look, and its text unless there are several pieces. Lines and containers take no part.
@@ -35,7 +37,7 @@ export function mergeShapes(drawing: VisioDocument, selection: ShapeSelection, h
   const parts = all.filter(({ path, view }) => key(path.slice(0, 2)) === key(page) && !isLocked(view, 'Delete') && !isContainer(view)).map((one) => ({ ...one, area: areaOf(one.view, size) })).filter(({ area }) => area.length)
     .sort((a, b) => order.indexOf(key(a.path)) - order.indexOf(key(b.path))), [first] = parts;
   if (!first || (parts.length < 2 && how !== 'fragment')) return none;
-  const outlines = mergeOutlines(parts.map(({ area }) => area), how);
+  const outlines = mergeOutlines(parts.map(({ area }) => area), how, 'evenodd');
   if (!outlines) return { ...none, tooMuch: true };
   if (!outlines.length || (outlines.length === 1 && parts.length === 1)) return none;
 

@@ -62,6 +62,22 @@ function rowsOf(path: PathData, width: number, height: number): Row[] {
 
 interface Outline { readonly sections: Readonly<Record<string, Section>>; readonly sites: readonly (readonly [x: number, y: number])[]; readonly text?: Rect; readonly rounding?: number }
 
+// A MoveTo inside a Visio fill draws a straight edge to the next part.
+// Keep independent contours of an imported path in separate sections.
+function sectionsOf(path: PathData, width: number, height: number, fill?: boolean, stroke = true): Section[] {
+  const sections: Section[] = [];
+  for (let from = 0; from < path.length;) {
+    let end = from + 1;
+    while (end < path.length && path[end]![0] !== 'M') end++;
+    const part = from || end < path.length ? path.slice(from, end) : path;
+    sections.push(section(rowsOf(part, width, height), !(fill ?? part.some(([kind]) => kind === 'Z')), !stroke));
+    from = end;
+  }
+  return sections;
+}
+
+const numbered = (parts: readonly Section[]): Record<string, Section> => Object.fromEntries(parts.map((part, i) => [`Geometry${i + 1}`, part]));
+
 function outlineOf(name: string, width: number, height: number, presets?: Presets): Outline {
   const wide = width / 72, high = height / 72;
   const points = entryOf(POLYGONS, name === 'roundRect' ? 'rect' : name);
@@ -76,13 +92,13 @@ function outlineOf(name: string, width: number, height: number, presets?: Preset
   if (!presets) throw new RangeError(`The outline ${name} takes the presets`);
   const { paths, sites, textRect } = resolveGeometry({ preset: name }, width, height, presets);
   return {
-    sections: Object.fromEntries(paths.map(({ path, fill, stroke }, i) => [`Geometry${i + 1}`, section(rowsOf(path, width, height), fill === 'none', !stroke)])),
+    sections: numbered(paths.flatMap(({ path, fill, stroke }) => sectionsOf(path, width, height, fill !== 'none', stroke))),
     sites: sites.map(({ x, y }) => [x / width, y / height] as const), text: textRect,
   };
 }
 
 // What a hand has drawn: lines only hold on to it as a whole.
-const drawnBy = (path: PathData, width: number, height: number): Outline => ({ sections: { Geometry1: section(rowsOf(path, width, height), !path.some(([kind]) => kind === 'Z')) }, sites: [] });
+const drawnBy = (path: PathData, width: number, height: number): Outline => ({ sections: numbered(sectionsOf(path, width, height)), sites: [] });
 
 export const textFrom = (text: string | RichText): RichText => (typeof text === 'string' ? richText(text.replace(/\r\n?/g, '\n')) : text);
 const styled = (style: string): Pick<VisioShape, 'lineStyle' | 'fillStyle' | 'textStyle'> => ({ lineStyle: style, fillStyle: style, textStyle: style });

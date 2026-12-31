@@ -51,10 +51,13 @@ test('a line cannot snap to a member of a hidden group', () => {
   expect(holdableAt(drawing, P, [72, 576], 4)).toBeUndefined();
 });
 
-test('a path with an open end has no interior, and outlines with no line do not take the pointer', () => {
+test('an open angle has a selectable fill unless NoFill is set, and invisible strokes do not take the pointer', () => {
   const open = rowsOf(['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: 2, Y: 0 }], ['LineTo', { X: 2, Y: 1 }]);
   const drawing = drawingOf([shapeOf('1', cells, { sections: { Geometry1: open } })]);
-  expect(hitTest(drawing, P, 100, 600, environment)).toBeUndefined();
+  expect(hitTest(drawing, P, 100, 600, environment)?.part).toBe('inside');
+  expect(hitTest(drawing, P, 20, 550, environment)).toBeUndefined();
+  const unfilled = drawingOf([shapeOf('1', cells, { sections: { Geometry1: { ...open, cells: cellsOf({ NoFill: 1 }) } } })]);
+  expect(hitTest(unfilled, P, 100, 600, environment)).toBeUndefined();
   for (const [key, value] of [['LinePattern', 0], ['LineColorTrans', 1]] as const) {
     const none = drawingOf([shapeOf('1', { ...cells, [key]: value, FillPattern: 0 }, { sections })]);
     expect(hitTest(none, P, 0, 600, environment)).toBeUndefined();

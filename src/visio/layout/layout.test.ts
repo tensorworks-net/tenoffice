@@ -5,6 +5,7 @@ import type { Item, Scene } from '../../core/paint/scene.ts';
 import { richText } from '../../core/text/text.ts';
 import { createDrawing } from '../create.ts';
 import { addLayer, selectShapes, setLayer, setLook, setShapeLayers } from '../edit/index.ts';
+import { read, write } from '../files.ts';
 import type { VisioDocument } from '../model.ts';
 import { cellsOf, drawingOf, PLACED, rowsOf, shapeOf, viewIn } from '../testing.ts';
 import { caretAt, hitTest, measuring, offsetAt, paintPage, pages, sizeOf } from './index.ts';
@@ -30,13 +31,42 @@ describe('painting', () => {
     }
   });
 
-  test('open runs are stroked but left out of a compound fill and its holes', () => {
+  test('the fill connects the parts of one section across pen lifts, even after closed loops', () => {
     const line = [['MoveTo', { X: 0, Y: 1 }], ['LineTo', { X: 2, Y: 1 }]] as const;
     const triangle = (x: number) => [['MoveTo', { X: x, Y: 0 }], ['LineTo', { X: x + 0.25, Y: 1 }], ['LineTo', { X: x + 0.5, Y: 0 }], ['LineTo', { X: x, Y: 0 }]] as const;
     const sections = { Geometry1: rowsOf(...line, ...triangle(0), ...line, ...triangle(1), ...line), Geometry2: rowsOf(...line, ...triangle(1.5)) };
     const [fill, ...lines] = itemsOf(drawingOf([shapeOf('1', PLACED, { sections })])).filter((item) => item.type === 'path');
-    expect(fill?.path.map(([kind]) => kind).join('')).toEqual('MLLLZ'.repeat(3));
+    expect(fill?.path.map(([kind]) => kind).join('')).toEqual('M' + 'L'.repeat(13) + 'ZMLLLLLZ');
     expect(lines.map((item) => item.path.length)).toEqual([16, 7]);
+  });
+
+  test('two rails enclose a selectable face with a hole but have no strokes between them', async () => {
+    const bottom = [['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: 2, Y: 0 }]] as const;
+    const top = [['MoveTo', { X: 2, Y: 1 }], ['LineTo', { X: 0, Y: 1 }]] as const;
+    const hole = rowsOf(['MoveTo', { X: 0.5, Y: 0.25 }], ['LineTo', { X: 1.5, Y: 0.25 }], ['LineTo', { X: 1.5, Y: 0.75 }], ['LineTo', { X: 0.5, Y: 0.75 }]);
+    const rail = rowsOf(...bottom, ...top, ['MoveTo', { X: 1, Y: 1 }]);
+    const drawing = drawingOf([shapeOf('1', PLACED, { sections: { Geometry1: rail, Geometry2: hole } })]);
+    for (const doc of [drawing, await read(await write(drawing)), await read(await write(drawing, 'vdx'))]) {
+      const [fill, rails] = itemsOf(doc).filter((item) => item.type === 'path');
+      expect(fill?.path.map(([kind]) => kind).join('')).toBe('MLLLZMLLLZ');
+      expect(rails?.path.map(([kind]) => kind).join('')).toBe('MLMLM');
+      const y = sizeOf(doc, doc.pages[0]!).height - 144;
+      expect(hitTest(doc, P, 73, y, environment)?.part).toBe('inside');
+      expect(hitTest(doc, P, 144, y, environment)).toBeUndefined();
+      expect(hitTest(doc, P, 144, y + 36, environment)?.part).toBe('outline');
+    }
+    const split = drawingOf([shapeOf('1', PLACED, { sections: { Geometry1: rowsOf(...bottom), Geometry2: rowsOf(...top) } })]);
+    expect(itemsOf(split).some((item) => item.type === 'path' && item.fill)).toBe(false);
+  });
+
+  test('an ellipse starts a new fill, then connects from its start to the part that follows', () => {
+    const loop = ['Ellipse', { X: 1, Y: 0.5, A: 1.5, B: 0.5, C: 1, D: 1 }] as const;
+    const section = rowsOf(['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: 2, Y: 0 }], ['LineTo', { X: 2, Y: 1 }], loop,
+      ['MoveTo', { X: 0, Y: 1 }], ['LineTo', { X: 0, Y: 0 }]);
+    const [fill, line] = itemsOf(drawingOf([shapeOf('1', PLACED, { sections: { Geometry1: section } })])).filter((item) => item.type === 'path');
+    expect(fill?.path.map(([kind]) => kind).join('')).toMatch(/^MLLZMC+L{2,3}Z$/);
+    expect(fill?.path.slice(-3)).toEqual([['L', 0, 0], ['L', 0, 72], ['Z']]);
+    expect(line?.path.map(([kind]) => kind).join('')).toMatch(/^MLLMC+ZML$/);
   });
 
   test('a shape stands where it was put, with its fill, its line and its text', () => {

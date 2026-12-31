@@ -15,12 +15,12 @@ const RULES: Readonly<Record<Exclude<Merging, 'fragment'>, (inside: ReadonlySet<
   subtract: (inside) => inside.size === 1 && inside.has(0),
 };
 
-// Each area is what one or more paths fill, each by the nonzero rule. Gives the paths of the areas there are now: at most
+// Each area is what one or more paths fill, applying the rule per path. Gives the paths of the areas there are now: at most
 // one, but for fragments, which come from the top left to the bottom right. Undefined if that would take too long, or
 // make so many fragments that nobody could use them.
-export function mergeOutlines(areas: readonly (readonly PathData[])[], how: Merging): PathData[] | undefined {
+export function mergeOutlines(areas: readonly (readonly PathData[])[], how: Merging, rule: Outline['rule'] = 'nonzero'): PathData[] | undefined {
   try {
-    const made = merged(areas, how);
+    const made = merged(areas, how, rule);
     return made.length > MOST_FRAGMENTS ? undefined : made;
   } catch (error) {
     if (error instanceof TooMuch) return undefined;
@@ -29,12 +29,12 @@ export function mergeOutlines(areas: readonly (readonly PathData[])[], how: Merg
 }
 const MOST_FRAGMENTS = 5000;
 
-function merged(areas: readonly (readonly PathData[])[], how: Merging): PathData[] {
+function merged(areas: readonly (readonly PathData[])[], how: Merging, fill: Outline['rule']): PathData[] {
   const curves: OutlineCurve[] = [], outlines: Outline[] = [];
   for (const [area, paths] of areas.entries()) {
     for (const path of paths) {
       for (const segment of closedSegments(path)) curves.push({ segment, outline: outlines.length });
-      outlines.push({ area });
+      outlines.push({ area, rule: fill });
     }
   }
   if (how !== 'fragment') {

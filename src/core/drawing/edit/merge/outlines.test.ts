@@ -9,6 +9,13 @@ const merged = (how: Merging, ...paths: PathData[]): PathData[] => mergeOutlines
 const letters = (path: PathData | undefined): string => (path ?? []).map(([letter]) => letter).join('');
 const area = (how: Merging, ...paths: PathData[]): number => areaOf(merged(how, ...paths));
 
+test('even-odd crossings apply within a path while distinct shapes of a group still overlap', () => {
+  const square = box(0, 0, 60, 60), small = box(20, 20, 20, 20), group = [[...square, ...small], box(25, 25, 10, 10)];
+  expect(areaOf(mergeOutlines([group, [square]], 'intersect')!)).toBeCloseTo(3600, 6);
+  expect(areaOf(mergeOutlines([group, [square]], 'intersect', 'evenodd')!)).toBeCloseTo(3300, 6);
+  expect(areaOf(mergeOutlines([[[...square, ...square]], [small]], 'union', 'evenodd')!)).toBeCloseTo(400, 6);
+});
+
 test('two boxes that overlap', () => {
   const a = box(0, 0, 100, 60), b = box(50, 30, 100, 60);
   expect(merged('union', a, b)).toEqual([[['M', 0, 0], ['L', 100, 0], ['L', 100, 30], ['L', 150, 30], ['L', 150, 90], ['L', 50, 90], ['L', 50, 60], ['L', 0, 60], ['Z']]]);

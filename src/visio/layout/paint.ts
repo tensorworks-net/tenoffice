@@ -15,7 +15,7 @@ import { formatValue } from '../formula/format.ts';
 import type { Contents, VisioDocument, VisioField, VisioPage, VisioShape } from '../model.ts';
 import { findCell } from '../resolve/cascade.ts';
 import { colorAt, drawingColor } from '../resolve/colors.ts';
-import { outlinesOf, type Outline } from '../resolve/geometry.ts';
+import { filledArea, outlinesOf, type Outline } from '../resolve/geometry.ts';
 import { boardOf, fieldText, heightOf, hiddenLayers, INCH, isHidden, matrixFrom, matrixOf, matrixOnPage, pagesBehind, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { CUSTOM, patternIn, type PatternCell } from '../resolve/patterns.ts';
 import { displayedPicture, pictureIds } from '../resolve/pictures.ts';
@@ -154,11 +154,10 @@ function patternFor(view: SheetView, name: PatternCell, around: Around, color: R
   return inked(pattern, color, paper);
 }
 
-// Only what is closed is filled. Outlines that lie in one another make holes.
-function closedParts(outlines: readonly Outline[], clip = false): PathData {
+// Picture crops use only closed parts, including those marked NoFill.
+function pictureClip(outlines: readonly Outline[]): PathData {
   const parts: PathData[number][] = [];
-  for (const { path, filled } of outlines) {
-    if (!clip && !filled) continue;
+  for (const { path } of outlines) {
     let from = 0;
     for (let i = 0; i < path.length; i++) {
       const kind = path[i]![0];
@@ -179,7 +178,8 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
   const box: Rect = width > 0 && height > 0 ? { x: 0, y: 0, width, height } : outlines.length
     ? outlineBounds(outlines.length === 1 ? outlines[0]!.path : outlines.flatMap(({ path }) => path)) : { x: 0, y: 0, width: 0, height: 0 };
   const hand = handOf(view, box, page.scale, outlines), onBoard = hand && isOnBoard(view);
-  const inside = onBoard ? insideOf(outlines, hand) : view.is('FillPattern') || view.is('FillGradientEnabled') ? closedParts(outlines) : [], hatching = onBoard && inside.length ? hatchingOf(view, inside, hand) : undefined;
+  const inside = onBoard ? insideOf(outlines, hand) : view.is('FillPattern') || view.is('FillGradientEnabled') ? filledArea(outlines) : [];
+  const hatching = onBoard && inside.length ? hatchingOf(view, inside, hand) : undefined;
   if (hatching) items.push(...hatching);
   else if (inside.length) {
     const custom = view.number('FillPattern') === CUSTOM && !view.is('FillGradientEnabled') && patternFor(view, 'FillPattern', around, see(view, 'FillBkgnd', 'FillBkgndTrans'));
@@ -235,7 +235,7 @@ function picture(view: SheetView, { scale }: PageSize, outlines: readonly Outlin
   const bounds = { x: view.number('ImgOffsetX') * scale, y: (height - view.number('ImgOffsetY') - high) * scale, width: wide * scale, height: high * scale }, clear = view.number('Transparency');
   if (!(bounds.width > 0 && bounds.height > 0)) return [];
   const brightness = view.number('Brightness', 0.5), contrast = view.number('Contrast', 0.5), changed = brightness !== 0.5 || contrast !== 0.5;
-  const clip = closedParts(outlines, true);
+  const clip = pictureClip(outlines);
   return [{ type: 'group', clip: clip.length ? clip : rectPath({ x: 0, y: 0, width: width * scale, height: height * scale }), items: [{
     type: 'image', image: media, bounds, ...(clear > 0 && { opacity: Math.max(0, 1 - clear) }), ...(changed && { filters: [{ type: 'luminance', brightness: brightness * 2 - 1, contrast: contrast * 2 - 1 }] }),
   }] }];

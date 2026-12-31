@@ -61,4 +61,14 @@ describe('shapes put together', () => {
   });
 
   it('is nothing for one shape alone', () => { expect(mergeShapes(two(), selectShapes(at(0)), 'union').ops).toEqual([]); });
+
+  it('keeps holes with the same winding and stores each resulting contour in a separate geometry', () => {
+    const square = (x: number, y: number, side: number) => [['M', x, y], ['L', x + side, y], ['L', x + side, y + side], ['L', x, y + side], ['Z']] as const;
+    const ring = box(0, 0, { path: [...square(0, 0, 60), ...square(10, 10, 40), ...square(75, 15, 20)] });
+    const before = drawingOf(ring, box(0, 0));
+    expect(outlinesOf(view(before, 0), 72)).toHaveLength(3);
+    const after = done(before, mergeShapes(before, both, 'intersect'));
+    expect(outlinesOf(view(after, 0), 72)).toHaveLength(3);
+    expect(Math.abs(covers(after, 0))).toBeCloseTo(60 * 60 - 40 * 40 + 20 * 20, 0);
+  });
 });

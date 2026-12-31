@@ -14,7 +14,8 @@ export interface OutlineCurve {
 }
 
 export interface Outline {
-  readonly area: number;                   // an area is where any of its outlines goes around, by the nonzero rule
+  readonly area: number;                   // an area is where any of its outlines goes around
+  readonly rule: 'nonzero' | 'evenodd';
 }
 
 // A stretch of a curve, from one place on it to another.
@@ -285,8 +286,10 @@ class Around {
     for (const [outline, more] of times) {
       const old = this.#times.get(outline) ?? 0, now = old + sign * more;
       this.#times.set(outline, now);
-      if (!old === !now) continue;
-      const { area } = this.#outlines[outline]!, within = (this.#within.get(area) ?? 0) + (now ? 1 : -1);
+      const { area, rule } = this.#outlines[outline]!;
+      const was = rule === 'evenodd' ? old & 1 : old, is = rule === 'evenodd' ? now & 1 : now;
+      if (!was === !is) continue;
+      const within = (this.#within.get(area) ?? 0) + (is ? 1 : -1);
       this.#within.set(area, within);
       if (within) this.inside.add(area);
       else this.inside.delete(area);
