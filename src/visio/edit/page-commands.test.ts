@@ -5,7 +5,7 @@ import { read, write } from '../files.ts';
 import type { VisioDocument } from '../model.ts';
 import { sizeOf } from '../resolve/pages.ts';
 import { cellsOf, drawingOf, PLACED, shapeOf, viewIn } from '../testing.ts';
-import { cellNamed, deletePages, editDrawing, fitPage, frameOf, growPage, growsByItself, linksOf, renamePage, setPageColor, setPageLook, settled, viewAt } from './index.ts';
+import { addPage, cellNamed, deletePages, editDrawing, fitPage, frameOf, growPage, growsByItself, linksOf, renamePage, setPageColor, setPageLook, settled, viewAt } from './index.ts';
 
 const done = (drawing: VisioDocument, change: Edit<unknown>) => applyAll(drawing, settled(drawing, change).ops);
 const sheet = (drawing: VisioDocument) => viewAt(drawing, ['pages', 0])!;
@@ -115,4 +115,22 @@ test('removing a page preserves the last value of a cross-page reference and the
   }
   editor.undo();
   expect(editor.document).toEqual(before);
+});
+
+
+test('inserted pages keep the neighboring drawing scale and resolve page dimensions that depended on shapes or user rows', async () => {
+  const original = source('SETATREF(User.Target)'), front = original.pages[0]!;
+  const scaled = { ...front, sheet: { ...front.sheet, cells: { ...front.sheet.cells, DrawingScale: { value: 2, unit: 'IN' } } } };
+  const drawing = { ...original, pages: [scaled, { ...newPage('4', 'Back'), background: true as const }] };
+  const made = addPage(drawing, undefined, { name: 'Inserted & Page' }), after = done(drawing, made);
+  expect(made.index).toBe(1);
+  for (const file of [after, await read(await write(after)), await read(await write(after, 'vdx'))]) {
+    const inserted = file.pages[1]!;
+    expect(inserted.shapes).toEqual([]);
+    expect(inserted.name).toBe('Inserted & Page');
+    expect(inserted.sheet.cells['PageWidth']).toEqual({ value: 9 });
+    expect(sizeOf(file, inserted)).toEqual({ width: 324, height: 396, scale: 36 });
+  }
+  const wider = done(drawing, addPage(drawing, undefined, { at: 1, width: 612 }));
+  expect(sizeOf(wider, wider.pages[1]!)).toEqual({ width: 612, height: 396, scale: 36 });
 });

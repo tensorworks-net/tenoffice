@@ -3,9 +3,10 @@ import type { Edit } from '../../core/document/op.ts';
 import { around } from '../../core/drawing/edit/arrange.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
 import { boundsOf } from '../../core/drawing/edit/transform.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { newPage } from '../blank.ts';
 import { INCH, pagesBehind, sizeOf } from '../resolve/pages.ts';
-import type { VisioDocument, VisioPage, VisioShape } from '../model.ts';
+import type { Cell, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { pageSheets } from '../resolve/sheets.ts';
 import { moveAll } from './arrange.ts';
 import { fitBackdrop } from './backdrop.ts';
@@ -22,11 +23,27 @@ const need = (drawing: VisioDocument, index: number): VisioPage => { const page 
 export interface NewPage { readonly at?: number; readonly name?: string; readonly background?: boolean; readonly width?: number; readonly height?: number } // without a size: that of the page before
 
 export function addPage<S>(drawing: VisioDocument, selection: S, { at, name, background = false, width, height }: NewPage = {}): Edit<S> & { readonly index: number } {
-  const fronts = drawing.pages.filter((page) => !page.background).length, index = at ?? (background ? drawing.pages.length : drawing.pages.findLastIndex((page) => !page.background) + 1), like = drawing.pages[Math.min(Math.max(0, index - 1), drawing.pages.length - 1)], size = like && sizeOf(drawing, like);
-  const id = freshId(drawing.pages), called = freeName(drawing.pages, name ?? (background ? 'Background-1' : `Page-${fronts + 1}`)), page = newPage(id, called, width ?? size?.width, height ?? size?.height);
-  // One like the page before is as large and drawn at its scale
-  const { sheet } = like ?? page, own: VisioPage = like && width === undefined && height === undefined ? { ...page, sheet: { ...sheet, sections: {} } } : page;
-  return { ops: [{ path: ['pages'], at: index, remove: 0, insert: [{ ...own, ...(background && { background }) }] }], selection, index };
+  const fronts = drawing.pages.filter((page) => !page.background).length;
+  const atEnd = background ? drawing.pages.length : drawing.pages.findLastIndex((page) => !page.background) + 1;
+  const index = at === undefined || !Number.isInteger(at) ? atEnd : Math.max(0, Math.min(drawing.pages.length, at));
+  const like = drawing.pages[Math.max(0, index - 1)], id = freshId(drawing.pages);
+  const called = freeName(drawing.pages, name?.trim() || (background ? 'Background-1' : `Page-${fronts + 1}`)), page = newPage(id, called, width, height);
+  let sheet = page.sheet;
+  if (like) {
+    // Do not copy references to user rows or shapes absent from the new page.
+    // A requested paper dimension is in points, even on a scaled floor plan.
+    const { scale } = sizeOf(drawing, like), source = pageSheets(drawing, like).sheet;
+    const cells: Record<string, Cell> = { ...like.sheet.cells };
+    for (const key of ['PageWidth', 'PageHeight', 'DrawingScale', 'PageScale', 'DrawingScaleType']) {
+      const cell = entryOf(cells, key), points = key === 'PageWidth' ? width : key === 'PageHeight' ? height : undefined;
+      if (points !== undefined) setEntry(cells, key, plain(Math.max(1, points) / scale, cell?.unit));
+      else if (cell?.formula) setEntry(cells, key, plain(source.number(key), cell.unit));
+    }
+    if (width !== undefined || height !== undefined) cells['DrawingSizeType'] = plain(3);
+    sheet = { ...like.sheet, cells, sections: {} };
+  }
+  const own: VisioPage = { ...page, sheet, ...(name?.trim() && { attributes: { IsCustomName: '1', IsCustomNameU: '1' } }), ...(background && { background }) };
+  return { ops: [{ path: ['pages'], at: index, remove: 0, insert: [own] }], selection, index };
 }
 
 // There is always one left to look at.
