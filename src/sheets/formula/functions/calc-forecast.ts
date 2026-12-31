@@ -2,6 +2,7 @@
 // differ from Excel's. See tdf#94635 and the same monthly observations in tdf#165777.
 import type { CellError } from '../../model.ts';
 import { DIV0, VALUE } from '../values.ts';
+import { sumOf } from './series.ts';
 import type { Model } from './smoothing.ts';
 
 // Compare the first differences a period apart. Only whole periods at the end contribute.
@@ -42,17 +43,6 @@ function minimize(evaluate: (gain: number) => number): void {
     score = evaluate(middle);
   }
   if (Math.min(left, right) < score) evaluate(left < right ? low : high);
-}
-
-// Seasonal differences can be much smaller than the observations from which they are derived.
-function sumOf(count: number, value: (index: number) => number): number {
-  let sum = 0, correction = 0;
-  for (let i = 0; i < count; i++) {
-    const term = value(i), next = sum + term;
-    correction += Math.abs(sum) >= Math.abs(term) ? sum - next + term : term - next + sum;
-    sum = next;
-  }
-  return sum + correction;
 }
 
 // SEASONALITY validates the same complete cycles as FORECAST and STAT.

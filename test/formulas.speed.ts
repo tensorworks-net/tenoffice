@@ -34,6 +34,18 @@ const typed = (row: number, column: number, value: number): readonly Op[] => [{ 
 const rowAbove = (book: Workbook): readonly Op[] => insertLines(book, select(0, [{ top: 0, left: 0, bottom: 0, right: 0 }]), 'rows').ops;
 const HUNDRED = 100_000, MILLION = 1_000_000;
 const CASES: Readonly<Record<string, Case>> = {
+  'editing a prime-length FOURIER series': {
+    book: () => bookOf(8191, (r) => r === 1 ? ['ROUND(INDEX(FOURIER(A1:A8191,TRUE),1,1),6)'] : []),
+    ops: () => typed(0, 0, 5), at: [0, 2], shows: 84 * 97 * 48 + 43 * 42 / 2 + 5,
+  },
+  'editing a power-of-two FOURIER series': {
+    book: () => bookOf(16384, (r) => r === 1 ? ['ROUND(INDEX(FOURIER(A1:A16384,TRUE),1,1),6)'] : []),
+    ops: () => typed(0, 0, 5), at: [0, 2], shows: 168 * 97 * 48 + 88 * 87 / 2 + 5,
+  },
+  'finding seasonality in 20,000 observations': {
+    book: () => bookOf(20_000, (r) => r === 1 ? ['FORECAST.ETS.SEASONALITY(A1:A20000,SEQUENCE(20000))'] : []),
+    ops: () => typed(0, 0, 5), at: [0, 2], shows: 97,
+  },
   'editing inputs to 240 FORECAST.ETS dates': {
     book: () => {
       const cells: [number, number, Cell][] = [];

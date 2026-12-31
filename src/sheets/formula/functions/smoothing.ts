@@ -11,6 +11,7 @@ import { normalQuantile } from '../numeric/special.ts';
 import { type At, type Book, type Functions, fnAt, fn, logical, matrix, number, omittable, onceAgain, optional, type Param } from '../signature.ts';
 import { type Area, DIV0, isError, Matrix, NUM, Reference, span, VALUE, type Value } from '../values.ts';
 import { calcModel, calcPeriod, calcWidth, checkedPeriod } from './calc-forecast.ts';
+import { correlations, fourier } from './fourier.ts';
 import { numbersOf } from './linear.ts';
 import * as series from './series.ts';
 
@@ -91,15 +92,16 @@ function seasonOf({ values, calc }: Timeline): number {
   const first = Math.max(0, values.length - MOST_COMPARED);
   const rest = values.slice(first).map((value, i) => value - middle - trend * (first + i));
   const most = Math.min(Math.floor(rest.length * 0.4), 8760);
-  const alike: number[] = [];
-  for (let by = 1; by <= most + 1; by++) {
+  const direct = rest.length < 1024;
+  const alike = direct ? new Float64Array(most + 2) : correlations(rest);
+  if (direct) for (let by = 1; by <= most + 1; by++) {
     let total = 0;
     for (let i = by; i < rest.length; i++) total += rest[i]! * rest[i - by]!;
-    alike.push(total);
+    alike[by] = total;
   }
   const noise = 1e-26 * series.sum(values.map((value) => value * value));
   const least = rest.length <= 12 ? noise : Math.max(noise, series.sum(rest.map((v) => v * v)) / 3);
-  const at = (by: number): number => alike[by - 1]!;
+  const at = (by: number): number => alike[by]!;
   let best = 0;
   for (let by = 2; by <= most; by++)
     if (at(by) > least && at(by) > at(by - 1) && at(by) >= at(by + 1) && (!best || at(by) > at(best))) best = by;
@@ -309,38 +311,6 @@ const statistic = (multiply: boolean, calc = multiply) => fnAt([history, history
 });
 const onlyValue = (values: Matrix): Matrix | Value => (values.size === 1 ? values.at(0, 0) : values);
 
-// ---- Fourier ----
-
-function transform(re: readonly number[], im: readonly number[], inverse: boolean): readonly [number, number][] {
-  const count = re.length, sign = inverse ? 1 : -1;
-  const angles = Array.from({ length: count }, (_, i) => (2 * Math.PI * i) / count);
-  const cosines = angles.map(Math.cos), sines = angles.map(Math.sin);
-  const step = (from: number, stride: number, size: number): [number, number][] => {
-    if (size === 1) return [[re[from]!, im[from]!]];
-    if (size % 2) {
-      return Array.from({ length: size }, (_, k) => {
-        let a = 0, b = 0;
-        for (let i = 0; i < size; i++) {
-          const place = ((i * k) % size) * stride, cos = cosines[place]!, sin = sign * sines[place]!;
-          a += re[from + i * stride]! * cos - im[from + i * stride]! * sin;
-          b += re[from + i * stride]! * sin + im[from + i * stride]! * cos;
-        }
-        return [a, b];
-      });
-    }
-    const half = size / 2, even = step(from, stride * 2, half), odd = step(from + stride, stride * 2, half);
-    const result = new Array<[number, number]>(size);
-    for (let k = 0; k < half; k++) {
-      const cos = cosines[k * stride]!, sin = sign * sines[k * stride]!, [a, b] = odd[k]!;
-      const x = a * cos - b * sin, y = a * sin + b * cos;
-      result[k] = [even[k]![0] + x, even[k]![1] + y];
-      result[k + half] = [even[k]![0] - x, even[k]![1] - y];
-    }
-    return result;
-  };
-  return step(0, 1, count).map(([a, b]) => (inverse ? [a / count, b / count] : [a, b]));
-}
-
 export const functions: Functions = {
   'FORECAST.ETS': ets(false),
   'FORECAST.ETS.ADD': ets(false, true),
@@ -357,13 +327,5 @@ export const functions: Functions = {
     const period = seasonOf(timeline);
     return timeline.calc ? checkedPeriod(timeline.values, period) : period;
   }),
-  // LibreOffice's: one or two rows or columns (the second is imaginary), as parts or as size and angle.
-  FOURIER: fn([matrix, logical, optional(logical), optional(logical), optional(number)], (values, byColumn, inverse = false, asPolar = false, least = 0) => {
-    const grid = numbersOf(byColumn ? values : values.transposed());
-    if (isError(grid)) return grid;
-    if (grid[0]!.length > 2) return VALUE;
-    const parts = transform(grid.map((row) => row[0]!), grid.map((row) => row[1] ?? 0), inverse);
-    const result = Matrix.from(parts.map(([a, b]) => (!asPolar ? [a, b] : Math.hypot(a, b) < least ? [0, 0] : [Math.hypot(a, b), Math.atan2(b, a)])));
-    return byColumn ? result : result.transposed();
-  }),
+  FOURIER: fn([matrix, logical, optional(logical), optional(logical), optional(number)], fourier),
 };

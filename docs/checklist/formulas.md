@@ -275,6 +275,10 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   agree with Excel 2021 to within 1E-12 absolute or relative error, including coupons on February 29
 - [~] An earlier report of 99.548 instead of 99.562 for ODDLPRICE with the last coupon on February 29 lacks
   the full inputs. That exact case has not been verified
+- [x] [Calc FOURIER](https://help.libreoffice.org/latest/en-US/text/scalc/01/func_fourier.html?DbPAR=CALC)
+  processes real and complex inputs in either direction, including prime lengths. The transform also speeds up
+  season detection for long Excel forecasts. Tests compare with direct sums and check the return trip at 8,191
+  and 16,384 samples
 - [x] FORECAST.ETS groups repeated timestamps in one pass and checks for too many gaps before filling any large ones.
   Excel allows 30% missing values in the completed series. Calc uses the supplied sample count and fills every step
   in a gap with the same midpoint. CONFINT sums the variance in constant time for each forecast date

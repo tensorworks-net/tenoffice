@@ -16,6 +16,17 @@ export const largest = (list: readonly number[]): number => list.reduce((a, b) =
 export const smallest = (list: readonly number[]): number => list.reduce((a, b) => (b < a ? b : a), list[0] ?? 0);
 export const mean = (list: readonly number[]): Answer => (list.length ? sum(list) / list.length : DIV0);
 
+// Retain the correction when the net result is much smaller than the terms.
+export function sumOf(count: number, value: (index: number) => number): number {
+  let sum = 0, correction = 0;
+  for (let i = 0; i < count; i++) {
+    const term = value(i), next = sum + term;
+    correction += Math.abs(sum) >= Math.abs(term) ? sum - next + term : term - next + sum;
+    sum = next;
+  }
+  return sum + correction;
+}
+
 // The sum of squared distances from the mean, with the rounding errors of the mean taken out again.
 export function squares(list: readonly number[], middle = sum(list) / list.length): number {
   if (!list.length) return 0;
