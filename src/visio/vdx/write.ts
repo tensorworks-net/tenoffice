@@ -13,7 +13,7 @@ import { writeConnect } from '../vsdx/shared.ts';
 import { writeGroups, writeSections, type SheetWriter } from './cells.ts';
 import { projectOf } from './macros.ts';
 import { isShared, PROPERTIES } from './names.ts';
-import { withoutFileHeader } from './pictures.ts';
+import { CONTROL, withoutFileHeader, withPreview } from './pictures.ts';
 import { plainer } from './plain.ts';
 import { writeText } from './text.ts';
 
@@ -98,9 +98,10 @@ const PLACEABLE = 22, isPlaceable = (data: Uint8Array): boolean => data[0] === 0
 function pictureOf({ image = {} }: VisioShape, media: Readonly<Record<string, Media>>, warn: (message: string) => void): XmlElement | undefined {
   const { ForeignType: _, CompressionType: __, ...attributes } = image.attributes ?? {}, object = image.object === undefined ? undefined : entryOf(media, image.object);
   const element = (own: Readonly<Record<string, string>>, data: Uint8Array): XmlElement => xml('vdx:ForeignData', { ...own, ...attributes }, toBase64(data));
-  if (object) return element({ ForeignType: 'Object' }, object.data);
-  const picture = image.media === undefined ? undefined : entryOf(media, image.media), type = picture && (sniff(picture.data)?.type ?? picture.type), compression = entryOf(COMPRESSIONS, type ?? '');
+  const picture = image.media === undefined ? undefined : entryOf(media, image.media);
+  if (object) return element({ ForeignType: 'Object', ...(object.type === CONTROL && { ObjectType: '33792' }) }, withPreview(object.data, picture?.data, attributes));
   if (!picture) return undefined;
+  const type = sniff(picture.data)?.type ?? picture.type, compression = entryOf(COMPRESSIONS, type);
   if (type === 'image/x-emf') return element({ ForeignType: 'EnhMetaFile' }, picture.data);
   if (type === 'image/x-wmf') return element({ ForeignType: 'MetaFile' }, isPlaceable(picture.data) ? picture.data.subarray(PLACEABLE) : picture.data);
   if (compression) return element({ ForeignType: 'Bitmap', CompressionType: compression }, compression === 'DIB' ? withoutFileHeader(picture.data) : picture.data);

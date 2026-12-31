@@ -43,7 +43,7 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
     };
   };
   const readImage = (element: XmlElement): ShapeImage => {
-    const bytes = fromBase64(textContent(element)), found = isCfb(bytes) ? pictures.object(bytes) : { media: pictures.picture(bytes) }, { attributes } = element;
+    const { attributes } = element, bytes = fromBase64(textContent(element)), found = isCfb(bytes) ? pictures.object(bytes, attributes) : { media: pictures.picture(bytes) };
     if (!found.media && !('object' in found)) warn({ message: 'A picture could not be read' });
     return { ...(found.media !== undefined && { media: found.media }), ...('object' in found && { object: found.object }), ...(Object.keys(attributes).length > 0 && { attributes }) };
   };

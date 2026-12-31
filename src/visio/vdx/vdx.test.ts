@@ -5,7 +5,7 @@ import { DocumentError } from '../../core/error.ts';
 import { encodePng } from '../../core/image/png.ts';
 import { bytesOf } from '../../core/ole/biff/bytes.ts';
 import { Package } from '../../core/package/opc.ts';
-import { writeCfb } from '../../core/package/cfb.ts';
+import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
 import { paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { read, write as writeAny } from '../files.ts';
 import { THEMED, type VisioDocument, type VisioField, type VisioShape } from '../model.ts';
@@ -117,6 +117,35 @@ describe('pictures', () => {
     expect(image).toMatchObject({ attributes: { ObjectType: '1' } });
     expect([drawing.media[image!.media!]!.type, drawing.media[image!.object!]!.data]).toEqual(['image/x-wmf', object]);
     expect((await again(drawing)).pages).toEqual(drawing.pages);
+  });
+
+  test('previews of a control and an embedded document travel inside the file in VDX', async () => {
+    const emf = bytesOf((out) => out.u32(1).u32(88).zeros(24).u32(2540).u32(1270).u32(0x464d4520).zeros(44).u32(14).u32(20).zeros(8).u32(20));
+    const wmf = bytesOf((out) => out.u32(0xffffffff).u32(3).u32(4).u32(4).zeros(12).u32(2540).u32(1270).u32(metafile.length).bytes(metafile));
+    for (const control of [false, true]) {
+      const type = control ? 'application/vnd.ms-office.activeX' : 'application/msword', clsid = '00020906-0000-0000-c000-000000000046';
+      const data = writeCfb({ clsid, entries: control ? [['Contents', PNG]] : [['Contents', PNG], ['\x02OlePres000', wmf]] });
+      const image = { object: 'object.bin', media: 'image.emf', attributes: { ShowAsIcon: control ? '0' : '1' } };
+      const drawing = drawingOf([shapeOf('1', PLACED, { type: 'picture', image })], { media: { 'object.bin': { type, data }, 'image.emf': { type: 'image/x-emf', data: emf } } });
+      const after = await again(drawing), shown = after.pages[0]!.shapes[0]!.image!, object = after.media[shown.object!]!, root = readCfb(object.data);
+      expect(after.media[shown.media!]!.data).toEqual(emf);
+      expect(root.clsid).toEqual(clsid);
+      expect(readStream(root, 'Contents')).toEqual(PNG);
+      if (control) expect(object.type).toBe(type);
+      else expect(readStream(root, '\x02OlePres000')).toEqual(wmf);
+      const content = readStream(root, control ? '\x02OlePres000' : '\x02OlePres001')!;
+      expect([...new Uint32Array(content.buffer, content.byteOffset, 10)]).toEqual([0xffffffff, 14, 4, control ? 1 : 4, 0xffffffff, 2, 0, 2540, 1270, emf.length]);
+      expect((await again(after)).media[shown.object!]!.data).toEqual(object.data);
+      const archive = Package.read(await writeAny(after, 'vsdx'));
+      expect(archive.related('/visio/pages/page1.xml', control ? 'activeXControlBinary' : 'oleObject')).toContain(shown.object);
+    }
+  });
+
+  test('an unreadable presentation does not hide a second picture in the object', async () => {
+    const shown = bytesOf((out) => out.u32(0xffffffff).u32(8).u32(4).u32(1).zeros(20).u32(dib.length).bytes(dib));
+    const data = writeCfb({ entries: [['\x02OlePres000', shown.subarray(0, 2)], ['\x02OlePres001', shown], ['\x02OlePres002', new Uint8Array(40)]] });
+    const drawing = await read(file(page(foreign(data, "ForeignType='Object'"))));
+    expect(drawing.media[drawing.pages[0]!.shapes[0]!.image!.media!]!.data).toEqual(asFile(dib));
   });
 
   test('what is none is said', async () => {

@@ -3,13 +3,16 @@
 import { entryOf, setEntry } from '../../core/entries.ts';
 import type { Media } from '../../core/document/document.ts';
 import { FILE_HEADER, isDib, readDibHeader } from '../../core/image/dib-header.ts';
+import { isEmf, readEmfHeader } from '../../core/image/emf-header.ts';
+import { isWmf } from '../../core/image/wmf-header.ts';
 import { sniff } from '../../core/image/sniff.ts';
 import { bytes, concat } from '../../core/package/bytes.ts';
 import { crc32 } from '../../core/package/checksum.ts';
-import { isCfb, readCfb, readStream, type CfbStorage } from '../../core/package/cfb.ts';
+import { isCfb, readCfb, readStream, writeCfb, type CfbStorage } from '../../core/package/cfb.ts';
 import { DocumentError } from '../../core/error.ts';
 import type { ShapeImage } from '../model.ts';
 
+export const CONTROL = 'application/vnd.ms-office.activeX';
 const OLE = 'application/vnd.openxmlformats-officedocument.oleObject';
 const ENDINGS: Readonly<Record<string, string>> = { 'image/jpeg': 'jpeg', 'image/x-emf': 'emf', 'image/x-wmf': 'wmf', 'image/tiff': 'tiff', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/png': 'png' };
 
@@ -41,9 +44,10 @@ export class Pictures {
   }
 
   // What stands for an embedded file, and the file itself.
-  object(data: Uint8Array): Pick<ShapeImage, 'media' | 'object'> {
-    const shown = previewOf(data), media = shown && this.picture(shown);
-    return { ...(media !== undefined && { media }), object: this.#put(data, OLE, 'oleObject', media === undefined ? {} : { relationships: [{ id: 'rId1', type: 'image', target: media }] }) };
+  object(data: Uint8Array, attributes: ShapeImage['attributes'] = {}): Pick<ShapeImage, 'media' | 'object'> {
+    const control = (Number(attributes['ObjectType']) & 0x400) !== 0, shown = previewOf(data, attributes), media = shown && this.picture(shown);
+    const object = this.#put(data, control ? CONTROL : OLE, control ? 'activeX' : 'oleObject', media === undefined ? {} : { relationships: [{ id: 'rId1', type: 'image', target: media }] });
+    return { ...(media !== undefined && { media }), object };
   }
 }
 
@@ -60,29 +64,59 @@ export const withoutFileHeader = (data: Uint8Array): Uint8Array => data.subarray
 
 const METAFILE = 3, BITMAP = 8, ENHANCED = 14;
 
-function previewOf(data: Uint8Array): Uint8Array | undefined {
+type Attributes = NonNullable<ShapeImage['attributes']>;
+const aspectOf = ({ ShowAsIcon }: Attributes): number => ShowAsIcon === '1' || ShowAsIcon === 'true' ? 4 : 1;
+const presentations = (root: CfbStorage): string[] => [...root.entries.keys()].filter((one) => /^\x02OlePres\d{3}$/i.test(one)).sort();
+
+function previewOf(data: Uint8Array, attributes: Attributes): Uint8Array | undefined {
   if (!isCfb(data)) return undefined;
   try {
-    return previewIn(readCfb(data));
+    return previewIn(readCfb(data), aspectOf(attributes));
   } catch (error) {
     if (error instanceof DocumentError || error instanceof RangeError) return undefined;
     throw error;
   }
 }
 
-export function previewIn(root: CfbStorage): Uint8Array | undefined {
-  const name = [...root.entries.keys()].filter((one) => one.startsWith('\x02OlePres')).sort()[0], data = name === undefined ? undefined : readStream(root, name);
-  if (!data) return undefined;
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  let at = 0;
-  const u32 = (): number => { const value = view.getUint32(at, true); at += 4; return value; };
-  const marker = u32();
-  if (marker !== 0xffffffff && marker !== 0xfffffffe) return undefined; // a format that has a name of its own
-  const format = u32(), device = u32();
-  at += Math.max(0, device - 4) + 4 * 4;   // for which printer it was made, how it is shown, and three numbers that say nothing
-  const width = u32(), height = u32(), size = u32(), content = data.subarray(at, at + size);
-  if (format === ENHANCED || format === BITMAP) return content;
-  return format === METAFILE ? asMetafile(content, width, height) : undefined;
+// A file can have both an icon and a picture of its contents, and several versions of each.
+export function previewIn(root: CfbStorage, aspect = 1): Uint8Array | undefined {
+  let best: Uint8Array | undefined, score = -1;
+  for (const name of presentations(root).reverse()) {
+    const data = readStream(root, name);
+    if (!data || data.length < 40) continue;
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength), u32 = (at: number): number => view.getUint32(at, true);
+    const marker = u32(0), format = u32(4), at = 8 + u32(8); // skip the device it was made for
+    if ((marker !== 0xffffffff && marker !== 0xfffffffe) || at < 12 || at + 28 > data.length) continue;
+    const rank = (u32(at) === aspect ? 2 : 0) + (format === ENHANCED ? 1 : 0);
+    if (rank <= score) continue;
+    const content = data.subarray(at + 28, at + 28 + u32(at + 24));
+    if (format === ENHANCED && isEmf(content)) best = content;
+    else if (format === BITMAP && isDib(content) && content.length >= content[0]!) best = content;
+    else if (format === METAFILE && isWmf(content)) best = asMetafile(content, u32(at + 16), u32(at + 20));
+    else continue;
+    score = rank;
+    if (score === 3) break;
+  }
+  return best;
+}
+
+// A separate EMF relationship in a VSDX must travel inside the object in a VDX. Keep every existing stream, including
+// other presentations, and leave the original compound file untouched if it already carries the right picture.
+export function withPreview(data: Uint8Array, picture: Uint8Array | undefined, attributes: Attributes): Uint8Array {
+  if (!picture || !isEmf(picture) || !isCfb(data)) return data;
+  try {
+    const root = readCfb(data), aspect = aspectOf(attributes), current = previewIn(root, aspect);
+    if (current && current.length === picture.length && current.every((byte, index) => byte === picture[index])) return data;
+    const names = presentations(root), next = names.length ? Number(names.at(-1)!.slice(-3)) + 1 : 0;
+    if (next > 999 || names.length >= 999) return data;
+    const { width, height } = readEmfHeader(picture), metric = 2540 / 72; // points to hundredths of a millimeter
+    const header = bytes('u4', 0xffffffff, ENHANCED, 4, aspect, 0xffffffff, 2, 0, width * metric, height * metric, picture.length);
+    const name = `\x02OlePres${String(next).padStart(3, '0')}`;
+    return writeCfb({ ...root, entries: [...root.entries, [name, concat([header, picture])]] });
+  } catch (error) {
+    if (error instanceof DocumentError || error instanceof RangeError) return data;
+    throw error;
+  }
 }
 
 // A metafile that says how large it is, as files of them do: 22 bytes in front, in 1000 to the inch. Here it is hundredths of a millimeter.
