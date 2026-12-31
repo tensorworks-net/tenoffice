@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { parseRgb, toHex } from '../src/core/color.ts';
 import { applyAll } from '../src/core/document/op.ts';
 import { outlineBounds } from '../src/core/drawing/geometry/path.ts';
 import { entryOf } from '../src/core/entries.ts';
@@ -16,7 +17,7 @@ import { blankDrawing } from '../src/visio/blank.ts';
 import { copyShapes, holdOf, moveShapes, pasteShapes, selectShapes, settled } from '../src/visio/edit/index.ts';
 import { read, write } from '../src/visio/files.ts';
 import { placeOf } from '../src/visio/formula/parse.ts';
-import { fillOf } from '../src/visio/layout/fills.ts';
+import { fillOf, lineColorOf } from '../src/visio/layout/fills.ts';
 import { loadPainters, pages } from '../src/visio/layout/index.ts';
 import type { VisioDocument } from '../src/visio/model.ts';
 import { sizeOf } from '../src/visio/resolve/pages.ts';
@@ -44,7 +45,7 @@ const sources: Source[] = readFileSync(new URL('./interop/visio.tsv', import.met
   assert.ok(parsed, line);
   return { hash: parsed[1]!, file: parsed[2]!, issue: Number(parsed[3]), attachment: Number(parsed[4]), url: 'https://bugs.documentfoundation.org/attachment.cgi?id=' + parsed[4] };
 });
-assert.equal(new Set(sources.map(({ attachment }) => attachment)).size, 44);
+assert.equal(new Set(sources.map(({ attachment }) => attachment)).size, 58);
 // Vislog's custom-pattern examples and John Marshall's Christmas lights.
 if (patterns) {
   const base = 'https://visualsignals.co.uk/blogs/vislog/2008/03/assets_00008/';
@@ -110,8 +111,16 @@ async function checkPaste(drawing: VisioDocument, counts: readonly number[]): Pr
 }
 
 // Check specific symptoms of the original reports on import and again after each save.
-function checkIssue(issue: number, attachment: number, drawing: VisioDocument): void {
+function checkIssue(issue: number, attachment: number, drawing: VisioDocument, legacy = false): void {
   const page = drawing.pages[0]!, sheets = pageSheets(drawing, page), first = sheets.shapes[0];
+  const solid = (id: string, rgb: string) => assert.deepEqual(fillOf(sheets.get(id)!), { type: 'solid', color: { rgb } });
+  const ramp = (id: string, start: string, end: string, middle?: string) => {
+    const fill = fillOf(sheets.get(id)!);
+    assert.ok(fill?.type === 'gradient');
+    assert.equal(fill.angle, middle ? (legacy ? 90 : 60) : (legacy ? 270 : 250));
+    assert.deepEqual(fill.stops.map(({ at, color }) => [at, 'rgb' in color && color.rgb]), legacy ? [[0, start], [1, end]]
+      : middle ? [[0, start], [0.24, middle], [0.54, end]] : [[0, start], [0.48, start], [0.82, end]]);
+  };
   switch (issue) {
     case 44574:
       assert.deepEqual(sheets.shapes.slice(0, 4).map((shape) => paragraphProps(shape).align), ['start', 'center', 'end', 'justify']);
@@ -133,6 +142,14 @@ function checkIssue(issue: number, attachment: number, drawing: VisioDocument): 
     case 57119: assert.equal(first!.number('EndArrow'), 5); break;
     case 58425: assert.equal(drawing.masters.length, attachment === 71677 ? 13 : 16); break;
     case 60639: assert.equal(drawing.masters.length, 292); break;
+    case 67914: {
+      const one = sheets.get('27')!, twelve = sheets.get('103')!;
+      assert.deepEqual([textIn(one), one.shape?.masterShape, textIn(twelve), twelve.shape?.masterShape], ['1', '8', '12', '84']);
+      const block = (view: typeof one) => ['TxtPinX', 'TxtPinY', 'TxtWidth'].map((name) => Number(view.number(name).toFixed(6)));
+      assert.deepEqual(block(one), [-0.023622, 0.023622, 0.085743]);
+      assert.deepEqual(block(twelve), [-0.035433, 0.022638, 0.124363]);
+      break;
+    }
     case 73908:
       assert.equal(page.connects?.length, 10);
       for (const { from, fromCell, to } of page.connects!) assert.equal(holdOf(sheets.get(from)!, fromCell === 'BeginX' ? 'Begin' : 'End')?.shape, to);
@@ -144,6 +161,36 @@ function checkIssue(issue: number, attachment: number, drawing: VisioDocument): 
       const corner = fillOf(sheets.get('217')!);
       assert.ok(corner?.type === 'gradient' && corner.path === 'circle');
       assert.deepEqual(corner.focus, { left: 1, top: 1, right: 0, bottom: 0 });
+      break;
+    }
+    case 92270:
+      solid('46', 'ED7D31');
+      ramp('57', '62983D', '70AD47');
+      ramp('60', 'E0A900', 'FEC000');
+      ramp('63', '386389', '41719C');
+      ramp('66', '668BB3', '759FCC');
+      break;
+    case 98791: {
+      assert.equal(page.name, 'New Page');
+      assert.deepEqual(sheets.shapes.map(({ id }) => id), ['1', '3', '5', '6', '8', '10']);
+      const ends = ['5', '10'].flatMap((id) => [holdOf(sheets.get(id)!, 'Begin'), holdOf(sheets.get(id)!, 'End')]);
+      assert.deepEqual(ends, [{ shape: '1', site: '1' }, { shape: '3', site: '0' }, { shape: '6', site: '4' }, { shape: '8', site: '0' }]);
+      const change = moveShapes(drawing, selectShapes(['pages', 0, 'shapes', 0]), [36, 0]);
+      const moved = applyAll(drawing, settled(drawing, change).ops), line = pageSheets(moved, moved.pages[0]!).get('5')!;
+      assert.ok(Math.abs(line.number('BeginX') - sheets.get('5')!.number('BeginX') - 0.5) < 1e-6);
+      break;
+    }
+    case 126292:
+      assert.deepEqual(['7', '12', '13', '19'].map((id) => textIn(sheets.get(id)!)), [
+        '1(32.12.1899) date 31.12.1899', 'Number1 with unit [cm] 1 cm', 'Number 1 with unit [cm] hidden 1', 'Number 100 with [%] unit 100%',
+      ]);
+      break;
+    case 126402: {
+      const ends = [...sheets.all()].flatMap((shape) => [shape.number('BeginArrow'), shape.number('EndArrow')]).filter(Boolean);
+      const counts = new Map<number, number>();
+      for (const end of ends) counts.set(end, (counts.get(end) ?? 0) + 1);
+      if (attachment === 152782) assert.deepEqual([...counts.keys()].sort((a, b) => a - b), Array.from({ length: 45 }, (_, i) => i + 1));
+      else assert.deepEqual(counts, new Map([[10, 35], [13, 4], [20, 3]]));
       break;
     }
     case 146684: assert.equal([...sheets.all()].filter((shape) => shape.image?.media).length, 20); break;
@@ -159,6 +206,17 @@ function checkIssue(issue: number, attachment: number, drawing: VisioDocument): 
       }
       break;
     case 163170: assert.equal(drawing.pages.filter((p) => !p.background).length, attachment === 196730 ? 1 : 2); break;
+    case 168475:
+      switch (attachment) {
+        case 202885: case 202894: ramp(attachment === 202885 ? '7' : '1', '3CA057', '45B664'); break;
+        case 202889: case 202895: ramp(attachment === 202889 ? '7' : '1', '3A64AC', '4372C4'); break;
+        case 202891: solid('1', 'B43500'); solid('2', 'FFC000'); break;
+        case 202892: assert.deepEqual(lineColorOf(sheets.get('8')!), [0, 0, 0, 1]); break;
+        case 202893: assert.deepEqual(lineColorOf(sheets.get('1')!), [165, 165, 165, 1]); break;
+        case 202896: solid('1', '4672C4'); ramp('424', 'E9EBF5', 'FEFFFF', 'F4F5FA'); break;
+        default: assert.fail('Unchecked theme sample ' + attachment);
+      }
+      break;
   }
 }
 
@@ -200,6 +258,13 @@ async function inspect(drawing: VisioDocument) {
 
 type State = Awaited<ReturnType<typeof inspect>>;
 
+// Intermediate opaque colors in the two-color shadings of these VDX
+// conversions. The original theme stops are checked in checkIssue.
+const middles = new Map<string, readonly string[]>([
+  ['3CA057', ['41AB5E']], ['3A64AC', ['3F6BB9']], ['E9EBF5', ['F4F5FA']], ['62983D', ['69A342']],
+  ['E0A900', ['E8AF00', 'F7BB00']], ['386389', ['3D6A93']], ['668BB3', ['6A90BA', '729AC6']],
+]);
+
 // Compare what is painted in order, including clip paths, nested pattern tiles,
 // effects, text runs and picture placement. Sources point back into the model.
 function compareScenes(before: State, after: State, legacy: boolean, source: Source, warnings: string[]): void {
@@ -236,6 +301,18 @@ function compareScenes(before: State, after: State, legacy: boolean, source: Sou
         assert.equal(fill.stops[0]!.at, 0);
         assert.equal(fill.stops.at(-1)!.at, 1);
         a = { ...a, fill: { type: 'radial', center: [0, 0], radius: 1, transform: [w, 0, 0, h, cx, cy], stops: [fill.stops[0], fill.stops.at(-1)] } };
+      }
+    }
+    // VDX has vertical two-color shadings in place of the angled ramps.
+    if (legacy && (source.issue === 92270 || source.issue === 168475) && a['type'] === 'path') {
+      const item = a as unknown as PathItem, fill = item.fill;
+      if (fill?.type === 'linear') {
+        assert.ok(warnings.some((w) => w.includes('gradient fills')));
+        const { x, y, width, height } = outlineBounds(item.path), center = x + width / 2, down = source.attachment === 202896;
+        const start = fill.stops[0]!.color, end = fill.stops.at(-1)!.color, middle = middles.get(toHex(start));
+        assert.ok(middle);
+        const colors = [start, ...middle.map(parseRgb), end], stops = colors.map((color, i) => ({ at: i / (colors.length - 1), color }));
+        a = { ...a, fill: { ...fill, from: [center, down ? y : y + height], to: [center, down ? y + height : y], stops } };
       }
     }
     // tdf#76988's mirrored horizontal shading runs right to left with a
@@ -294,7 +371,7 @@ for (const source of selected) {
       stage = format;
       const warnings: string[] = [];
       const back = await read(await write(drawing, format, { onWarning: ({ message }) => warnings.push(message) }));
-      checkIssue(source.issue, source.attachment, back);
+      checkIssue(source.issue, source.attachment, back, format === 'vdx');
       const after = await inspect(back);
       compare(before, after);
       compareScenes(before, after, format === 'vdx', source, warnings);

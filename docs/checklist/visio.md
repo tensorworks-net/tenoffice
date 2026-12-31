@@ -9,7 +9,7 @@ interface in three browsers, as somebody would with the mouse, the keys and fing
 Run `./dev node tools/bench/visio.ts 3000` to time repainting, moving the pointer, finding glue targets, selecting
 shapes and checking parallel connectors for jumps on large drawings.
 
-Run `./dev node test/visio.corpus.ts --fetch` to cache and check 44 public attachments from LibreOffice's issue tracker.
+Run `./dev node test/visio.corpus.ts --fetch` to cache and check 58 public attachments from LibreOffice's issue tracker.
 The hashes and attachment numbers are in `test/interop/visio.tsv`. Subsequent runs work offline without `--fetch`.
 Use `--only tdf165700` to check one report or `--root directory` for a different cache. Each file is drawn and
 saved as both VSDX and VDX. Reopening checks the shapes, connections, pictures, text, placement and drawing commands,
@@ -17,6 +17,11 @@ including clipping, colors, pattern tiles, effects and links. It checks the expe
 The old radial presets use an ellipse ending at the sides of the outline. Converting a modern circular gradient to VDX
 warns about this change. The tests check the center, both axes and endpoint colors against the original geometry.
 Returning shadings use the [channel interpolation in Visio's page and PDF exports](https://github.com/christophervr/ooxml/blob/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__/half-transparent-native.md).
+The tests also check all 45 arrowhead numbers, labels inside grouped masters, dates and units in fields,
+and the theme colors and gradient stops in [tdf#92270](https://bugs.documentfoundation.org/show_bug.cgi?id=92270)
+and [tdf#168475](https://bugs.documentfoundation.org/show_bug.cgi?id=168475).
+The Lucidchart drawing in [tdf#98791](https://bugs.documentfoundation.org/show_bug.cgi?id=98791) identifies
+connections by part number alone. Moving a box must move its connector at the same point after either save.
 
 Add `--patterns` for the five public pattern examples from [Vislog](https://visualsignals.co.uk/blogs/vislog/2008/03/creating-random-custom-line-patterns-part-2/)
 and [John Marshall](https://johnvisiomvp.ca/wp-content/uploads/2020/05/christmaslights.zip), including a copy of each page
