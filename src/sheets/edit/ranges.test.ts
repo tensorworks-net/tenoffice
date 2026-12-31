@@ -23,7 +23,11 @@ test('of very many merged cells that share some the topmost stay, and no memory 
   const start = performance.now();
   expect(soundMerges(all)).toEqual(['A1:XFD1048576']);
   expect(soundMerges(apart)).toBe(apart);
-  expect(soundMerges([...apart, 'B3:C3', 'C1:D9'])).toEqual([...apart, 'C1:D9']);
+  // Check every string without timing the test runner's recursive comparison of 300,000 entries.
+  const kept = soundMerges([...apart, 'B3:C3', 'C1:D9']);
+  expect(kept.length).toBe(apart.length + 1);
+  expect(apart.every((range, i) => range === kept[i])).toBe(true);
+  expect(kept.at(-1)).toBe('C1:D9');
   expect(performance.now() - start).toBeLessThan(5000);
 });
 
