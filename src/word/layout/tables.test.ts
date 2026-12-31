@@ -76,6 +76,29 @@ test('cell margins keep the text off the edge of the cell', () => {
     end])).toEqual([['16,12 a', '66,12 b', '10,25 end']]);
 });
 
+test('a noWrap cell with a fixed width keeps that width while other cells can shrink (TS7b)', () => {
+  const text = 'one two one two one', props = { width: 40, noWrap: true };
+  const widths = (width: number) => tableOf([table([40, 80], [[{ text, props }, { text: 'right', props: { width: 80 } }]],
+    { layout: 'auto', width }), end]).rows[0]!.cells.map((cell) => cell.width);
+  expect(widths(120)).toEqual([40, 80]);
+  expect(widths(90)).toEqual([40, 50]);
+  expect(widths(55)).toEqual([30, 25]);
+  const across = table([20, 20, 80], [
+    [{ text, props: { ...props, span: 2 } }, 'right'],
+    [20, 20, 80].map((width) => ({ text: 'a', props: { width } })),
+  ], { layout: 'auto', width: 90 });
+  expect(tableOf([across, end]).rows[0]!.cells.map((cell) => cell.width)).toEqual([40, 50]);
+});
+
+test('a fitted cell of automatic width uses the grid for short and long text beside it (TS13)', () => {
+  for (const text of ['ok', 'one two three four five six seven']) {
+    const block = table([40, 60], [[{ text: 'one two three four', props: { fitText: true } }, text]], { layout: 'auto' });
+    const [first, second] = tableOf([block, end]).rows[0]!.cells;
+    expect(first!.width).toBe(40);
+    expect(second!.x).toBe(40);
+  }
+});
+
 test('fitted cells spread and compress each paragraph to the cell width, with room for its margins', () => {
   const fit = { fitText: true }, text = [paragraph('AB'), paragraph('CDEFGHIJKL')];
   const block = table([40, 60], [[{ text, props: fit }, { text, props: fit }], [text, text]], { cellMargins: { start: 2, end: 2 } });

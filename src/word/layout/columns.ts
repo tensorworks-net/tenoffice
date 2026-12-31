@@ -14,6 +14,7 @@ import { columnCount, gridCells, type TableGrid } from './grid.ts';
 export interface CellNeeds extends ContentWidth {
   readonly around: number;                 // of it, the margins and the space,
   readonly space: number;                  // and the space alone, which the width that a cell asks for leaves out
+  readonly keep?: number;                  // a preferred width to keep while other cells can still shrink
 }
 export type NeedsOf = (row: number, cell: number) => CellNeeds;
 
@@ -91,12 +92,13 @@ interface ColumnNeeds {
   readonly around: readonly number[];      // of both
   readonly asked: readonly (number | undefined)[]; // what cells say themselves
   readonly space?: readonly number[];
+  readonly kept?: readonly number[];
 }
 
 function columnNeeds(format: TableFormat, whole: number, needsOf: NeedsOf): ColumnNeeds {
   const { table, rows } = format, cells = gridCells(table), count = columnCount(table, cells), none = Array.from({ length: count }, () => 0);
   const min = none.slice(), max = none.slice(), around = none.slice(), asked: (number | undefined)[] = none.map(() => undefined);
-  let space: number[] | undefined;
+  let space: number[] | undefined, kept: number[] | undefined;
   const wide: { readonly columns: readonly number[]; readonly own: number | undefined; readonly needs: CellNeeds }[] = [];
   // With this compatibility option a later span (or gap) ending inside an earlier fitted cell does
   // not set its width. Its text still needs room (0330-doc.doc, and measured in Word 2021).
@@ -104,13 +106,17 @@ function columnNeeds(format: TableFormat, whole: number, needsOf: NeedsOf): Colu
   const add = (column: number, span: number, width: TableWidth | undefined, needs: CellNeeds): void => {
     if (inside && span > 1 && needs !== NOTHING && (width === 'auto' || width === undefined)) inside.fill(1, column + 1, column + span);
     const crosses = inside && (span > 1 || needs === NOTHING) && (inside[column] || inside[column + span]);
-    const own = crosses ? undefined : points(width, whole), all = own === undefined ? undefined : own + needs.space;
+    const own = crosses ? undefined : points(width, whole) ?? needs.keep, all = own === undefined ? undefined : own + needs.space;
     if (span > 1) { wide.push({ columns: none.map((_, i) => i).slice(column, column + span), own: all, needs }); return; }
     if (needs.space) {
       space ??= none.slice();
       space[column] = Math.max(space[column]!, needs.space);
     }
     if (all !== undefined) asked[column] = Math.max(asked[column] ?? 0, all);
+    if (needs.keep && all) {
+      kept ??= none.slice();
+      kept[column] = Math.max(kept[column]!, all);
+    }
     min[column] = Math.max(min[column]!, needs.min);
     max[column] = Math.max(max[column]!, needs.max);
     around[column] = Math.max(around[column]!, needs.around);
@@ -145,8 +151,13 @@ function columnNeeds(format: TableFormat, whole: number, needsOf: NeedsOf): Colu
       const widths = shared(rest, weights, open.map((column) => min[column]!));
       open.forEach((column, i) => { asked[column] = wanted[column] = widths[i]!; });
     } else if (rest > 0) asked[columns.at(-1)!] = wanted[columns.at(-1)!]! += rest;
+    if (needs.keep) {
+      kept ??= none.slice();
+      const least = columns.map((i) => Math.max(kept![i]!, min[i]!)), most = of(wanted);
+      if (sum(least) < own) set(kept, shared(own, most, least, most));
+    }
   }
-  return { min, wanted, around, asked, ...(space && { space }) };
+  return { min, wanted, around, asked, ...(space && { space }), ...(kept && { kept }) };
 }
 const NOTHING: CellNeeds = { min: 0, max: 0, around: 0, space: 0 };
 
@@ -157,7 +168,7 @@ function resizable(widths: readonly number[], fixed: readonly number[]): readonl
 }
 
 // Brings columns to the width of the table, or if it has none to that of the page as far as they need it.
-function fitted({ min, wanted, asked, around, space }: ColumnNeeds, whole: number | undefined, room: number): readonly number[] {
+function fitted({ min, wanted, asked, around, space, kept }: ColumnNeeds, whole: number | undefined, room: number): readonly number[] {
   const total = sum(wanted), least = sum(min);
   // With nothing in any of its cells a table does not stand out of its room, and all columns have the same (n780563.docx).
   if (!total) return wanted.map(() => Math.min(whole ?? 0, room) / wanted.length);
@@ -170,7 +181,15 @@ function fitted({ min, wanted, asked, around, space }: ColumnNeeds, whole: numbe
   }
   if (limit >= least) {
     // As they do if there is room for them beside the longest words of the others.
-    const own = min.map((width, i) => (asked[i] === undefined ? width : wanted[i]!)), floor = sum(own) <= limit ? own : min, low = sum(floor);
+    const own = min.map((width, i) => (asked[i] === undefined ? width : wanted[i]!));
+    let floor = sum(own) <= limit ? own : min;
+    if (floor === min && kept) {
+      // Fixed-width noWrap cells give way only when the others have reached their minimum.
+      floor = min.map((width, i) => Math.max(width, kept[i]!));
+      const extra = sum(floor) - least;
+      if (extra > limit - least) return min.map((width, i) => width + (floor[i]! - width) * (limit - least) / extra);
+    }
+    const low = sum(floor);
     return wanted.map((width, i) => floor[i]! + ((width - floor[i]!) * (limit - low)) / (total - low || 1));
   }
   // The longest words have their way until the page is full. Then they are broken, all by the same part.

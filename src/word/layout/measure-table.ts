@@ -279,6 +279,18 @@ const needsIn = (context: Context, format: TableFormat, cells: TableGrid['cells'
   return (row: number, cell: number): CellNeeds => {
     const { props } = format.rows[row]!.cells[cell]!, margins = insetsIn(context, format, grid, row)[cell]!, { min, max } = widths[row]![cell]!;
     const { left, right } = spaceAround(format, cells[row]![cell]!, row, columns), space = left + right, around = margins.left + margins.right + space;
+    // Fixed-width noWrap protects the requested width, not the length of the whole
+    // paragraph (word-stops-tables.docx TS7b). A fitted cell without a preferred
+    // width fits its text to the saved grid (word-stops-tables2.docx TS13).
+    if (props.fitText && (props.width === undefined || props.width === 'auto')) {
+      const { column, span } = cells[row]![cell]!;
+      let keep = 0;
+      for (let i = column; i < column + span; i++) keep += format.table.columns[i] ?? 0;
+      if (keep > 0) return { min: around, max: keep + space, around, space, keep };
+    }
+    if (props.noWrap && typeof props.width === 'number' && props.width > 0 && context.document.settings.textRules !== 'writer') {
+      return { min: min + around, max: max + around, around, space, keep: props.width };
+    }
     return { min: (props.noWrap ? max : min) + around, max: max + around, around, space };
   };
 };
