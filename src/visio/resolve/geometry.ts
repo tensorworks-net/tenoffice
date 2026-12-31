@@ -27,9 +27,10 @@ class Pen {
   at: Point = { x: 0, y: 0 };
   #start = this.at;
 
-  constructor(height: number, size: number) { this.#height = height; this.#size = size; }
+  readonly local: boolean;
+  constructor(height: number, size: number, local = false) { this.#height = height; this.#size = size; this.local = local; }
 
-  #to({ x, y }: Point): [number, number] { return [x * this.#size, (this.#height - y) * this.#size]; }
+  #to({ x, y }: Point): [number, number] { return this.local ? [x, y] : [x * this.#size, (this.#height - y) * this.#size]; }
   move(to: Point): void { this.path.push(['M', ...this.#to(to)]); this.#start = this.at = to; }
   // A single cubic can enclose an area too. A spline is one run of rows and
   // only acquires its final point when the run is flushed.
@@ -42,7 +43,7 @@ class Pen {
   line(to: Point): void {
     if (this.isClosed && isNear(to, this.at)) return; // once more to where it was closed
     this.#begin();
-    this.path.push(['L', to.x * this.#size, (this.#height - to.y) * this.#size]);
+    this.path.push(this.local ? ['L', to.x, to.y] : ['L', to.x * this.#size, (this.#height - to.y) * this.#size]);
     this.at = to;
   }
   curve(first: Point, second: Point, to: Point): void {
@@ -50,6 +51,14 @@ class Pen {
     this.path.push(['C', ...this.#to(first), ...this.#to(second), ...this.#to(to)]);
     this.at = to;
   }
+}
+
+// ShapeSheet measures distances along the curve. Divide its sweep further in that case,
+// for a cubic that looks like a quarter circle is a little longer than the quarter circle.
+function circular(pen: Pen, x: number, y: number, radius: number, from: number, sweep: number) {
+  if (!pen.local) return ellipticalArc(x, y, radius, radius, from, sweep);
+  const count = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 8))), step = sweep / count;
+  return Array.from({ length: count }, (_, i) => ellipticalArc(x, y, radius, radius, from + i * step, step)).flat();
 }
 
 // An arc of a circle whose middle stands so far to the right of the straight line, looking along it.
@@ -71,14 +80,14 @@ function ellipticalTo(pen: Pen, to: Point, through: Point, angle: number, ratio:
   const x = (aa * (b.y - c.y) + bb * (c.y - a.y) + cc * (a.y - b.y)) / twice, y = (aa * (c.x - b.x) + bb * (a.x - c.x) + cc * (b.x - a.x)) / twice, radius = Math.hypot(a.x - x, a.y - y);
   const turn = 2 * Math.PI, from = Math.atan2(a.y - y, a.x - x), ahead = (angleTo: number): number => ((angleTo - from) % turn + turn) % turn;
   const middle = ahead(Math.atan2(b.y - y, b.x - x)), end = ahead(Math.atan2(c.y - y, c.x - x)), sweep = middle <= end ? end : end - turn;
-  const curves = ellipticalArc(x, y, radius, radius, from, sweep);
+  const curves = circular(pen, x, y, radius, from, sweep);
   for (const [index, [x1, y1, x2, y2, x3, y3]] of curves.entries()) pen.curve(back(x1, y1), back(x2, y2), index === curves.length - 1 ? to : back(x3, y3));
 }
 
 function ellipse(pen: Pen, { x, y }: Point, a: Point, b: Point): void {
   const start = pen.at, ux = a.x - x, uy = a.y - y, vx = b.x - x, vy = b.y - y, spot = (p: number, q: number): Point => ({ x: x + p * ux + q * vx, y: y + p * uy + q * vy });
   pen.move(spot(1, 0));
-  for (const [x1, y1, x2, y2, x3, y3] of ellipticalArc(0, 0, 1, 1, 0, 2 * Math.PI)) pen.curve(spot(x1, y1), spot(x2, y2), spot(x3, y3));
+  for (const [x1, y1, x2, y2, x3, y3] of circular(pen, 0, 0, 1, 0, 2 * Math.PI)) pen.curve(spot(x1, y1), spot(x2, y2), spot(x3, y3));
   pen.path.push(['Z']);
   pen.at = start;
 }
@@ -160,8 +169,15 @@ export function outlinesOf(view: SheetView, size: number, isSharp = false): Outl
   });
 }
 
-function pathOf(view: SheetView, section: string, width: number, height: number, size: number): PathCommand[] {
-  const pen = new Pen(height, size);
+// A path reference in a formula uses local inches, y up, even on a hidden geometry.
+// Keep the boundaries between logical segments. Several cubics can make up one arc.
+export function localPath(view: SheetView, section: string): { path: PathData; ends: number[] } {
+  const ends: number[] = [];
+  return { path: pathOf(view, section, view.number('Width'), view.number('Height'), 1, ends), ends };
+}
+
+function pathOf(view: SheetView, section: string, width: number, height: number, size: number, ends?: number[]): PathCommand[] {
+  const pen = new Pen(height, size, !!ends);
   let knotted: { degree: number; last: number; points: Point[]; knots: number[] } | undefined;
   const finish = (): void => {
     if (!knotted) return;
@@ -171,6 +187,7 @@ function pathOf(view: SheetView, section: string, width: number, height: number,
     while (knots.length < points.length + order + 1) knots.push(last);
     spline(pen, { degree: order, points, weights: [], knots });
     pen.closeIfBack();
+    ends?.push(pen.path.length);
   };
   for (const row of view.rows(section)) {
     const type = view.rowType(section, row) ?? 'LineTo', at = (cell: string): number => view.number(placeOf(cell, section, row));
@@ -211,7 +228,10 @@ function pathOf(view: SheetView, section: string, width: number, height: number,
       }
       default: pen.line(to);
     }
-    if (!knotted) pen.closeIfBack();
+    if (!knotted) {
+      pen.closeIfBack();
+      if (ends && type !== 'MoveTo' && type !== 'RelMoveTo' && type !== 'SplineKnot') ends.push(pen.path.length);
+    }
   }
   finish();
   return pen.path;

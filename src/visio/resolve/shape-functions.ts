@@ -6,6 +6,7 @@ import { parseFormula, type CallNode, type Node } from '../formula/parse.ts';
 import { errorOf, FormulaError, integerOf, isPoint, numberOf, textOf, unknown, type Point, type Value } from '../formula/value.ts';
 import { THEMED, type StyleSheet, type VisioField, type VisioPage } from '../model.ts';
 import { fixedTheme } from './fixed-theme.ts';
+import { pathFunction } from './path-functions.ts';
 import { pageCount } from './preview.ts';
 import { hasCategory, RELATION, relationsOf } from './relations.ts';
 import type { Place, SheetView } from './sheets.ts';
@@ -172,6 +173,9 @@ const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
     if (index === undefined || !(typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) || typeof color === 'number' && Number.isInteger(color) && color >= 0)) throw errorOf('#VALUE!');
     return themeCBV(sheetOf(node, place), color, numberOf(index));
   }],
+
+  ['RECTSECT', pathFunction], ['PATHLENGTH', pathFunction], ['POINTALONGPATH', pathFunction],
+  ['NEARESTPOINTONPATH', pathFunction], ['ANGLEALONGPATH', pathFunction], ['PATHSEGMENT', pathFunction],
 
   ['PAR', (node, place) => between(place, subject(node.arguments[0], place), place.view.parent, pointAt(node, place))],
   ['LOC', (node, place) => between(place, subject(node.arguments[0], place), place.view, pointAt(node, place))],
