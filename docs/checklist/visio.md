@@ -93,8 +93,10 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Format pictures for numbers, units, fractions, dates and texts
 - [x] Dimension labels follow changes of units and precision, including a unit selected by INDEX, a zero added to a length, and the same length in another shape’s field. VDX retains a copy’s unit override when the number matches the master.
 - [x] Errors as values, `ISERR` and its like; formulas that go round in circles come to an end
-- [~] Of 34,342 formulas in 62 files of others 33,106 come to what was saved beside them. 107 do not: 59 of them in one file, others about themes. 1,129 are not compared, for they do something
-  when run, ask for the size of a text, which takes fonts, or for the shapes of a container
+- [~] `./dev light node tools/visio/cells.ts directory` compares freshly evaluated ShapeSheet formulas against saved values.
+  With 54 modern controls, 33,049 agree and 92 differ. It lists 530 unresolved calls, 189 cases with no directly comparable
+  value and 482 actions separately. With `--legacy`, the same collection includes 40 more files, with 100,523 agreements and
+  348 differences in all. Agreement includes equivalent palette colors, measurements, points and curves.
 - [x] Action results change only on invocation. The shape menu can toggle saved state, choose a list item, or set cells on a shape, another shape or the page with `SETF`, including conditional and compound choices
 - [-] Commands that require external programs, add-ons or Visio itself (`RUNADDON`, `CALLTHIS`, `DOCMD`) are kept but never run
 - [-] Names of functions and cells in other languages: files have the English ones
