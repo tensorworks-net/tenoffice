@@ -61,6 +61,18 @@ describe('formulas', () => {
     })) near(formula, value);
   });
 
+  test('stretched ellipse axes agree with the saved Visio angles and remain stable when very thin', () => {
+    near('_ELLIPSE_THETA(-1.5707963267949,2,0.078125,0.25,0.123031496062992,0.393700787401575)', -Math.PI / 2);
+    near('_ELLIPSE_ECC(-1.5707963267949,2,0.078125,0.25,0.123031496062992,0.375,0)', 1.905);
+    near('_ELLIPSE_THETA(-3.1415926535898,1.4,1,1,2,1)', -Math.PI);
+    near('_ELLIPSE_THETA(-135 deg,2,1,1,1,1)', -Math.PI * 0.75);
+    near('_ELLIPSE_THETA(-45 deg,2,1,1,1,1)', -Math.PI / 4);
+    near('_ELLIPSE_THETA(0,1,1,1,1,1)', 0);
+    near('_ELLIPSE_ECC(0,1,1,1,1E9,1,0)', 1e9);
+    near('_ELLIPSE_ECC(0,2,1,1,0,1,0)', 1);
+    expect(worth('ISERR(_ELLIPSE_THETA(0,1,1,1,0,0))')).toBe(true);
+  });
+
   test('texts', () => {
     for (const [formula, value] of Object.entries({
       'UPPER("abc")': 'ABC', 'LEFT("abc",2)': 'ab', 'RIGHT("abc",2)': 'bc', 'MID("abcd",2,2)': 'bc', 'REPT("ab",3)': 'ababab', 'SUBSTITUTE("a-b-c","-","+",2)': 'a-b+c', 'REPLACE("abcd",2,2,"X")': 'aXd',

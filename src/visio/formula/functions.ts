@@ -79,10 +79,17 @@ function stretched(given: Given): { readonly angle: number; readonly ratio: numb
   const cos = Math.cos(angle), sin = Math.sin(angle);
   // The matrix whose columns are the two axes, times its transpose
   const a = across * across * (ratio * ratio * cos * cos + sin * sin), d = down * down * (ratio * ratio * sin * sin + cos * cos), b = across * down * (ratio * ratio - 1) * sin * cos;
-  const middle = (a + d) / 2, reach = Math.hypot((a - d) / 2, b), long = middle + reach, short = Math.max(middle - reach, 0);
+  const middle = (a + d) / 2, reach = Math.hypot((a - d) / 2, b), long = middle + reach;
   if (!Number.isFinite(long) || !long) throw errorOf('#DIV/0!');
   if (reach < 1e-12 * long) return { angle: 0, ratio: 1 };
-  return { angle: Math.atan2(2 * b, a - d) / 2, ratio: Math.sqrt(long / (short || long)) };
+  // Visio measures the major axis in the negative half turn. A horizontal axis can point either
+  // way. Near the seam use the original orientation, since the stored angles are decimal radians.
+  const axis = Math.atan2(2 * b, a - d) / 2;
+  const theta = Math.abs(axis) < 1e-12 ? (cos < 0 ? -Math.PI : 0) : axis > 0 ? axis - Math.PI : axis;
+  // The product of the two radii is the absolute determinant of the stretch. Subtracting reach
+  // from middle instead loses the smaller radius of very thin ellipses.
+  const area = Math.abs(across * down * ratio);
+  return { angle: theta, ratio: area ? finite(long / area) : 1 };
 }
 
 function curve(kind: Curve['curve']): PlainFunction {
