@@ -5,6 +5,7 @@ import type { Frame } from '../../core/drawing/model.ts';
 import type { Rect } from '../../core/paint/scene.ts';
 import { contentsAt, isLocked, pathTo, type ShapeSelection } from '../edit/context.ts';
 import { frameOf, isLine } from '../edit/frames.ts';
+import { guidesIn } from '../edit/guides.ts';
 import { sitesOf, type EndPlace, type Site } from '../edit/glue.ts';
 import type { VisioDocument } from '../model.ts';
 import { hiddenLayers, isHidden, layerAllows, layersOf, sizeOf, type PageSize } from '../resolve/pages.ts';
@@ -54,14 +55,11 @@ export function pageOf(drawing: VisioDocument, page: Path): PageSize | undefined
 
 // Lines that somebody has pulled from the rulers: shapes that are only there to put others against.
 export function guidesOn(drawing: VisioDocument, page: Path): { readonly direction: 'horizontal' | 'vertical'; readonly at: number }[] {
-  const contents = contentsAt(drawing, page);
-  if (!contents) return [];
-  const size = sizeOf(drawing, contents), sheets = pageSheets(drawing, contents);
-  let hidden: ReadonlySet<string> | undefined;
-  return sheets.shapes.filter((view) => view.type === 'guide' && layerAllows(view, 'Snap') && !isHidden(view, hidden ??= hiddenLayers(sheets))).map((view) => {
-    const isUpright = Math.abs(Math.sin(view.number('Angle'))) > 0.5; // one that lies has no angle
-    return isUpright ? { direction: 'vertical', at: view.number('PinX') * size.scale } : { direction: 'horizontal', at: size.height - view.number('PinY') * size.scale };
-  });
+  const lines: { direction: 'horizontal' | 'vertical'; at: number }[] = [];
+  for (const { direction, at, snap } of guidesIn(drawing, page)) {
+    if (snap && (direction === 'horizontal' || direction === 'vertical')) lines.push({ direction, at: at[direction === 'vertical' ? 0 : 1] });
+  }
+  return lines;
 }
 
 // ---- what lines hold on to ----

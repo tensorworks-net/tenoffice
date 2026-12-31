@@ -46,7 +46,7 @@ export const STYLES: readonly StyleSheet[] = [
   based(TEXT_STYLE, 'Text Only', NORMAL_STYLE, { ...NONE, VerticalAlign: 0 }, { Paragraph: section({ HorzAlign: 0 }) }),
   based('2', 'None', NORMAL_STYLE, NONE),
   based(NORMAL_STYLE, 'Normal', NO_STYLE, { LeftMargin: POINTS(4), RightMargin: POINTS(4), TopMargin: POINTS(4), BottomMargin: POINTS(4) }),
-  based('4', 'Guide', NORMAL_STYLE, { LineColor: 4, LinePattern: 23, LineWeight: 0, FillPattern: 0 }),
+  based('4', 'Guide', NORMAL_STYLE, { LineColor: 4, LinePattern: 23, LineWeight: 0, FillPattern: 0, NonPrinting: 1 }),
   connector(based(CONNECTOR_STYLE, 'Connector', NORMAL_STYLE, { FillPattern: 0, LineCap: 0 }, { Character: section({ Size: POINTS(10) }) })),
 ];
 
