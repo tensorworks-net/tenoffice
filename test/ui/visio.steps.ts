@@ -314,6 +314,16 @@ export default async (trying: Trying): Promise<void> => {
   await turns(trying, 'drawings', ['order comes', 2]);
 
   // ---- how large it is seen, on a desk that is moved about ----
+  await ask('app.open()');
+  await act('zoom-width');
+  await page.locator('.to-said > *').waitFor({ state: 'attached' });
+  await page.setViewportSize({ width: 1000, height: 480 });
+  await settle();
+  await check('the screen reader layer follows the paper on resize without widening the viewport', true, `(() => {
+    const text = document.querySelector('.to-said > *').getBoundingClientRect(), sheet = document.querySelector('.to-paper').getBoundingClientRect(), view = document.querySelector('.to-view');
+    return view.scrollWidth === view.clientWidth && ['width','height','x','y'].every((key) => Math.abs(text[key] - sheet[key]) < 1);
+  })()`);
+  await page.setViewportSize({ width: 1280, height: 800 });
   await zooms(trying, (options) => ask(`app.open(undefined, ${options})`));
   await ask('app.open()');
   const seen = `(({ x, y }) => [Math.round(x), Math.round(y)])(document.querySelector('.to-paper').getBoundingClientRect())`, placed = await ask(seen);

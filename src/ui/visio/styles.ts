@@ -12,7 +12,8 @@ export const STYLES = `
 .to-bench > .to-laser { width: 100%; height: 100%; filter: drop-shadow(0 0 4px #ef3b3bb3); }
 .to-paper { position: absolute; top: 0; left: 0; background: #fff; box-shadow: 0 1px 3px #0003, 0 6px 18px -6px #0003; }
 .to-grid { position: absolute; top: 0; left: 0; pointer-events: none; background-image: linear-gradient(to right, #7f8ea63d 1px, transparent 1px), linear-gradient(to bottom, #7f8ea63d 1px, transparent 1px); background-size: var(--step) var(--step); }
-.to-said { position: absolute; top: 0; left: 0; pointer-events: none; }
+.to-access-clip { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
+.to-said { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .to-bench > .to-caret-line { mix-blend-mode: difference; }
 .to-bench > .to-caret-line line { stroke: #fff; }
 .to-bench > .to-caret-line[data-turn] { animation-name: to-blink-again; }

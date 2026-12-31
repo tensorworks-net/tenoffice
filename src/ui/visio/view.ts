@@ -78,7 +78,7 @@ export class ChartView {
     this.environment = environment;
     this.#zoom = zoom ?? 1;
     this.#caret.toggleAttribute('hidden', true);
-    this.bench.append(this.paper, this.#lines, this.#canvas, this.#said, this.#above, this.#caret);
+    this.bench.append(this.paper, this.#lines, this.#canvas, h('div', { class: 'to-access-clip' }, this.#said), this.#above, this.#caret);
     main.classList.add('to-chart');
     main.prepend(this.bench);
     this.#watch = new ResizeObserver(() => { this.#resize(); });
@@ -262,7 +262,9 @@ export class ChartView {
     }
     this.#mark(document, key);
     this.#placeCaret();
-    setStyle(this.#said, { transform: `translate(${x}px, ${y}px)` });
+    // Keep the existing accessibility tree aligned while a zoom is still
+    // in progress. Only changes to its contents wait for a quiet moment.
+    setStyle(this.#said, { transform: `translate(${x}px, ${y}px) scale(${scale})` });
     this.over?.painted();
     this.#load(document);
     clearTimeout(this.#speaking);
@@ -325,7 +327,7 @@ export class ChartView {
     const [{ accessPage }, { AccessLayer: Layer }] = await Promise.all([import('../../visio/layout/access.ts'), import('../../core/access/layer.ts')]), { page } = this;
     if (this.#isStopped) return;
     if (!this.#access) this.#said.append((this.#access = new Layer({ fonts: this.environment.fonts })).element);
-    this.#access.show(page && accessPage(this.#document, page, this.environment), this.scale);
+    this.#access.show(page && accessPage(this.#document, page, this.environment));
   }
 
   stop(): void {
