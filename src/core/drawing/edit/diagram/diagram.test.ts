@@ -3,6 +3,7 @@ import { fixedFonts } from '../../../fonts/fixed-fonts.ts';
 import type { Media } from '../../../document/document.ts';
 import { applyAll, type Edit } from '../../../document/op.ts';
 import { serialize } from '../../../package/xml.ts';
+import { paragraphTag } from '../../../paint/tags.ts';
 import { isParagraph, plainText, richText, type RichText } from '../../../text/text.ts';
 import { diagramShapes } from '../../diagram/index.ts';
 import { pointAt, placesOf, shownIn } from '../../diagram/showing.ts';
@@ -55,6 +56,16 @@ test('along an arrow the words are at its height, also where there is more below
     const at = middle(inserted('hProcess3', ...names).page), below = names.length - 2;
     expect([at(1), at(2 + below)], names.join()).toEqual([at(0), at(0)]);
   }
+});
+
+test('generated SmartArt paragraphs keep distinct tags across layouts of the same drawing', () => { // SmartArt.docx, SmartArt1.docx
+  const { page } = inserted('default', 'One', 'Two');
+  const tags = (sheet: Page) => shown(sheet).flatMap(({ text }) => text?.blocks.map(paragraphTag) ?? []);
+  const first = tags(page);
+  expect(first).toHaveLength(2);
+  expect(new Set(first).size).toBe(2);
+  expect(tags(page)).toEqual(first);
+  expect(tags({ ...page, shapes: [{ ...diagramOf(page) }] }).some((tag) => first.includes(tag))).toBe(false);
 });
 
 test('a new diagram has empty points to begin with, and the first is selected', () => {

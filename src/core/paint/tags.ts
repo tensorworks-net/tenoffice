@@ -11,7 +11,14 @@ export function copied<T extends object>(copy: T, original: T): T {
   return copy;
 }
 export const drawingTag = (drawing: object): string => `d${numberOf(originals.get(drawing) ?? drawing)}`;
-export const paragraphTag = (paragraph: object): string => `p${numberOf(paragraph)}`;
+// In a diagram without saved shapes each layout creates its own paragraphs.
+// Identify them by their place in the drawing, shared by paint and accessibility.
+const inDiagrams = new WeakMap<object, string>();
+export function diagramParagraphs(diagram: object, shape: number, blocks: readonly object[]): void {
+  const prefix = `${drawingTag(diagram)}.${shape}`;
+  for (const [i, block] of blocks.entries()) inDiagrams.set(block, `${prefix}.${i}`);
+}
+export const paragraphTag = (paragraph: object): string => inDiagrams.get(paragraph) ?? `p${numberOf(paragraph)}`;
 export const tableTag = (table: object): string => `t${numberOf(originals.get(table) ?? table)}`;
 export const rowTag = (table: object, row: number): string => `${tableTag(table)}.${row}`;
 export const cellTag = (table: object, row: number, cell: number): string => `${rowTag(table, row)}.${cell}`;
