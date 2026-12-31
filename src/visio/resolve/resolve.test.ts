@@ -225,6 +225,32 @@ test('after undo, a new edit can keep the values from the restored version', () 
   expect([restored.number('Width'), changed.number('Width')]).toEqual([2, 7]);
 });
 
+test('a beam label uses the drawing unit for an implicit length as in tdf#116728', () => {
+  const beam = shapeOf('1', { Caption: ['', 'Prop.Depth&IF(OR(Prop.Depth="",Prop.Width=""),""," x ")&Prop.Width'] }, {
+    sections: { Property: { rows: {
+      Depth: { cells: { Value: { value: 300 / 25.4, unit: 'MM' } } },
+      Width: { cells: { Value: { value: 3.599550056242961, unit: 'DL' } } },
+    } } },
+  });
+  const doc = drawingOf([beam]), page = doc.pages[0]!;
+  const label = (unit: string) => {
+    const withScale = { ...page, sheet: { ...page.sheet, cells: { DrawingScale: { value: 1, unit } } } };
+    return viewIn({ ...doc, pages: [withScale] }, '1', true).string('Caption');
+  };
+  expect(label('CM')).toBe('300MM x 9.1428571428571CM');
+  expect(label('MM')).toBe('300MM x 91.428571428571MM');
+});
+
+test('an edited beam retains the inch marks or metric punctuation of its own stencil', () => {
+  const shape = shapeOf('1', {
+    English: ['12" x 12"', '10in&" x "&14in'],
+    Metric: ['300MM. x 300MM.', '250mm&" x "&425mm'],
+    Other: ['300MM. x 300MM.', '3cm&" x "&4cm'],
+  });
+  const view = viewIn(drawingOf([shape]), '1', true);
+  expect([view.string('English'), view.string('Metric'), view.string('Other')]).toEqual(['10" x 14"', '250MM. x 425MM.', '3CM x 4CM']);
+});
+
 test('container formulas follow reordering even if the containers themselves stay the same', () => {
   const back = shapeOf('1', { Width: 2 }), front = shapeOf('2', { Width: 3 });
   const member = shapeOf('3', {

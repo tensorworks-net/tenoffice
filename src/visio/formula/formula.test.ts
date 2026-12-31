@@ -17,6 +17,16 @@ function worth(formula: string): Value | undefined {
 const near = (formula: string, value: number): void => expect(worth(formula), formula).toBeCloseTo(value, 9);
 
 describe('formulas', () => {
+  test('lengths keep the selected unit in concatenations, including after arithmetic', () => {
+    expect(worth('1cm&":"&12mm')).toBe('1CM:12MM');
+    expect(worth('_CAT(1cm,2ft)')).toBe('1CM2FT');
+    expect(worth('1mm+2mm+3mm&" x "&IF(TRUE,4cm,1mm)')).toBe('6MM x 4CM');
+    expect(worth('1mm&" x "&2mm="1MM x 2MM"')).toBe(true);
+    expect(worth('0mm=""')).toBe(false);
+    expect(worth('""<>2cm')).toBe(true);
+    expect(worth('""=""')).toBe(true);
+  });
+
   test('coordinate functions accept a single number as well as a point', () => {
     expect(worth('PNTX(0)')).toBe(0);
     expect(worth('PNTY(-1.5)')).toBe(-1.5);

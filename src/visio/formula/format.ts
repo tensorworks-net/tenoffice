@@ -5,7 +5,7 @@ import { languageId, languageTag } from '../languages.ts';
 import { storedCurrency } from './currency.ts';
 import { dateOf, daysOf } from './dates.ts';
 import { formatNumber } from './numbers.ts';
-import { UNITS, unitNamed, unitOf, type Unit } from './units.ts';
+import { abbreviated, UNITS, unitNamed, unitOf, type Unit } from './units.ts';
 import { errorOf, isCurrency, numberOf, textOf, type Value } from './value.ts';
 
 const PICTURES: Readonly<Record<number, string>> = {
@@ -22,6 +22,7 @@ export const fieldPicture = (index: number): string =>
 const LONGEST = 255;                       // letters of a picture; those that people write have twenty
 
 interface FormatOptions {
+  readonly example?: string;
   readonly from?: string;
   readonly to?: string;
   readonly unit?: Unit | undefined;        // what the value is in by itself, as its cell says
@@ -63,10 +64,10 @@ export function formatField(value: Value, picture: string, unit: string | undefi
     if (system && typeof value === 'number' && value < 0) return '';
     picture = (system ? PICTURES[Number(system)]! : picture).replace('ddddd', 'yyyy-MM-dd');
   }
-  return formatValue(value, picture || '@', { unit: unitNamed(unit), language });
+  return formatValue(value, picture || '@', { unit: unitNamed(unit), language, example });
 }
 
-export function formatValue(value: Value, picture: string, { from = '', to = '', unit, language = '' }: FormatOptions = {}): string {
+export function formatValue(value: Value, picture: string, { from = '', to = '', unit, language = '', example }: FormatOptions = {}): string {
   if (!picture) return '';
   if (picture.length > LONGEST) throw errorOf('#VALUE!');
   if (unit === UNITS['CY'] && typeof value === 'string') value = storedCurrency(value) ?? value;
@@ -95,9 +96,14 @@ export function formatValue(value: Value, picture: string, { from = '', to = '',
     if (index !== null && index >= 200 && index <= 219 && number < 0) return '';
     return formatDate(number, format, locale, !!office);
   }
-  return formatNumber(number / (last?.size ?? 1), sectionsOf(format), last, {
+  const made = formatNumber(number / (last?.size ?? 1), sectionsOf(format), last, {
     locale, localized: !!language && language !== '0' && language !== 'x-none', code, field: index !== null && index <= 18 ? index : undefined,
   });
+  if (example?.endsWith('.') && last?.dimension === 'length' && /u$/i.test(format)) {
+    const suffix = /\d\s*([cmk]?m)$/i.exec(made)?.[1];
+    if (suffix && abbreviated(suffix, example)) return made + '.';
+  }
+  return made;
 }
 
 // A semicolon between quotes is part of what is shown.

@@ -4,11 +4,13 @@ import { entryOf } from '../../core/entries.ts';
 import { currencyResult } from './currency.ts';
 import { FUNCTIONS } from './functions.ts';
 import { parseFormula, type CallNode, type CellNode, type Node, type Operator } from './parse.ts';
-import { toNumber, type ResultUnit } from './units.ts';
+import { abbreviated, toNumber, unitNamed, type ResultUnit } from './units.ts';
 import { booleanOf, errorOf, FormulaError, isCurrency, isPoint, numberOf, textOf, unknown, type Value } from './value.ts';
 
 export interface Scope {
   cell(node: CellNode, result?: ResultUnit): Value;
+  displayUnit?(unit: string): string;
+  example?(): string | undefined;
   color(index: number): string;            // '#RRGGBB', empty for an index outside the drawing's palette
   // Functions that are about shapes, pages or themes. Undefined: it is not one of them.
   call(node: CallNode, result?: ResultUnit): Value | undefined;
@@ -62,6 +64,9 @@ function operation(operator: Operator, left: Value, right: Value, scope: Scope):
       break;
     case '-': case '*': case '/': case '^': break;
     case '=': case '<>': {
+      // Stencils test whether a measurement is absent before using it in a
+      // label. Even a measurement of zero is different from empty text.
+      if (left === '' || right === '') return operator === '=' ? left === right : left !== right;
       // Data graphics compare an RGB result with a numeric indicator for
       // “no color”. Only integers can denote a palette entry.
       const color = isColor(left) ? left : isColor(right) ? right : undefined;
@@ -104,6 +109,13 @@ export function evaluate(node: Node, scope: Scope, result?: ResultUnit): Value {
     }
     case 'operation': {
       const { operator } = node;
+      if (operator === '&') {
+        if (node.left.kind !== 'operation' || node.left.operator !== '&') return asText(node.left, scope) + asText(node.right, scope);
+        const { start, steps } = sequences.get(node) ?? sequence(node);
+        let text = asText(start, scope);
+        for (let i = steps.length - 1; i >= 0; i--) text += asText(steps[i]!.right, scope);
+        return text;
+      }
       // Binary Visio stores the theme's font ID as a number plus the
       // restore marker. Here that ID has already become the typeface name.
       if (operator === '+' && node.left.kind === 'call' && node.left.name === 'THEME' && node.right.kind === 'call' && node.right.name === 'THEMERESTORE') return evaluate(node.left, scope, result);
@@ -114,6 +126,26 @@ export function evaluate(node: Node, scope: Scope, result?: ResultUnit): Value {
     }
     case 'call': return call(node, scope, result);
   }
+}
+
+// Concatenation uses the formula spelling of a length (e.g. 300MM).
+// Formatting a label with FORMAT instead uses a localized unit picture.
+function asText(node: Node, scope: Scope): string {
+  if (node.kind === 'value' && !node.unit) return textOf(node.value);
+  const unit: ResultUnit = {}, value = evaluate(node, scope, unit);
+  if (!unit.name || typeof value !== 'number') return textOf(value);
+  const name = scope.displayUnit?.(unit.name) ?? unit.name, measure = unitNamed(name);
+  if (measure?.dimension !== 'length') return textOf(value);
+  // Older stencils save localized spellings. Keep the choice of unit
+  // symbol, but always compute the number from the current measurement.
+  const example = scope.example?.();
+  let suffix = name;
+  if (example) {
+    if (name === 'IN' && /\d"/.test(example)) suffix = '"';
+    else if (name === 'FT' && /\d'/.test(example)) suffix = "'";
+    else if (example.includes(name + '.') && abbreviated(name, example)) suffix += '.';
+  }
+  return String(Number((value / measure.size).toPrecision(14))) + suffix;
 }
 
 type Step = Extract<Node, { kind: 'operation' }>;
@@ -137,8 +169,8 @@ const sequences = new WeakMap<Step, Series>();
 function sequence(root: Step): Series {
   const steps: Step[] = [];
   let start: Node = root, units = 0;
-  while (start.kind === 'operation') {
-    // A comparison, power or concatenation stops the propagation of units.
+  while (start.kind === 'operation' && (start.operator === '&') === (root.operator === '&')) {
+    // A concatenation must evaluate its operands with their own units.
     if (units === steps.length && measured(start.operator)) units++;
     steps.push(start);
     start = start.left;
@@ -246,7 +278,7 @@ function call(node: CallNode, scope: Scope, result?: ResultUnit): Value {
   if (!plain) throw unknown();
   const format: ResultUnit | undefined = name === 'FORMAT' || name === 'FORMATEX' ? {} : undefined;
   const keep = format ?? (result && /^(GUARD|THEMEGUARD|SETATREFEVAL|SETATREFEXPR|ABS|INT|ROUND|TRUNC|CEILING|FLOOR|MOD|PNTX|PNTY)$/.test(name) ? result : undefined);
-  const values = given.map((argument, index) => argument && evaluate(argument, scope, index === 0 ? keep : undefined));
+  const values = given.map((argument, index) => argument && (name === '_CAT' ? asText(argument, scope) : evaluate(argument, scope, index === 0 ? keep : undefined)));
   if (name === 'NOT' || name === 'AND' || name === 'OR') {
     for (const [index, value] of values.entries()) if (typeof value === 'string') values[index] = condition(value, scope);
   }

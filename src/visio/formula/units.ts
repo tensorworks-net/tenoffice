@@ -80,6 +80,7 @@ const OTHERS: Readonly<Record<string, string>> = {
 
 export function unitOf(name: string): Unit | undefined {
   const upper = name.trim().toUpperCase();
+  if (/^(?:MM|CM|M|KM)\.$/.test(upper)) return entryOf(UNITS, upper.slice(0, -1));
   if (upper.includes('^')) return unitNamed(upper.replace('.^', '^'));
   if (upper.startsWith('SQ') || upper.endsWith('²')) {
     const [, word, symbol] = /^(?:SQ(?:\.|UARE)?\s+([A-Z]+)\.?|([A-Z]+)²)$/.exec(upper) ?? [], base = word ?? symbol;
@@ -92,6 +93,13 @@ export function unitOf(name: string): Unit | undefined {
 
 const names = new Map(Object.entries(UNITS).map(([name, unit]) => [unit, name]));
 export const unitName = (unit: Unit): string => unit.powered ?? names.get(unit)!;
+
+// Older metric stencils abbreviate some units with a period. Match a
+// complete label so the punctuation of mm does not carry over to m.
+export function abbreviated(unit: string, example: string): boolean {
+  for (const match of example.matchAll(/\d\s*([cmk]?m)\./gi)) if (match[1] === unit) return true;
+  return false;
+}
 
 // Callers asking only for the number need not carry its display unit through a calculation.
 export interface ResultUnit { name?: string | undefined }

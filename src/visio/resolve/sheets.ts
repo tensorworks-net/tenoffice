@@ -514,6 +514,19 @@ export class Place implements Scope {
     return typeof value === 'string' && /^(?:Doc)?LangID$/i.test(place.cell) ? languageId(value) ?? value : value;
   }
 
+  displayUnit(unit: string): string {
+    const base = unit.slice(0, 2);
+    if (base !== 'DL' && base !== 'DP') return unit;
+    const place = placeOf(base === 'DL' ? 'DrawingScale' : 'PageScale');
+    const name = this.view.uses(this.view.page.sheet, place).unit(place);
+    return (unitNamed(name)?.dimension === 'length' ? name! : 'IN') + unit.slice(2);
+  }
+
+  example(): string | undefined {
+    const found = this.view.find(this.place);
+    return found?.own && typeof found.cell.value === 'string' ? found.cell.value : undefined;
+  }
+
   color(index: number): string { return paletteColor(this.view.page.common.drawing, index) ?? ''; }
   call(node: CallNode, result?: ResultUnit): Value | undefined {
     if (node.name === 'EVALCELL') return invoke(node, this, result);

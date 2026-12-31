@@ -242,8 +242,8 @@ export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
   INDEX: (given) => { const at = integer(given, 0), list = text(given, 1).split(text(given, 2, ';')); return list[at] ?? given[3] ?? ''; },
   LOOKUP: (given) => { const wanted = text(given, 0).trim().toLowerCase(); return text(given, 1).split(text(given, 2, ';')).findIndex((one) => one.trim().toLowerCase() === wanted); },
   FIELDPICTURE: (given) => fieldPicture(integer(given, 0)),
-  FORMAT: (given, _scope, unit) => formatValue(need(given[0]), text(given, 1), { unit: unitNamed(unit) }),
-  FORMATEX: (given, _scope, unit) => formatValue(need(given[0]), text(given, 1), { unit: unitNamed(unit), from: text(given, 2, ''), to: text(given, 3, ''), language: text(given, 4, '') }),
+  FORMAT: (given, scope, unit) => formatValue(need(given[0]), text(given, 1), { unit: unitNamed(unit), example: scope.example?.() }),
+  FORMATEX: (given, scope, unit) => formatValue(need(given[0]), text(given, 1), { unit: unitNamed(unit), example: scope.example?.(), from: text(given, 2, ''), to: text(given, 3, ''), language: text(given, 4, '') }),
 
   // dates
   DATE: (given) => {

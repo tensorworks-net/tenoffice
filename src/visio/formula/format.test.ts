@@ -80,6 +80,19 @@ test('FORMAT keeps the unit of a measurement and FORMATEX converts scalar values
   expect(formatValue(0.125, '0.000"%"')).toBe('0.125%');
 });
 
+test('metric labels retain their saved punctuation when the value changes, as in tdf#165700', () => {
+  const shape = shapeOf('1', {
+    First: ['1200.00 mm.', 'FORMAT(925mm,"#.00 u")'],
+    Second: ['1200.00 mm', 'FORMAT(925mm,"#.00 u")'],
+    Third: ['1200.00 mm.', 'FORMAT(3m,"0 u")'],
+    Size: [0, 'First*1'],
+  });
+  const view = viewIn(drawingOf([shape]), '1', true);
+  expect([view.string('First'), view.string('Second'), view.string('Third')]).toEqual(['925.00 mm.', '925.00 mm', '3 m']);
+  expect(view.number('Size')).toBeCloseTo(925 / 25.4);
+  expect(formatField(10 / 25.4, '0 u', 'MM', 'en-US', '5 mm.')).toBe('10 mm.');
+});
+
 test('FORMAT keeps the unit of a referenced cell after evaluating its value in inches', () => {
   const first = shapeOf('1', { Caption: ['', 'FORMAT(Sheet.2!Width,"0.0 u")'] });
   const second = shapeOf('2', {}, { cells: { Width: { value: 24, unit: 'FT' } } });
