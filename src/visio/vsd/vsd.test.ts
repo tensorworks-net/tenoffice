@@ -391,6 +391,31 @@ describe('masters', () => {
     expect(warnings).toEqual([]);
   });
 
+  test('connection references name points on the target shape, including forward references (tdf#66421)', async () => {
+    const local = formula((out) => out.u8(0x72).u32(2).u8(7).u8(0).u8(0xc0));
+    const remote = (to: number) => formula((out) => out.u8(0x70).u32(to).u32(4).u8(7).u8(0).u8(0));
+    const link = shape(1, [holder(0x68, 0, [group(11, 0x9d, { BeginX: 2, EndX: 5 }, { BeginX: remote(2), EndX: remote(3) })])]);
+    const named = shape(2, [holder(0x72, 0, [
+      record(0xc9, 0, names([2, 1], [4, 3])),
+      record(0xb9, 1, cells(11, 0xb9, { X: 2 })), record(0xb9, 3, cells(11, 0xb9, { X: 2 }, { X: local })),
+    ])]);
+    const indexed = shape(3, [holder(0x71, 0, [1, 2, 3, 4, 5].map((x) => record(0x99, x, cells(11, 0x99, { X: x }))))]);
+    const labels = list(0x32, [undefined, undefined, words(11, 'Top'), undefined, words(11, 'Float')]);
+    const file = read(drawing(11, [stream(0x15, page(11, [link, named, indexed]))], [labels]));
+    for (const doc of [file, await openDrawing(await write(file)), await openDrawing(await write(file, 'vdx'))]) {
+      const page = doc.pages[0]!, cells = page.shapes[0]!.cells;
+      expect(cells['BeginX']?.formula).toBe('Sheet.2!Connections.Float.X');
+      expect(cells['EndX']?.formula).toBe('Sheet.3!Connections.X5');
+      expect(page.shapes[1]!.sections['Connection']!.rows['Float']!.cells['X']?.formula).toBe('Connections.Top.X');
+      expect(page.connects).toMatchObject([
+        { to: '2', toCell: 'Connections.Float.X', toPart: 101 },
+        { to: '3', toCell: 'Connections.X5', toPart: 104 },
+      ]);
+      expect(viewIn(doc, '1', true).number('BeginX')).toBe(2);
+      expect(viewIn(doc, '1', true).number('EndX')).toBe(5);
+    }
+  });
+
   test('overriding just the second named connection point leaves the first one in place', async () => {
     const point = (id: number, x: number) => record(0xb9, id, cells(11, 0xb9, { X: x }));
     const ports = (...points: TestRecord[]) => holder(0x72, 0, [record(0xc9, 0, names([1, 1], [2, 4])), ...points]);

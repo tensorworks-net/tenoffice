@@ -8,10 +8,14 @@ import { UNITS as SIZES } from '../formula/units.ts';
 import { viewOf } from './container.ts';
 import { GROUP_ROWS, layoutsFor } from './layouts.ts';
 
+export interface PointName { readonly name: string; readonly index: number }
+export type NamedPoints = ReadonlyMap<number, ReadonlyMap<string, PointName>>;
+
 export interface Names {
   readonly isWide: boolean;                // texts have two bytes a letter
   readonly isOld: boolean;                 // through version 5: what refers to something has two bytes and not four
   readonly sheet?: number;                 // the shape that the formula is of
+  readonly points?: NamedPoints;           // by target shape, for both local and cross-shape references
   nameOf(number: number): string | undefined; // of a row
 }
 
@@ -68,7 +72,8 @@ const BY_PLACE = new Set([0x09, 0xf0]);     // which had no names before Visio 2
 const WHOLE_SHAPE = 1, layouts = layoutsFor(11).cells, FIRST_GEOMETRY = 0x0a, LAST_GEOMETRY = 0xef, GEOMETRY = words('X Y A B C D E');
 
 // What a cell of a row is called: 'Geometry1.X2', 'Scratch.A1', 'User.Margin', 'Char.Size'.
-function cellOfRow(row: number, section: number, index: number, names: Names): string | undefined {
+const CONNECTION_CELLS = words('X Y DirX DirY Type AutoGen - Prompt');
+function cellOfRow(row: number, section: number, index: number, names: Names, owner: number | undefined): string | undefined {
   const pick = (cells: readonly string[]): string | undefined => (cells[index] === '-' ? undefined : cells[index]);
   if (section >= FIRST_GEOMETRY && section <= LAST_GEOMETRY) {
     const cell = pick(GEOMETRY), geometry = `Geometry${section - FIRST_GEOMETRY + 1}`;
@@ -79,6 +84,15 @@ function cellOfRow(row: number, section: number, index: number, names: Names): s
     return `Tabs.${cell}${tab}${row ? `[${row + 1}]` : ''}`;
   }
   if (section === WHOLE_SHAPE) return layouts.get(GROUP_ROWS[row] ?? 0)?.fields[index]?.cell;
+  // Section 7 uses the index of an ordinary point but a document name ID for a named point.
+  // Both kinds have the same token. The target shape determines how to interpret the number.
+  if (section === 7 && owner !== undefined) {
+    const points = names.points?.get(owner), name = points && names.nameOf(row), point = name && points?.get(name);
+    if (point) {
+      const cell = pick(CONNECTION_CELLS);
+      return cell && `Connections.${point.name}.${cell}`;
+    }
+  }
   const numbered = NUMBERED[section], named = NAMED[section], single = SINGLE[section];
   if (numbered) return pick(numbered[1]) && `${numbered[0]}.${pick(numbered[1])}${row + 1}`;
   if (single) return pick(single[1]) && `${single[0]}.${pick(single[1])}${row ? `[${row + 1}]` : ''}`;
@@ -143,7 +157,7 @@ export function readFormula(data: Uint8Array, names: Names): string | undefined 
   };
   const sheet = (id: number): string => (id ? `Sheet.${id}!` : 'ThePage!');
   const cell = (from: number): string | undefined => CELLS[numberOf(CELL_NUMBERS, from)];
-  const ofRow = (from: number): string | undefined => cellOfRow(number(from), data[from + size]!, data[from + size + 1]!, names);
+  const ofRow = (from: number, owner = names.sheet): string | undefined => cellOfRow(number(from), data[from + size]!, data[from + size + 1]!, names, owner);
 
   const step = (token: number): boolean => {
     const from = at, operator = OPERATORS[token];
@@ -202,14 +216,14 @@ export function readFormula(data: Uint8Array, names: Names): string | undefined 
     if (token === CELL_OF_ROW) { at += size + 3; return put(ofRow(from)); }
     if (token === CELL_OF_OTHER_ROW) {
       at += 2 * size + 3;
-      const name = ofRow(from + size);
-      return put(name && sheet(number(from)) + name);
+      const owner = number(from), name = ofRow(from + size, owner);
+      return put(name && sheet(owner) + name);
     }
     if (token === REFERENCE) {
       at += 3 * size + 5;
       // A document reference has owner zero just like the page. Only references passed by address (e.g. to SETF)
       // need GetRef; org charts and timelines read the cells' values in conditions.
-      const flags = view.getUint16(from, true), owner = number(from + 2 + size), name = ofRow(from + 2 + 2 * size);
+      const flags = view.getUint16(from, true), owner = number(from + 2 + size), name = ofRow(from + 2 + 2 * size, owner);
       const prefix = flags & 4 ? 'TheDoc!' : owner === names.sheet ? '' : sheet(owner);
       return put(name && (flags === 4 || flags === 0x200 ? prefix + name : `GetRef(${prefix}${name})`));
     }

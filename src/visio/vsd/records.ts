@@ -137,8 +137,8 @@ function cellsOf({ data }: Chunk, { fields, mask, blocks }: Layout, texts: Texts
 
 // ---- sections ----
 
-export const GEOMETRY_LIST = 0x6c, EARLY_NAMES = 0x34;
-const CELL_GROUPS = 0x68, GEOMETRY_HEAD = 0x89, TABS = 0x6b, NAMED_POINTS = 0x72, NAMES = 0xc9, TEXTS = 0x2c, TEXT = 0x2d, CURVES = 0xd1;
+export const GEOMETRY_LIST = 0x6c, EARLY_NAMES = 0x34, NAMED_POINTS = 0x72;
+const CELL_GROUPS = 0x68, GEOMETRY_HEAD = 0x89, TABS = 0x6b, NAMES = 0xc9, TEXTS = 0x2c, TEXT = 0x2d, CURVES = 0xd1;
 export const SECTIONS: Readonly<Record<number, string>> = {
   0x64: 'Scratch', 0x66: 'Field', 0x67: 'User', 0x69: 'Character', 0x6a: 'Paragraph', [TABS]: 'Tabs', 0x6d: 'Property', 0x6e: 'Actions', 0x6f: 'Layer', 0x70: 'Control', 0x71: 'Connection', [NAMED_POINTS]: 'Connection',
   0x73: 'Hyperlink', 0x74: 'Reviewer', 0x75: 'Annotation',

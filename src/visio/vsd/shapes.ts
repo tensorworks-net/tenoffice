@@ -9,7 +9,8 @@ import { asMetafile, type Pictures } from '../vdx/pictures.ts';
 import type { Chunk } from './chunks.ts';
 import { viewOf } from './container.ts';
 import { withoutMissing } from './copies.ts';
-import { GUID, guidOf, namesIn, placesIn, readSheet, wordsIn, type SheetReader } from './records.ts';
+import type { NamedPoints, Names, PointName } from './formulas.ts';
+import { GUID, guidOf, NAMED_POINTS, namesIn, placesIn, readSheet, wordsIn, type SheetReader } from './records.ts';
 import { readShapeText } from './text.ts';
 
 export interface ShapeReader {
@@ -29,11 +30,33 @@ const HEADS = { usual: { master: 18, masterShape: 26, fillStyle: 34, lineStyle: 
 
 export type Sheets = Pick<Contents, 'sheet' | 'shapes' | 'connects'>;
 
+// A connector can precede its target in the stream. Name tables include the points that only
+// the master defines, so their positions survive a partial override on a copy.
+function namedPoints(shapes: ReadonlyMap<number, Chunk>, names: Names): NamedPoints {
+  const points = new Map<number, Map<string, PointName>>();
+  for (const [id, shape] of shapes) {
+    const list = shape.children.find(({ type }) => type === NAMED_POINTS);
+    if (!list) continue;
+    const rows = namesIn(list.children, names), index = new Map<string, PointName>();
+    const positions = list.order.length ? placesIn(list) : undefined;
+    let at = 0;
+    for (const [row, { name, local }] of rows) {
+      const point = { name, index: positions?.get(row) ?? at };
+      index.set(name, point);
+      if (local !== name && !index.has(local)) index.set(local, point);
+      at++;
+    }
+    points.set(id, index);
+  }
+  return points;
+}
+
 // `chunks` are the sheet of the page and its shapes.
 export function readContents(chunks: readonly Chunk[], reader: ShapeReader): Sheets {
   const page = chunks.find(({ type }) => type === PAGE_SHEET), names = namesIn(page?.children ?? [], reader.sheets.names), known = new Map<number, Chunk>(), connects: Connect[] = [];
   for (const chunk of chunks) if (TYPES[chunk.type] && chunk.id !== undefined && !known.has(chunk.id)) known.set(chunk.id, chunk);
-  const sheet: Sheet = page ? { ...stylesOf(page, reader.sheets.names.isOld), ...readSheet(page, { ...reader.sheets, inherits: false }) } : { cells: {}, sections: {} }, units = unitsOf(sheet);
+  const points = namedPoints(known, reader.sheets.names), sheetNames = { ...reader.sheets.names, points };
+  const sheet: Sheet = page ? { ...stylesOf(page, sheetNames.isOld), ...readSheet(page, { ...reader.sheets, names: sheetNames, inherits: false }) } : { cells: {}, sections: {} }, units = unitsOf(sheet);
   let free = maxOf(known.keys(), 0);
 
   // Each stands in one place, whatever the lists say.
@@ -44,9 +67,9 @@ export function readContents(chunks: readonly Chunk[], reader: ShapeReader): She
   const read = (chunk: Chunk, above: string | undefined, depth = 0): VisioShape => {
     const { id = 0, data, children } = chunk, type = TYPES[chunk.type]!, name = names.get(id), { isOld } = reader.sheets.names, head = isOld ? HEADS.old : HEADS.usual;
     const master = idAt(data, head.master, isOld), masterShape = idAt(data, head.masterShape, isOld), isWithin = master === undefined || master === above, copied = original(reader, isWithin ? above : master, masterShape);
-    const sheet = withPages(withoutMissing(chunk, readSheet(chunk, { ...reader.sheets, names: { ...reader.sheets.names, sheet: id } }), copied, reader.sheets), units), text = readShapeText(chunk, sheet, reader.sheets.names, reader.charsetOf);
+    const sheet = withPages(withoutMissing(chunk, readSheet(chunk, { ...reader.sheets, names: { ...sheetNames, sheet: id } }), copied, reader.sheets), units), text = readShapeText(chunk, sheet, reader.sheets.names, reader.charsetOf);
     const image = type === 'picture' ? readImage(chunk, reader) : undefined, uniqueId = children.find((one) => one.type === UNIQUE_ID)?.data, extra = dataIn(children, reader.sheets.names.isWide);
-    append(connects, connectsOf(String(id), sheet));
+    append(connects, connectsOf(String(id), sheet, points));
     const inner = type === 'group' && depth < DEEPEST ? take(children.find((one) => one.type === SHAPE_LIST)).map((one) => read(one, master ?? above, depth + 1)) : undefined, mentioned = new Set(inner?.map((one) => one.masterShape));
     if (inner) reader.sheets.spend((copied?.shapes?.length ?? 0) * SHAPE);
     for (const one of inner ? copied?.shapes ?? [] : []) if (!mentioned.has(one.id)) inner!.push({ id: String(++free), type: one.type, masterShape: one.id, deleted: true, cells: {}, sections: {} });
@@ -138,15 +161,18 @@ const WHOLE = 3, FIRST_POINT = 100, FIRST_CONTROL = 100;
 
 // Only the formulas say it here: `PAR(PNT(Sheet.5!Connections.X1,Sheet.5!Connections.Y1))` in a cell, or `_WALKGLUE(…)`, and the shape in
 // the trigger beside it.
-function connectsOf(from: string, { cells, sections }: Sheet): Connect[] {
-  const points = HELD.flatMap(([cell, part, trigger]) => connectOf(from, cell, part, entryOf(cells, cell)?.formula, entryOf(cells, trigger)?.formula) ?? []);
-  const controls = Object.values(entryOf(sections, 'Control')?.rows ?? {}).flatMap((row, i) => connectOf(from, `Controls.X${i + 1}`, FIRST_CONTROL + i, entryOf(row.cells, 'X')?.formula) ?? []);
+function connectsOf(from: string, { cells, sections }: Sheet, named: NamedPoints): Connect[] {
+  const points = HELD.flatMap(([cell, part, trigger]) => connectOf(named, from, cell, part, entryOf(cells, cell)?.formula, entryOf(cells, trigger)?.formula) ?? []);
+  const controls = Object.values(entryOf(sections, 'Control')?.rows ?? {}).flatMap((row, i) => connectOf(named, from, `Controls.X${i + 1}`, FIRST_CONTROL + i, entryOf(row.cells, 'X')?.formula) ?? []);
   return [...points, ...controls];
 }
 
-function connectOf(from: string, fromCell: string, fromPart: number, formula = '', trigger = ''): Connect | undefined {
-  const [, to, name, number] = /\bSheet\.(\d+)!Connections\.(X(\d+)|[^!(),]{1,99}\.X)/.exec(formula) ?? [];
-  if (to !== undefined) return { from, fromCell, fromPart, to, toCell: `Connections.${name}`, toPart: FIRST_POINT + (number === undefined ? 0 : Number(number) - 1) };
+function connectOf(named: NamedPoints, from: string, fromCell: string, fromPart: number, formula = '', trigger = ''): Connect | undefined {
+  const [, to, name, point, number] = /\bSheet\.(\d+)!Connections\.(([\p{L}\p{M}\p{N}_]+)\.X|X(\d+))/u.exec(formula) ?? [];
+  if (to !== undefined) {
+    const index = point ? named.get(Number(to))?.get(point)?.index ?? 0 : Number(number) - 1;
+    return { from, fromCell, fromPart, to, toCell: `Connections.${name}`, toPart: FIRST_POINT + index };
+  }
   const whole = /^_WALKGLUE\(/.test(formula) ? /\bSheet\.(\d+)!EventXFMod/.exec(trigger)?.[1] : undefined;
   return whole === undefined ? undefined : { from, fromCell, fromPart, to: whole, toCell: 'PinX', toPart: WHOLE };
 }
