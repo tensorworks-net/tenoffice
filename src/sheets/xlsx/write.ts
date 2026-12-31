@@ -23,7 +23,7 @@ import { writeRows, type CellSource } from './cells.ts';
 import { BAGS, writeBags } from './checkboxes.ts';
 import { withPeople, writePeople } from './comments.ts';
 import { mergeExtra, parseExtra, sorted, writeExtensions } from './extra.ts';
-import { writeExternal } from './externals.ts';
+import { FOLDER_URI, writeExternal } from './externals.ts';
 import { escape, escapeInline, writeFields } from './fields.ts';
 import { tableNames, writeReadable } from './formula.ts';
 import { withDynamic } from './metadata.ts';
@@ -354,7 +354,8 @@ export async function writePackage(
     const part = `/xl/externalLinks/externalLink${i + 1}.${extension}`;
     const element = writeExternal(
       book,
-      (to) => file.relate(part, 'externalLinkPath', to, { external: true }),
+      (to) => book.base ? file.relate(part, book.base, to, { external: true, uri: FOLDER_URI + book.base })
+        : file.relate(part, 'externalLinkPath', to, { external: true }),
       (text) => restore(text, part),
     );
     return xml('x:externalReference', { 'r:id': relate(part, 'externalLink', TYPES.external, element ?? xml('x:externalLink')) });

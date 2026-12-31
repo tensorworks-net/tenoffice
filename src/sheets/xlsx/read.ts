@@ -232,10 +232,7 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
     if (!target || !root) return { sheets: [] };
     return readExternal(
       root,
-      (id) => {
-        const found = file.relationship(target, id);
-        return { ...(found && { target: found.target }), isUsual: !found?.uri };
-      },
+      (id) => file.relationship(target, id),
       (kept) => keeper.kept(kept, target),
     );
   });

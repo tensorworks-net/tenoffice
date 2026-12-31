@@ -108,9 +108,9 @@ const absolute = (range: string, sheet: string): string =>
 
 // ---- other workbooks ----
 
-function writeBook(records: RecordWriter, { target = '', kind, sheets, names }: OuterBook): void {
+function writeBook(records: RecordWriter, { target = '', base, kind, sheets, names }: OuterBook): void {
   const isProgram = kind === 'dde' || kind === 'ole';
-  const path = (isProgram ? target.replace('|', '\x03') : writePath(target)).slice(0, 255);
+  const path = (isProgram ? target.replace('|', '\x03') : writePath(target, undefined, base)).slice(0, 255);
   records.record(RECORD.SupBook, (out) => {
     writeCharacters(out.u16(isProgram ? 0 : sheets.length).u16(path.length), path);
     if (!isProgram) for (const { name } of sheets) writeLong(out, name);

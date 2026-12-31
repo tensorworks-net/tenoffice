@@ -585,6 +585,7 @@ export type PivotGroup = { readonly of: number } & ( // a field, or itself
 
 export interface ExternalBook {
   readonly target?: string;
+  readonly base?: 'xlStartup' | 'xlAlternateStartup' | 'xlLibrary'; // relative to this Excel folder instead of the document
   // Values as last seen. `lost`: it was not found the last time, and what is not among the cells is #REF!, not empty.
   readonly sheets: readonly { readonly name: string; readonly cells: Readonly<Record<string, Scalar>>; readonly lost?: boolean }[];
   readonly names?: readonly { readonly name: string; readonly formula?: string; readonly sheet?: string }[]; // `sheet`: the name of the only one it is for

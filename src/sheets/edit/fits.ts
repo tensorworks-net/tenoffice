@@ -256,7 +256,7 @@ const BOOK = objectOf<Omit<Workbook, 'kind'>>({
   externals: listOf(objectOf<ExternalBook>({
     sheets: listOf(objectOf<ExternalBook['sheets'][number]>({ name: TEXT, cells: recordOf(SCALAR) }, {})),
   }, {
-    target: TEXT, kind: WORD, extra: KEPT,
+    target: TEXT, base: WORD, kind: WORD, extra: KEPT,
     names: listOf(objectOf<At<ExternalBook, 'names'>[number]>({ name: TEXT }, { formula: TEXT, sheet: TEXT })),
   })),
   pivotCaches: recordOf(CACHE), dialect: WORD, protection: objectOf<At<Workbook, 'protection'>>({}, { extra: KEPT }), extra: KEPT,

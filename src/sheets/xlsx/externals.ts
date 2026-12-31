@@ -1,5 +1,6 @@
 // Other workbooks that formulas refer to ([1]Sheet1!A1), with the values those cells had when they were last seen.
 import { setEntry } from '../../core/entries.ts';
+import type { Relationship } from '../../core/package/opc.ts';
 import { attribute, child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { ErrorCode, ExternalBook, Scalar } from '../model.ts';
 import { parseCell } from '../refs.ts';
@@ -7,21 +8,25 @@ import { keepText, leftover, mergeExtra } from './extra.ts';
 import { escapeInline, isYes, textElement, unescape } from './fields.ts';
 import { readFormula, writeFormula } from './formula.ts';
 
+export const FOLDER_URI = 'http://schemas.microsoft.com/office/2006/relationships/xlExternalLinkPath/';
+
 // `reference` is what the relationship of the book leads to, and `keep` makes XML ready to be kept.
 export function readExternal(
   root: XmlElement,
-  reference: (id: string | undefined) => { readonly target?: string; readonly isUsual: boolean },
+  reference: (id: string | undefined) => Relationship | undefined,
   keep: (element: XmlElement) => XmlElement,
 ): ExternalBook {
   const book = child(root, 'x:externalBook'),
     dde = child(root, 'x:ddeLink'),
     ole = child(root, 'x:oleLink');
   if (!book) {
-    const { target } = reference(attribute(ole, 'r:id')),
+    const target = reference(attribute(ole, 'r:id'))?.target,
       address = dde ? `${attribute(dde, 'ddeService') ?? ''}|${attribute(dde, 'ddeTopic') ?? ''}` : target;
     return { ...(address && { target: address }), sheets: [], kind: dde ? 'dde' : 'ole', ...keepText(keep(root)) };
   }
-  const { target, isUsual } = reference(attribute(book, 'r:id')),
+  const link = reference(attribute(book, 'r:id')), target = link?.target,
+    folder = link?.external && link.uri === FOLDER_URI + link.type ? link.type : undefined,
+    base = folder === 'xlStartup' || folder === 'xlAlternateStartup' || folder === 'xlLibrary' ? folder : undefined,
     data = new Map(
       [...elements(child(book, 'x:sheetDataSet'), 'x:sheetData')].map((sheet) => [Number(attribute(sheet, 'sheetId')), sheet]),
     );
@@ -41,13 +46,14 @@ export function readExternal(
   const rest = leftover(keep(root), {
     children: {
       'x:externalBook': {
-        attributes: isUsual ? ['r:id'] : [],
+        attributes: !link?.uri || base ? ['r:id'] : [],
         children: { 'x:sheetNames': true, 'x:definedNames': true, 'x:sheetDataSet': true },
       },
     },
   });
   return {
     ...(target && { target }),
+    ...(base && { base }),
     sheets: sheets.map((name, i) => ({
       name,
       cells: readCells(data.get(i)),

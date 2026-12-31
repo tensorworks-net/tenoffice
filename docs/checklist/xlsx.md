@@ -36,6 +36,9 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 - [x] Defined names, also of one sheet, hidden, of macros; print areas and titles as the names they are
 - [x] Calculation settings, 1904 dates, active sheet, protection of structure and windows
 - [x] External links with their last values and names, DDE and OLE links
+- [x] Links relative to Excel's startup, alternate startup and library folders use the
+  [workbook base path relationships](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xlsb/ea3aa674-0411-498d-9eb0-3c1f99a9c0c0).
+  Unrecognized relationship URIs survive a save.
 - [~] Several windows: the first is modeled, the views of the others kept
 - [x] On an unchanged Excel workbook we keep the original `fileVersion` and `calcId` together. Edits drop the pair,
   so Excel checks the results again. The calculation feature list survives conversion between XLSX and XLSB.

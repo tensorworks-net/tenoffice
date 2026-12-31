@@ -33,6 +33,7 @@ export interface LinkName {
 }
 export interface OuterBook {
   readonly target?: string;
+  readonly base?: ExternalBook['base'];
   readonly kind?: ExternalBook['kind'];
   readonly sheets: { readonly name: string; readonly cells: Readonly<Record<string, Scalar>>; readonly lost?: boolean }[];
   readonly names: { readonly name: string; readonly formula?: string; readonly sheet?: string }[];
@@ -67,7 +68,8 @@ export class LinkRegistry {
     this.#source = source;
     this.names = [...names];
     this.books = this.#books = externals.map((book) => ({
-      ...(book.target && { target: book.target }), ...(book.kind && { kind: book.kind }), sheets: [...book.sheets],
+      ...(book.target && { target: book.target }), ...(book.kind && { kind: book.kind }),
+      ...(book.base && { base: book.base }), sheets: [...book.sheets],
       names: [...book.names ?? itemsOf(book)],
     }));
     sheets.forEach(({ name, tables = [] }, sheetIndex) => {

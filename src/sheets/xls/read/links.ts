@@ -246,7 +246,7 @@ export class LinkReader {
   // ---- books ----
 
   // A workbook or a program that formulas number.
-  #outer(kind: 'outer' | 'program', target: string, sheetNames: readonly string[], more: Pick<ExternalBook, 'kind'> = {}): Book {
+  #outer(kind: 'outer' | 'program', target: string, sheetNames: readonly string[], more: Pick<ExternalBook, 'kind' | 'base'> = {}): Book {
     // A SupBook names all the sheets. Only an XCT supplies a cache,
     // including an explicitly empty one with zero CRN records.
     const sheets = sheetNames.map((name) => ({ name, cells: {}, lost: true }));
@@ -264,7 +264,8 @@ export class LinkReader {
     if (program) return this.#outer('program', program.join('|'), [], { kind: 'dde' });
     const names: string[] = [];
     for (let i = 0; i < count && reader.left > 2; i++) names.push(text.long(reader));
-    return this.#outer('outer', readPath(path).target, names);
+    const { target, base } = readPath(path);
+    return this.#outer('outer', target, names, base ? { base } : {});
   }
 
   // Before Excel 97: a sheet of this or of another workbook.
@@ -286,10 +287,11 @@ export class LinkReader {
       this.#targets.push({ book: this.#outer('program', program.join('|'), [], { kind: 'dde' }), first: -2, last: -2 });
     } else {
       // A workbook from before Excel 5 is one sheet, which now goes by the name of the file
-      const { target, sheet = biff < 5 ? baseName(target) : '' } = readPath(path);
-      const at = this.#externals.findIndex((book) => book.target === target && !book.kind), found = this.#externals[at];
+      const { target, base, sheet = biff < 5 ? baseName(target) : '' } = readPath(path);
+      const at = this.#externals.findIndex((book) => book.target === target && book.base === base && !book.kind);
+      const found = this.#externals[at];
       const book: Book = found ? { kind: 'outer', number: at + 1, sheets: found.sheets, names: [] }
-        : this.#outer('outer', target, []);
+        : this.#outer('outer', target, [], base ? { base } : {});
       let index = book.sheets.findIndex(({ name }) => name === sheet);
       if (index < 0) index = book.sheets.push({ name: sheet, cells: {} }) - 1;
       this.#targets.push({ book, first: index, last: index });

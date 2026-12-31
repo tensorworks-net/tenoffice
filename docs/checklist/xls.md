@@ -64,6 +64,8 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 - [x] Shared formulas `[r]` (each cell gets its own), array formulas, what-if tables with one and two inputs, also with inputs that were deleted
 - [x] Labels in formulas ("natural language", PtgElf…) become the places that they stand for `[r]`
 - [x] Other workbooks: their paths in Excel's own notation, sheets (also that one was not found the last time), names, last values; add-ins; DDE and OLE links
+- [x] BIFF VirtualPath markers for Excel's startup, alternate startup and library folders survive conversions through XLSX and XLSB.
+  A UNC address with no share keeps its host ([tdf#171084](https://github.com/LibreOffice/core/blob/3522c0c1d1b0d1ef3ab59d1e3b5622731611688c/sc/qa/unit/subsequent_export_test6.cxx#L64-L75)).
 - [x] The same in BIFF2 to 4, where tokens between two marks are of another sheet, and hidden names stand for the cells of a link `[r]`
 - [x] Names that are cells in the wider sheets of today, such as `TAX2024`: with a line in front as Excel does it, more of them if that name is taken; names in other workbooks and
   programs with `_xlbgnm.`, which is taken off again in writing. Of two with one name in one place the first, for formulas find no other
