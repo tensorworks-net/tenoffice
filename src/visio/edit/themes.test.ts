@@ -9,6 +9,7 @@ import { loadPainters } from '../layout/index.ts';
 import type { VisioDocument } from '../model.ts';
 import { placeOf } from '../formula/parse.ts';
 import { pageSheets } from '../resolve/sheets.ts';
+import { themeFor } from '../resolve/theme.ts';
 import { themeOf } from '../resolve/theme-part.ts';
 import { cellsOf, drawingOf, shapeOf, viewIn } from '../testing.ts';
 import { addComment, applyTheme, lookOf, makeTheme, pageColorOf, quickStyles, selectShapes, setCell, setLook, setPageColor, setPageLook, setQuickStyle, setVariant, settled, textLookOf, themeColors, THEMES, themeOn, themesIn, viewAt } from './index.ts';
@@ -93,6 +94,30 @@ describe('applying a theme', () => {
     expect([fill(one, at(0)), fill(one, at(0, 1)), themeOn(one, ['pages', 1])]).toEqual(['4F7F00', 'FFFFFF', undefined]);
     expect([fill(both, at(0)), fill(both, at(0, 1)), themesIn(both).map(({ name }) => name)]).toEqual(['4F7F00', 'BF4328', ['Citrus', 'Ember']]);
     expect(themesIn(done(both, applyTheme(both, undefined, theme('Ember')))).map(({ name }) => name)).toEqual(['Ember']);
+  });
+
+  it('matches the component IDs separately and keeps parts that another page uses only for effects', async () => {
+    const a = theme('Citrus'), b = theme('Harbor'), initial = two();
+    const one = done(initial, applyTheme(initial, undefined, a)), both = done(one, applyTheme(one, undefined, b, { page: ['pages', 1] }));
+    // Native multitheme drawings can store the effects for the first palette
+    // in the second part, and the effects for the second in the first.
+    const parts = both.themeParts!.map((part, i) => ({ ...part,
+      xml: part.xml.replace(/(<vist:fmtSchemeEx><vist:schemeID schemeEnum=")\d+/, (_, prefix: string) => prefix + (i ? a.number : b.number)),
+    }));
+    const mixed = { ...both, themeParts: parts }, changed = done(mixed, applyTheme(mixed, undefined, theme('Plain'), { page: ['pages', 1] }));
+    expect(quickStyles(mixed, P)).not.toEqual(quickStyles(both, P));
+    expect(quickStyles(mixed, P)).toEqual(quickStyles(changed, P));
+    for (const doc of [mixed, changed, await read(await write(changed))]) {
+      const shape = pageSheets(doc, doc.pages[0]!, true).shapes[0]!;
+      expect(themeFor(shape, 'ColorSchemeIndex')?.name).toBe('Citrus');
+      expect(themeFor(shape, 'EffectSchemeIndex')?.name).toBe('Harbor');
+      expect(themeFor(shape, 'ConnectorSchemeIndex')?.name).toBe('Citrus');
+      expect(themeFor(shape, 'FontSchemeIndex')?.name).toBe('Citrus');
+      expect(themeOn(doc, P)?.theme.name).toBe('Citrus');
+    }
+    const picked = done(mixed, applyTheme(mixed, undefined, themesIn(mixed)[0]!, { page: P }));
+    expect(picked.pages[0]!.sheet.cells['EffectSchemeIndex']?.value).toBe(b.number);
+    expect(picked.pages[0]!.sheet.cells['ColorSchemeIndex']?.value).toBe(a.number);
   });
 
   it('takes along what was given a look by hand, if that is wanted', () => {

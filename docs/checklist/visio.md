@@ -66,6 +66,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Formulas resolve mixed-case and translated row names, including swimlane labels. Edits through those names keep the original row. USE accepts a master GUID with or without quotes.
 - [x] Saved values and text fields update across pages and through other formulas. Page numbers and names on backgrounds follow the foreground, including number formats and universal names
 - [x] `THEMEPROP` reads Embellishment and MultiFormat from the current variant. Control formulas can use the name of their own row without a prefix
+- [x] A page can combine the color, effects, font and connector schemes of different theme parts. Quick style samples use the same combination. Changing a theme keeps parts in use elsewhere.
 - [x] `THEME` reads the older fixed palettes, effects and custom scheme masters. `THEMECBV` applies gradient stops to a data graphic’s color. Formulas distinguish a palette index from the fractional value for no color.
 - [x] `FONT` and `FONTTOID` resolve drawing font names. `DEPENDSON` accepts shape references and contributes zero to arithmetic.
 - [x] Functions for numbers, texts, dates, colors, points and angles, conditions, and those about shapes, pages, the document and themes

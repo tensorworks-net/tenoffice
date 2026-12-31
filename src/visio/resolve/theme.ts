@@ -11,7 +11,7 @@ import type { Contents } from '../model.ts';
 import { BEVELS, LIGHTS, MATERIALS } from './bevel.ts';
 import { paletteColor, USUAL_COLORS } from './colors.ts';
 import type { Place, SheetView } from './sheets.ts';
-import { rgbaIn, themeOf, type Formats, type LineLook, type VisioTheme } from './theme-part.ts';
+import { rgbaIn, SCHEMES, schemeFrom, themeOf, type Formats, type LineLook, type Scheme, type VisioTheme } from './theme-part.ts';
 
 export const OF_PAGE = 65_534;                    // 'the same as the page'
 
@@ -24,14 +24,13 @@ const setting = (view: SheetView, cell: string, usual = 0): number => {
   return typeof value === 'number' ? value : usual;
 };
 
-export type Scheme = 'ColorSchemeIndex' | 'EffectSchemeIndex' | 'ConnectorSchemeIndex' | 'FontSchemeIndex' | 'ThemeIndex';
-
 export function themeFor(view: SheetView, scheme: Scheme): VisioTheme | undefined {
-  const { drawing } = view.page.common, { themeParts: themes } = drawing, isMaster = !(drawing.pages as readonly Contents[]).includes(view.page.contents);
-  const index = setting(view, scheme, isMaster ? 0 : -1); // a page that names none has the first, but a master none
-  if (!index || !themes) return undefined;
-  for (const part of themes) { const theme = themeOf(part); if (theme?.index === index) return theme; }
-  return themes[0] && themeOf(themes[0]);
+  const { themeParts, pages } = view.page.common.drawing;
+  if (!themeParts?.length) return undefined;
+  const index = setting(view, scheme, -1);
+  // A page that names none has the first, but a master none.
+  if (!index || index === -1 && !(pages as readonly Contents[]).includes(view.page.contents)) return undefined;
+  return schemeFrom(themeParts, scheme, index);
 }
 
 export const isThemed = (view: SheetView): boolean =>
@@ -39,7 +38,6 @@ export const isThemed = (view: SheetView): boolean =>
   setting(view, 'ConnectorSchemeIndex') !== 0 && setting(view, 'FontSchemeIndex') !== 0;
 
 // THEMEPROP reads the style and color variants independently (MS-VSDX 2.2.7.4.10, 2.5.3.158).
-const SCHEMES: readonly Scheme[] = ['ThemeIndex', 'ColorSchemeIndex', 'EffectSchemeIndex', 'ConnectorSchemeIndex', 'FontSchemeIndex'];
 export function variantProperty(view: SheetView, property: string): number {
   const name = property.toLowerCase();
   if (name !== 'embellishment' && name !== 'multiformat') throw errorOf('#VALUE!');
@@ -78,7 +76,7 @@ function formatFor(view: SheetView, part: Part): Format | undefined {
   if (!theme) return undefined;
   let number = view.number(MATRICES[part]);
   if (number >= 100) number = (theme.variants[setting(view, 'VariationStyleIndex')] ?? theme.variants[0])?.styles[number % 100]?.[part] ?? 1;
-  return { theme, formats: connects ? theme.connectors : theme.shapes, number };
+  return { theme: themeFor(view, 'ColorSchemeIndex') ?? theme, formats: connects ? theme.connectors : theme.shapes, number };
 }
 
 const COLORS = ['dk1', 'lt1', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'] as const;

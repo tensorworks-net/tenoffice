@@ -8,10 +8,10 @@ import type { Fill } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import { blankDrawing, NO_STYLE, NORMAL_STYLE, ON_PAGE } from '../blank.ts';
 import { placeOf } from '../formula/parse.ts';
-import { THEMED, type Cell, type Row, type StyleSheet, type ThemePart, type VisioDocument, type VisioShape } from '../model.ts';
+import { THEMED, type Cell, type Row, type Sheet, type StyleSheet, type ThemePart, type VisioDocument, type VisioShape } from '../model.ts';
 import { colorAt } from '../resolve/colors.ts';
 import { cellAt, pageSheets, type SheetView } from '../resolve/sheets.ts';
-import { rgbaIn, themeOf } from '../resolve/theme-part.ts';
+import { rgbaIn, SCHEMES as NUMBERS, schemeFrom, themeOf, type VisioTheme } from '../resolve/theme-part.ts';
 import { namedColors, OF_PAGE, themeFor, variantOf } from '../resolve/theme.ts';
 import { pageColorOf, setPageColor } from './backdrop.ts';
 import { freshId } from './carry.ts';
@@ -77,7 +77,7 @@ export const themeColors = (drawing: VisioDocument, page: Path): NonNullable<Col
 
 // ---- making a drawing able to follow ----
 
-const NUMBERS = ['ColorSchemeIndex', 'EffectSchemeIndex', 'ConnectorSchemeIndex', 'FontSchemeIndex', 'ThemeIndex'] as const, VARIANTS = ['VariationColorIndex', 'VariationStyleIndex'] as const;
+const VARIANTS = ['VariationColorIndex', 'VariationStyleIndex'] as const;
 const LOOKS = ('LineWeight LineColor LinePattern Rounding LineCap LineColorTrans CompoundType FillForegnd FillBkgnd FillPattern FillForegndTrans FillBkgndTrans ShdwForegnd ShdwPattern ShdwForegndTrans ShapeShdwType ShapeShdwOffsetX ShapeShdwOffsetY ShapeShdwObliqueAngle ShapeShdwScaleFactor ShapeShdwBlur '
   + 'BevelTopType BevelTopWidth BevelTopHeight BevelContourColor BevelContourSize BevelMaterialType BevelLightingType BevelLightingAngle '
   + 'LineGradientDir LineGradientAngle FillGradientDir FillGradientAngle LineGradientEnabled FillGradientEnabled RotateGradientWithShape UseGroupGradient ReflectionTrans ReflectionSize ReflectionDist ReflectionBlur GlowColor GlowColorTrans GlowSize SoftEdgesSize').split(' ');
@@ -121,11 +121,12 @@ function eachShape(path: Path, shapes: readonly VisioShape[], visit: (path: Path
 const numberOf = (drawing: VisioDocument, index: number): number | undefined => { const value = entryOf(drawing.pages[index]!.sheet.cells, 'ColorSchemeIndex')?.value; return typeof value === 'number' ? value : undefined; };
 const putPage = (draft: Draft<VisioDocument>, index: number, cells: Readonly<Record<string, number>>): void => { for (const [name, value] of Object.entries(cells)) putCell(draft, ['pages', index, 'sheet'], placeOf(name), plain(value)); };
 const numbered = (number: number): Record<string, number> => Object.fromEntries(NUMBERS.map((name) => [name, number]));
+const components = (choice: ThemeChoice) => ('xml' in choice.from && themeOf(choice.from)?.schemes) || numbered(choice.number);
 
 // Brings a theme into the drawing beside those in it. Pages that had none, and did not say so, say it now.
 function bring(draft: Draft<VisioDocument>, { from, number }: ThemeChoice): void {
   const { themeParts: parts = [], pages } = draft.document, there = parts.findIndex((part) => themeOf(part)?.index === number), id = `theme${freshId(parts.map((part) => ({ id: part.id.replace(/\D+/g, '') })))}`;
-  if (there >= 0 && parts[there] === from) return;
+  if ('xml' in from && parts.includes(from)) return;
   const part = 'xml' in from ? { ...from, id } : themePart(from, id);
   if (there >= 0) { if (parts[there]!.xml !== part.xml) draft.set(['themeParts', there], { ...part, id: parts[there]!.id }); return; }
   if (parts.length) { draft.insert(['themeParts'], parts.length, [part]); return; }
@@ -134,9 +135,26 @@ function bring(draft: Draft<VisioDocument>, { from, number }: ThemeChoice): void
 }
 
 function dropUnused(draft: Draft<VisioDocument>): void {
-  const { pages, themeParts: parts = [] } = draft.document, used = new Set<number | undefined>();
-  for (const [index, page] of pages.entries()) { used.add(numberOf(draft.document, index) ?? themeOf(parts[0]!)?.index); eachShape([], page.shapes, (_, { cells }) => { const own = entryOf(cells, 'ColorSchemeIndex')?.value; if (typeof own === 'number') used.add(own); }); }
-  const kept = parts.filter((part) => used.has(themeOf(part)?.index));
+  const { pages, masters, styles, themeParts: parts = [] } = draft.document, used = new Set<VisioTheme>();
+  // A page can still be using the effects or fonts of a part whose palette was replaced.
+  function remember({ cells }: Sheet, page = false): void {
+    for (const name of NUMBERS) {
+      const value = entryOf(cells, name)?.value;
+      if (value === 0 || value === OF_PAGE || !page && typeof value !== 'number') continue;
+      const theme = schemeFrom(parts, name, typeof value === 'number' ? value : -1);
+      if (theme) used.add(theme);
+    }
+  }
+  function visit(shapes: readonly VisioShape[]): void {
+    for (const shape of shapes) {
+      remember(shape);
+      if (shape.shapes) visit(shape.shapes);
+    }
+  }
+  for (const page of pages) { remember(page.sheet, true); visit(page.shapes); }
+  for (const master of masters) { remember(master.sheet); visit(master.shapes); }
+  for (const style of styles) remember(style);
+  const kept = parts.filter((part) => { const theme = themeOf(part); return !theme || used.has(theme); });
   if (!kept.length) { draft.set(['themeParts'], undefined); return; }
   for (let i = parts.length - 1; i >= 0; i--) if (!kept.includes(parts[i]!)) draft.remove(['themeParts'], i);
 }
@@ -167,7 +185,7 @@ export function applyTheme<S>(drawing: VisioDocument, selection: S, theme: Theme
   const draft = new Draft(drawing), pages = covered(drawing, page);
   if (theme) { followThemes(draft); bring(draft, theme); } else if (!drawing.themeParts?.length) return nothing(selection);
   for (const index of pages) {
-    putPage(draft, index, { ...numbered(theme?.number ?? 0), ...Object.fromEntries(VARIANTS.map((name) => [name, theme ? variant : 0])) });
+    putPage(draft, index, { ...(theme ? components(theme) : numbered(0)), ...Object.fromEntries(VARIANTS.map((name) => [name, theme ? variant : 0])) });
     const at: Path = ['pages', index];
     if (reset) draft.add(clearLook(draft.document, selectShapes(...draft.document.pages[index]!.shapes.map((_, i) => [...at, 'shapes', i]))).ops);
     const cleared = draft.document;
@@ -207,25 +225,32 @@ const quickCells = ({ color, format }: QuickStyle): Record<string, Cell> => ({ .
 
 let plainDrawing: VisioDocument | undefined; // one that is able to follow a theme
 // A drawing with nothing but shapes of those styles.
-function probe(part: ThemePart, variant: number, styles: readonly QuickStyle[]) {
+function probe(parts: readonly ThemePart[], cells: Readonly<Record<string, number>>, styles: readonly QuickStyle[]) {
   if (!plainDrawing) { const blank = blankDrawing(), draft = new Draft(blank); followThemes(draft); plainDrawing = draft.document; }
   const [page] = plainDrawing.pages, shapes = styles.map((style, i): VisioShape => { const shape = newShape(String(i + 1), { x: 0, y: 0, width: 72, height: 36 }, (id) => id); return { ...shape, cells: { ...shape.cells, ...quickCells(style) } }; });
-  const own = { ...page!, sheet: { ...page!.sheet, cells: { ...page!.sheet.cells, ...Object.fromEntries(Object.entries({ ...numbered(themeOf(part)?.index ?? 0), VariationColorIndex: variant, VariationStyleIndex: variant }).map(([name, value]) => [name, plain(value)])) } }, shapes };
-  return pageSheets({ ...plainDrawing, pages: [own], themeParts: [part] }, own);
+  const own = { ...page!, sheet: { ...page!.sheet, cells: { ...page!.sheet.cells, ...Object.fromEntries(Object.entries(cells).map(([name, value]) => [name, plain(value)])) } }, shapes };
+  return pageSheets({ ...plainDrawing, pages: [own], themeParts: parts }, own);
 }
 
-const looks = new WeakMap<ThemePart, Map<number, readonly QuickLook[]>>();
-let usual: ThemePart | undefined;
+const looks = new WeakMap<readonly ThemePart[], Map<string, readonly QuickLook[]>>();
+let usual: readonly ThemePart[] | undefined;
 // To choose from: seven in a row, a neutral one and those that stand out, and a row for each format, as they look on that page. Without a theme they are those of the first.
 export function quickStyles(drawing: VisioDocument, page: Path): readonly QuickLook[] {
-  const view = pageView(drawing, page), theme = themeFor(view, 'ColorSchemeIndex'), part = (theme && drawing.themeParts?.find((one) => themeOf(one) === theme)) ?? (usual ??= themePart(READY[0]!, 'theme1')), variant = theme ? variantOf(view) : 0;
-  let known = looks.get(part);
-  if (!known) looks.set(part, known = new Map());
-  let found = known.get(variant);
+  const view = pageView(drawing, page), theme = themeFor(view, 'ColorSchemeIndex');
+  const parts = theme ? drawing.themeParts! : (usual ??= [themePart(READY[0]!, 'theme1')]);
+  const cells = theme ? Object.fromEntries([...NUMBERS, ...VARIANTS].flatMap((name) => {
+    const value = entryOf(view.sheet.cells, name)?.value;
+    return typeof value === 'number' ? [[name, value] as const] : [];
+  })) : numbered(READY[0]!.number);
+  const key = JSON.stringify(cells);
+  let known = looks.get(parts);
+  if (!known) looks.set(parts, known = new Map());
+  let found = known.get(key);
   if (!found) {
-    const strong = themeOf(part)?.shapes.letters[4]?.color, neutral = strong && 'theme' in strong && strong.theme === 'dk1' ? 1 : 0; // where strong colors are light ones, white is what is neutral
+    const strong = (theme ? themeFor(view, 'FontSchemeIndex') : themeOf(parts[0]!))?.shapes.letters[4]?.color, neutral = strong && 'theme' in strong && strong.theme === 'dk1' ? 1 : 0; // where strong colors are light ones, white is what is neutral
     const styles = ROWS.flatMap((format) => [neutral, 2, 3, 4, 5, 6, 7].map((color): QuickStyle => ({ color, format })));
-    known.set(variant, found = probe(part, variant, styles).shapes.map((shape, i): QuickLook => { const { fill, line } = lookOf(shape); return { ...styles[i]!, fill, line, text: colorAt(shape, TEXT_COLOR) ?? { rgb: '000000' } }; }));
+    if (known.size >= 64) known.clear();
+    known.set(key, found = probe(parts, cells, styles).shapes.map((shape, i): QuickLook => { const { fill, line } = lookOf(shape); return { ...styles[i]!, fill, line, text: colorAt(shape, TEXT_COLOR) ?? { rgb: '000000' } }; }));
   }
   return found;
 }
@@ -248,7 +273,7 @@ export const setQuickStyle: Command<[style: QuickStyle]> = (drawing, selection, 
       // Where the page has no theme the shape has one for itself
       const [first] = themesIn(draft.document), choice = first ?? THEMES[0]!;
       if (!first) bring(draft, choice);
-      if (!first || !themeFor(view, 'ColorSchemeIndex')) for (const [name, value] of Object.entries(numbered(choice.number))) putCell(draft, path, placeOf(name), plain(value));
+      if (!first || !themeFor(view, 'ColorSchemeIndex')) for (const [name, value] of Object.entries(components(choice))) putCell(draft, path, placeOf(name), plain(value));
     } else if (!themeFor(view, 'ColorSchemeIndex')) for (const name of NUMBERS) putCell(draft, path, placeOf(name), plain(OF_PAGE));
     for (const name of LOOKS) if (entryOf(shape.cells, name) && !isGuarded(view, name) && !(line && KEPT_BY_LINES.has(name))) putCell(draft, path, placeOf(name), undefined);
     for (const section of ['FillGradient', 'LineGradient']) if (entryOf(shape.sections, section)) draft.set([...path, 'sections', section], undefined);

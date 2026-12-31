@@ -10,9 +10,13 @@ import { DamagedError } from '../../core/error.ts';
 import { attribute, child, elements, parseXml, type XmlElement } from '../../core/package/xml.ts';
 import type { ThemePart } from '../model.ts';
 
+export const SCHEMES = ['ColorSchemeIndex', 'EffectSchemeIndex', 'ConnectorSchemeIndex', 'FontSchemeIndex', 'ThemeIndex'] as const;
+export type Scheme = typeof SCHEMES[number];
+
 export interface VisioTheme {
   readonly name: string;
-  readonly index: number;                  // what cells call it
+  readonly index: number;                  // the primary theme
+  readonly schemes: Readonly<Record<Scheme, number>>;
   readonly colors: Theme['colors'];
   readonly font: { readonly latin: string; readonly eastAsian: string; readonly complex: string };
   readonly background: string;
@@ -65,8 +69,18 @@ function read({ xml }: ThemePart): VisioTheme | undefined {
   const looks = extensions.get('vist:lineStyles'), letters = extensions.get('vist:fontStylesGroup'), connectors = extensions.get('vist:fmtConnectorScheme');
   const styles = elements(extensions.get('vist:variationStyleSchemeLst'), 'vist:variationStyleScheme');
   const background = readColor(extensions.get('vist:bkgnd'));
+  // MS-VSDX 2.2.7.4.2. A single part can supply the colors of one
+  // theme, the effects of a second and the connector styles of a third.
+  const schemeIn = (name: string, usual: number) => whole(elements(child(child(all, name), 'a:extLst'), 'a:ext')
+    .map((one) => child(one, 'vist:schemeID')).find(Boolean), 'schemeEnum', usual);
+  const schemeOf = (name: string, usual: number) => whole(child(extensions.get(name), 'vist:schemeID'), 'schemeEnum', usual);
+  const index = schemeOf('vist:themeScheme', schemeIn('a:clrScheme', -1));
   return {
-    name: theme.name, index: whole(elements(child(schemes, 'a:extLst'), 'a:ext').map((one) => child(one, 'vist:schemeID')).find(Boolean), 'schemeEnum', -1),
+    name: theme.name, index,
+    schemes: {
+      ThemeIndex: index, ColorSchemeIndex: schemeIn('a:clrScheme', index), FontSchemeIndex: schemeIn('a:fontScheme', index),
+      EffectSchemeIndex: schemeOf('vist:fmtSchemeEx', index), ConnectorSchemeIndex: schemeOf('vist:fmtConnectorSchemeEx', index),
+    },
     colors: theme.colors, font: theme.minor,
     background: `#${background ? toHex(resolveColor(background, { theme: theme.colors })) : 'FFFFFF'}`,
     variants: elements(extensions.get('vist:variationClrSchemeLst'), 'vist:variationClrScheme').map((one, at) => ({
@@ -84,6 +98,27 @@ export function themeOf(part: ThemePart): VisioTheme | undefined {
   let theme = known.get(part);
   if (!theme) known.set(part, theme = read(part) ?? { missing: true });
   return 'missing' in theme ? undefined : theme;
+}
+
+// Looking up all five components for every stroke, gradient stop and text
+// run would otherwise scan the theme parts over and over again.
+const available = new WeakMap<readonly ThemePart[], ReadonlyMap<Scheme, ReadonlyMap<number, VisioTheme>>>();
+export function schemeFrom(parts: readonly ThemePart[], scheme: Scheme, index: number): VisioTheme | undefined {
+  if (parts.length <= 1 || index < 0) return parts[0] && themeOf(parts[0]);
+  let catalog = available.get(parts);
+  if (!catalog) {
+    const all = new Map(SCHEMES.map((name) => [name, new Map<number, VisioTheme>()]));
+    for (const part of parts) {
+      const theme = themeOf(part);
+      if (!theme) continue;
+      for (const [name, choices] of all) {
+        const key = theme.schemes[name];
+        if (!choices.has(key)) choices.set(key, theme);
+      }
+    }
+    available.set(parts, catalog = all);
+  }
+  return catalog.get(scheme)?.get(index) ?? catalog.get('ThemeIndex')?.get(index) ?? themeOf(parts[0]!);
 }
 
 export const rgbaIn = (color: Color, { colors }: VisioTheme, placeholder?: Rgba): Rgba => resolveColor(color, { theme: colors, ...(placeholder && { placeholder }) });
