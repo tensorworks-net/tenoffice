@@ -149,7 +149,8 @@ export const SECTIONS: Readonly<Record<number, string>> = {
   0x73: 'Hyperlink', 0x74: 'Reviewer', 0x75: 'Annotation',
 };
 const NAMED: ReadonlySet<string> = new Set(['User', 'Property', 'Actions', 'Control', 'Hyperlink']);
-export const isNamed = (section: string): boolean => NAMED.has(section);
+// A named connection list (0x72) can override just one of its master's points, by name.
+export const isNamed = (section: string, type: number): boolean => type === NAMED_POINTS || NAMED.has(section);
 
 export interface NamedRow { readonly name: string; readonly local: string }
 
@@ -212,14 +213,14 @@ export function readSheet(chunk: Chunk, reader: SheetReader): Sheet {
 }
 
 function readRows(list: Chunk, section: string, rows: Record<string, Row>, texts: Texts, reader: SheetReader): void {
-  const names = namesIn(list.children, reader.names), places = placesIn(list);
+  const names = namesIn(list.children, reader.names), places = placesIn(list), named = isNamed(section, list.type);
   for (const one of list.children) {
     const layout = reader.layouts.rows.get(one.type), known = one.id === undefined ? undefined : names.get(one.id);
     if (!layout && list.type !== TABS) continue;
-    const key = isNamed(section) ? known?.name ?? `Row_${(places.get(one.id) ?? one.id ?? 0) + 1}` : String(places.get(one.id) ?? one.id ?? 0);
+    const key = named ? known?.name ?? `Row_${(places.get(one.id) ?? one.id ?? 0) + 1}` : String(places.get(one.id) ?? one.id ?? 0);
     setEntry(rows, key, {
       cells: layout ? cellsOf(one, layout, texts, reader) : readTabs(one, reader.names.isOld ? 2 : 4),
-      ...(!isNamed(section) && known && { name: known.name }), ...(known && known.local !== known.name && { localName: known.local }),
+      ...(!named && known && { name: known.name }), ...(known && known.local !== known.name && { localName: known.local }),
     });
   }
 }

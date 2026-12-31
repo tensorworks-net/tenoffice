@@ -23,7 +23,7 @@ export function withoutMissing(chunk: Chunk, sheet: Sheet, copied: Sheet | undef
   for (const list of chunk.children) {
     const name = SECTIONS[list.type];
     if (!name || OF_TEXT.has(name)) continue;
-    if (isNamed(name)) {
+    if (isNamed(name, list.type)) {
       const there = new Set([...namesIn(list.children, names).values()].map((one) => one.name));
       if (there.size) drop(name, (key) => there.has(key));
     } else if (list.order.length) drop(name, (key) => Number(key) < list.order.length);

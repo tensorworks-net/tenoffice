@@ -67,8 +67,10 @@ class Sections {
     setEntry(rows, key, before ? { ...before, ...row, cells: { ...before.cells, ...row.cells } } : row);
   }
 
-  row(element: XmlElement, { name: kind, section, named }: RowKind): void {
+  row(element: XmlElement, { name: kind, section, named: byName }: RowKind): void {
     const { IX: index, ID: id, Name: local, NameU: universal = local, Del: deleted } = element.attributes, count = this.#counts.get(section) ?? 0;
+    // Visio stores either named points or indexed points on each shape.
+    const named = byName || (section === 'Connection' && index === undefined && (universal !== undefined || id !== undefined));
     const known = id === undefined ? undefined : this.#keys.get(`${section} ${id}`), key = known ?? (named ? universal ?? `Row_${id ?? count + 1}` : index ?? (id !== undefined && Number(id) > 0 ? String(Number(id) - 1) : String(count)));
     if (id !== undefined) this.#keys.set(`${section} ${id}`, key);
     const cells: Record<string, Cell> = {};
@@ -148,7 +150,8 @@ export function writeGroups(cells: Cells, writer: SheetWriter): XmlElement[] {
 
 const isNumber = (key: string): boolean => /^\d+$/.test(key);
 
-function writeRow({ name, named, cells: names }: RowKind, key: string, { cells, name: own, localName: local, deleted }: Row, number: number, writer: SheetWriter): XmlElement[] {
+function writeRow({ name, section, named: byName, cells: names }: RowKind, key: string, { cells, name: own, localName: local, deleted }: Row, number: number, writer: SheetWriter): XmlElement[] {
+  const named = byName || (section === 'Connection' && !isNumber(key));
   const universal = named ? (isNumber(key) ? own : key) : own ?? (isNumber(key) ? undefined : key);
   const identity = { ...(universal !== undefined || named ? { NameU: universal, Name: local ?? universal, ID: number } : {}), ...(!named && { IX: isNumber(key) ? key : number - 1 }) };
   const attributes = { ...identity, Del: deleted && 1 }, known = names.flatMap((one) => { const cell = has(cells, one); return cell ? [writeCell(one, cell, writer, 'vdx', LATER.test(cell.formula ?? ''))] : []; });

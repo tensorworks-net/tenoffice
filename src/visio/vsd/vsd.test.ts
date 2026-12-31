@@ -300,6 +300,20 @@ describe('masters', () => {
     expect(warnings).toEqual([]);
   });
 
+  test('overriding just the second named connection point leaves the first one in place', async () => {
+    const point = (id: number, x: number) => record(0xb9, id, cells(11, 0xb9, { X: x }));
+    const ports = (...points: TestRecord[]) => holder(0x72, 0, [record(0xc9, 0, names([1, 1], [2, 4])), ...points]);
+    const stencil = list(0x1e, [stream(0x48, shape(5, [ports(point(1, 10), point(4, 20))]))]);
+    const copy = shape(1, [ports(point(4, 30))], { of: head(0, 5) });
+    const file = read(drawing(11, [stream(0x15, page(11, [copy]))], masters(stencil)));
+    for (const doc of [file, await openDrawing(await write(file)), await openDrawing(await write(file, 'vdx'))]) {
+      const view = viewIn(doc, '1');
+      expect(view.rows('Connection')).toEqual(['One', 'Two']);
+      expect(view.number(placeOf('X', 'Connection', 'One'))).toBe(10);
+      expect(view.number(placeOf('X', 'Connection', 'Two'))).toBe(30);
+    }
+  });
+
   test('a copy has what is its own, and says which rows of its master it has not', () => {
     const { drawing: { masters: all, pages: [first] }, warnings } = opened(drawing(11, [stream(0x15, page(11, [shape(1, [rows(2)], { of: head(0, 5) })]))], masters(master)));
     expect(all).toMatchObject([{ id: '0', name: 'One', shapes: [{ id: '5', fillStyle: '3', lineStyle: '4', textStyle: '5', sections: { User: { rows: { One: {}, Two: {} } } } }] }]);
