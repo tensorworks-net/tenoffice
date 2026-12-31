@@ -50,6 +50,8 @@ export class Deflater {
 function compress(out: BitWriter, source: Uint8Array, effort: Effort, isLast: boolean, from = 0): void {
   const { tries, good, fine, enough, noted } = EFFORT[effort];
   const length = source.length, last = length - WORTHWHILE;
+  // Matches start at arbitrary offsets, including inside a view of a larger buffer.
+  const words = new DataView(source.buffer, source.byteOffset, length);
   const hashBits = Math.min(15, Math.max(8, 32 - Math.clz32(length)));
   const recent = new Int32Array(1 << hashBits).fill(-1);     // the last place with each hash
   const previous = new Int32Array(Math.min(WINDOW, length)); // and for each place the one before it with its hash
@@ -59,7 +61,7 @@ function compress(out: BitWriter, source: Uint8Array, effort: Effort, isLast: bo
   let waiting = false; // whether the byte before is still to be written, with a match or without
 
   for (let at = 0; at < from && at <= last; at++) {
-    const hash = hashAt(source, at, hashBits);
+    const hash = hashOf(words.getUint32(at, true), hashBits);
     previous[at & (WINDOW - 1)] = recent[hash]!;
     recent[hash] = at;
   }
@@ -67,15 +69,22 @@ function compress(out: BitWriter, source: Uint8Array, effort: Effort, isLast: bo
     let found = 0;
     const best = pending >>> 16;
     if (at <= last && best < fine) {
-      const hash = hashAt(source, at, hashBits);
+      const first = words.getUint32(at, true), hash = hashOf(first, hashBits);
       let candidate = recent[hash]!;
       previous[at & (WINDOW - 1)] = candidate;
       recent[hash] = at;
       const most = Math.min(LONGEST, length - at), oldest = Math.max(at - WINDOW, -1);
       let longest = Math.max(best, WORTHWHILE - 1);
       for (let left = best < good ? tries : tries >> 2; candidate > oldest && left && longest < most; left--) {
-        if (source[candidate + longest] === source[at + longest] && source[candidate] === source[at]) {
-          let same = 1;
+        if (words.getUint32(candidate, true) === first && source[candidate + longest] === source[at + longest]) {
+          let same = WORTHWHILE;
+          // Compare four more bytes at a time, high byte first so that the leading zeros count
+          // the common prefix. Only the last one to three bytes may need individual comparisons.
+          while (same <= most - 4) {
+            const diff = words.getUint32(candidate + same) ^ words.getUint32(at + same);
+            if (diff) { same += Math.clz32(diff) >>> 3; break; }
+            same += 4;
+          }
           while (same < most && source[candidate + same] === source[at + same]) same++;
           if (same > longest) {
             longest = same;
@@ -94,7 +103,7 @@ function compress(out: BitWriter, source: Uint8Array, effort: Effort, isLast: bo
       if (best < fine) at++; // this one is in the chains already
       for (; at < end && best <= noted; at++) {
         if (at > last) continue;
-        const hash = hashAt(source, at, hashBits);
+        const hash = hashOf(words.getUint32(at, true), hashBits);
         previous[at & (WINDOW - 1)] = recent[hash]!;
         recent[hash] = at;
       }
@@ -118,8 +127,7 @@ function compress(out: BitWriter, source: Uint8Array, effort: Effort, isLast: bo
   writeBlock(out, block.subarray(0, count), source.subarray(blockStart), isLast);
 }
 
-const hashAt = (source: Uint8Array, at: number, bits: number): number =>
-  Math.imul(source[at]! | (source[at + 1]! << 8) | (source[at + 2]! << 16) | (source[at + 3]! << 24), 0x9e3779b1) >>> (32 - bits);
+const hashOf = (four: number, bits: number): number => Math.imul(four, 0x9e3779b1) >>> (32 - bits);
 
 export function zlib(source: Uint8Array, effort?: Effort): Uint8Array<ArrayBuffer> {
   const body = deflate(source, effort);

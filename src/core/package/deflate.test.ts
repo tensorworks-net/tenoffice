@@ -50,6 +50,21 @@ for (const [name, data] of Object.entries(samples)) {
   });
 }
 
+test('matches in unaligned views may end at any byte of a word, including the last byte in the view', () => {
+  const buffer = make(1024, (i) => i % 251);
+  for (const offset of [1, 2, 3]) for (const length of [4, 5, 6, 7, 8, 13, 14, 15, 16, 249, 250]) {
+    const view = buffer.subarray(offset, offset + 251 + length);
+    for (const effort of ['normal', 'fast'] as const) {
+      const packed = deflate(view, effort);
+      same(inflateRawSync(packed), view);
+      same(packed, deflate(view.slice(), effort));
+      const different = buffer.subarray(offset, offset + 512).slice();
+      different[251 + length] = different[251 + length]! ^ 1;
+      same(inflateRawSync(deflate(different, effort)), different);
+    }
+  }
+});
+
 test('data in pieces is as small as at once, for what repeats is found across their borders', () => {
   const data = samples['sheet']!, deflater = new Deflater();
   for (let at = 0; at < data.length; at += 40_000) deflater.add(data.subarray(at, at + 40_000));
