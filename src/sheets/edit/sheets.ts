@@ -47,7 +47,7 @@ const REASONS: Readonly<Record<SheetNameProblem, string>> = {
 };
 
 export function sheetNameProblem({ sheets }: Pick<Workbook, 'sheets'>, name: string, except?: number): SheetNameProblem | undefined {
-  if (name.trim() === '') return 'empty';
+  if (name === '') return 'empty';
   if (name.length > 31) return 'long';
   if (/[\\/?*[\]:]|^'|'$/.test(name)) return 'character';
   return sheets.some((sheet, i) => i !== except && sameName(sheet.name, name)) ? 'taken' : undefined;

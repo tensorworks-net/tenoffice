@@ -16,6 +16,8 @@ test('a sheet’s name has no signs that Excel forbids, is not too long and not 
   expect(sheetName('data', ['Data', 'data (2)'])).toBe('data (3)');
   expect(sheetName('x'.repeat(31), ['x'.repeat(31)])).toBe(`${'x'.repeat(27)} (2)`);
   expect(sheetName("''")).toBe('Sheet');
+  const names = ['Sales', ' Sales', 'Sales ', ' ', " X 'Q1' "];
+  expect(createWorkbook({ sheets: names.map((name) => ({ name })) }).sheets.map(({ name }) => name)).toEqual(names);
   expect(() => createWorkbook({ sheets: [{ name: 'a' }, { name: 'A' }] })).toThrow("cannot be called 'A'");
 });
 

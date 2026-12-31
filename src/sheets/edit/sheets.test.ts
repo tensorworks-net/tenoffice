@@ -33,6 +33,9 @@ describe('sheets', () => {
     const result = after(book, renameSheet(book, on(1), 'My B'));
     expect(cellsOf(result.sheets[2]!)).toEqual({ A1: "='My B'!A1" });
     expect(result.names[0]!.formula).toBe("'My B'!$A$1");
+    const blank = after(book, renameSheet(book, on(1), ' '));
+    expect(blank.sheets[1]!.name).toBe(' ');
+    expect(blank.names[0]!.formula).toBe("' '!$A$1");
     expect(['', 'a', 'x/y', "'x", 'x'.repeat(32), 'ok'].map((name) => sheetNameProblem(book, name))).toEqual([
       'empty', 'taken', 'character', 'character', 'long', undefined,
     ]);

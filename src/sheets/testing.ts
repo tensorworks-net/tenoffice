@@ -34,7 +34,7 @@ export function lostValue(before: Workbook, after: Workbook, format: string): st
   const as = (value: string): string => (WORDLESS[format] ?? String)(value.replace(/\r\n?/g, '\n')); // a line end is one
   if (isPage && sheets.length > 1) {
     // One below the other, with their names between them
-    const expected = sheets.flatMap((sheet) => [sheet.name.trim(), ...onPage(sheet).values()]).map(as).filter(Boolean),
+    const expected = sheets.flatMap((sheet) => [sheet.name, ...onPage(sheet).values()]).map(as).filter(Boolean),
       found = [...valuesOf(after.sheets[0]).values()].map(as).filter(Boolean);
     const at = Array.from({ length: Math.max(expected.length, found.length) }, (_, i) => i).find((i) => expected[i] !== found[i]);
     return at === undefined ? undefined : `value ${at}: ${JSON.stringify(expected[at])} → ${JSON.stringify(found[at])}`;

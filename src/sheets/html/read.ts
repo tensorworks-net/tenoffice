@@ -229,7 +229,8 @@ class SheetMaker {
     let words = NO_WORDS(), needsBreak = false, hasText = false, block = around, link: Hyperlink | undefined;
     const end = (): void => {
       const text = tidy(words.runs);
-      if (text.length || words.pictures.length || words.notes.length || (inCell && words.links.length)) boxes.push(this.#text({ ...words, runs: text }, block));
+      if (text.length || words.pictures.length || words.notes.length || (inCell ? words.links.length : block.element.attributes['x:str']))
+        boxes.push(this.#text({ ...words, runs: text }, block));
       words = NO_WORDS();
       needsBreak = hasText = false;
     };

@@ -187,7 +187,9 @@ export function sheetName(wanted: string, others: readonly string[] = [], longes
   const taken = new Set(others.map((name) => name.toLowerCase()));
   // Not half of a character that is two
   const cut = (text: string, length: number): string => text.slice(0, length).replace(/[\ud800-\udbff]$/, '');
-  const base = cut(inParentheses(wanted).replace(FORBIDDEN, ' ').replace(/^'+|(?<!')'+$/g, '').trim(), longest).replace(/(?<!')'+$/, '').trimEnd() || 'Sheet';
+  // Excel distinguishes 'Sales', ' Sales' and 'Sales '. Keep a valid name exactly, including a name of only spaces.
+  const clean = inParentheses(wanted).replace(FORBIDDEN, ' ').replace(/^'+|(?<!')'+$/g, '');
+  const base = (clean === wanted && wanted.length <= longest ? wanted : cut(clean.trim(), longest).replace(/(?<!')'+$/, '').trimEnd()) || 'Sheet';
   let name = base;
   for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${cut(base, longest - String(i).length - 3)} (${i})`;
   return name;

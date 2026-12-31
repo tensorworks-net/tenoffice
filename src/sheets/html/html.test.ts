@@ -3,6 +3,7 @@ import { paragraph, plainText, richText } from '../../core/text/text.ts';
 import { createWorkbook } from '../create.ts';
 import { gridOf, type GridData } from '../grid.ts';
 import type { Sheet } from '../model.ts';
+import { lostValue } from '../testing.ts';
 import { html, readHtml, writeHtml } from './index.ts';
 
 const sheetOf = (html: string): Sheet => readHtml(html).sheets[0]!;
@@ -459,4 +460,11 @@ describe('for the clipboard', () => {
 test('the name of a sheet that looks like a day stays a text', () => {
   const written = writeHtml(createWorkbook({ sheets: ['Dec01', 'Jan02'].map((name) => ({ name, rows: [['a']] })) }));
   expect(valuesOf(written).map(([, , value]) => value)).toEqual(['Dec01', 'a', 'Jan02', 'a']);
+});
+
+test('the headings of several sheets keep significant spaces, even in a name of only spaces', () => {
+  const make = (names: string[]) => createWorkbook({ sheets: names.map((name) => ({ name, rows: [['x']] })) });
+  const book = make([' Local', 'Q1 ', ' ']), page = readHtml(writeHtml(book));
+  expect(lostValue(book, page, 'html')).toBeUndefined();
+  expect(lostValue(make(['Local', 'Q1 ', ' ']), page, 'html')).toContain('"Local" → " Local"');
 });
