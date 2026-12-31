@@ -38,7 +38,7 @@ export { allTexts } from './text.ts';
 export { pageOf as sizeOfPage, selectableOn, standingOn, type Standing } from './places.ts';
 
 export interface ChartInputOptions extends EditorInputOptions<VisioDocument, ChartSelection>, Omit<PointerOptions, 'editor' | 'zoom'>, Omit<CommandOptions, 'text' | 'page' | 'environment'> {
-  // A page that is to grow by itself has done so, for something was put beside it: all that is on it went so far to the right and down.
+  // Auto Size has moved the drawing by this many points to the right and down.
   readonly grown?: (dx: number, dy: number) => void;
   readonly zoom?: () => number;            // CSS pixels for a point: what shapes are taken by is as large at any. Default: 96 / 72
 }

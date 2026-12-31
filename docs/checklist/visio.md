@@ -167,9 +167,9 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Union, combine, fragment, intersect and subtract of outlines (`mergeShapes`)
 - [x] Masters made of shapes, renamed and deleted: copies of one that goes stay as they look. A stencil out of masters (`stencilOf`, written as vssx)
 - [x] Comments on pages and shapes, with answers and a mark for those that are done
-- [x] A page that gets larger by whole sheets when shapes are put beside it (`growPage`)
+- [x] [Auto Size](https://techcommunity.microsoft.com/blog/microsoft_365blog/automatic-page-sizing-in-visio-2010/237438/) adds whole sheets and removes empty outer sheets in the same undo step as moving or deleting shapes (`autoSizePage`). Print margins overlap between sheets as in tdf66421, tdf146684 and tdf163170.
 - [ ] Whether Visio takes themes with numbers of our own, 200 and up, as it takes its own: not tried, for there is no Visio here
-- [ ] Join, trim and offset; a page that gets smaller again by itself
+- [ ] Join, trim and offset
 
 ## Working on a drawing (`visio/input`, `ui/visio`)
 

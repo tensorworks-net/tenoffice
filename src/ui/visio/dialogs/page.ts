@@ -37,7 +37,7 @@ export async function setUpPage(ui: ChartUi): Promise<void> {
       vertical: { kind: 'choice', label: 'Vertical jumps', half: true, value: jumps.vertical, options: [['default', 'Default'], ['left', 'Left'], ['right', 'Right']] },
       x: { kind: 'number', label: 'Horizontal size', unit: '%', half: true, min: 0, value: jumps.factorX * 100 },
       y: { kind: 'number', label: 'Vertical size', unit: '%', half: true, min: 0, value: jumps.factorY * 100 },
-      grows: { kind: 'check', label: 'Grows with what is put beside it', value: grows },
+      grows: { kind: 'check', label: 'Auto Size by whole sheets', value: grows },
       background: { kind: 'check', label: 'A background for other pages', value: sheet.background ?? false },
     }, check: ({ name, x, y }) => {
       if (document.pages.some((page, i) => i !== index && nameOf(page, i).toLowerCase() === name.trim().toLowerCase())) return 'There is a page with that name';

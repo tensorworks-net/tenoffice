@@ -11,7 +11,8 @@ import { pageSheets } from '../resolve/sheets.ts';
 import { moveAll } from './arrange.ts';
 import { fitBackdrop } from './backdrop.ts';
 import { freeName, freshId } from './carry.ts';
-import { nothing, plain } from './context.ts';
+import { isGuarded, nothing, plain } from './context.ts';
+import { edges, paperOf, type Tile } from './paper.ts';
 import { setByHand } from './redirect.ts';
 import { frameOf } from './frames.ts';
 import { dropComments } from './refs.ts';
@@ -116,7 +117,7 @@ export interface PageLook {
   readonly width?: number;                 // points on paper
   readonly height?: number;
   readonly scale?: number;                 // how many times larger things are than they are drawn: 100 where a centimeter is a meter
-  readonly grows?: boolean;                // by itself, where shapes are put beside it: `growPage` does that
+  readonly grows?: boolean;                // add or remove whole sheets as shapes move
   readonly keep?: 'top' | 'bottom';        // which edge shapes keep their distance from. Default 'top', for that is where people count from
 }
 
@@ -167,39 +168,56 @@ export function fitPage<S>(drawing: VisioDocument, selection: S, index: number, 
   return { ops: draft.ops, selection };
 }
 
-// Papers that people print on, in points, for a page that is made of several.
-const PAPERS = [[612, 792], [595.3, 841.9], [612, 1008], [792, 1224], [841.9, 1190.6]] as const, ALMOST = 2;
-const timesIn = (whole: number, part: number): boolean => Math.abs(whole - Math.max(1, Math.round(whole / part)) * part) < ALMOST;
-
-// By how much a page grows: by sheets of the paper that it is made of. One of another size grows by that.
-function sheetOf(width: number, height: number): readonly [number, number] {
-  const all = PAPERS.flatMap(([short, long]): (readonly [number, number])[] => (height >= width ? [[short, long], [long, short]] : [[long, short], [short, long]]));
-  return all.find(([wide, high]) => timesIn(width, wide) && timesIn(height, high)) ?? [width, height];
-}
-
-// Whether a page is to get larger by itself when something is put beside it.
+// Whether Auto Size is enabled for this drawing page.
 export const growsByItself = (drawing: VisioDocument, index: number): boolean => {
   const page = need(drawing, index), { sheet } = pageSheets(drawing, page), how = sheet.number('DrawingResizeType', 0);
   return !page.board && !page.background && (how === 1 || (how === 0 && sheet.number('DrawingSizeType', 0) === 0));
 };
 
-// Makes a page larger where shapes stand beside it, by as many sheets as it takes, or by `tile`. `by` is how far everything went
-// to the right and down on it, for whoever looks at the page and wants to go on seeing the same.
-export function growPage<S>(drawing: VisioDocument, selection: S, index: number, tile?: readonly [width: number, height: number]): Edit<S> & { readonly by: readonly [dx: number, dy: number] } {
-  const page = need(drawing, index), size = sizeOf(drawing, page), { shapes } = pageSheets(drawing, page), none = { ...nothing(selection), by: [0, 0] } as const;
-  if (!shapes.length || page.board) return none;
-  const { x, y, width, height } = around(shapes.map((view) => frameOf(view, size))), [wide, high] = tile ?? sheetOf(size.width, size.height), sheets = (beyond: number, one: number): number => Math.max(0, Math.ceil((beyond - ALMOST / 4) / one));
-  const left = sheets(-x, wide), right = sheets(x + width - size.width, wide), above = sheets(-y, high), below = sheets(y + height - size.height, high);
+// How far the shapes moved on paper, in points to the right and down.
+// A viewport can subtract this displacement to keep them in the same place.
+type Resized<S> = Edit<S> & { readonly by: readonly [dx: number, dy: number] };
+
+// Add whole sheets where the shapes extend beyond the page.
+export function growPage<S>(drawing: VisioDocument, selection: S, index: number, tile?: Tile): Resized<S> {
+  return resizePaper(drawing, selection, index, false, tile);
+}
+
+// Auto Size also removes empty outer sheets after a move or deletion.
+// A supplied tile gives the distance between printed sheets in points.
+export function autoSizePage<S>(drawing: VisioDocument, selection: S, index: number, tile?: Tile): Resized<S> {
+  return resizePaper(drawing, selection, index, true, tile);
+}
+
+function resizePaper<S>(drawing: VisioDocument, selection: S, index: number, shrink: boolean, tile?: Tile): Resized<S> {
+  const page = need(drawing, index), none = { ...nothing(selection), by: [0, 0] } as const;
+  if (page.board || tile?.some((part) => !Number.isFinite(part) || part < 1)) return none;
+  const size = sizeOf(drawing, page), { shapes, sheet } = pageSheets(drawing, page);
+  const frames = shapes.filter((view) => view.type !== 'guide').map((view) => frameOf(view, size));
+  if (!frames.length && !shrink) return none;
+  const { x, y, width, height } = frames.length ? around(frames) : { x: 0, y: 0, width: 0, height: 0 };
+  const { across, down } = paperOf(sheet, size, tile);
+  const [left, right] = edges(across, -x, x + width - size.width, shrink);
+  const [above, below] = edges(down, -y, y + height - size.height, shrink);
   if (!left && !right && !above && !below) return none;
-  const draft = new Draft(drawing), next = { width: size.width + (left + right) * wide, height: size.height + (above + below) * high };
-  if (Math.max(next.width, next.height) > MOST) return none;
-  draft.add(setPageLook(drawing, selection, index, { ...next, keep: 'bottom' }).ops);
-  const sheet = pageSheets(draft.document, draft.document.pages[index]!, true).sheet;
-  const addedX = Math.max(0, sheet.number('PageWidth') * size.scale - size.width), addedY = Math.max(0, sheet.number('PageHeight') * size.scale - size.height);
-  // A guard or bound can leave part of a requested new tile unavailable.
-  if (addedX < 1e-7 && addedY < 1e-7) return none;
-  const dx = Math.min(addedX, left * wide), dy = Math.min(addedY, above * high);
-  draft.add(moveAll(draft.document, ['pages', index], [dx, dy - addedY]).ops);
+  const wide = size.width + left + right, high = size.height + above + below;
+  if (!(wide >= 1 && wide <= MOST && high >= 1 && high <= MOST)) return none;
+  const draft = new Draft(drawing), horizontal = left + right, vertical = above + below;
+  if (horizontal || vertical) draft.add(setPageLook(drawing, selection, index, {
+    ...(horizontal && { width: wide }), ...(vertical && { height: high }), keep: 'bottom',
+  }).ops);
+  const after = pageSheets(draft.document, draft.document.pages[index]!, true).sheet;
+  const actualX = after.number('PageWidth', size.width / size.scale) * size.scale - size.width;
+  const actualY = after.number('PageHeight', size.height / size.scale) * size.scale - size.height;
+  // A guard or bound may leave only part of the requested change available.
+  const shifted = (first: number, asked: number, actual: number, name: string): number => {
+    if (!asked && isGuarded(sheet, name)) return 0;
+    if (Math.abs(actual - asked) < 1e-7) return first;
+    return actual > 0 ? Math.min(actual, Math.max(0, first)) : Math.max(actual, Math.min(0, first));
+  };
+  const dx = shifted(left, horizontal, actualX, 'PageWidth'), dy = shifted(above, vertical, actualY, 'PageHeight');
+  if (!dx && !dy && Math.max(Math.abs(actualX), Math.abs(actualY)) < 1e-7) return none;
+  if (dx || Math.abs(dy - actualY) > 1e-7) draft.add(moveAll(draft.document, ['pages', index], [dx, dy - actualY]).ops);
   return { ops: draft.ops, selection, by: [dx, dy] };
 }
 

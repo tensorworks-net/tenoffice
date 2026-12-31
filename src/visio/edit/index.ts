@@ -42,7 +42,7 @@ export { clearLook, setLook, type LineEnds, type Shadow, type ShapeLook } from '
 export { deleteMasters, makeMaster, mastersInUse, renameMaster, stencilOf } from './masters.ts';
 export { headerFooterOf, setHeaderFooter, type HeaderFooter, type Thirds } from './header-footer.ts';
 export { mergeShapes, type Merging } from './merge.ts';
-export { addPage, deletePages, duplicatePage, fitPage, growPage, growsByItself, movePage, renamePage, setBackground, setIsBackground, setPageLook, type NewPage, type PageLook } from './pages.ts';
+export { addPage, autoSizePage, deletePages, duplicatePage, fitPage, growPage, growsByItself, movePage, renamePage, setBackground, setIsBackground, setPageLook, type NewPage, type PageLook } from './pages.ts';
 export { applyLook, copyLook, type CopiedLook } from './painter.ts';
 export { replaceShapes, type OtherShape } from './replace.ts';
 export { settled } from './settle.ts';

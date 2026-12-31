@@ -3,7 +3,7 @@ import { applyAll } from '../../core/document/op.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
 import { blankBoard } from '../board.ts';
 import { createDrawing } from '../create.ts';
-import { deleteShapes, isLine, moveShapes, selectShapes, settled } from '../edit/index.ts';
+import { deletePages, deleteShapes, editDrawing, isLine, moveShapes, selectShapes, setPageLook, settled } from '../edit/index.ts';
 import { write } from '../files.ts';
 import type { VisioDocument } from '../model.ts';
 import { sizeOf } from '../resolve/pages.ts';
@@ -49,7 +49,28 @@ test('a page grows by whole sheets where something is put beside it, in one step
   const right = move([600, 0]), left = move([-100, 0]);
   expect([size(right), size(left), told]).toEqual([[1224, 792], [1224, 792], [[0, 0], [612, 0]]]);
   expect([boxes(right)[0]!.x, boxes(left)[0]!.x]).toEqual([672, 584].map((x) => expect.closeTo(x, 1)));
-  expect(size(applyAll(right, withRoom(options, right, { ...deleteShapes(right, picked), selection: NOTHING }).ops))).toEqual([1224, 792]); // it does not get smaller again
+  expect(size(applyAll(right, withRoom(options, right, { ...deleteShapes(right, picked), selection: NOTHING }).ops))).toEqual([612, 792]);
   const board = blankBoard();
   expect(withRoom(options, board, { ops: [], selection: NOTHING }).ops).toEqual([]);
+});
+
+test('Auto Size removes blank outer sheets together with a move, and leaves manually sized or other pages alone', () => {
+  const start = createDrawing({ pages: [
+    { width: 1224, height: 1584, shapes: [{ x: 605, y: 780, width: 40, height: 40 }] },
+    { width: 1224, height: 1584, shapes: [{ x: 20, y: 30, width: 40, height: 40 }] },
+  ] });
+  const by: number[][] = [], options = { page: () => PAGE, environment: () => ({}) as never, grown: (dx: number, dy: number) => { by.push([dx, dy]); } };
+  const picked = selectShapes([...PAGE, 'shapes', 0]), moved = settled(start, moveShapes(start, picked, [40, 30]));
+  const editor = editDrawing(start);
+  editor.apply(withRoom(options, start, moved).ops);
+  expect(by).toEqual([[-612, -792]]);
+  expect(boxes(editor.document)[0]).toMatchObject({ x: expect.closeTo(33), y: expect.closeTo(18) });
+  expect(sizeOf(editor.document, editor.document.pages[0]!)).toMatchObject({ width: 612, height: 792 });
+  editor.undo();
+  expect(editor.document).toEqual(start);
+  for (const change of [setPageLook(start, picked, 0, { height: 2376 }), deletePages(start, picked, [0])]) {
+    expect(withRoom(options, start, change)).toBe(change);
+  }
+  const fixed = applyAll(start, setPageLook(start, picked, 0, { grows: false }).ops);
+  expect(withRoom(options, fixed, moved)).toBe(moved);
 });

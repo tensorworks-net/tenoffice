@@ -236,6 +236,10 @@ export default async (trying: Trying): Promise<void> => {
   await drag([300, 300], [size[0]! + 40, 300]);
   await check('it grows where something is put beside it', [Math.round(size[0]! * 2), Math.round(size[1]!)], '[ui.view.size.width, ui.view.size.height].map(Math.round)');
   await check('and is seen as it was', true, `Math.hypot(app.place(300, 300)[0] - ${seenAt![0]}, app.place(300, 300)[1] - ${seenAt![1]}) < 2`);
+  await press('Delete');
+  await check('Auto Size drops the empty sheet after deletion', [0, Math.round(size[0]!)], `[${rows}, Math.round(ui.view.size.width)]`);
+  await press('Control+z');
+  await check('undo restores the shape and the sheet together', [1, Math.round(size[0]! * 2)], `[${rows}, Math.round(ui.view.size.width)]`);
   await tabs.nth(0).click();
   await check('back to the first', [0, 8], `[ui.index, ${rows}]`);
 

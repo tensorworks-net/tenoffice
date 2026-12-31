@@ -285,6 +285,12 @@ values. Everything that comes out of `visio/layout` and goes into a command of `
 - `visio/stencils` are libraries of our own, each a small table of outlines and words that is made into masters when it is opened. `visio/mermaid` makes shapes of a flowchart
   that is written as text, and lays them out with `tidyShapes`.
 
+**Auto Size** adds and removes whole printer sheets when you edit a drawing. `growsByItself(drawing, index)` reads the page
+setting. When applying commands directly, call `autoSizePage(drawing, selection, index)` on the resulting drawing, then pass its edit
+through `settled`. Its `by` vector gives the shift in paper points to the right and down. `growPage` only adds sheets.
+The two commands use the saved printer paper, orientation and margins where they match the drawing. For custom paper, pass the
+horizontal and vertical distances between sheets in points as the fourth argument. Guides can lie outside the drawing without enlarging it.
+
 **Rulers and guides.** Use `rulersOf(drawing, 0)` to read the first page’s ruler origin, number of paper points per drawing unit
 and saved visibility. The view menu temporarily shows or hides the rulers and guides. Use `setRulers(drawing, selection, 0, { shown: true, guides: true })`
 to save those preferences in the drawing window. Guides themselves are shapes that stay in the file. They can be outside the paper.
