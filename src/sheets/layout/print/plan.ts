@@ -131,7 +131,6 @@ export class PrintedRows {
   readonly geometry: SheetGeometry;
   last = 0;                                // that is printed
   readonly #screen: SheetGeometry;
-  readonly #paper: PrintEnvironment['paper'];
   #output?: { rows: Axis; paper: PrintEnvironment['paper'] };
   readonly #measure: (top: number, bottom: number) => void;
   readonly #held: readonly (readonly [from: number, to: number])[]; // the rows that drawings go across, which make their height
@@ -141,8 +140,13 @@ export class PrintedRows {
     const { paper } = environment, onScreen = { ...environment, paper: SCREEN };
     this.#screen = geometryOf(workbook, workbook.sheets[index]!, environment.fonts);
     this.geometry = onPaper(this.#screen, paper, widest);
-    this.#paper = paper;
-    this.#measure = (top, bottom) => { measureRows(workbook, index, this.#screen, top, bottom, onScreen); };
+    // onPaper has already mapped all initial heights. Only the rows measured
+    // on screen need that work again, even for a whole-column merge.
+    const measured = (row: number, height: number): void => {
+      if (this.geometry.rows !== this.#screen.rows) this.geometry.rows.resize(row, printedRow(height, paper.rows, paper.printer));
+      if (this.#output) this.#output.rows.resize(row, printedRow(height, this.#output.paper.rows, this.#output.paper.printer));
+    };
+    this.#measure = (top, bottom) => { measureRows(workbook, index, this.#screen, top, bottom, onScreen, measured); };
     const { grid, drawings = [] } = workbook.sheets[index]!, rowOf = ({ cell }: CellPoint): number => parseCell(cell)?.row ?? 0;
     this.last = grid.used?.bottom ?? 0;
     this.#held = drawings.flatMap(({ anchor }) => ('to' in anchor ? [[rowOf(anchor.from), rowOf(anchor.to)] as const] : []));
@@ -159,15 +163,7 @@ export class PrintedRows {
   }
 
   measure(top: number, bottom: number): void {
-    const { rows } = this.geometry;
     this.#measure(top, bottom);
-    const screen = this.#screen.rows;
-    if (rows === screen) return;
-    for (let row = screen.visible(top); row !== undefined && row <= bottom; row = screen.visible(row + 1)) {
-      const height = screen.size(row);
-      rows.resize(row, printedRow(height, this.#paper.rows, this.#paper.printer));
-      if (this.#output) this.#output.rows.resize(row, printedRow(height, this.#output.paper.rows, this.#output.paper.printer));
-    }
   }
 
   // Measures from one row on until a place on the paper is reached, and the drawings that begin above it end.

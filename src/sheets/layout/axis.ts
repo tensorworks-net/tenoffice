@@ -113,9 +113,12 @@ export class Axis {
   }
 
   // The lines that `resize` has given another size.
-  *resized(): Generator<readonly [index: number, size: number]> {
+  *resized(first = 0, last = this.count - 1): Generator<readonly [index: number, size: number]> {
     for (const [block, changes] of this.#changes) {
-      for (let i = 0; i < BLOCK; i++) if (changes[i]) yield [block * BLOCK + i, this.size(block * BLOCK + i)];
+      const start = block * BLOCK;
+      if (start > last || start + BLOCK <= first) continue;
+      for (let i = Math.max(0, first - start); i < BLOCK && start + i <= last; i++)
+        if (changes[i]) yield [start + i, this.size(start + i)];
     }
   }
 

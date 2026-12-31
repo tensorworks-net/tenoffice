@@ -48,6 +48,9 @@ test('lines that are measured later move those after them', () => {
   expect(axis.at(54)).toBe(3);
   expect(axis.start(700_001)).toBe(400 + (700_001 - 30) * 10 + 15 - 5);
   expect([...axis.resized()]).toEqual([[3, 25], [700_000, 5]]);
+  expect([...axis.resized(3, 3)]).toEqual([[3, 25]]);
+  expect([...axis.resized(4, 699_999)]).toEqual([]);
+  expect([...axis.resized(699_998, 700_000)]).toEqual([[700_000, 5]]);
 });
 
 test('a copy goes its own way', () => {

@@ -110,6 +110,25 @@ test('measuring the visible rows skips a hidden stretch down to the last row', (
   expect(read.mock.calls.length).toBeLessThan(50);
 });
 
+test('a million-row selection measures stored rows and restores the height of a cleared cell', () => {
+  const columns = { C: { format: { font: { size: 20 } } } }, rows = { 6: {}, 7: { hidden: true } };
+  const cells = { A1: 'x', XFD1048576: { value: 'a\nb\nc', format: WRAP } };
+  const book = workbookOf({ columns, rows, cells }), sheet = book.sheets[0]!, geometry = geometryOf(book, sheet, environment.fonts);
+  const read = vi.spyOn(sheet.grid, 'cells'), sized = vi.spyOn(geometry.rows, 'resize');
+  expect(measureRows(book, 0, geometry, 0, MAX_ROWS - 1, environment)).toBe(true);
+  expect(read.mock.calls.length).toBeLessThan(10);
+  expect(sized).toHaveBeenCalledTimes(3);
+  expect(geometry.rows.size(5)).toBeGreaterThan(LINE);
+  expect(geometry.rows.size(6)).toBe(0);
+  expect(geometry.rows.size(MAX_ROWS - 1)).toBe(3 * LINE);
+  const next = sheetOf({ columns, rows, cells: { A1: 'x' } }), after = { ...book, sheets: [next] };
+  const updated = geometryOf(after, next, environment.fonts);
+  expect(updated.rows.size(MAX_ROWS - 1)).toBe(3 * LINE);
+  measureRows(after, 0, updated, 0, MAX_ROWS - 1, environment);
+  expect(updated.rows.size(MAX_ROWS - 1)).toBe(LINE);
+  expect(updated.rows.size(5)).toBe(geometry.rows.size(5));
+});
+
 test('a wide sheet looks for cells only in the rows that show', () => {
   const builder = new GridBuilder(), workbook = workbookOf();
   builder.rows(1, 2000, { hidden: true });

@@ -60,25 +60,38 @@ function widthForText(sheet: Sheet, row: number, column: number, geometry: Sheet
 
 // The cells of an area that have a say in the heights of its rows. In a sheet that is formatted up to its last column nearly all have none,
 // and rows are measured again in every frame while one scrolls: there one empty cell of each format does for all of its row.
-const WIDE = 256;                          // columns
+const WIDE = 256, TALL = 256;              // columns, rows
 type CountedCell = readonly [row: number, column: number, cell: Cell];
 const countIn = memoize((_: Sheet) => new Map<number, readonly CountedCell[]>());
+function* distinctCells(sheet: Sheet, area: CellRange, rows: Axis): Generator<CountedCell> {
+  const formats = new Set<CellFormat | undefined>();
+  let current = -1, hidden = false;
+  for (const entry of sheet.grid.cells(area)) {
+    const [row, column, { value, formula, format }] = entry;
+    if (current !== row) {
+      current = row;
+      hidden = !rows.size(row);
+      formats.clear();
+    }
+    if (hidden) continue;
+    if (value === undefined && formula === undefined) {
+      if (formats.has(format)) continue;
+      if (!mergeAt(sheet, row, column)) formats.add(format);
+    }
+    yield entry;
+  }
+}
 function* cellsThatCount(sheet: Sheet, area: CellRange, rows: Axis): Generator<CountedCell> {
   if (area.right - area.left < WIDE) return yield* sheet.grid.cells(area);
+  // A print range can reach the last row. Walk the stored cells instead of
+  // looking up (and caching) a million empty rows between them.
+  if (area.bottom - area.top >= TALL) return yield* distinctCells(sheet, area, rows);
   const known = countIn(sheet);
   for (let row = rows.visible(area.top); row !== undefined && row <= area.bottom; row = rows.visible(row + 1)) {
     let found = known.get(row);
     if (!found) {
-      const cells: CountedCell[] = [], formats = new Set<CellFormat | undefined>();
-      for (const entry of sheet.grid.cells({ ...area, top: row, bottom: row })) {
-        const [, column, { value, formula, format }] = entry;
-        if (value === undefined && formula === undefined) {
-          if (formats.has(format)) continue;
-          if (!mergeAt(sheet, row, column)) formats.add(format);
-        }
-        cells.push(entry);
-      }
-      known.set(row, (found = cells));
+      found = [...distinctCells(sheet, { ...area, top: row, bottom: row }, rows)];
+      known.set(row, found);
     }
     yield* found;
   }
@@ -113,6 +126,7 @@ function settled(sheet: Sheet, info: RowInfo | undefined, height: number, automa
 // Sets the heights of the rows from `top` to `bottom`, and says whether anything moved.
 export function measureRows(
   workbook: Workbook, index: number, geometry: SheetGeometry, top: number, bottom: number, environment: SheetEnvironment,
+  measured?: (row: number, height: number) => void,
 ): boolean {
   const sheet = workbook.sheets[index]!, { used } = sheet.grid, rule = heightRule(workbook, sheet, environment.fonts), { again } = rule;
   if (!geometry.rows.total) return false;
@@ -124,7 +138,10 @@ export function measureRows(
     for (const { at, count, info } of cut(sheet.grid.rowInfos, top, bottom + 1)) {
       if (!isAutomatic(sheet, at, rule)) continue;
       const height = settled(sheet, info, usualAt(at), true, looks);
-      for (let row = at; row < at + count; row++) if (geometry.rows.resize(row, height)) changed = true;
+      for (let row = at; row < at + count; row++) {
+        if (geometry.rows.resize(row, height)) changed = true;
+        measured?.(row, height);
+      }
     }
     return changed;
   }
@@ -155,15 +172,27 @@ export function measureRows(
   // Of the rows without cells, those that are not in the file keep the height that somebody chose for all.
   if (again) {
     const { rows } = geometry;
-    for (let row = rows.visible(first); row !== undefined && row <= last; row = rows.visible(row + 1)) {
-      if (heights.has(row)) continue;
-      const present = !!sheet.grid.row(row);
-      if (present || !sheet.defaults?.custom) begin(row, present);
+    if (last - first >= TALL && rule.usual !== undefined && rule.usual <= MOST_HEIGHT) {
+      // Rows missing from an Excel file already have the usual height. A row
+      // whose contents were just deleted can still have its previous height.
+      for (const { at, count, info } of cut(sheet.grid.rowInfos, first, last + 1)) {
+        if (info.hidden) continue;
+        for (let row = at; row < at + count; row++) if (!heights.has(row)) begin(row);
+      }
+      if (!sheet.defaults?.custom) for (const [row] of rows.resized(first, last))
+        if (!heights.has(row) && !sheet.grid.row(row)) begin(row, false);
+    } else {
+      for (let row = rows.visible(first); row !== undefined && row <= last; row = rows.visible(row + 1)) {
+        if (heights.has(row)) continue;
+        const present = !!sheet.grid.row(row);
+        if (present || !sheet.defaults?.custom) begin(row, present);
+      }
     }
   }
   for (const [row, height] of heights) {
     const size = settled(sheet, sheet.grid.row(row), height, isAutomatic(sheet, row, rule), looks);
     if (geometry.rows.resize(row, size)) changed = true;
+    measured?.(row, size);
   }
   return changed;
 }
