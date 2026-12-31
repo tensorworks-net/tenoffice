@@ -210,6 +210,21 @@ test('after a change only the sheets that go by it are new', () => {
   expect(after.get('3')!.identity).toBe(old.get('3')!.identity);
 });
 
+test('after undo, a new edit can keep the values from the restored version', () => {
+  const reader = shapeOf('2', { Width: [2, 'Sheet.1!Width'] });
+  const drawing = drawingOf([shapeOf('1'), reader, shapeOf('3')]), page = drawing.pages[0]!;
+  const initial = pageSheets(drawing, page, true).get('2')!;
+  expect(initial.number('Width')).toBe(2);
+  const resized = { ...page, shapes: [shapeOf('1', { Width: 7 }), reader, page.shapes[2]!] };
+  const changed = pageSheets({ ...drawing, pages: [resized] }, resized, true).get('2')!;
+  expect(changed.number('Width')).toBe(7);
+  expect(pageSheets(drawing, page, true).get('2')).toBe(initial);
+  const removed = { ...page, shapes: page.shapes.slice(0, 2) };
+  const restored = pageSheets({ ...drawing, pages: [removed] }, removed, true).get('2')!;
+  expect(restored.identity).toBe(initial.identity);
+  expect([restored.number('Width'), changed.number('Width')]).toEqual([2, 7]);
+});
+
 test('container formulas follow reordering even if the containers themselves stay the same', () => {
   const back = shapeOf('1', { Width: 2 }), front = shapeOf('2', { Width: 3 });
   const member = shapeOf('3', {

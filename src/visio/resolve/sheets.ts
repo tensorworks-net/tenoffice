@@ -37,7 +37,7 @@ interface Common {
   readonly drawing: VisioDocument;
   readonly styles: Styles;
   readonly masters: ReadonlyMap<string, Master>;
-  readonly pages: Map<Contents, PageSheets>;
+  readonly pages: Map<Contents, { sheets: PageSheets; ref: WeakRef<PageSheets>; past: Past }>;
   readonly anew: boolean;
   readonly measure: Measure | undefined;
   document?: SheetView;
@@ -46,7 +46,8 @@ interface Common {
 // How sheets are asked for: by what counts, `true` by their formulas, or by these with something that measures texts. What
 // one of these ways comes to is nothing to the others.
 type Way = boolean | Measure;
-interface Known { readonly commons: WeakMap<VisioDocument, Common>; readonly pasts: WeakMap<readonly StyleSheet[], Map<string, WeakRef<PageSheets>>> }
+interface Past { last?: WeakRef<PageSheets> }
+interface Known { readonly commons: WeakMap<VisioDocument, Common>; readonly pasts: WeakMap<readonly StyleSheet[], Map<string, Past>> }
 const fresh = (): Known => ({ commons: new WeakMap(), pasts: new WeakMap() });
 const stored = fresh(), worked = fresh(), measured = new WeakMap<Measure, Known>();
 function knownFor(way: Way): Known {
@@ -117,20 +118,27 @@ export class PageSheets {
 // with others is still the same.
 export function pageSheets(drawing: VisioDocument, contents: Contents, anew: Way = false): PageSheets {
   const common = commonOf(drawing, anew), { pasts } = knownFor(anew), known = common.pages.get(contents);
-  if (known) return known;
+  if (known) {
+    // Undo, a cancelled drag or a second edit from the same drawing can
+    // return to an older snapshot. Reuse values from the one in use.
+    known.past.last = known.ref;
+    return known.sheets;
+  }
   const isMaster = drawing.masters.includes(contents as Master), key = `${isMaster ? 'master' : 'page'} ${contents.id}`;
-  let past = pasts.get(drawing.styles);
-  if (!past) pasts.set(drawing.styles, past = new Map());
-  const before = past.get(key)?.deref(), sheets = new PageSheets(common, contents);
+  let pages = pasts.get(drawing.styles);
+  if (!pages) pasts.set(drawing.styles, pages = new Map());
+  let past = pages.get(key);
+  if (!past) pages.set(key, past = {});
+  const before = past.last?.deref(), sheets = new PageSheets(common, contents), ref = new WeakRef(sheets);
   // A formula can lead back to this page while the preceding version's dependencies are being resolved.
-  common.pages.set(contents, sheets);
+  common.pages.set(contents, { sheets, ref, past });
   if (before && sameSettings(before.common.drawing, drawing)) {
     // Stored values can still be inherited formulas. Resolve their dependencies before sharing a cache,
     // otherwise a late read of the new version may write a different value into the old version.
     lookAround(before);
     keepValues(before, sheets);
   }
-  past.set(key, new WeakRef(sheets));
+  past.last = ref;
   return sheets;
 }
 
