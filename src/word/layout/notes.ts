@@ -71,11 +71,14 @@ export class NoteArea {
   }
 
   // `most`: the room for them and the line above.
-  #lay(list: readonly NoteRest[], most: number, forced = false): NoteColumns {
+  #lay(list: readonly NoteRest[], most: number, forced = false, previous?: Taken): NoteColumns {
     if (!list.length) return NONE;
     const height = Math.max(most - this.#separator.height, 0);
+    const before = previous?.laid, last = before?.notes.at(-1)?.content;
+    const fits = before && last && before.notes.length === previous?.list.length && !before.rests.length
+      && !before.notice && last.y + last.height <= before.height && before.height <= height;
     const laid = layNotes({ context: this.#context, facts: this.#facts, vertical: this.#vertical, type: 'footnote', boxes: this.#boxes,
-      tops: [0, 0], height, occupied: !this.#isContinued }, list);
+      tops: [0, 0], height, occupied: !this.#isContinued }, list, fits ? before : undefined);
     // If the note cannot move, shorten excess space after it before pushing its text off the page.
     return forced && laid.height > height ? { ...laid, height: Math.max(height, laid.bottom) } : laid;
   }
@@ -101,7 +104,7 @@ export class NoteArea {
       const count = high === ordered.length ? high : Math.ceil((low + high) / 2);
       const last = ordered[count - 1]!, bottom = Math.max(least, last.bottom);
       const most = this.#room - Math.max(top + bottom, this.#beside);
-      const laid = this.#lay([...this.#now.list, ...ordered.slice(0, count)], most), [rest] = laid.rests;
+      const laid = this.#lay([...this.#now.list, ...ordered.slice(0, count)], most, false, this.#now), [rest] = laid.rests;
       if (this.#heightOf(laid) <= most + TOLERANCE && (!rest || (laid.rests.length === 1 && rest.from && rest.note === last.note))) {
         low = count;
         allowed = rest ? bottom : room - this.#heightOf(laid);
@@ -125,7 +128,7 @@ export class NoteArea {
     // A note that goes on leaves the page full, though the lines kept together may leave some room, but for text that has
     // to stay with its line (word-watertight-stops.docx SP4).
     if (isCut && !forced && !(isKept && this.count)) return false;
-    const all = notes.length ? [...list, ...notes] : list, laid = this.#lay(all, most, forced), [rest, ...others] = laid.rests;
+    const all = notes.length ? [...list, ...notes] : list, laid = this.#lay(all, most, forced, this.#now), [rest, ...others] = laid.rests;
     // Only the last note may go on on the next page, and as much of it as has to be together begins here: if not, the line
     // goes with it (word-probes.docx U2a, word-watertight-stops.docx SP3). After one too high for any page there is room for
     // more text, the notes of which come after it (word-watertight-notes.docx FN8).
