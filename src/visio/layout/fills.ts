@@ -6,9 +6,11 @@ import { entryOf } from '../../core/entries.ts';
 import { placeOf } from '../formula/parse.ts';
 import { THEMED } from '../model.ts';
 import { gradientLevels } from '../resolve/cascade.ts';
-import { colorAt } from '../resolve/colors.ts';
+import { colorAt, plainColor } from '../resolve/colors.ts';
+import { CUSTOM } from '../resolve/patterns.ts';
 import type { SheetView } from '../resolve/sheets.ts';
 import { themeStops } from '../resolve/theme.ts';
+import type { LayerPaint } from './layers.ts';
 
 export const HATCHES = ('upDiag cross diagCross dnDiag horz vert pct75 pct50 pct30 pct10 pct5 narHorz dkVert dkDnDiag dkUpDiag pct60 pct70 ltHorz ltVert ltDnDiag ltUpDiag smGrid trellis').split(' '); // from 2 on
 
@@ -103,9 +105,17 @@ export function gradientOf(view: SheetView, kind: Kind): GradientFill | undefine
   return { ...common, angle: (degrees % 360 + 360) % 360 };
 }
 
-export function fillOf(view: SheetView): Fill | undefined {
-  if (view.is('FillGradientEnabled')) return gradientOf(view, 'Fill');
+export function fillOf(view: SheetView, layer?: LayerPaint): Fill | undefined {
   const pattern = view.number('FillPattern');
+  if (layer) {
+    const hatch = HATCHES[pattern - 2], paper = plainColor(layer.paper);
+    if (view.is('FillGradientEnabled')) return { type: 'solid', color: paper };
+    if (!pattern) return undefined;
+    if (hatch) return { type: 'pattern', preset: hatch, foreground: plainColor(layer.ink), background: paper };
+    // When a custom pattern cannot be drawn its fallback is the pattern color.
+    return { type: 'solid', color: pattern === CUSTOM ? plainColor(layer.ink) : paper };
+  }
+  if (view.is('FillGradientEnabled')) return gradientOf(view, 'Fill');
   if (!pattern) return undefined;
   const front = colorAt(view, 'FillForegnd', 'FillForegndTrans') ?? WHITE;
   if (pattern === 1) return { type: 'solid', color: front };

@@ -30,6 +30,7 @@ import { emptyGradient, fillOf, gradientOf, lineColorOf } from './fills.ts';
 import { gradientFill, lineGradient } from './gradients.ts';
 import { jumpsOn, withJumps, type Jumps } from './jumps.ts';
 import { patternedLine } from './line-patterns.ts';
+import { layerPaint, layerPaints, layerText, type LayerPaint, type LayerPaints } from './layers.ts';
 import { dashOf, lineWithEnds } from './lines.ts';
 import { picture } from './pictures.ts';
 import { sectionLines } from './strokes.ts';
@@ -50,6 +51,7 @@ interface Around {
   readonly page: PageSize;
   readonly environment: DrawingEnvironment;
   readonly hidden: ReadonlySet<string>;
+  readonly paints: LayerPaints;
   readonly printing: boolean;
   readonly front: VisioPage | undefined;   // for a page behind another: the one that is looked at
   readonly turned: Matrix;                 // of all groups around it, without where they are
@@ -76,6 +78,7 @@ function paintShape(view: SheetView, around: Around): GroupItem | undefined {
   const key: unknown[] = !view.parent && !view.shapes.length
     ? [environment, page.scale, page.height, layers, printing, front, board, view.shape, around.jumps.get(view.id)?.key]
     : [environment, page.scale, heightOf(view.parent, page), layers, printing, front, board, ...turned.slice(0, 4), across, down, view.shape, ...identities(view.shapes), ...(around.jumps.size ? jumpKeys(view, around.jumps) : [])];
+  if (around.paints) key.push(around.paints);
   // The image id can stay the same when its fallback changes.
   if (view.shapes.length || view.image) key.push(pictureIds(view.page.common.drawing.media));
   if (!around.pattern && known && isSame(known.key, key)) return known.item;
@@ -89,10 +92,11 @@ function freshShape(view: SheetView, around: Around): GroupItem | undefined {
   const flips: Around['mirrored'] = [across !== view.is('FlipX'), down !== view.is('FlipY')], mode = view.type === 'group' ? view.number('DisplayMode', 2) : 1;
   const group = view.type === 'group', shadow = !!mode && showsShadow(view), whole = shadow && group && castsMembers(view);
   const space = spaceFor(view, page, around.environment), solid = space?.isSolid ? { space, edges: [] as PathData[] } : undefined;
-  const withText = shadow && !group && !!view.text && !fillOf(view) && view.number('ShapeShdwType') !== 3;
-  const outline = mode ? body(view, around, linear, shadow && !whole && !withText, solid) : [];
+  const layer = layerPaint(view, around.paints);
+  const withText = shadow && !group && !!view.text && !fillOf(view, layer) && view.number('ShapeShdwType') !== 3;
+  const outline = mode ? body(view, around, linear, shadow && !whole && !withText, layer, solid) : [];
   const flat = space && view.is('KeepTextFlat');
-  const label = mode && (flat || !space?.isTurnedAway || !space.depth.extrusion) ? text(view, around, flips) : [];
+  const label = mode && (flat || !space?.isTurnedAway || !space.depth.extrusion) ? text(view, around, flips, layer) : [];
   const glow = group && mode ? view.number('GlowSize') * INCH : 0;
   const above = glow > 0 && mode !== 1 && label.length > 0;
   const own = mode ? [...lineAround(view, around, flips, outline), ...(flat || above ? [] : label)] : [];
@@ -143,12 +147,12 @@ function linkOf(view: SheetView, bounds: Rect): GroupItem['link'] {
 
 // ---- its outlines ----
 
-function strokeOf(view: SheetView, environment: DrawingEnvironment, outlines: readonly Outline[], linear: Matrix, heads = false): Stroke | undefined {
+function strokeOf(view: SheetView, environment: DrawingEnvironment, outlines: readonly Outline[], linear: Matrix, layer?: LayerPaint, heads = false): Stroke | undefined {
   const pattern = view.number('LinePattern', 1);
   if (!pattern) return undefined;
   const width = Math.max(0, view.number('LineWeight') * INCH), cap = (['round', 'butt', 'square'] as const)[view.number('LineCap')] ?? 'round', dash = dashOf(pattern, Math.max(width, 0.25), cap);
-  const gradient = gradientOf(view, 'Line');
-  const paint = gradient ? lineGradient(view, gradient, outlines, width, cap, linear, environment, heads) : view.is('LineGradientEnabled') ? undefined : solid(lineColorOf(view));
+  const gradient = !layer && gradientOf(view, 'Line');
+  const paint = layer ? solid(layer.ink) : gradient ? lineGradient(view, gradient, outlines, width, cap, linear, environment, heads) : view.is('LineGradientEnabled') ? undefined : solid(lineColorOf(view));
   if (!paint) return undefined;
   return { paint, width, cap, join: cap === 'round' ? 'round' : 'miter', miterLimit: 2, ...(dash && { dash }) };
 }
@@ -156,7 +160,7 @@ function strokeOf(view: SheetView, environment: DrawingEnvironment, outlines: re
 // A master is painted once per document, environment and print mode. Its shapes do not
 // themselves use more patterns, so broken or circular masters cannot recurse.
 const motifs = [new WeakMap<PageSheets, WeakMap<DrawingEnvironment, Motif | null>>(), new WeakMap<PageSheets, WeakMap<DrawingEnvironment, Motif | null>>()] as const;
-function patternFor(view: SheetView, name: PatternCell, around: Around, color: Rgba): Motif | undefined {
+function patternFor(view: SheetView, name: PatternCell, around: Around, color: Rgba, layer?: LayerPaint): Motif | undefined {
   if (around.pattern) return undefined;
   const formula = view.find(placeOf(name))?.formula, master = formula && patternIn(around.drawing.masters, name, formula);
   if (!master) return undefined;
@@ -166,18 +170,18 @@ function patternFor(view: SheetView, name: PatternCell, around: Around, color: R
   let pattern = painted.get(environment);
   if (pattern === undefined) {
     const page = sizeOf(drawing, master), hidden = hiddenOn(sheets, printing);
-    const context: Around = { drawing, page, environment, hidden, printing, front: undefined, turned: IDENTITY, mirrored: [false, false], deep: 0, pattern: true, jumps: new Map() };
+    const context: Around = { drawing, page, environment, hidden, paints: layerPaints(sheets), printing, front: undefined, turned: IDENTITY, mirrored: [false, false], deep: 0, pattern: true, jumps: new Map() };
     const items = sheets.shapes.flatMap((shape) => paintShape(shape, context) ?? []);
     painted.set(environment, pattern = motifOf(sheets, page, items) ?? null);
   }
   if (!pattern) return undefined;
-  const paper = name === 'FillPattern' ? resolveColor(colorAt(view, 'FillForegnd', 'FillForegndTrans') ?? { rgb: 'FFFFFF' }) : undefined;
+  const paper = name === 'FillPattern' ? layer?.paper ?? resolveColor(colorAt(view, 'FillForegnd', 'FillForegndTrans') ?? { rgb: 'FFFFFF' }) : undefined;
   return inked(pattern, color, paper);
 }
 
-function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, solid?: { space: Space; edges: PathData[] }): Item[] {
+function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, layer?: LayerPaint, solid?: { space: Space; edges: PathData[] }): Item[] {
   const { page, environment, jumps } = around;
-  const outlines = emptyGradient(view) ? [] : outlinesOf(view, page.scale), width = view.number('Width') * page.scale, height = view.number('Height') * page.scale, items: Item[] = [];
+  const outlines = !layer && emptyGradient(view) ? [] : outlinesOf(view, page.scale), width = view.number('Width') * page.scale, height = view.number('Height') * page.scale, items: Item[] = [];
   const box: Rect = width > 0 && height > 0 ? { x: 0, y: 0, width, height } : outlines.length
     ? outlineBounds(outlines.length === 1 ? outlines[0]!.path : outlines.flatMap(({ path }) => path)) : { x: 0, y: 0, width: 0, height: 0 };
   const hand = handOf(view, box, page.scale, outlines), onBoard = hand && isOnBoard(view);
@@ -185,8 +189,8 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
   const hatching = onBoard && inside.length ? hatchingOf(view, inside, hand) : undefined;
   if (hatching) items.push(...hatching);
   else if (inside.length) {
-    const custom = view.number('FillPattern') === CUSTOM && !view.is('FillGradientEnabled') && patternFor(view, 'FillPattern', around, see(view, 'FillBkgnd', 'FillBkgndTrans'));
-    const look = custom ? undefined : fillOf(view);
+    const custom = view.number('FillPattern') === CUSTOM && patternFor(view, 'FillPattern', around, layer?.ink ?? see(view, 'FillBkgnd', 'FillBkgndTrans'), layer);
+    const look = custom ? undefined : fillOf(view, layer);
     const fill = custom ? patternedFill(page, inside, box, custom, [view.number('LocPinX') * page.scale, height - view.number('LocPinY') * page.scale])
       : look?.type === 'gradient' ? gradientFill(view, look, inside, outlines, linear, environment)
       : fillItem(inside, look, box, environment, Math.atan2(linear[1], linear[0]) * 180 / Math.PI);
@@ -196,7 +200,7 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
   const image = picture(view, page, outlines);
   if (image) items.push(image);
   const face = items.length;
-  let stroke = strokeOf(view, environment, outlines, linear);
+  let stroke = strokeOf(view, environment, outlines, linear, layer);
   // A completely clear pen can still have a sharp shadow. In that case
   // draw the silhouette directly so the pen never shows on the original.
   const clear = stroke?.paint.type === 'solid' && !stroke.paint.color[3];
@@ -214,10 +218,10 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
   else if (stroke) {
     const begin = view.number('BeginArrow'), end = view.number('EndArrow'), compound = view.number('CompoundType'), over = jumps.get(view.id);
     const beginSize = view.number('BeginArrowSize', 2), endSize = view.number('EndArrowSize', 2), rounded = !!stroke.dash && view.number('Rounding') > 0;
-    const pattern = view.number('LinePattern') === CUSTOM && patternFor(view, 'LinePattern', around, lineColorOf(view));
-    const first = begin === CUSTOM && patternFor(view, 'BeginArrow', around, lineColorOf(view));
-    const last = end === CUSTOM && patternFor(view, 'EndArrow', around, lineColorOf(view));
-    const head = (begin || end) && view.is('LineGradientEnabled') && view.is('FillGradientEnabled') ? strokeOf(view, environment, outlines, linear, true) ?? stroke : stroke;
+    const pattern = view.number('LinePattern') === CUSTOM && patternFor(view, 'LinePattern', around, layer?.ink ?? lineColorOf(view));
+    const first = begin === CUSTOM && patternFor(view, 'BeginArrow', around, layer?.ink ?? lineColorOf(view));
+    const last = end === CUSTOM && patternFor(view, 'EndArrow', around, layer?.ink ?? lineColorOf(view));
+    const head = !layer && (begin || end) && view.is('LineGradientEnabled') && view.is('FillGradientEnabled') ? strokeOf(view, environment, outlines, linear, layer, true) ?? stroke : stroke;
     const ends = {
       begin, beginSize, end, endSize,
       ...(first && { customBegin: patternedEnd(first, page, linear, stroke.width, beginSize) }),
@@ -315,11 +319,11 @@ function lineAround(view: SheetView, { page, environment, front }: Around, flips
   return layout ? withGap(items, layout, (0.75 * page.scale) / INCH) : items;
 }
 
-function text(view: SheetView, { page, environment, front }: Around, flips: Around['mirrored']): Item[] {
+function text(view: SheetView, { page, environment, front }: Around, flips: Around['mirrored'], layer?: LayerPaint): Item[] {
   const layout = shapeText(view, page, environment, front, flips);
   if (!layout) return [];
-  const behind = behindText(view, layout), scene = paintText(layout, textBody(view), environment);
-  return [...(behind ? [behind] : []), ...scene];
+  const behind = behindText(view, layout, layer), scene = paintText(layout, textBody(view), environment);
+  return [...(behind ? [behind] : []), ...(layer ? layerText(scene, layer) : scene)];
 }
 
 // The extent of the lines in the text box, including the turn of a vertical block.
@@ -337,7 +341,7 @@ export function textRect({ block }: TextLayout): Rect | undefined {
 }
 
 // The color behind letters goes as far as their lines do.
-function behindText(view: SheetView, layout: TextLayout): Item | undefined {
+function behindText(view: SheetView, layout: TextLayout, layer?: LayerPaint): Item | undefined {
   const value = view.value('TextBkgnd');
   if (isOnBoard(view) && view.value('BeginX') !== undefined) return undefined;
   if (value === undefined || value === 0 || value === '' || value === 255) return undefined;
@@ -345,7 +349,9 @@ function behindText(view: SheetView, layout: TextLayout): Item | undefined {
   if (!box || !box.width) return undefined;
   const [red, green, blue] = typeof value === 'number' ? resolveColor({ rgb: drawingColor(view.page.common.drawing, value - 1).slice(1) }) : see(view, 'TextBkgnd', 'TextBkgndTrans');
   const bounds = layout.block.transform ? { ...box, y: box.y - 1, height: box.height + 2 } : { ...box, x: box.x - 1, width: box.width + 2 };
-  const fill = solid([red, green, blue, Math.max(0, 1 - view.number('TextBkgndTrans'))]);
+  const opacity = Math.max(0, 1 - view.number('TextBkgndTrans'));
+  if (!opacity) return undefined;
+  const fill = solid(layer?.paper ?? [red, green, blue, opacity]);
   return { type: 'group', transform: layout.matrix, items: [{ type: 'path', path: rectPath(bounds), fill }] };
 }
 
@@ -362,7 +368,7 @@ function hiddenOn(sheets: PageSheets, printing: boolean): ReadonlySet<string> {
 // The shapes of one page, without what lies behind it.
 export function paintContents(drawing: VisioDocument, contents: Contents, environment: VisioEnvironment, front?: VisioPage): Scene {
   const sheets = pageSheets(drawing, contents), { printing = false } = environment, page = sizeOf(drawing, contents), hidden = hiddenOn(sheets, printing);
-  const around: Around = { drawing, page, environment: environmentFor(drawing, environment), hidden, printing, front, turned: IDENTITY, mirrored: [false, false], deep: 0, jumps: jumpsOn(sheets, page, hidden, printing) };
+  const around: Around = { drawing, page, environment: environmentFor(drawing, environment), hidden, paints: layerPaints(sheets), printing, front, turned: IDENTITY, mirrored: [false, false], deep: 0, jumps: jumpsOn(sheets, page, hidden, printing) };
   const isCut = hasFrames(sheets);
   const scene: Item[] = [];
   for (const view of sheets.shapes) {
