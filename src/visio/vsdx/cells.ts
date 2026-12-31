@@ -1,7 +1,7 @@
 // Cells, rows, sections and sheets, as they are in every part of the file: of the document, its styles, pages, masters and
 // shapes.
 import { entryOf, setEntry } from '../../core/entries.ts';
-import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
+import { elements, escapeAttribute, type XmlElement, type XmlRaw } from '../../core/package/xml.ts';
 import { measurementInFile, multiDimensional, unitInFile } from '../formula/units.ts';
 import { languageTag } from '../languages.ts';
 import type { Cell, Cells, Row, Section, Sheet } from '../model.ts';
@@ -111,13 +111,26 @@ const NOTHING: ReadonlySet<string> = new Set();
 
 // ---- writing ----
 
-const writeCells = (cells: Cells, sheet: Sheet, updates: UpdateIndex, section?: string, row?: string): XmlElement[] =>
-  Object.entries(cells).map(([name, { value, unit, formula, error, refBy }]) => {
+// The element and attribute names here are fixed. Emit these repeated
+// records directly in the enclosing Visio namespace instead of building a
+// second object tree for each cell, row and section of a large stencil.
+const attr = (name: string, value: string | number | undefined): string =>
+  value === undefined ? '' : ` ${name}="${typeof value === 'number' ? value : escapeAttribute(value)}"`;
+
+function writeCells(cells: Cells, sheet: Sheet, updates: UpdateIndex, section?: string, row?: string): string {
+  let text = '';
+  for (const name in cells) {
+    const cell = entryOf(cells, name);
+    if (!cell) continue;
+    const { value, unit, formula, error, refBy } = cell;
     if (formula && formula.length >= 5) updates.formula(sheet, formula, name, section, row);
-    const attributes = { N: name, V: measurementInFile(value, unit), U: unitInFile(unit), E: error, F: formula };
-    if (!refBy) return xml('vis:Cell', attributes);
-    return xml('vis:Cell', attributes, refBy.map((id) => updates.pages.has(id) && xml('vis:RefBy', { T: 'Page', ID: id })));
-  });
+    text += `<Cell N="${escapeAttribute(name)}"${attr('V', measurementInFile(value, unit))}${attr('U', unitInFile(unit))}${attr('E', error)}${attr('F', formula)}`;
+    let references = '';
+    if (refBy) for (const id of refBy) if (updates.pages.has(id)) references += `<RefBy T="Page" ID="${escapeAttribute(id)}"/>`;
+    text += references ? `>${references}</Cell>` : '/>';
+  }
+  return text;
+}
 
 // A row that is known by a name has that for its key; numbers are those of rows without one, or with one besides.
 const isNumber = (key: string): boolean => /^\d+$/.test(key);
@@ -126,19 +139,26 @@ const isNumber = (key: string): boolean => /^\d+$/.test(key);
 // instance, Visio's floor plan stencil has User rows named '1', '11', '2'…
 // (MS-VSDX 2.3.4.2.81).
 const NAMED = new Set(['User', 'Property', 'Actions', 'Control', 'Hyperlink', 'ActionTag']);
-const writeRow = (key: string, { cells, name, localName, type, deleted }: Row, section: string, sheet: Sheet, updates: UpdateIndex): XmlElement => {
+function writeRow(key: string, { cells, name, localName, type, deleted }: Row, section: string, sheet: Sheet, updates: UpdateIndex): string {
   const index = !NAMED.has(section) && isNumber(key) ? key : undefined;
-  return xml('vis:Row', { N: index !== undefined ? name : name ?? key, LocalName: localName, T: type, IX: index, Del: deleted }, writeCells(cells, sheet, updates, section, key));
-};
+  const attributes = attr('N', index !== undefined ? name : name ?? key) + attr('LocalName', localName) + attr('T', type) + attr('IX', index);
+  const content = writeCells(cells, sheet, updates, section, key);
+  return `<Row${attributes}${deleted ? ' Del="1"' : ''}${content ? `>${content}</Row>` : '/>'}`;
+}
 
-const writeSection = (key: string, { rows, cells, deleted }: Section, sheet: Sheet, updates: UpdateIndex): XmlElement => {
+function writeSection(key: string, { rows, cells, deleted }: Section, sheet: Sheet, updates: UpdateIndex): string {
   const { name, index } = sectionName(key);
-  return xml('vis:Section', { N: name, IX: index, Del: deleted }, cells && writeCells(cells, sheet, updates, key), Object.entries(rows).map(([row, value]) => writeRow(row, value, key, sheet, updates)));
-};
+  let content = cells ? writeCells(cells, sheet, updates, key) : '';
+  for (const [row, value] of Object.entries(rows)) content += writeRow(row, value, key, sheet, updates);
+  return `<Section N="${escapeAttribute(name)}"${attr('IX', index)}${deleted ? ' Del="1"' : ''}${content ? `>${content}</Section>` : '/>'}`;
+}
 
 export const sheetAttributes = ({ lineStyle, fillStyle, textStyle, attributes }: Sheet): Record<string, string | undefined> =>
   ({ ...attributes, LineStyle: lineStyle, FillStyle: fillStyle, TextStyle: textStyle });
 
-export const sheetContent = (sheet: Sheet, updates: UpdateIndex): XmlElement[] => [
-  ...writeCells(sheet.cells, sheet, updates), ...Object.entries(sheet.sections).map(([key, section]) => writeSection(key, section, sheet, updates)),
-];
+const PREFIXES = ['vis'];
+export function sheetContent(sheet: Sheet, updates: UpdateIndex): XmlRaw | undefined {
+  let raw = writeCells(sheet.cells, sheet, updates);
+  for (const [key, section] of Object.entries(sheet.sections)) raw += writeSection(key, section, sheet, updates);
+  return raw ? { raw, prefixes: PREFIXES, qualified: false } : undefined;
+}

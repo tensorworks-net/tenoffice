@@ -25,6 +25,25 @@ async function patched(drawing: VisioDocument, change: Readonly<Record<string, (
 }
 
 describe('files', () => {
+  test('sheet attributes keep quotes, whitespace, emoji and XML-looking text in their own cells', async () => {
+    const name = 'Key & "label" <注>', value = '😀\t1\r\n"/><Cell N="Injected"/>';
+    const sections = {
+      User: { rows: { [name]: { localName: 'Français & "Deutsch"', cells: {
+        Value: { value, unit: 'STR', formula: 'IF(Width<2,"a&b","c>d")', error: '#REF!', refBy: ['0'] },
+        Prompt: { value: '' },
+      } } } },
+      Geometry5: { cells: { NoFill: { value: 0 } }, rows: { 3: { type: 'LineTo', cells: { X: { value: -1 }, Y: {} } }, 6: { deleted: true, cells: {} } } },
+      Geometry8: { deleted: true, rows: {} },
+    } as const;
+    const drawing = drawingOf([shapeOf('1', {}, { sections })]);
+    const bytes = await write(drawing), page = text(readZip(bytes).get('visio/pages/page1.xml')?.read());
+    expect(page).not.toContain('<Cell N="Injected"');
+    expect(page).toContain('<Row IX="6" Del="1"/>');
+    expect(page).toContain('<Section N="Geometry" IX="7" Del="1"/>');
+    const first = await read(bytes);
+    for (const file of [first, await again(first)]) expect(file.pages[0]!.shapes[0]!.sections).toEqual(sections);
+  });
+
   test('names made of digits stay names in the floor-plan stencil and in legacy XML (tdf#163170)', async () => {
     const user = { rows: { 1: { cells: cellsOf({ Value: 'Section A' }) }, 11: { cells: cellsOf({ Value: 'Section B' }) } } };
     const source = drawingOf([shapeOf('1', {}, { sections: { User: user } })]), file = await write(source);
