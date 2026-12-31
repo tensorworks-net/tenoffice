@@ -145,8 +145,8 @@ class FontFiles implements FileFonts {
   width(text: string, font: Font, options?: TextOptions): number { return this.known.width(text, font, options); }
   private readonly known = new KnownWidths((font) => this.choose(font)?.words, (text, font, options) => {
     const chosen = this.choose(font)!, { letters, ratio } = chosen, widthOf = (part: string): number | undefined => (options.features?.includes('smcp') ? undefined : chosen.office?.width(part, options.features));
-    const known = letters && hasLetters(text) ? letters() : undefined;
-    const office = widthOf(text) ?? (known ? widthWith(known, text, (part) => widthOf(part) ?? this.measure(part, font, options) * ratio) : undefined);
+    const direct = widthOf(text), known = direct === undefined && letters && hasLetters(text) ? letters() : undefined;
+    const office = direct ?? (known ? widthWith(known, text, (part) => widthOf(part) ?? this.measure(part, font, options) * ratio) : undefined);
     if (office === undefined) return this.measure(text, font, options) * ratio;
     for (const { face, from, to } of this.split(text, font, chosen)) face.needed?.(text.slice(from, to));
     return office;

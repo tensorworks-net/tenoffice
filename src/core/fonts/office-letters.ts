@@ -4,7 +4,7 @@ import { entryOf } from '../entries.ts';
 import type { Font } from '../paint/scene.ts';
 import { DIGITS } from './office-characters.ts';
 import { OFFICE_LETTERS } from './office-letter-data.ts';
-import { type Lettering, LETTERINGS } from './letterings.ts';
+import { hangulWidth, type Lettering, LETTERINGS } from './letterings.ts';
 import type { FontFile } from './font-file.ts';
 import { JOINED_FORMS, joinedForms } from './arabic.ts';
 
@@ -74,7 +74,8 @@ export class Letters {
   // In parts of the size. Undefined if the font does not have all of them, or it is text of another script.
   width(text: string): number | undefined {
     const name = letteringOf(text), data = name && this.data[name];
-    if (!name || !data) return undefined;
+    if (!name) return hangulWidth(text);
+    if (!data) return undefined;
     const at = (i: number): number => { const from = data.length === 2 ? 0 : 2 * i; return (DIGITS.indexOf(data[from]!) << 6) | DIGITS.indexOf(data[from + 1]!); };
     const chars = Array.from(text), forms = name === 'arabic' ? joinedForms(chars.map((char) => char.codePointAt(0)!)) : [];
     let sum = 0, lam = false, last = -1;                        // the row of the letter before

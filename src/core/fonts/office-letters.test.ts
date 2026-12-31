@@ -28,6 +28,8 @@ test('a Tahoma with only some scripts keeps its own Latin widths and borrows the
   const faces = readFonts(tinyFont({ family: 'Tahoma' })), font = { family: 'Tahoma', size: 10 };
   const fonts = fileFonts(faces), plain = fileFonts(faces, { likeOffice: false });
   expect(fonts.width('AV', font)).toBe(plain.width('AV', font));
+  expect(fonts.width('가나다', font)).toBe(30);
+  expect(fonts.width('AV가나다', font)).toBeCloseTo(plain.width('AV', font) + 30);
   for (const text of ['เราภาษาไทย', 'שלום']) {
     expect(fonts.width(text, font)).toBeCloseTo(lettersOf(font, false)!.width(text)! * font.size);
     expect(fonts.width(text, font)).not.toBeCloseTo(plain.width(text, font));

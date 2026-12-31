@@ -137,9 +137,21 @@ describe('measures of the fonts of Office', () => {
       expect(face.width('「永」！￠')).toBe(5);
       expect(face.width('ＡAｶﾀｶﾅ')).toBe(3.5);
       expect(face.width('永ー…—‐')).toBe(4.5);
+      expect(face.width('日₩⋅月')).toBe(3);
+      expect(face.width('日⁞月')).toBeCloseTo(2 + 1227 / 2048, 4);
+      expect(face.width('日⁏月')).toBeCloseTo(2 + 438 / 2048, 4);
       expect(face.width('永🦅')).toBeUndefined();
     }
     expect(officeFont({ family: 'MS PMincho' })!.width('a!')).toBeUndefined();
+  });
+  test('Hangul takes one square per syllable even where Office borrows its letters', () => {
+    for (const family of ['MS Gothic', 'MS Mincho', 'Yu Gothic', 'Gulim', 'Malgun Gothic', 'Batang', 'Arial', 'Calibri', 'Times New Roman']) {
+      const face = officeFont({ family })!;
+      expect(face.width('가나다')).toBe(3);
+      expect(face.width('가나다')).toBe(3);
+      expect(face.width('ㄱㅏ')).toBe(2);
+    }
+    expect(officeFont({ family: 'MS Gothic' })!.width('가 A나')).toBe(3);
   });
   test('Word gives East Asian fonts their horizontal ascent and descent with equal leading on each side', () => {
     // word-unicode2 G5 to G16, and the room below the pictures of word-mixed-heights MH5.

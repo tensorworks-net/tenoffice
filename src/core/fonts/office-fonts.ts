@@ -8,6 +8,7 @@ import { extra } from './extras.ts';
 import { baseLetter, DIGITS, WIDTH_CHARACTERS } from './office-characters.ts';
 import { OFFICE_DATA } from './office-data.ts';
 import { kerningOf } from './office-pairs.ts';
+import { hangulWidth } from './letterings.ts';
 
 // All in parts of the font's size, as in `FontMetrics`.
 export interface OfficeFont {
@@ -26,7 +27,8 @@ const PLAIN = /^[\x20-\x7e]*$/;
 const SAMPLE = 'abcdefghijklmnopqrstuvwxyz';
 // What fills the whole square in the fonts of East Asia, however wide their letters are. In the one for Japanese menus
 // only the Chinese characters do.
-const SQUARE = /^[\p{Script=Han}\u3000-\u303f\u3041-\u3096\u30a0-\u30ff\uff01-\uff5e]$/u, HAN = /^\p{Script=Han}$/u, HANGUL = /^[\uac00-\ud7a3]$/;
+const SQUARE = /^[\p{Script=Han}\u3000-\u303f\u3041-\u3096\u30a0-\u30ff\uff01-\uff5e]$/u, HAN = /^\p{Script=Han}$/u;
+const HANGUL = /^[\u1100-\u11ff\u3131-\u318e\uac00-\ud7a3]$/;
 // In MS Mincho and MS Gothic the punctuation between East Asian letters can take
 // either a whole square or half, irrespective of the font that supplies the glyph.
 // Measured in Word's word-unicode and word-unicode2 PDFs and the MS Gothic font.
@@ -35,7 +37,10 @@ const FIXED_JAPANESE = new Set(['ms gothic', 'ms mincho']);
 // of an em, from the font's horizontal metrics and Word's word-stops-compress2 (EA6f).
 const KOREAN_BRACKETS = [['〈〉', 1110], ['《》', 1221], ['「」', 1169], ['『』', 1059], ['【】', 1061], ['〔〕', 999]] as const;
 const FULL = /^[§¨°±´¶×÷‐―‖‘’“”†‡‥…‰′″※⁑℃№℡Å\u2610-\u2612\u309b-\u309f\uff5f\uff60\uffe0-\uffe6]$/;
-const HALF = /^[\x20-\x7e\u00a0-\u00ffˇˉ\u2010-\u2027\u2030-\u2049∶\uff61-\uff9f]$/;
+const HALF = /^[\x20-\x7e\u00a0-\u00ffˇˉ\u2010-\u2027\u2030-\u204a\u20a0-\u20b1∶⋅\uff61-\uff9f]$/;
+// In 2048ths of a square, U+204B to U+205E as isolated signs between two ideographs in PowerPoint.
+// The last one and the later currency signs come from Courier New.
+const MORE_SIGNS = [939, 853, 853, 853, 438, 1632, 2048, 1248, 1644, 1632, 1398, 950, 1600, 1312, 1068, 470, 1312, 2048, 469, 1227];
 const YU_GOTHIC = [0.8799, 0.2222] as const, JHENG_HEI = [1.0757, 0.2544] as const;
 const TALL_FORMS = /[\ufe30\ufe31\ufe33\ufe35-\ufe44\ufe59-\ufe5e]/, TALL_LINES = /[\ufe34\ufe4f]/;
 interface BorrowedLine {
@@ -85,8 +90,10 @@ function fixedJapanese(text: string): number | undefined {
   if (PLAIN.test(text)) return text.length / 2;
   let sum = 0;
   for (const char of baseLetter(text).replaceAll('\u00ad', '')) {
-    if (SQUARE.test(char) || FULL.test(char) || TALL_FORMS.test(char) || TALL_LINES.test(char)) sum++;
+    if (SQUARE.test(char) || HANGUL.test(char) || FULL.test(char) || TALL_FORMS.test(char) || TALL_LINES.test(char)) sum++;
     else if (HALF.test(char)) sum += 0.5;
+    else if (char >= '\u204b' && char <= '\u205e') sum += MORE_SIGNS[char.charCodeAt(0) - 0x204b]! / 2048;
+    else if (char >= '\u20b2' && char <= '\u20bf') sum += 1227 / 2048;
     else return undefined;
   }
   return sum;
@@ -153,7 +160,7 @@ const dataOf = (name: string): string | undefined => {
 function read(name: string, style: number): OfficeFont | undefined {
   if (Object.hasOwn(SAME_SQUARE, name)) {
     const like = read(entryOf(SAME_SQUARE, name)!, 0);
-    return like && OWN_WIDTHS.has(name) ? { ...like, width: () => undefined, average: undefined } : like;
+    return like && OWN_WIDTHS.has(name) ? { ...like, width: hangulWidth, average: undefined } : like;
   }
   const styles = dataOf(name)?.split('/');
   if (!styles) return undefined;
@@ -165,16 +172,13 @@ function read(name: string, style: number): OfficeFont | undefined {
   if (korean) for (const [pair, width] of KOREAN_BRACKETS) for (const bracket of pair) codes.set(bracket, width / 2048);
   const width = (text: string, features?: readonly string[]): number | undefined => {
     if (fixed) return fixedJapanese(text);
-    if (name === 'calibri') {
-      if (/^[\u3131-\u318e\uac00-\ud7a3]+$/.test(text)) return text.length; // in Malgun Gothic
-      if (/^[\u0900-\u097f]/.test(text)) return mangalWidth(text);
-    }
+    if (name === 'calibri' && /^[\u0900-\u097f]/.test(text)) return mangalWidth(text);
     if (name === 'mangal' && !codes.size) return mangalWidth(text);
     if (name === 'angsana new' && !codes.size && text === ' ') return 338 / 2048;
-    if (!codes.size) return undefined;
+    if (!codes.size) return hangulWidth(text);
     let sum = 0;
     for (const char of PLAIN.test(text) ? text : baseLetter(text).replaceAll('\u00ad', '')) {
-      const one = codes.get(char) ?? (eastAsian && (square.test(char) || korean && HANGUL.test(char)) ? 1 : undefined);
+      const one = codes.get(char) ?? (eastAsian && square.test(char) || HANGUL.test(char) ? 1 : undefined);
       if (!one) return undefined;
       sum += one;
     }

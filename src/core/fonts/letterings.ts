@@ -2,9 +2,13 @@
 export const LETTERINGS = ['hebrew', 'arabic', 'thai'] as const;
 export type Lettering = (typeof LETTERINGS)[number];
 
-const SEGMENTS = /([\u0590-\u05ff]+|[\u0600-\u06ff\u200c\u200d]+|[\u0e00-\u0e7f]+)/;
-const SOME = /[\u0590-\u06ff\u0e00-\u0e7f]/;
+const SEGMENTS = /([\u0590-\u05ff]+|[\u0600-\u06ff\u200c\u200d]+|[\u0e00-\u0e7f]+|[\u1100-\u11ff\u3131-\u318e\uac00-\ud7a3]+)/;
+const SOME = /[\u0590-\u06ff\u0e00-\u0e7f\u1100-\u11ff\u3131-\u318e\uac00-\ud7a3]/;
 export const hasLetters = (text: string): boolean => SOME.test(text);
+
+// PowerPoint gives Hangul one square per syllable even in a Western font. Windows often supplies Malgun Gothic,
+// where a replacement such as Noto Sans CJK KR would give the syllables only 92% of the size.
+export const hangulWidth = (text: string): number | undefined => /^[\u1100-\u11ff\u3131-\u318e\uac00-\ud7a3]+$/.test(text) ? text.normalize('NFC').length : undefined;
 
 // Wine's Tahoma has the same family name and Latin measures as the Windows
 // face. Thai and Hebrew come from another font, also in the web font pack.
