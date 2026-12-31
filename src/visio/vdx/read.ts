@@ -17,6 +17,7 @@ import { commentsIn } from './comments.ts';
 import { withoutInherited } from './inherited.ts';
 import { keepProject } from './macros.ts';
 import { PROPERTIES, type TextProperty } from './names.ts';
+import { keepLists } from './parts.ts';
 import { Pictures } from './pictures.ts';
 import { readText } from './text.ts';
 
@@ -89,9 +90,9 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
     styles.push({ id, name: name ?? universal ?? id, ...(universal !== undefined && name !== undefined && universal !== name && { universalName: universal }), ...readSheet(element, reader, STYLE) });
   }
   const settings = part('DocumentSettings'), sheet = part('DocumentSheet'), [properties, rest, thumbnail] = readProperties(part('DocumentProperties'));
-  const project = part('VBProjectData'), kept = project && keepProject(fromBase64(textContent(project)));
-  if (project && !kept) warn({ message: 'The VBA project could not be read' });
-  const extra = elements(root).filter((node) => !(node === project && kept) && !MODELED.has(localName(node.name))).map(keep).join('') + rest + elements(part('Masters')).filter(({ name }) => name === 'vdx:MasterShortcut').map(keep).join('');
+  const project = part('VBProjectData'), macros = project && keepProject(fromBase64(textContent(project))), kept = keepLists(root, macros);
+  if (project && !macros) warn({ message: 'The VBA project could not be read' });
+  const extra = elements(root).filter((node) => !(node === project && macros) && !MODELED.has(localName(node.name))).map(keep).join('') + rest + elements(part('Masters')).filter(({ name }) => name === 'vdx:MasterShortcut').map(keep).join('');
   const { drawing, comments } = commentsIn({
     kind: 'visio', pages, masters, styles, media: pictures.media, properties, ...(kept && { kept }),
     ...(sheet && { sheet: readSheet(sheet, reader, STYLE) }), ...(Object.keys(colors).length > 0 && { colors }), ...(settings && { settings: readSettings(settings) }), ...(extra && { extra }),
@@ -101,7 +102,7 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
   return withThumbnail(result, thumbnail);
 }
 
-const MODELED = known('DocumentProperties DocumentSettings Colors FaceNames StyleSheets DocumentSheet Masters Pages');
+const MODELED = known('DocumentProperties DocumentSettings Colors FaceNames StyleSheets DocumentSheet Masters Pages Windows DataConnections DataRecordSets');
 
 // Some programs forget to say what the names mean.
 const inNamespace = (element: XmlElement): XmlElement => ({

@@ -14,6 +14,7 @@ import { COMMENTS_PART, writeComments } from './comments.ts';
 import { DOCUMENT_ORDER, DOCUMENT_PART, relationshipOf, SETTINGS, SHAPE_TYPES, SHORTCUT, THEME_TYPE, typeOf } from './names.ts';
 import { writeConnect } from './shared.ts';
 import { writeText } from './text.ts';
+import { defaultWindows, WINDOWS } from './windows.ts';
 
 export interface WriteSettings {
   readonly type: string;                   // of the main part: a drawing, a template, a stencil
@@ -123,6 +124,10 @@ export function write(given: VisioDocument, { type, macros, onWarning }: WriteSe
 
   // ---- the document ----
 
+  if (!file.related(DOCUMENT_PART, 'windows')) {
+    if (!file.has(WINDOWS)) file.set(WINDOWS, typeOf('windows'), defaultWindows(pages, settings?.topPage));
+    file.relate(DOCUMENT_PART, 'windows', WINDOWS, { uri: relationshipOf('windows') });
+  }
   for (const { id, xml: text } of themeParts) {
     const part = `/visio/theme/${id}.xml`;
     file.set(part, THEME_TYPE, text);

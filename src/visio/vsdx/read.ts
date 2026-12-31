@@ -5,6 +5,7 @@ import { documentKeeper } from '../../core/document/kept.ts';
 import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxml-properties.ts';
 import { MediaReader } from '../../core/drawing/ooxml/context.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
+import { equal } from '../../core/equal.ts';
 import { Package } from '../../core/package/opc.ts';
 import { child, decodeXml, elements, XmlError, type XmlElement } from '../../core/package/xml.ts';
 import { withDocumentLanguage } from '../languages.ts';
@@ -19,6 +20,7 @@ import { nestedMasters } from './nested.ts';
 import { numbers, readConnect } from './shared.ts';
 import { readText } from './text.ts';
 import { withThumbnail } from './thumbnail.ts';
+import { defaultWindows, WINDOWS } from './windows.ts';
 
 // Relationships that the model has a place for. What else the document leads to is kept: windows, macros, data.
 const MODELED: ReadonlySet<string> = new Set(['pages', 'masters', 'theme', 'comments']);
@@ -125,6 +127,8 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     if (!external && !MODELED_BY_FILE.has(type)) keeper.part(target, { source: '', id, type, ...(uri && { uri }) });
   }
 
+  const windows = entryOf(keeper.parts, WINDOWS);
+  if (windows?.from?.type === 'windows' && !windows.relationships?.length && equal(windows.data, defaultWindows(pages, settings?.topPage))) delete keeper.parts[WINDOWS];
   const drawing = withThumbnail(withDocumentLanguage({
     kind: 'visio',
     pages, masters, styles,
