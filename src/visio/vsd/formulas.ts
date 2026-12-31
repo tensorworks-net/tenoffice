@@ -86,7 +86,7 @@ const FUNCTIONS: Readonly<Record<number, readonly [name: string, count: number]>
   0x20: ['BITAND', 2], 0x22: ['BITXOR', 2], 0x24: ['COS', 1], 0x26: ['SIN', 1], 0x28: ['TAN', 1], 0x2d: ['TEXTWIDTH', 0], 0x2e: ['TEXTHEIGHT', 2], 0x31: ['REF', 0], 0x33: ['PAR', 1], 0x34: ['_ELLIPSE_THETA', 6], 0x35: ['_ELLIPSE_ECC', 7], 0x3c: ['NOW', 0], 0x3d: ['INT', 1], 0x3f: ['ROUND', 2],
   0x41: ['GUARD', 1], 0x4b: ['DEFAULTEVENT', 0], 0x4c: ['OPENTEXTWIN', 0], 0x51: ['RUNADDON', 1], 0x53: ['ISERROR', 1], 0x54: ['ISERR', 1], 0x5b: ['SIGN', 0], 0x5d: ['ANG360', 1], 0x5f: ['CEILING', 0], 0x60: ['GRAVITY', 0], 0x62: ['MODULUS', 2],
   0x70: ['_WALKGLUE', 3], 0x73: ['_XFTRIGGER', 1], 0x79: ['RUNADDONWARGS', 2], 0x7a: ['DEPENDSON', 0], 0x7c: ['FORMAT', 2], 0x7e: ['SETF', 2], 0x7f: ['LOOKUP', 0], 0x80: ['INDEX', 0], 0x82: ['DOCMD', 1], 0x83: ['RGB', 3], 0x84: ['HSL', 3], 0x88: ['HUE', 1],
-  0x89: ['SAT', 1], 0x8a: ['LUM', 1], 0x8b: ['USE', 0], 0x8c: ['DATEVALUE', 1], 0x9a: ['FORMATEX', 0], 0x9b: ['CALLTHIS', 0], 0x9c: ['HYPERLINK', 0], 0x9d: ['INTERSECTX', 6], 0x9e: ['INTERSECTY', 6], 0x9f: ['POLYLINE', 0], 0xa1: ['NURBS', 0], 0xa2: ['LOCTOLOC', 3], 0xa3: ['LOCTOPAR', 3], 0xa4: ['ANGLETOLOC', 3], 0xa5: ['ANGLETOPAR', 3], 0xa6: ['DOCCREATION', 0], 0xa8: ['DOCLASTEDIT', 0], 0xaa: ['PAGECOUNT', 0],
+  0x89: ['SAT', 1], 0x8a: ['LUM', 1], 0x8b: ['USE', 0], 0x8c: ['DATEVALUE', 1], 0x9a: ['FORMATEX', 0], 0x9b: ['CALLTHIS', 0], 0x9c: ['HYPERLINK', 0], 0x9d: ['INTERSECTX', 6], 0x9e: ['INTERSECTY', 6], 0x9f: ['POLYLINE', 0], 0xa1: ['NURBS', 0], 0xa2: ['LOCTOLOC', 3], 0xa3: ['LOCTOPAR', 3], 0xa4: ['ANGLETOLOC', 3], 0xa5: ['ANGLETOPAR', 3], 0xa6: ['DOCCREATION', 0], 0xa8: ['DOCLASTEDIT', 0], 0xa9: ['DOCLASTSAVE', 0], 0xaa: ['PAGECOUNT', 0],
   0xab: ['CREATOR', 0], 0xac: ['DESCRIPTION', 0], 0xad: ['DIRECTORY', 0], 0xae: ['FILENAME', 0], 0xaf: ['KEYWORDS', 0], 0xb0: ['SUBJECT', 0], 0xb1: ['TITLE', 0], 0xb2: ['MANAGER', 0], 0xb3: ['CATEGORY', 0], 0xb4: ['COMPANY', 0], 0xb8: ['PAGENUMBER', 0], 0xc1: ['MASTERNAME', 0],
   0xc2: ['FIELDPICTURE', 1], 0xc3: ['STRSAME', 0], 0xc5: ['SHAPETEXT', 0], 0xca: ['FIND', 0], 0xd3: ['BOUND', 0], 0xd8: ['SETATREF', 0], 0xd9: ['SETATREFEXPR', 0], 0xdb: ['THEME', 1], 0xdc: ['TINT', 2], 0xdd: ['SHADE', 2], 0xde: ['TONE', 2], 0xdf: ['LUMDIFF', 2],
   0xe3: ['THEMEGUARD', 1], 0xe4: ['CELLISTHEMED', 1], 0xec: ['MSOTINT', 2], 0x10f: ['THEMEVAL', 0],
@@ -181,10 +181,13 @@ export function readFormula(data: Uint8Array, names: Names): string | undefined 
       const name = ofRow(from + size);
       return put(name && sheet(number(from)) + name);
     }
-    if (token === REFERENCE) { // to a cell, and not to what is in it
+    if (token === REFERENCE) {
       at += 3 * size + 5;
-      const owner = number(from + 2 + size), name = ofRow(from + 2 + 2 * size);
-      return put(name && `GetRef(${owner === names.sheet ? '' : sheet(owner)}${name})`);
+      // A document reference has owner zero just like the page. Only references passed by address (e.g. to SETF)
+      // need GetRef; org charts and timelines read the cells' values in conditions.
+      const flags = view.getUint16(from, true), owner = number(from + 2 + size), name = ofRow(from + 2 + 2 * size);
+      const prefix = flags & 4 ? 'TheDoc!' : owner === names.sheet ? '' : sheet(owner);
+      return put(name && (flags === 4 || flags === 0x200 ? prefix + name : `GetRef(${prefix}${name})`));
     }
     if (token === NURBS || token === POLYLINE) { // with all of its numbers, and not as something to be worked out
       const curve = curveAt(data, token === NURBS ? from : from - 10, token === NURBS);

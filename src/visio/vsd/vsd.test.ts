@@ -5,6 +5,7 @@ import { bytesOf, type Writer } from '../../core/ole/biff/bytes.ts';
 import { sniff } from '../../core/package/sniff.ts';
 import { plainText, type RichText } from '../../core/text/text.ts';
 import { read as openDrawing, write } from '../files.ts';
+import { placeOf } from '../formula/parse.ts';
 import type { VisioDocument, VisioField, VisioShape } from '../model.ts';
 import { viewIn } from '../testing.ts';
 import { readContainer } from './container.ts';
@@ -116,6 +117,18 @@ describe('cells', () => {
     expect(found).toMatchObject({ PinX: { formula: 'Width*1' }, PinY: { formula: 'Height*1' }, LocPinX: { formula: 'Width*1IN' }, LocPinY: { formula: 'Height+1' }, Angle: { formula: 'PinY*1' } });
   });
 
+  test('hidden timeline properties follow the document setting when recalculated', () => {
+    const setting = holder(0x67, 0, [record(0xc9, -1, names([0, 1])), record(0xb4, 1, cells(11, 0xb4, { Value: 0 }))]);
+    const document = stream(0x31, holder(0x31, 0, [holder(0x4f, 0, [setting])]));
+    const hidden = formula((out) => out.u8(0x76).u16(4).u32(0xffffffff).u32(0).u32(0).u8(0xf2).u8(0).u8(0xc0).u8(0x80).u32(0x4000001f));
+    const date = cells(11, 0xb6, { Value: [0x28, 45353], Type: 5, Invisible: 0 }, { Invisible: hidden });
+    const row = holder(0x6d, 0, [record(0xc9, -1, names([1, 1])), record(0xb6, 1, date)]);
+    const data = drawing(11, [stream(0x15, page(11, [shape(1, [row])]))], [document, list(0x32, [words(11, 'visTLShowProps'), words(11, 'Start')])]);
+    const opened = read(data), invisible = placeOf('Invisible', 'Property', 'Start');
+    expect(viewIn(opened, '1').number(invisible)).toBe(0);
+    expect(viewIn(opened, '1', true).number(invisible)).toBe(1);
+  });
+
   test('locks are one or nothing, and colors a number of the list or their own', () => {
     const line = cells(11, 0x85, { LineColor: 255 });
     line.set([0x12, 0xab, 0xff], 10);
@@ -153,6 +166,14 @@ describe('text', () => {
     });
     const [{ text: found }] = shapesOf(one(11, shape(1, [holder(0x66, 0, [record(0xa1, 1, data), record(0xa1, 2, area)]), text(11, 'as wide as \ufffc of \ufffc')]))) as [VisioShape];
     expect(shown(found)).toBe('as wide as 1.0 cm of 2 ft.^2');
+  });
+
+  test('last saved dates and negative field codes are distinct from the newer date formats (tdf#76829)', () => {
+    const date = cells(11, 0xa1, { Value: [0x28, 45353], UICod: 4, UIFmt: 201 }, { Value: formula((out) => out.u8(0x7a).u32(0x400000a9)) });
+    const custom = cells(11, 0xa1, { UICod: 255, UIFmt: 254 });
+    const result = shapesOf(one(11, shape(1, [holder(0x66, 0, [record(0xa1, 1, date), record(0xa1, 2, custom)])])))[0]!.sections['Field']!.rows;
+    expect(result['0']!.cells).toMatchObject({ Value: { value: '2024-03-02T00:00:00', formula: 'DOCLASTSAVE()' }, UICod: { value: 4 }, UIFmt: { value: 201 } });
+    expect(result['1']!.cells).toMatchObject({ UICod: { value: -1 }, UIFmt: { value: -2 } });
   });
 
   test('each field uses the language of its own character run', () => {

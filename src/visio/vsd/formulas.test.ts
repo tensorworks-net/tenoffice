@@ -29,6 +29,15 @@ test('cells of rows and of other shapes', () => {
   expect(said((out) => out.u8(0x72).u32(9).u8(0xf2).u8(0).u8(0))).toBeUndefined();   // a name that is not in the list
 });
 
+test('the scope and use of long cell references are separate from the sheet number', () => {
+  const ref = (out: Writer, flags: number, owner: number) => out.u8(0x76).u16(flags).u32(0xffffffff).u32(owner).u32(0).u8(0xf2).u8(0).u8(0xc0);
+  expect(said((out) => ref(out, 4, 0).u8(0x80).u32(0x4000001f))).toBe('NOT(TheDoc!User.Margin.Value)');
+  expect(said((out) => ref(out, 4, 0), { ...NAMES, sheet: 0 })).toBe('TheDoc!User.Margin.Value');
+  expect(said((out) => ref(out, 0x200, 7))).toBe('User.Margin.Value');
+  expect(said((out) => ref(out, 0x100, 7))).toBe('GetRef(User.Margin.Value)');
+  expect(said((out) => ref(out, 0x100, 0))).toBe('GetRef(ThePage!User.Margin.Value)');
+});
+
 test('version 5 has shorter numbers', () => {
   const old: Names = { ...NAMES, isWide: false, isOld: true };
   expect(said((out) => number(out.u8(0x75).u16(0x6002), 2).u8(0x05), old)).toBe('Width*2');
