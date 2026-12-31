@@ -47,6 +47,26 @@ test('a mail with long folded headers', () => {
   expect(textOf(bytes(`${folded}Subject: s\n\n<b>x</b>`))).toContain('x'); // says nowhere what it is
 });
 
+test('a child of an archive has its own encoding and resolves only included resources relative to its location', () => {
+  const source = MHT.replace('------=_a--', `------=_a
+Content-Location: file:///C:/x/doc_files/sheet.htm
+Content-Type: text/html; charset=windows-1251
+
+<p>\xcf\xf0<![if supportMisalignedColumns]>extra<![endif]></p>
+
+------=_a--`);
+  for (const prefix of ['file:///C:/x/', 'https://example.org/x/', '']) {
+    const page = openPage(bytes(source.replaceAll('file:///C:/x/', prefix)), [], ['supportMisalignedColumns']);
+    const childPage = page.subpage?.('doc_files/sheet.htm');
+    expect(textContent(childPage!.root).trim()).toBe('Пр');
+    expect(childPage!.resource('./a%20b.png')?.data).toEqual(new Uint8Array([1, 2, 3]));
+    expect(childPage!.resource('cid:pic@x')?.type).toBe('image/png');
+    expect(childPage!.resource('https://example.com/external.png')).toBeUndefined();
+    expect(page.subpage?.('https://example.com/external.htm')).toBeUndefined();
+    expect(page.subpage?.('doc_files/a%20b.png')).toBeUndefined();
+  }
+});
+
 test('conditions that are wanted, open ones and many', () => {
   const page = (text: string): string => textContent(child(openPage(text, ['supportFields']).root, 'body')).trim();
   expect(page('a<!--[if supportFields]>b<![endif]-->c<!--[if gte mso 9]>d<![endif]-->e')).toBe('abce');

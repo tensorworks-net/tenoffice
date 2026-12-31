@@ -33,7 +33,8 @@ describe('reading', () => {
     const { grid } = sheetOf('<table><tr><td>head</td></tr>' +
       '<tr style="display:none;mso-xlrowspan:6"><td></td></tr>' +
       '<tr style="height:1499880pt;mso-xlrowspan:99992"><td></td></tr>' +
-      '<tr><td colspan=5 style="mso-ignore:colspan"></td><td>last</td></tr></table>');
+      '<tr><td colspan=5 style="mso-ignore:colspan"></td><td>last</td></tr>' +
+      '<![if supportMisalignedColumns]><tr height=0 style="display:none"><td width=64></td></tr><![endif]></table>');
     expect(grid.cell(99_999, 5)?.value).toBe('last');
     expect([...grid.rows()]).toEqual([[1, 6, { hidden: true }], [7, 99_992, { height: 15 }]]);
   });
@@ -120,6 +121,32 @@ describe('reading', () => {
     expect(drawings).toMatchObject([
       { anchor: { from: { cell: 'B1' }, width: 30, height: 15 }, drawing: { type: 'picture', description: 'Dot' } },
     ]);
+  });
+
+  test('sheet pages can refer to pictures in their own folder in an Excel web archive', () => {
+    const archive = new TextEncoder().encode(`MIME-Version: 1.0
+Content-Type: multipart/related; boundary="archive"
+
+--archive
+Content-Type: text/html
+Content-Location: file:///C:/book.htm
+
+<link id=shLink href="book_files/sheet001.htm"><script>c_rgszSh[0]="Stock"</script>
+--archive
+Content-Type: text/html
+Content-Location: file:///C:/book_files/sheet001.htm
+
+<table><tr><td>Part</td><td><img src="photo.gif" width=24 height=16></td></tr></table>
+--archive
+Content-Type: image/gif
+Content-Location: file:///C:/book_files/photo.gif
+Content-Transfer-Encoding: base64
+
+R0lGODlhAQABAAAAACw=
+--archive--`);
+    const { sheets, media } = readHtml(archive);
+    expect(sheets).toMatchObject([{ name: 'Stock', drawings: [{ anchor: { from: { cell: 'B1' } }, drawing: { type: 'picture' } }] }]);
+    expect(Object.values(media)).toMatchObject([{ type: 'image/gif' }]);
   });
 
   test('scripts, styles and what is not shown are left out', () => {

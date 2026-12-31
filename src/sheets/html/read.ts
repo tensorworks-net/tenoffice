@@ -39,7 +39,7 @@ const DEFAULTS =
 const NOTES = ['gte mso 9'];               // Excel says there who wrote a note
 
 export function readHtml(source: string | Uint8Array, options: HtmlReadOptions = {}): Workbook {
-  const opened = openPage(source, NOTES), page = options.isPasted ? { ...opened, root: withoutGround(opened.root) } : opened, media: Record<string, Media> = {}, sheets: Sheet[] = [];
+  const opened = openPage(source, NOTES, ['supportMisalignedColumns']), page = options.isPasted ? { ...opened, root: withoutGround(opened.root) } : opened, media: Record<string, Media> = {}, sheets: Sheet[] = [];
   const add = (from: HtmlPage, name: string): void => {
     sheets.push(
       new SheetMaker(from, media, options).make(
@@ -66,9 +66,9 @@ function sheetsOfArchive(page: HtmlPage): { readonly page: HtmlPage; readonly na
         names[Number(at)] = name!.replace(/\\(.)/g, '$1');
     const part =
       element.name === 'link' && element.attributes.id === 'shLink' && element.attributes.href
-        ? page.resource(element.attributes.href)
+        ? page.subpage?.(element.attributes.href)
         : undefined;
-    if (part) found.push({ page: { ...openPage(part.data, NOTES), resource: page.resource }, name: '' });
+    if (part) found.push({ page: part, name: '' });
     for (const inner of elements(element)) look(inner);
   };
   look(page.root);

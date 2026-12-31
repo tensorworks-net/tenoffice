@@ -15,28 +15,42 @@ export interface HtmlPage {
   readonly root: HtmlElement;
   readonly quirks: boolean;                // shown the old way, see QUIRKS in style.ts
   readonly resource: (url: string) => Resource | undefined; // what came with it: `data:` and `cid:` addresses, parts of an archive
+  readonly subpage?: (url: string) => HtmlPage | undefined; // another page in this archive, with its own charset and location
 }
 
 // `conditions` are those of Word's conditional comments, `<!--[if supportFields]>…<![endif]-->`, whose contents are wanted.
-export function openPage(source: string | Uint8Array, conditions: readonly string[] = []): HtmlPage {
-  const open = (text: string, parts: readonly Part[] = [], base?: string): HtmlPage => pageOf(conditions.length ? withConditions(text, conditions) : text, parts, base);
+// `skip` omits the contents of open ones, such as Excel's extra row of widths in `<![if supportMisalignedColumns]>`.
+export function openPage(source: string | Uint8Array, conditions: readonly string[] = [], skip: readonly string[] = []): HtmlPage {
+  const byName = new Map<string, Part>();
+  const open = (text: string, base?: string): HtmlPage => {
+    if (conditions.length) text = withConditions(text, conditions, true);
+    if (skip.length) text = withConditions(text, skip, false);
+    return pageOf(text, byName, base, open);
+  };
   if (typeof source === 'string') return open(source);
   const head = String.fromCharCode(...source.subarray(0, 2000));
   if (isMessage(head)) {
     const parts = readMessage(source);
     const page = parts.find(({ type }) => type === 'text/html') ?? parts.find(({ type }) => type.startsWith('text/'));
-    if (page) return open(decodeHtml(page.data, page.charset), parts, page.location);
+    if (page) {
+      for (const part of parts) {
+        if (part.id) byName.set(`cid:${part.id.toLowerCase()}`, part);
+        if (part.location) byName.set(absolute(part.location), part);
+      }
+      return open(decodeHtml(page.data, page.charset), page.location && absolute(page.location));
+    }
   }
   return open(decodeHtml(source));
 }
 
-function withConditions(text: string, conditions: readonly string[]): string {
-  const opening = new RegExp(`<!--\\[if (?:${conditions.join('|')})\\]>`, 'gi'), closing = '<![endif]-->';
+function withConditions(text: string, conditions: readonly string[], include: boolean): string {
+  const opening = new RegExp(`<!${include ? '--' : ''}\\[if (?:${conditions.join('|')})\\]>`, 'gi'),
+    closing = include ? '<![endif]-->' : '<![endif]>';
   let result = '', from = 0;
   for (let found = opening.exec(text); found; found = opening.exec(text)) {
     const start = opening.lastIndex, end = text.indexOf(closing, start);
     if (end < 0) break;
-    result += text.slice(from, found.index) + text.slice(start, end);
+    result += text.slice(from, found.index) + (include ? text.slice(start, end) : '');
     from = opening.lastIndex = end + closing.length;
   }
   return result + text.slice(from);
@@ -51,24 +65,30 @@ function isMessage(head: string): boolean {
   return false;
 }
 
-function pageOf(text: string, parts: readonly Part[], base?: string): HtmlPage {
+function pageOf(text: string, byName: ReadonlyMap<string, Part>, base: string | undefined, open: (text: string, base?: string) => HtmlPage): HtmlPage {
   // The clipboard of Windows puts some lines before the page that say where it begins.
   const { root, quirks } = parsePage(/^Version:\d/.test(text) ? text.slice(Math.max(0, text.indexOf('<'))) : text);
-  const byName = new Map<string, Part>();
-  for (const part of parts) for (const name of [part.id && `cid:${part.id}`, part.location]) if (name) byName.set(name.toLowerCase(), part);
+  // URLs are keys in this archive only. Never visit even an absolute address.
+  const find = (url: string): Part | undefined => byName.get(absolute(url, base)) ?? byName.get(absolute(url));
   return {
     root: hasBoxes(text) ? withBoxes(root) : root,
     // A piece on the clipboard has no doctype either, whatever the page had that it was taken from.
     quirks: quirks && /<(?:html|head|body)\b/i.test(text) && !text.includes('<!--StartFragment'),
     resource(url) {
       if (/^data:/i.test(url)) return readDataUrl(url);
-      return byName.get(plain(url).toLowerCase()) ?? byName.get(absolute(url, base).toLowerCase());
+      return byName.size ? find(url) : undefined;
     },
+    ...(byName.size && {
+      subpage(url: string) {
+        const part = find(url);
+        return part?.type === 'text/html' ? open(decodeHtml(part.data, part.charset), part.location ? absolute(part.location) : base) : undefined;
+      },
+    }),
   };
 }
 
 const plain = (url: string): string => { try { return decodeURI(url); } catch { return url; } };
-const absolute = (url: string, base: string | undefined): string => { try { return plain(new URL(url, base).href); } catch { return url; } };
+const absolute = (url: string, base = 'archive:/'): string => { try { return plain(new URL(url, base).href).toLowerCase(); } catch { return plain(url).toLowerCase(); } };
 
 // By its mark, what the archive says, its own `meta`, or what it looks like.
 function decodeHtml(data: Uint8Array, charset?: string): string {
