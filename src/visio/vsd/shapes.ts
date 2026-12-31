@@ -90,16 +90,44 @@ const dataIn = (children: readonly Chunk[], isWide: boolean): string =>
 
 const WHAT = 0x98, KIND_AT = 36, ENHANCED = 'image/x-emf', PLAIN = 'image/x-wmf';
 
+// The rest of the image record, after its four ShapeSheet cells, depends on the kind of file.
+function imageProperties(info: DataView | undefined): Readonly<Record<string, string>> {
+  if (!info || info.byteLength < 8) return {};
+  const kind = info.getUint16(0, true);
+  if (kind === 4) return { MappingMode: String(info.getUint16(2, true)), ExtentX: String(info.getUint16(4, true)), ExtentY: String(info.getUint16(6, true)) };
+  if (kind === 1 && info.byteLength >= 13) {
+    const level = info.getFloat64(5, true);
+    if (Number.isFinite(level) && level >= 0) return { CompressionLevel: String(level) };
+  }
+  if (kind === 2 && info.byteLength >= 23) {
+    // Named and OLE2 use the same bits in XML. Embedded objects and controls have their own lower bits here.
+    const flags = info.getUint16(2, true), type = (flags & 0xc000) | (flags & 8 ? 0x400 : flags & 2 ? 0x200 : flags & 1 ? 0x100 : 0);
+    const width = info.getFloat64(7, true), height = info.getFloat64(15, true);
+    return {
+      ...(type && { ObjectType: String(type) }),
+      ...(Number.isFinite(width) && width > 0 && { ObjectWidth: String(width) }),
+      ...(Number.isFinite(height) && height > 0 && { ObjectHeight: String(height) }),
+    };
+  }
+  return {};
+}
+
 // The bytes of a picture are in a record, those of an embedded file in some that follow one another.
 function readImage(chunk: Chunk, { pictures, warn }: ShapeReader): ShapeImage | undefined {
   const picture = chunk.children.find(({ type }) => type === PICTURE)?.data, parts = chunk.children.find(({ type }) => type === OBJECT)?.children.filter(({ type }) => type === OBJECT_PART).map(({ data }) => data) ?? [];
-  if (parts.length) return { ...pictures.object(concat(parts)), attributes: { ForeignType: 'Object' } };
+  const what = chunk.children.flatMap(({ children }) => children).find(({ type }) => type === WHAT)?.data;
+  const info = what && viewOf(what.subarray(KIND_AT)), fields = imageProperties(info);
+  if (parts.length) {
+    const attributes = { ForeignType: 'Object', ...fields };
+    return { ...pictures.object(concat(parts), attributes), attributes };
+  }
   if (!picture) return undefined;
-  const what = chunk.children.flatMap(({ children }) => children).find(({ type }) => type === WHAT)?.data, extent = what && what.length >= KIND_AT + 8 ? viewOf(what) : undefined;
-  const media = pictures.picture(picture) ?? pictures.picture(asMetafile(picture, extent?.getUint16(KIND_AT + 4, true) ?? 0, extent?.getUint16(KIND_AT + 6, true) ?? 0));
+  const media = pictures.picture(picture) ?? (info && info.byteLength >= 8 && info.getUint16(0, true) === 4
+    ? pictures.picture(asMetafile(picture, info.getUint16(4, true), info.getUint16(6, true))) : undefined);
   if (media === undefined) { warn({ message: 'A picture could not be read' }); return undefined; }
   const { type = '' } = entryOf(pictures.media, media) ?? {}, compression = entryOf(COMPRESSIONS, type);
-  return { media, attributes: type === ENHANCED ? { ForeignType: 'EnhMetaFile' } : type === PLAIN ? { ForeignType: 'MetaFile' } : { ForeignType: 'Bitmap', ...(compression && { CompressionType: compression }) } };
+  const ForeignType = type === ENHANCED ? 'EnhMetaFile' : type === PLAIN ? 'MetaFile' : 'Bitmap';
+  return { media, attributes: { ForeignType, ...fields, ...(compression && { CompressionType: compression }) } };
 }
 const COMPRESSIONS: Readonly<Record<string, string>> = { 'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/gif': 'GIF', 'image/tiff': 'TIFF', 'image/bmp': 'DIB' };
 

@@ -4,6 +4,7 @@ import type { Warning } from '../../core/document/document.ts';
 import { DocumentError } from '../../core/error.ts';
 import { bytesOf, type Writer } from '../../core/ole/biff/bytes.ts';
 import { sniff } from '../../core/package/sniff.ts';
+import { writeCfb } from '../../core/package/cfb.ts';
 import { plainText, type RichText } from '../../core/text/text.ts';
 import { read as openDrawing, write } from '../files.ts';
 import { placeOf } from '../formula/parse.ts';
@@ -86,6 +87,41 @@ describe('pages and shapes', () => {
     expect(first).toEqual(bytes);
     expect(second).toEqual(other);
     expect(third).toBe(first);
+  });
+
+  test('binary controls and embedded files keep their kind and original size (poi/visio_with_embeded and tdf105432)', async () => {
+    const object = writeCfb({ entries: [['Contents', Uint8Array.of(1, 2, 3)]] });
+    const foreign = (flags: number, id: number) => shape(id, [
+      holder(0x68, 0, [record(0x98, 0, (out) => out.zeros(36).u16(2).u16(flags).zeros(3).f64(2.75).f64(0.875).u8(1).zeros(2))]),
+      holder(0x0d, 0, [record(0x1f, 0, object)]),
+    ], { type: 0x4e });
+    for (const version of [6, 11]) {
+      const drawing = read(one(version, foreign(0x8002, 1), foreign(0x8008, 2), foreign(0xc002, 3)));
+      for (const doc of [drawing, await openDrawing(await write(drawing)), await openDrawing(await write(drawing, 'vdx'))]) {
+        const images = doc.pages[0]!.shapes.map(({ image }) => image!);
+        expect(images.map(({ attributes }) => attributes)).toEqual(['33280', '33792', '49664'].map((ObjectType) => ({
+          ForeignType: 'Object', ObjectType, ObjectWidth: '2.75', ObjectHeight: '0.875',
+        })));
+        expect(doc.media[images[1]!.object!]!.type).toBe('application/vnd.ms-office.activeX');
+        for (const image of images) expect(doc.media[image.object!]!.data).toEqual(object);
+      }
+    }
+  });
+
+  test('binary metafiles keep their mapping and bitmap compression stays with the bitmap', async () => {
+    const emf = bytesOf((out) => out.u32(1).u32(88).zeros(24).u32(2540).u32(1270).u32(0x464d4520).zeros(44).u32(14).u32(20).zeros(8).u32(20));
+    const dib = bytesOf((out) => out.u32(40).u32(1).u32(1).u16(1).u16(24).zeros(24).bytes([0, 0, 255, 0]));
+    const picture = (id: number, data: Uint8Array, details: (out: Writer) => void) => shape(id, [
+      holder(0x68, 0, [record(0x98, 0, (out) => details(out.zeros(36)))]), record(0x0c, 0, data),
+    ], { type: 0x4e });
+    const drawing = read(one(11, picture(1, emf, (out) => out.u16(4).u16(8).u16(166).u16(67).zeros(18)),
+      picture(2, dib, (out) => out.u16(1).u16(0).u8(0x21).f64(0.05).zeros(13))));
+    for (const doc of [drawing, await openDrawing(await write(drawing)), await openDrawing(await write(drawing, 'vdx'))]) {
+      expect(doc.pages[0]!.shapes.map(({ image }) => image?.attributes)).toEqual([
+        { ForeignType: 'EnhMetaFile', MappingMode: '8', ExtentX: '166', ExtentY: '67' },
+        { ForeignType: 'Bitmap', CompressionType: 'DIB', CompressionLevel: '0.05' },
+      ]);
+    }
   });
 
   test('pages in their order, and those that only lie behind others after them', () => {
