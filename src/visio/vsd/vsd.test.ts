@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { fromBase64 } from '../../core/base64.ts';
 import type { Warning } from '../../core/document/document.ts';
 import { DocumentError } from '../../core/error.ts';
 import { bytesOf, type Writer } from '../../core/ole/biff/bytes.ts';
@@ -218,6 +219,35 @@ describe('masters', () => {
     const attributes = { Prompt: 'Pattern', PatternFlags: String(flags) };
     expect(file.masters[0]!.attributes).toMatchObject(attributes);
     for (const format of ['vsdx', 'vdx'] as const) expect((await openDrawing(await write(file, format))).masters[0]!.attributes).toMatchObject(attributes);
+  });
+
+  test('stencil icons retain the mask, both grays and the name and size settings', async () => {
+    const data = bytesOf((out) => out.zeros(8).u16(2).zeros(26).u16(1).u16(1).u16(541).u16(1).zeros(16));
+    const icon = part(0x23, (out) => {
+      out.zeros(2).u16(32).u16(32).zeros(8);
+      out.bytes([2, 0x40, 0, 0xfe, 0]); // mask: only the second pixel is transparent
+      out.bytes([2, 0x78, 0x87, 0xff, 0, 0xff, 0, 0xff, 0, 0xff, 0, 0x82, 0]);
+    });
+    const stencil = list(0x1d, [list(0x1e, [undefined, icon], { data })]);
+    const file = read(drawing(11, [], [stencil]));
+    expect(file.masters[0]!.attributes).toMatchObject({ MasterType: '541' });
+    for (const format of ['vsdx', 'vdx'] as const) {
+      const [first] = (await openDrawing(await write(file, format))).masters;
+      expect(first!.attributes).toMatchObject({ MatchByName: '1', IconSize: '1', IconUpdate: '1', AlignName: '2' });
+      const bytes = fromBase64(/>([^<]+)</.exec(first!.extra!)![1]!);
+      expect(bytes).toHaveLength(766);
+      expect([...bytes.subarray(0, 9)]).toEqual([0, 0, 1, 0, 1, 0, 32, 32, 16]);
+      expect([...bytes.subarray(126, 128)]).toEqual([0x80, 0x78]);
+      expect(bytes[638]).toBe(0x40);
+    }
+  });
+
+  test('a truncated, oversized or overlong icon costs the icon alone', () => {
+    const icon = (width: number, tail: number[]) => part(0x23, (out) => out.u16(0).u16(width).u16(32).zeros(8).bytes(tail));
+    const bad = [icon(32, [0xff]), icon(32, [3, 42]), icon(65535, [0xff, 2]), icon(32, [0xff, 1, 0xff, 1, 0xff, 1, 0xff, 1, 0xff, 1, 0xff, 1])];
+    const stencil = list(0x1d, bad.map((one) => list(0x1e, [undefined, one])));
+    const file = read(drawing(11, [], [stencil]));
+    expect(file.masters.map(({ extra }) => extra)).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   test('the stencil order can differ from the master numbers (tdf#60639)', () => {

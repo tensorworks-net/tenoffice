@@ -15,13 +15,14 @@ import { checkCopies } from '../vsdx/copies.ts';
 import { isOld, treeAt, type Chunk } from './chunks.ts';
 import { readContainer, viewOf, type Container, type Part, type Pointer } from './container.ts';
 import { scalesFor, type Names } from './formulas.ts';
+import { iconOf } from './icon.ts';
 import { layoutsFor } from './layouts.ts';
 import { EARLY_NAMES, guidOf, namesIn, readSheet, wordsIn, type NamedRow, type SheetReader } from './records.ts';
 import { readContents, stylesOf, type ShapeReader } from './shapes.ts';
 
 export const STREAM = 'VisioDocument';
 const COLORS = 0x16, OLD_FONTS = 0x18, OLD_FONT = 0x19, STYLES = 0x1a, MASTERS = 0x1d, MASTER = 0x1e, PAGES = 0x27, PAGE = 0x15, DOCUMENT = 0x31, NAMES = 0x32, NAME = 0x33, FONTS = 0xd8, FONT = 0xd7;
-const STYLE = 0x4a, DOCUMENT_SHEET = 0x4f, NAME_LIST = 0xc9, PROMPT = 0x0a;
+const STYLE = 0x4a, DOCUMENT_SHEET = 0x4f, NAME_LIST = 0xc9, PROMPT = 0x0a, ICON = 0x23;
 const OLDEST = 2, NEWEST = 11, LONGEST_NAME = 255;
 
 export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptions = {}): VisioDocument {
@@ -64,11 +65,12 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
   const masters = each('A master', those(masterList, MASTER), ([id, pointer]): Master | undefined => {
     const part = open(pointer);
     if (!part) return undefined;
-    const contents = readContents(part.parts.flatMap((one, i) => treeAt(container, one, i) ?? []), reader), prompt = open(part.parts.find(({ type }, i) => type === PROMPT && i === 2))?.data;
-    const header = masterHeader(part.data, names.isOld), at = names.isOld ? 36 : 48, flags = header.length >= at + 2 ? viewOf(header).getUint16(at, true) : 0;
-    const attributes = { ...(prompt && { Prompt: wordsIn(prompt, container.isWide) }), ...(flags && { PatternFlags: String(flags) }) };
+    const chunks = part.parts.flatMap((one, i) => treeAt(container, one, i) ?? []), contents = readContents(chunks, reader);
+    const prompt = chunks.find(({ type, id }) => type === PROMPT && id === 2)?.data, icon = chunks.find(({ type, id }) => type === ICON && id === 1)?.data;
+    const extra = icon && iconOf(icon, container.spend);
+    const header = masterHeader(part.data, names.isOld), attributes = masterAttributes(header, names.isOld, prompt && wordsIn(prompt, container.isWide));
     known.set(String(id), byId(contents.shapes));
-    return { id: String(id), ...titled(masterNames.get(id), `Master-${id}`), ...contents, ...(!names.isOld && idsOf(header)), ...((prompt || flags) && { attributes }) };
+    return { id: String(id), ...titled(masterNames.get(id), `Master-${id}`), ...contents, ...(extra && { extra }), ...(!names.isOld && idsOf(header)), ...(attributes && { attributes }) };
   });
 
   // Those that only lie behind others are not in the order.
@@ -194,6 +196,16 @@ function masterHeader(data: Uint8Array, old: boolean): Uint8Array {
   if (old) return data.subarray(0, 52);
   const end = data.length >= 4 ? viewOf(data).getUint32(0, true) - 4 : 0;
   return data.subarray(0, end >= 0 && end <= data.length ? end : 0);
+}
+
+function masterAttributes(header: Uint8Array, old: boolean, prompt: string | undefined): Master['attributes'] {
+  const at = old ? 28 : 40, view = viewOf(header);
+  if (at + 10 > header.length) return prompt === undefined ? undefined : { Prompt: prompt };
+  const word = (offset: number): string => String(view.getUint16(offset, true));
+  return {
+    AlignName: word(old ? 4 : 12), IconUpdate: word(at), IconSize: word(at + 2), MasterType: word(at + 4),
+    MatchByName: word(at + 6), PatternFlags: word(at + 8), ...(prompt !== undefined && { Prompt: prompt }),
+  };
 }
 
 // By which one knows a master in other files. Only a part of each is in the file at one place.
