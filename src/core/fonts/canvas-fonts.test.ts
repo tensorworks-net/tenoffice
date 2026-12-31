@@ -79,6 +79,7 @@ describe('fonts of a canvas', () => {
     const { fonts } = make(), { ascent, descent, lineGap } = fonts.metrics({ family: 'Calibri', size: 100 });
     expect(ascent + descent + lineGap).toBeCloseTo(122.07, 1);
     expect(fonts.width('ab', { family: 'Aptos', size: 100 })).not.toBeCloseTo(108);
+    expect(fonts.width('月曜日ｶﾅ', { family: 'Aptos', size: 18 })).toBe(72);
     expect(make({ likeOffice: false }).fonts.width('ab', { family: 'Aptos', size: 100 })).toBeCloseTo(108);
   });
   test('takes what a document says, and the fonts that come with it', () => {

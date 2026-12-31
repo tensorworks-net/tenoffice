@@ -129,6 +129,19 @@ describe('measures of the fonts of Office', () => {
     expect(officeFont({ family: 'Verdana' })!.width('中')).toBeUndefined();
     expect(height('DengXian') * 1.3 * 10.5).toBeLessThan(15.6); // the grid of Word's Chinese pages of 44 lines
   });
+  test('East Asian letters in Aptos keep their borrowed font widths and line metrics', () => {
+    for (const family of ['Aptos', 'Aptos Display', 'Aptos Narrow', 'Calibri Light']) {
+      const face = officeFont({ family })!;
+      expect(face.width('「月がイＡａｶﾅ」')).toBe(8);
+      expect(face.width('日Aｱ')).toBeCloseTo(1.5 + face.width('A')!);
+      expect(face.borrowedLine?.('月')).toEqual({ heights: [0.8594, 0.1406], eastAsian: true });
+      expect(face.borrowedLine?.('가')).toEqual({ heights: [1.0884, 0.2417], eastAsian: true });
+      expect(face.borrowedLine?.('A')).toBeUndefined();
+    }
+    for (const family of ['SimSun', 'SimHei', 'Yu Gothic', 'Malgun Gothic', 'Microsoft YaHei']) {
+      expect(officeFont({ family })!.width('日ｶﾀｶﾅ')).toBe(3);
+    }
+  });
   test('MS PGothic and MS UI Gothic share the signs and half-width kana but give kana different advances', () => {
     const pg = officeFont({ family: 'MS PGothic' })!, ui = officeFont({ family: 'MS UI Gothic' })!;
     expect(pg.width('あがイカ')).toBe((241 + 256 + 211 + 211) / 256);

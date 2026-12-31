@@ -30,6 +30,10 @@ const SAMPLE = 'abcdefghijklmnopqrstuvwxyz';
 // Gothic only the Chinese characters do.
 const SQUARE = /^[\p{Script=Han}\u3000-\u303f\u3041-\u3096\u30a0-\u30ff\uff01-\uff5e]$/u, HAN = /^\p{Script=Han}$/u;
 const HANGUL = /^[\u1100-\u11ff\u3131-\u318e\uac00-\ud7a3]$/;
+const HALF_KANA = /^[\uff61-\uff9f]$/;
+// These Office faces borrow East Asian glyphs. The substitute's Latin proportions do not
+// apply to the whole squares and half-width kana that PowerPoint obtains from MS Gothic.
+const BORROWS_GOTHIC = new Set(['aptos', 'aptos display', 'aptos narrow', 'calibri light']);
 // In MS Mincho and MS Gothic the punctuation between East Asian letters can take
 // either a whole square or half, irrespective of the font that supplies the glyph.
 // Measured in Word's word-unicode and word-unicode2 PDFs and the MS Gothic font.
@@ -58,6 +62,9 @@ const japaneseLine = (text: string): BorrowedLine | undefined => TALL_LINES.test
 const MALGUN = { heights: [1.0884, 0.2417], eastAsian: true } as const;
 const MANGAL = { heights: [1.2412, 0.4385], eastAsian: false } as const;
 const MS_GOTHIC = { heights: [0.8594, 0.1406], eastAsian: true } as const;
+const gothicLine = (text: string): BorrowedLine | undefined =>
+  /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]/.test(text) ? MALGUN
+  : /[\u3000-\u30ff\u3400-\u9fff\uff01-\uff9f]/.test(text) ? MS_GOTHIC : undefined;
 const calibriLine = (text: string): BorrowedLine | undefined =>
   /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]/.test(text) ? MALGUN
   : /[\u0900-\u097f]/.test(text) ? MANGAL
@@ -172,16 +179,17 @@ function read(name: string, style: number): OfficeFont | undefined {
   if (gothic) for (const [letter, width] of readWidths(name === 'ms ui gothic' ? UI_KANA : PG_KANA, 1 / 2048, gothicCharacters(true))) codes.set(letter, width);
   const values = (heights || styles[0]!.split('|')[0]!).split(' '), eastAsian = values[8] === 'E';
   const square = gothic ? HAN : SQUARE, fixed = FIXED_JAPANESE.has(name), korean = name === 'malgun gothic';
+  const borrows = BORROWS_GOTHIC.has(name), cells = eastAsian || borrows;
   if (korean) for (const [pair, width] of KOREAN_BRACKETS) for (const bracket of pair) codes.set(bracket, width / 2048);
   const width = (text: string, features?: readonly string[]): number | undefined => {
     if (fixed) return fixedJapanese(text);
     if (name === 'calibri' && /^[\u0900-\u097f]/.test(text)) return mangalWidth(text);
     if (name === 'mangal' && !codes.size) return mangalWidth(text);
     if (name === 'angsana new' && !codes.size && text === ' ') return 338 / 2048;
-    if (!codes.size) return hangulWidth(text);
+    if (!codes.size && !cells) return hangulWidth(text);
     let sum = 0;
     for (const char of PLAIN.test(text) ? text : baseLetter(text).replaceAll('\u00ad', '')) {
-      const one = codes.get(char) ?? (eastAsian && square.test(char) || HANGUL.test(char) ? 1 : undefined);
+      const one = codes.get(char) ?? (cells && square.test(char) || HANGUL.test(char) ? 1 : cells && HALF_KANA.test(char) ? 0.5 : undefined);
       if (!one) return undefined;
       sum += one;
     }
@@ -189,7 +197,7 @@ function read(name: string, style: number): OfficeFont | undefined {
   };
   const sample = width(SAMPLE, ['-kern']);
   // Yu Gothic and Yu Mincho have the same horizontal measures, despite their different Windows metrics (G5 and G6).
-  const borrowedLine = fixed ? japaneseLine : name === 'calibri' ? calibriLine : undefined;
+  const borrowedLine = fixed ? japaneseLine : name === 'calibri' ? calibriLine : borrows ? gothicLine : undefined;
   return { heights: values.slice(0, 8).map((value) => Number(value) / 10000), eastAsian, width,
     ...(name === 'yu gothic' && { across: YU_GOTHIC }), ...(borrowedLine && { borrowedLine }), average: sample && sample / SAMPLE.length };
 }
