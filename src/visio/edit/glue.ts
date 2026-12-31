@@ -12,7 +12,7 @@ import { boardOf, INCH, matrixOnPage, sizeOf, type PageSize } from '../resolve/p
 import type { Cell, Connect, Contents, Row, VisioDocument, VisioShape } from '../model.ts';
 import { fromCellOf } from '../resolve/connects.ts';
 import { outlinesOf } from '../resolve/geometry.ts';
-import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
+import { byId, pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { fromPage, toPage } from '../resolve/transform.ts';
 import { goesInto, spreadApart, type Lane } from './apart.ts';
 import { bentAnew, putWay, standOf, wayOf, wayRows } from './bends.ts';
@@ -212,8 +212,9 @@ const isCarried = (view: SheetView, was: SheetView, held: readonly Held[], past:
 // however many lines there are.
 export function follow(draft: Draft<VisioDocument>, before: VisioDocument): boolean {
   let any = false, again = false;
+  const previous = byId(before.pages);
   for (const [index, page] of draft.document.pages.entries()) {
-    const old = before.pages.find(({ id }) => id === page.id);
+    const old = previous.get(page.id);
     if (old === page) continue;
     const { document } = draft, sheets = pageSheets(document, page), past = old && pageSheets(before, old), aims: Aim[] = [];
     if (!old && isCopy(before, page)) continue;

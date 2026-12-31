@@ -57,9 +57,13 @@ function knownFor(way: Way): Known {
 }
 
 const ids = new WeakMap<object, ReadonlyMap<string, unknown>>();
-function byId<T extends { readonly id: string }>(all: readonly T[]): ReadonlyMap<string, T> {
+export function byId<T extends { readonly id: string }>(all: readonly T[]): ReadonlyMap<string, T> {
   let known = ids.get(all) as ReadonlyMap<string, T> | undefined;
-  if (!known) ids.set(all, known = new Map(all.map((one) => [one.id, one])));
+  if (!known) {
+    const index = new Map<string, T>();
+    for (const one of all) index.set(one.id, one);
+    ids.set(all, known = index);
+  }
   return known;
 }
 

@@ -7,7 +7,7 @@ import { findJumps, stretches, type Jumps } from '../layout/jumps.ts';
 import { NO_FORMULA, type Cell, type Row, type Section, type VisioDocument, type VisioShape } from '../model.ts';
 import { formulasOf, pageReaders, readsPage } from '../resolve/formulas.ts';
 import { hiddenLayers, sizeOf } from '../resolve/pages.ts';
-import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
+import { byId, pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { isLine } from './frames.ts';
 import type { Point } from './route.ts';
 
@@ -145,7 +145,7 @@ function referenced(sheets: PageSheets): Set<string> {
 export function jumpEdits(before: VisioDocument, after: VisioDocument) {
   const edits: { page: number; view: SheetView; rows: readonly Row[] }[] = [];
   if (!after.masters.length || before.pages === after.pages) return edits;
-  const old = new Map(before.pages.map((page) => [page.id, page]));
+  const old = byId(before.pages);
   for (const [index, contents] of after.pages.entries()) {
     const was = old.get(contents.id);
     if (contents.board || !was || was === contents) continue;

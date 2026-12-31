@@ -10,7 +10,7 @@ import { cellValue, isCurrency, textOf, type Value } from '../formula/value.ts';
 import { INHERITED, NO_FORMULA, type Cell, type Contents, type VisioDocument, type VisioField } from '../model.ts';
 import { fieldText } from '../resolve/pages.ts';
 import { affectedBy, formulasOf, lookAround } from '../resolve/formulas.ts';
-import { pageSheets, variableUnit, type Measure, type PageSheets, type SheetView } from '../resolve/sheets.ts';
+import { byId, pageSheets, variableUnit, type Measure, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { cellPath, placeIn, putCell } from './context.ts';
 
 const NEAR = 1e-9;
@@ -22,7 +22,7 @@ export function recalculate(draft: Draft<VisioDocument>, before: VisioDocument, 
   if (after === before) return;
   const affected = affectedBy(before, after);
   for (const list of ['pages', 'masters'] as const) {
-    const old = new Map((before[list] as readonly Contents[]).map((contents) => [contents.id, contents]));
+    const old = byId<Contents>(before[list]);
     for (const [index, contents] of (after[list] as readonly Contents[]).entries()) {
       const was = old.get(contents.id) ?? copied(before[list], contents);
       if (was === contents && !affected(contents)) continue;

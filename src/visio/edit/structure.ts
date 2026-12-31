@@ -11,7 +11,7 @@ import { cellValue } from '../formula/value.ts';
 import type { Cell, Contents, VisioDocument, VisioShape } from '../model.ts';
 import { sizeOf, type PageSize } from '../resolve/pages.ts';
 import { alongWith, calloutsOf, isContainer, RELATION, relationsIn, relationsOf, standingOn, structureOf, targetOf, userCell, type Relations } from '../resolve/relations.ts';
-import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
+import { byId, pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { fromPage, toPage } from '../resolve/transform.ts';
 import { isGuarded, isLocked, pathTo, pickedIn, placeIn, putCell, rounded, selectShapes, type Picked } from './context.ts';
 import { frameOf, isLine, pointInDrawing, pointOnPage, setFrames, type Framed } from './frames.ts';
@@ -90,7 +90,8 @@ function agree(draft: Draft<VisioDocument>, at: Path, sheets: PageSheets): void 
     const own = relationsOf(view), list = ids(items.get(view.id)), all = members.get(view.id), about = callouts.get(view.id);
     if (!own.size && !all && !about) continue;
     const wanted = new Map<number, readonly string[]>([...own].map(([kind, others]) => [kind, others.filter((id) => id !== view.id && sheets.get(id))]));
-    for (const [kind, now] of [[RELATION.items, list], [RELATION.members, ids(all).filter((id) => !list.includes(id))], [RELATION.callouts, ids(about)]] as const) if (now.length || wanted.has(kind)) wanted.set(kind, now);
+    const inList = list.length ? new Set(list) : undefined, rest = inList ? ids(all).filter((id) => !inList.has(id)) : ids(all);
+    for (const [kind, now] of [[RELATION.items, list], [RELATION.members, rest], [RELATION.callouts, ids(about)]] as const) if (now.length || wanted.has(kind)) wanted.set(kind, now);
     if (isSame(own, wanted)) continue;
     const place = placeIn(sheets.contents, view.id);
     if (place) putCell(draft, [...at, ...place], placeOf('Relationships'), related(wanted));
@@ -102,9 +103,9 @@ const isSame = (a: Relations, b: Relations): boolean => [...new Set([...a.keys()
 
 // Which pages have changed, but for copies of others.
 function* changedPages(draft: Draft<VisioDocument>, before: VisioDocument): Generator<{ readonly at: Path; readonly page: Contents; readonly sheets: PageSheets; readonly past: PageSheets | undefined }> {
-  const { document } = draft;
+  const { document } = draft, previous = byId(before.pages);
   for (const [index, page] of document.pages.entries()) {
-    const old = before.pages.find(({ id }) => id === page.id);
+    const old = previous.get(page.id);
     if (old !== page && !(old === undefined && isCopy(before, page))) yield { at: ['pages', index], page, sheets: pageSheets(document, page), past: old && pageSheets(before, old) };
   }
 }

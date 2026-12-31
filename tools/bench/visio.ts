@@ -90,3 +90,11 @@ bench('Look up frontmost containers', () => {
   const drawing = drawingOf([shapeOf('1', { Width: 2 }), shapeOf('2', { Width: 3 }), ...members]);
   return pageSheets(drawing, drawing.pages[0]!, true).shapes.slice(2).reduce((sum, one) => sum + one.number('Height'), 0);
 });
+
+const sample = drawingOf([shapeOf('1')]);
+let book: VisioDocument = { ...sample, pages: Array.from({ length: count }, (_, i) => ({ ...sample.pages[0]!, id: String(i + 1) })) };
+bench('Edit the last of many pages', () => {
+  const edit = setCell(book, undefined, ['pages', count - 1, 'shapes', 0], 'PinX', ++x);
+  book = applyAll(book, settled(book, edit).ops);
+  return book.pages.length;
+});
