@@ -1,18 +1,18 @@
 // What keys, typing, the pointer and the clipboard do to a drawing, as commands without a browser in them.
-import { chain, type Path } from '../../core/document/op.ts';
+import { chain, samePath, type Path } from '../../core/document/op.ts';
 import type { Point } from '../../core/drawing/edit/transform.ts';
 import { caret, isCaret, selectAll, typeText, type TextSelection } from '../../core/text/edit/index.ts';
 import { fieldOf, isMac, typeOver, type Commands, type Input, type KeyPress, type Press } from '../../core/text/edit/input/index.ts';
 import { moveShapes } from '../edit/arrange.ts';
 import { duplicateShapes } from '../edit/clip.ts';
-import { isLocked, pickedIn, selectShapes, type ShapeSelection } from '../edit/context.ts';
+import { pickedIn, selectShapes, type ShapeSelection } from '../edit/context.ts';
 import { deleteShapes, groupShapes, ungroupShapes } from '../edit/shapes.ts';
 import { openText, setTextLook } from '../edit/text.ts';
 import type { VisioEnvironment } from '../layout/index.ts';
 import type { VisioDocument } from '../model.ts';
 import type { PastePlace } from './clipboard.ts';
 import { moveTo } from './moving.ts';
-import { standingOn } from './places.ts';
+import { selectableOn } from './places.ts';
 import type { ChartPointer } from './pointer.ts';
 import { canWriteText, isText, NOTHING, shapesIn, type ChartEdit, type ChartSelection } from './selection.ts';
 import { allTexts, doInput, format } from './text.ts';
@@ -29,12 +29,26 @@ type ClipboardCode = typeof import('./clipboard.ts');
 const NOT_WRITING = { text: '', from: 0, to: 0, quiet: true } as const;
 const FAR = 10;                            // times as far with Shift
 
+// Paths are in page order, with gaps for hidden, locked or deleted shapes.
+// Find the surrounding top-level shape without rebuilding strings on each Tab.
+function indexOfShape(paths: readonly Path[], selected: Path): number {
+  const target = selected[3];
+  if (typeof target !== 'number') return -1;
+  let from = 0, to = paths.length;
+  while (from < to) {
+    const index = (from + to) >>> 1, path = paths[index]!, shape = path[3] as number;
+    if (shape === target) return samePath(path, selected.slice(0, 4)) ? index : -1;
+    if (shape < target) from = index + 1; else to = index;
+  }
+  return -1;
+}
+
 export function chartCommands(options: CommandOptions, pointer: ChartPointer): Commands<VisioDocument, ChartSelection> {
   const { environment, pointAt, page } = options, to = (selection: ChartSelection | undefined): ChartEdit | undefined => selection && { ops: [], selection };
   let column: { readonly x?: number; readonly selection: TextSelection } | undefined; // that the caret keeps to from line to line
   let code: ClipboardCode | undefined, loading: Promise<ClipboardCode> | undefined;
   const load = (): Promise<ClipboardCode> => (loading ??= import('./clipboard.ts').then((all) => (code = all)).catch((problem: unknown) => { loading = undefined; throw problem; })); // without a network the next time tries again
-  const all = (drawing: VisioDocument): Path[] => standingOn(drawing, page()).filter(({ view }) => !isLocked(view, 'Select')).map(({ path }) => path);
+  const all = (drawing: VisioDocument): readonly Path[] => selectableOn(drawing, page());
 
   function open(drawing: VisioDocument, selection: ShapeSelection): ChartEdit | undefined {
     const [only, ...more] = selection.shapes;
@@ -63,8 +77,8 @@ export function chartCommands(options: CommandOptions, pointer: ChartPointer): C
       case 'all': return to({ shapes: all(drawing).map((path) => ({ path })) });
       case 'escape': return first ? to(first.path.length > 4 ? selectShapes(first.path.slice(0, -2)) : NOTHING) : undefined; // out of the group, and then of all
       case 'tab': case 'drawings': {
-        const paths = all(drawing), at = first ? paths.findIndex((path) => path.join('/') === first.path.slice(0, 4).join('/')) : -1, isBack = press.does === 'tab' && press.back;
-        if (press.does === 'tab' && !first) return undefined; // on to what is beside the drawing
+        if (press.does === 'tab' && !first) return undefined;
+        const paths = all(drawing), at = first ? indexOfShape(paths, first.path) : -1, isBack = press.does === 'tab' && press.back;
         const next = paths[at < 0 ? 0 : (at + (isBack ? -1 : 1) + paths.length) % paths.length];
         return next && to(selectShapes(next));
       }

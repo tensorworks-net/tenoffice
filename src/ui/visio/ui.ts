@@ -19,7 +19,7 @@ import {
   editDrawing, endsOf, formatParagraphs, formatText, formattingOf, frameOf, isLine, layersIn, linksOf, lockShapes, locksOf, lookOf, pathTo, pickedIn, setLook, setRoute, setTextLook, TEXT, toggleText, viewAt,
   type LookNow, type NewLine, type NewShape, type Picked, type Route, type ShapeLink, type ShapeLook, type ShapeSelection,
 } from '../../visio/edit/index.ts';
-import { allTexts, chartInput, isText, NOTHING, onShapes, onText, shapesIn, sizeOfPage, standingOn, type ChartCommand, type ChartInput, type ChartSelection, type ChartTool } from '../../visio/input/index.ts';
+import { allTexts, chartInput, isText, NOTHING, onShapes, onText, shapesIn, sizeOfPage, selectableOn, type ChartCommand, type ChartInput, type ChartSelection, type ChartTool } from '../../visio/input/index.ts';
 import { withDrawn } from '../../visio/input/drawn.ts';
 import { hitTest, type Caret } from '../../visio/layout/index.ts';
 import type { VisioDocument, VisioPage } from '../../visio/model.ts';
@@ -237,7 +237,7 @@ export class ChartUi implements TextUi, Zoomed, Over {
     return this.input.run((document, selection) => { const edit = command(document, shapesIn(selection)); return edit && { ops: edit.ops, selection }; }, join);
   }
   select(selection: ChartSelection): void { this.input.select(selection); this.focus(); }
-  selectAll(): void { this.select({ shapes: standingOn(this.document, [...this.path]).filter(({ view }) => !view.is('LockSelect')).map(({ path }) => ({ path })) }); }
+  selectAll(): void { this.select({ shapes: selectableOn(this.document, this.path).map((path) => ({ path })) }); }
   // What is locked stays where it is, as large as it is, until it is let go of again.
   toggleLock(): void {
     const isOn = this.picked.every(({ view }) => locksOf(view).includes('move'));

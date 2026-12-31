@@ -3,11 +3,11 @@ import { samePath, type Path } from '../../core/document/op.ts';
 import { boundsOf, turn, type Point } from '../../core/drawing/edit/transform.ts';
 import type { Frame } from '../../core/drawing/model.ts';
 import type { Rect } from '../../core/paint/scene.ts';
-import { contentsAt, pathTo, type ShapeSelection } from '../edit/context.ts';
+import { contentsAt, isLocked, pathTo, type ShapeSelection } from '../edit/context.ts';
 import { frameOf, isLine } from '../edit/frames.ts';
 import { sitesOf, type EndPlace, type Site } from '../edit/glue.ts';
 import type { VisioDocument } from '../model.ts';
-import { hiddenLayers, isHidden, layerAllows, sizeOf, type PageSize } from '../resolve/pages.ts';
+import { hiddenLayers, isHidden, layerAllows, layersOf, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 
 export interface Standing { readonly path: Path; readonly view: SheetView; readonly frame: Frame; readonly box: Rect; readonly isLine: boolean }
@@ -28,6 +28,23 @@ export function standingOn(drawing: VisioDocument, page: Path): readonly Standin
   }
   known.set(sheets, { page, all });
   return all;
+}
+
+// Tab, Select All and layer selection need only paths. On a large page
+// evaluating every frame here is far more work than checking the flags.
+const selectable = new WeakMap<PageSheets, { readonly page: Path; readonly paths: readonly Path[] }>();
+export function selectableOn(drawing: VisioDocument, page: Path, layer?: string): readonly Path[] {
+  const contents = contentsAt(drawing, page);
+  if (!contents) return [];
+  const sheets = pageSheets(drawing, contents), before = layer === undefined && selectable.get(sheets);
+  if (before && samePath(before.page, page)) return before.paths;
+  const hidden = hiddenLayers(sheets), paths: Path[] = [];
+  for (const view of sheets.shapes) {
+    if (view.index === undefined || view.type === 'guide' || isHidden(view, hidden) || isLocked(view, 'Select')) continue;
+    if (layer === undefined || layersOf(view).includes(layer)) paths.push([...page, 'shapes', view.index]);
+  }
+  if (layer === undefined) selectable.set(sheets, { page, paths });
+  return paths;
 }
 
 export function pageOf(drawing: VisioDocument, page: Path): PageSize | undefined {

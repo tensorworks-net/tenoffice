@@ -117,6 +117,18 @@ export default async (trying: Trying): Promise<void> => {
   await check('layer color, transparency and target settings', ['#c00000', 0.4, false, false], `ui.layers.filter(x => x.name === 'Revision').flatMap(x => [x.color.toLowerCase(), x.transparency, x.snap, x.glue])`);
   await press('Control+z');
   await check('both layer appearance settings undo together', true, `ui.layers.some(x => x.name === 'Revision' && !x.color && !x.transparency)`);
+  const lockLayer = page.getByRole('button', { name: 'Lock Revision', exact: true });
+  await lockLayer.click();
+  await act('select-all');
+  await check('locked layers stay out of Select All', 'shapes 0,1,3,4,5,6,7', 'app.chosen()');
+  await lockLayer.click();
+  await layerMenu.click();
+  await flyout.getByRole('menuitem', { name: 'Delete layer' }).click();
+  await dialog.getByLabel('Also delete shapes assigned only to this layer').check();
+  await dialog.getByRole('button', { name: 'Delete layer' }).click();
+  await check('remove both the layer and its exclusive shape', [0, 7, false], `[ui.layers.length, app.shapes().length, app.texts().includes('Send it')]`);
+  await press('Control+z');
+  await check('the layer, shape and connections return in one undo', [1, 8, 8], '[ui.layers.length, app.shapes().length, ui.sheet.connects.length]');
   await act('layers-panel');
   await ask('app.open()');
 

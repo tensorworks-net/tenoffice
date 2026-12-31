@@ -1,6 +1,6 @@
 // The layers of the page: which of them are seen, printed, and held still, and what is on them.
-import { addLayer, pickedIn, removeLayer, selectShapes, setLayer, setShapeLayers, type Layer } from '../../../visio/edit/index.ts';
-import { standingOn } from '../../../visio/input/index.ts';
+import { addLayer, pickedIn, removeLayer, setLayer, setShapeLayers, type Layer } from '../../../visio/edit/index.ts';
+import { selectableOn } from '../../../visio/input/index.ts';
 import { layersOf } from '../../../visio/layout/index.ts';
 import { h, icon, onPress, setAttribute } from '../../kit/dom.ts';
 import { ask } from '../../kit/form.ts';
@@ -42,12 +42,11 @@ function row(ui: ChartUi, layer: Layer, hasShapes: boolean, isOn: boolean): HTML
       { label: 'Printed', on: layer.print, run: change({ print: !layer.print }) }, { label: 'For what is new', off: layer.locked, on: layer.active, run: change({ active: !layer.active }) },
       { label: 'Snap to shapes', on: layer.snap, run: change({ snap: !layer.snap }) }, { label: 'Glue to shapes', on: layer.glue, run: change({ glue: !layer.glue }) }, '-',
       { label: 'Select what is on it', off: layer.locked, run: () => {
-        const candidates = standingOn(ui.document, [...ui.path]).filter(({ view }) => !view.is('LockSelect') && layersOf(view).includes(id));
-        ui.select(selectShapes(...pickedIn(ui.document, { shapes: candidates }).map(({ path }) => path)));
+        ui.select({ shapes: selectableOn(ui.document, ui.path, id).map((path) => ({ path })) });
       } },
       { label: 'Layer color', run: () => colorOfLayer(ui, layer) },
       { label: 'Rename', run: () => rename(ui, layer) },
-      { label: 'Delete', run: () => { ui.change((document, selection) => removeLayer(document, selection, ui.path, id)); } },
+      { label: 'Delete layer', off: layer.locked, run: () => deleteLayer(ui, layer) },
     ]);
   });
   // With shapes selected each layer says whether they are on it
@@ -84,4 +83,12 @@ async function colorOfLayer(ui: ChartUi, { id, color, transparency = 0 }: Layer)
   ui.change((document, selection) => setLayer(document, selection, ui.path, id, {
     ...(changed && { color: next }), ...(given.transparency !== undefined && given.transparency !== percent && { transparency: given.transparency / 100 }),
   }));
+}
+
+async function deleteLayer(ui: ChartUi, { id, name }: Layer): Promise<void> {
+  const given = await ask(ui.kit, `Delete layer “${name}”?`, { done: 'Delete layer', fields: {
+    shapes: { kind: 'check', label: 'Also delete shapes assigned only to this layer' },
+  } });
+  if (!given) return;
+  ui.do((document, selection) => removeLayer(document, given.shapes ? { shapes: [] } : selection, ui.path, id, given.shapes));
 }

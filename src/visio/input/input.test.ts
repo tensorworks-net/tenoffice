@@ -88,6 +88,21 @@ describe('selecting', () => {
     expect(me.count).toBe(1);
   });
 
+  test('Tab follows page order across gaps, wraps, and leaves a nested selection by its group', () => {
+    const base = drawn({ shapes: [A, B, box('c', 150, 300), box('d', 300, 300), box('e', 400, 300)] }), page = base.pages[0]!;
+    const shapes = page.shapes.map((shape, i) => i === 1 ? { ...shape, deleted: true as const }
+      : i === 2 ? { ...shape, type: 'group' as const, shapes: [{ ...shape, id: '72' }] }
+      : i === 3 ? { ...shape, cells: { ...shape.cells, LockSelect: { value: 1 } } } : shape);
+    const me = new Person({ ...base, pages: [{ ...page, shapes }] }, environment);
+    me.editor.selection = selectShapes(path(2, 0));
+    for (const [back, result] of [[false, '4'], [false, '0'], [true, '4'], [true, '2'], [true, '0']] as const) {
+      me.press({ does: 'tab', back });
+      expect(me.selected).toBe(result);
+    }
+    me.press({ does: 'all' });
+    expect(me.selected).toBe('0 2 4');
+  });
+
   test('locked layers let clicks reach shapes behind them and stay out of marquee and keyboard selection', () => {
     const drawing = drawn({ shapes: [A, box('cover', 100, 100), B] }), layer = addLayer(drawing, undefined, path(), { name: 'Background' });
     const withLayer = applyAll(drawing, layer.ops), members = applyAll(withLayer, setShapeLayers(withLayer, selectShapes(path(1), path(2)), [layer.id]).ops);

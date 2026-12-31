@@ -35,7 +35,7 @@ export type { ChartTool, Held } from './drag.ts';
 export type { ChartShown } from './pointer.ts';
 export { isShapes, isText, NOTHING, onShapes, onText, ownerOf, shapesIn, type ChartCommand, type ChartEdit, type ChartSelection } from './selection.ts';
 export { allTexts } from './text.ts';
-export { pageOf as sizeOfPage, standingOn, type Standing } from './places.ts';
+export { pageOf as sizeOfPage, selectableOn, standingOn, type Standing } from './places.ts';
 
 export interface ChartInputOptions extends EditorInputOptions<VisioDocument, ChartSelection>, Omit<PointerOptions, 'editor' | 'zoom'>, Omit<CommandOptions, 'text' | 'page' | 'environment'> {
   // A page that is to grow by itself has done so, for something was put beside it: all that is on it went so far to the right and down.
