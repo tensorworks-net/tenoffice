@@ -11,6 +11,7 @@ made of the first slide in most of its files (`tools/drawing/thumbnails.ts --app
 reader (`test/strict/ppt.ts`; `test/ppt-strict.corpus.ts` holds PowerPoint's own files and ours against them), and what is in each of 661 files that it wrote itself:
 which records in which order, of what size and with what marks (`src/slides/ppt/like-powerpoint.test.ts`).
 The strict checks passed on all 448 readable Impress and PowerPoint files in the Apache OpenOffice archive after conversion to PPT. One damaged ODP was refused.
+With `--ours`, the same checks include all 64 cases from the damage and fuzzing suites. The writer produced 54 valid files and the reader refused the other ten.
 
 ## The file (2.1–2.3)
 

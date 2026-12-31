@@ -18,7 +18,8 @@ const { values: { ours, format: wantedFormat, every, from, seconds, examples }, 
   },
 });
 const OLD = new Set(['ppt', 'pps', 'pot']), DAMAGED = /fuzz|pass\/(hang|crash|ofz)|slideshow\/[0-9a-f]{20}/;
-const documents = (await corpus()).filter(({ format, path }) => (format === wantedFormat || (wantedFormat === 'ppt' && OLD.has(format))) && path.includes(wanted) && !DAMAGED.test(path))
+// A damaged input cannot establish which rules PowerPoint itself follows. If we can read it, our own output must still obey them.
+const documents = (await corpus()).filter(({ format, path }) => (format === wantedFormat || (wantedFormat === 'ppt' && OLD.has(format))) && path.includes(wanted) && (ours || !DAMAGED.test(path)))
   .filter((_, index) => index % Number(every) === Number(from) % Number(every));
 // Written by PowerPoint 97 or later, and not encrypted.
 function isPowerPoints(data: Uint8Array): boolean {
