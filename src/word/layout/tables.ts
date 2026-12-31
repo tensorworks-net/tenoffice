@@ -229,7 +229,7 @@ class TableFlow {
   // How high a row has to be for the rest of a merged cell that ends in it, beside what of the cell is above it on this page.
   #restOfMerged(row: number, [r, c]: readonly [number, number]): number {
     const { context, facts, measured: { rows } } = this.#room, format = this.#format, grid = this.#grid, own = format.rows[r]!.cells[c]!;
-    const rest = this.#rests.get(key(r, c)), first = this.#placed.find(({ row: at, repeated }) => !repeated && at >= r);
+    const rest = this.#rests.get(key(r, c)), first = this.#placed[this.#repeated + Math.max(0, r - this.#start)];
     if (turnOf(own.props.direction) || (rest && !rest.from)) return 0;
     const { fragment } = rest ? this.#cell(r, c, Infinity, rest.from) : contentOf(context, format, grid, r, c, facts, rows), space = spaceIn(format, grid, r, c);
     return neededHeight(context, own, insetsIn(context, format, grid, r)[c]!, fragment) + space.top + space.bottom + this.#above(r) + this.#lastLine(row)
@@ -311,21 +311,33 @@ class TableFlow {
   #placeMerged(next: number | undefined): readonly CellRest[] {
     const { from, context, facts, measured } = this.#room, format = this.#format, grid = this.#grid, start = this.#start;
     const last = this.#placed.at(-1)?.row ?? -1, carried: CellRest[] = [];
-    for (let r = Math.min(start, ...(from.cells ?? []).map(({ row }) => row)); r <= last; r++) {
-      for (const [c, { rows }] of grid.cells[r]!.entries()) {
-        if (rows < 2 || r + rows <= start) continue;
-        const own = this.#placed.filter(({ repeated, row }) => !repeated && row >= r && row < r + rows);
-        if (!own.length) continue;
-        const top = own[0]!.y, height = own.at(-1)!.y + own.at(-1)!.height - top, margins = insetsIn(context, format, grid, r)[c]!;
-        const rest = this.#rests.get(key(r, c)), goesOn = next !== undefined && next < r + rows;
-        const flowed = rest && !rest.from ? undefined
-          : goesOn && turnOf(format.rows[r]!.cells[c]!.props.direction) ? contentOf(context, format, grid, r, c, facts, height)
-          : goesOn ? this.#cell(r, c, height - margins.top - margins.bottom - this.#above(r), rest?.from, true)
-            : rest?.from ? this.#cell(r, c, Infinity, rest.from) : contentOf(context, format, grid, r, c, facts, measured.rows);
-        own[0]!.cells.push(this.#cellAt(r, c, top, height, flowed?.fragment ?? this.#nothing(r, c)));
-        own[0]!.cells.sort((a, b) => a.x - b.x);
-        if (goesOn) carried.push({ row: r, cell: c, ...(flowed?.next && { from: flowed.next }) });
+    // After the repeated headers the rows are consecutive. Both ends of a merged
+    // cell are known without walking all the rows on the page for each cell.
+    const place = (r: number, c: number, rows: number): void => {
+      const first = this.#placed[this.#repeated + Math.max(0, r - start)]!;
+      const end = this.#placed[this.#repeated + Math.min(last, r + rows - 1) - start]!;
+      const top = first.y, height = end.y + end.height - top, margins = insetsIn(context, format, grid, r)[c]!;
+      const rest = this.#rests.get(key(r, c)), goesOn = next !== undefined && next < r + rows;
+      const flowed = rest && !rest.from ? undefined
+        : goesOn && turnOf(format.rows[r]!.cells[c]!.props.direction) ? contentOf(context, format, grid, r, c, facts, height)
+        : goesOn ? this.#cell(r, c, height - margins.top - margins.bottom - this.#above(r), rest?.from, true)
+          : rest?.from ? this.#cell(r, c, Infinity, rest.from) : contentOf(context, format, grid, r, c, facts, measured.rows);
+      first.cells.push(this.#cellAt(r, c, top, height, flowed?.fragment ?? this.#nothing(r, c)));
+      if (goesOn) carried.push({ row: r, cell: c, ...(flowed?.next && { from: flowed.next }) });
+    };
+    // An earlier page has already told us which cells continue here.
+    let added = false;
+    if (from.cells && start <= last) for (const { row, cell } of from.cells) if (row < start) {
+      place(row, cell, grid.cells[row]![cell]!.rows);
+      added = true;
+    }
+    for (let r = start; r <= last; r++) {
+      for (const [c, { rows }] of grid.cells[r]!.entries()) if (rows > 1) {
+        place(r, c, rows);
+        added = true;
       }
+      if (added) this.#placed[this.#repeated + r - start]!.cells.sort((a, b) => a.x - b.x);
+      added = false;
     }
     return carried;
   }
