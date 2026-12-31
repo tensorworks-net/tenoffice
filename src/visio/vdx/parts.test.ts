@@ -86,6 +86,22 @@ test('the drawing window and view settings survive conversions, and a new drawin
   expect(child(view, 'vis:Window')?.attributes).toMatchObject({ WindowType: 'Drawing', Page: '11' });
 });
 
+test('VDX windows inherit space preservation and omit the negative no-parent sentinel', async () => {
+  const file = Package.read(await write(await read(data))), part = file.related(DOCUMENT_PART, 'windows')!;
+  file.set(part, typeOf('windows'), `<Windows xmlns="http://schemas.microsoft.com/office/visio/2012/main" xml:space="preserve">
+    <Window ID="0" WindowType="Drawing" ParentWindow="-1" Page="9"/>
+    <Window ID="1" WindowType="Stencil" ParentWindow="0"/>
+  </Windows>`);
+  const source = await read(file.write()), legacy = parseXml(await write(source, 'vdx'));
+  const windows = child(legacy, 'vdx:Windows')!, [first, second] = elements(windows, 'vdx:Window');
+  expect(legacy.attributes['xml:space']).toBe('preserve');
+  expect(windows.attributes['xml:space']).toBeUndefined();
+  expect(first!.attributes['ParentWindow']).toBeUndefined();
+  expect(second!.attributes['ParentWindow']).toBe('0');
+  const preserved = Package.read(await write(source));
+  expect(child(parseXml(preserved.data(part)!), 'vis:Window')?.attributes['ParentWindow']).toBe('-1');
+});
+
 test('shape links use the page, nested shape ID and universal property name, even when the column label differs', async () => {
   const property = `<Prop NameU="_VisDM_Tasks" Name="Aufgaben"><Label>Tasks</Label><Value>Test</Value></Prop>
     <Prop NameU="Tasks"><Label>Tasks</Label></Prop><Prop NameU="Excluded"><DataLinked>0</DataLinked></Prop>`;

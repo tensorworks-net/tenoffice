@@ -178,6 +178,17 @@ export function inlineLists({ kept }: OfficeDocument, warn: Warning): XmlElement
       }
       if (name.includes(':')) return node;
       let attributes = node.attributes;
+      // The VDX root already preserves whitespace. Windows does not allow
+      // xml:space, and the optional parent ID must be unsigned (Aspose
+      // writes -1 when no parent exists).
+      if (name === 'Windows' && attributes['xml:space'] === 'preserve') {
+        const { 'xml:space': _, ...rest } = attributes;
+        attributes = rest;
+      }
+      if (name === 'Window' && attributes['ParentWindow'] === '-1') {
+        const { ParentWindow: _, ...rest } = attributes;
+        attributes = rest;
+      }
       if (name === 'PrimaryKey') {
         const { ColumnNameID, ...rest } = attributes;
         return xml('vx:PrimaryKey', rest, ColumnNameID ?? textContent(node));
