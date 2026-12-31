@@ -16,6 +16,18 @@ function worth(formula: string): Value | undefined {
 const near = (formula: string, value: number): void => expect(worth(formula), formula).toBeCloseTo(value, 9);
 
 describe('formulas', () => {
+  test('GRAVITY compares against the normalized lower and upper limits in either order', () => {
+    near('GRAVITY(180DEG,-60DEG,120DEG)', Math.PI);
+    near('GRAVITY(180DEG,120DEG,-60DEG)', Math.PI);
+    near('GRAVITY(100DEG,290DEG,110DEG)', 0);
+    near('GRAVITY(-90DEG,-60DEG,120DEG)+90DEG', Math.PI * 1.5);
+    near('GRAVITY(2)', Math.PI);
+  });
+
+  test('text and system date field pictures can themselves be used as strings', () => {
+    expect([20, 21, 37, 38, 39].map((n) => worth(`FIELDPICTURE(${n})`))).toEqual(['ddddd', 'dddddd', '@', '@-', '@+']);
+    expect(worth('FORMAT("Case",FIELDPICTURE(39))')).toBe('CASE');
+  });
   test('a Boolean can be a formula in quotes, evaluated in this cell’s scope', () => {
     near('IF("Sheet.2!Width>Width",Width,0)', 2);
     expect(worth('AND("User.Size","NOT(0)","Width=2")')).toBe(true);
@@ -178,6 +190,12 @@ test('units by any of their names', () => {
   expect(toNumber('12 pt')).toBeCloseTo(1 / 6);
   expect(toNumber('3')).toBe(3);
   expect(toNumber('three')).toBeUndefined();
+  expect(toNumber('  1/16 in.')).toBe(0.0625);
+  expect(toNumber('-1 3/4 ft.')).toBe(-21);
+  expect(toNumber('0FT 0IN')).toBe(0);
+  expect(toNumber(`-5'-4 3/8"`)).toBe(-64.375);
+  expect(toNumber('2ft 6.5in')).toBe(30.5);
+  for (const value of ['1/0 in.', '4ft 5', '4ft 1cm', '1 ft +2 in.', '12/16 garbage', '5ft 5in more']) expect(toNumber(value)).toBeUndefined();
   expect(unitOf('MM')?.size).toBeCloseTo(1 / 25.4);
   expect(unitOf('constructor')).toBeUndefined();
 });

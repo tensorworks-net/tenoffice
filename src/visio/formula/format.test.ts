@@ -104,3 +104,22 @@ test('scientific notation and fractions including the five-place denominator lim
   expect(formatValue(3 + 1 / 65537, '# #/#####')).toBe('3 1/65537');
   expect(() => formatValue(3, '# #/9999999999999999999')).toThrow();
 });
+
+test('a dimension can round to sixteenths with or without simplifying the fraction', () => {
+  expect(formatValue(12.43, '# #/#4')).toBe('12 1/2');
+  expect(formatValue(8, '0 #/#16\\"')).toBe('8"');
+  expect(formatValue(0.99, '0/#16')).toBe('1');
+  expect(formatValue(1.99, '0 #/#16')).toBe('2');
+  expect(formatValue(1.125, '0 #/#16')).toBe('1 1/8');
+  expect(formatValue(1.125, '0 #/16')).toBe('1 2/16');
+  expect(formatValue(0, '0/#16')).toBe('0');
+  expect(formatValue(-3.25, '# #/#16')).toBe('-3 1/4');
+  expect(() => formatValue(2, '0 #/#999999')).toThrow();
+});
+
+test('rounding at a decimal midpoint after converting a length from inches', () => {
+  expect(formatValue(47.834645669291206, '<,CM>0u')).toBe('122cm');
+  expect(formatValue(47.83464566, '<,CM>0u')).toBe('121cm');
+  expect(formatValue(-1.005, '0.00')).toBe('-1.01');
+  expect(formatValue(2.675, '0.00')).toBe('2.68');
+});

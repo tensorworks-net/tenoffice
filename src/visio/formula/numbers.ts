@@ -3,7 +3,7 @@ import { entryOf } from '../../core/entries.ts';
 import { UNITS, type Unit } from './units.ts';
 import { errorOf } from './value.ts';
 
-const TOKEN = /"([^"]*)"|'([^']*)'|\\(.)|([0#]+(?:\s+[0#]+)?\/(?:[1-9]\d*|[0#]+)|[0#][0#,]*(?:\.[0#]*)?(?:[eE][-+]?0+)?)(?:(\s*)(u{1,3}|U{1,3})\b)?|(u{1,3}|U{1,3})\b|(\$)/gsu;
+const TOKEN = /"([^"]*)"|'([^']*)'|\\(.)|([0#]+(?:\s+[0#]+)?\/(?:[0#]*[1-9]\d*|[0#]+)|[0#][0#,]*(?:\.[0#]*)?(?:[eE][-+]?0+)?)(?:(\s*)(u{1,3}|U{1,3})\b)?|(u{1,3}|U{1,3})\b|(\$)/gsu;
 const LONG: Readonly<Record<string, string>> = {
   'in.': 'inches', 'ft.': 'feet', 'yd.': 'yards', 'mi.': 'miles', 'nm.': 'nautical miles', mm: 'millimeters', cm: 'centimeters', m: 'meters', km: 'kilometers',
   pt: 'points', p: 'picas', d: 'didots', c: 'ciceros', acre: 'acres', ha: 'hectares', 'deg.': 'degrees', 'rad.': 'radians', "'": 'minutes', '"': 'seconds', '%': 'percent',
@@ -104,6 +104,12 @@ function digitsOf(value: number, picture: string, locale: string): string {
     return `${shown}${letter}${exponent < 0 ? '-' : sign === '+' ? '+' : ''}${String(Math.abs(exponent)).padStart(zeros!.length, '0')}`;
   }
   const [front = '', behind = ''] = picture.split('.'), least = behind.lastIndexOf('0') + 1, [group, point] = separatorsOf(locale);
+  // Converting stored inches back to metric can put a decimal tie a few ulps below the
+  // midpoint. At 121.5 cm the dimension on the plan should read 122 cm.
+  if (behind.length <= 15) {
+    const factor = 10 ** behind.length, scaled = value * factor, gap = Math.floor(scaled) + 0.5 - scaled;
+    if (gap >= 0 && gap <= Math.min(1e-7, Math.max(scaled, 1) * Number.EPSILON * 16)) value = Math.ceil(scaled) / factor;
+  }
   let [integer = '0', decimals = ''] = value.toFixed(Math.min(100, behind.length)).split('.');
   if (value >= 1e21 && Number.isFinite(value)) {
     // toFixed switches to exponential notation at 10^21, including the exponent in the fractional digits.
@@ -123,14 +129,23 @@ function digitsOf(value: number, picture: string, locale: string): string {
   return decimals ? `${integer}${point}${decimals}` : integer;
 }
 
-// Of the two nearest continued fractions whose denominators fit, keep the closer one. A fixed denominator stays as written.
+// A stencil can build the picture from the dimension's precision. Both /16 and /#16 round
+// to sixteenths, but only the latter reduces 8/16 to 1/2 (Visio, About Format Pictures).
 function fraction(value: number, by: string, hasWhole: boolean): string {
-  const fixed = /^\d+$/.test(by) ? Number(by) : 0;
+  const reduced = /^[0#]+([1-9]\d*)$/.exec(by), fixed = reduced ? Number(reduced[1]) : /^\d+$/.test(by) ? Number(by) : 0;
   if (fixed > 99999) throw errorOf('#VALUE!');
   let whole = hasWhole ? Math.floor(value) : 0;
   const part = value - whole;
   let above = Math.round(part * fixed), below = fixed;
-  if (!fixed) {
+  if (reduced && above) {
+    if (!Number.isSafeInteger(above)) throw errorOf('#NUM!');
+    let a = above, b = fixed;
+    while (b) [a, b] = [b, a % b];
+    above /= a;
+    below /= a;
+    if (below === 1) return String(whole + above);
+  } else if (!fixed) {
+    // Of the two nearest continued fractions whose denominators fit, keep the closer one.
     const most = 10 ** Math.min(5, by.length) - 1;
     let prior = 0, priorBy = 1, rest = part;
     above = 1;

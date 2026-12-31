@@ -48,12 +48,29 @@ export function unitOf(name: string): Unit | undefined {
   return entryOf(UNITS, upper) ?? entryOf(UNITS, entryOf(OTHERS, upper) ?? '');
 }
 
-const NUMBER = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*([^\s\d]{0,12})\s*$/;
+const NUMBER = /^([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)\s*([^\s\d]{0,12})$/;
+const FRACTION = /^([-+]?)(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)\s*([^\s\d]{0,12})$/;
+const FEET = /^([-+]?)(\d+(?:\.\d*)?)\s*(?:ft\.?|feet|foot|')/i;
+
+function measurement(text: string, inches = false): number | undefined {
+  const plain = NUMBER.exec(text);
+  const fraction = !plain && text.includes('/') ? FRACTION.exec(text) : undefined;
+  if (!plain && (!fraction || !Number(fraction[4]))) return undefined;
+  const name = plain ? plain[2] : fraction![5], unit = name ? unitOf(name) : undefined;
+  if (name && !unit || inches && unit !== UNITS['IN']) return undefined;
+  const number = plain ? Number(plain[1]) : (fraction![1] === '-' ? -1 : 1) * (Number(fraction![2] ?? 0) + Number(fraction![3]) / Number(fraction![4]));
+  const value = number * (unit?.size ?? 1);
+  return Number.isFinite(value) ? value : undefined;
+}
 
 // The number in a text, with its unit if it has one. Nothing else may be in it.
 export function toNumber(text: string): number | undefined {
-  const match = NUMBER.exec(text);
-  if (!match) return /^\s*true\s*$/i.test(text) ? 1 : /^\s*false\s*$/i.test(text) ? 0 : undefined;
-  const unit = match[2] ? unitOf(match[2]) : undefined;
-  return match[2] && !unit ? undefined : Number(match[1]) * (unit?.size ?? 1);
+  const clean = text.trim(), simple = measurement(clean);
+  if (simple !== undefined) return simple;
+  const feet = FEET.exec(clean);
+  if (!feet) return /^true$/i.test(clean) ? 1 : /^false$/i.test(clean) ? 0 : undefined;
+  const rest = clean.slice(feet[0].length).trimStart().replace(/^-\s*/, '');
+  const inches = /^[\d.]/.test(rest) ? measurement(rest, true) : undefined;
+  const value = Number(feet[2]) * 12 + (inches ?? 0);
+  return inches !== undefined && Number.isFinite(value) ? (feet[1] === '-' ? -value : value) : undefined;
 }

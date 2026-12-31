@@ -160,7 +160,7 @@ export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
   ANG360: (given) => within(number(given, 0)), DEG: maths((angle) => angle * 180 / Math.PI), RAD: maths((angle) => angle),
   GRAVITY: (given) => {
     const angle = within(number(given, 0)), from = within(number(given, 1, Math.PI / 2)), to = within(number(given, 2, Math.PI * 1.5));
-    return angle > from && angle <= to ? Math.PI : 0;
+    return angle > Math.min(from, to) && angle <= Math.max(from, to) ? Math.PI : 0;
   },
   INTERSECTX: (given) => crossing(given)[0], INTERSECTY: (given) => crossing(given)[1],
 
