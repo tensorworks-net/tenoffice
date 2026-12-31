@@ -12,6 +12,7 @@ import { duplicateShapes } from '../edit/clip.ts';
 import { isLocked, nothing, pickedIn, selectShapes, viewAt, type ShapeSelection } from '../edit/context.ts';
 import { dropPlace, dropShapes, type DropPlace } from '../edit/containers.ts';
 import { controlsOf, moveControl } from '../edit/controls.ts';
+import { onGuides } from '../edit/edge-guides.ts';
 import { endsOf, frameOf } from '../edit/frames.ts';
 import type { EndPlace } from '../edit/glue.ts';
 import type { NewLine, NewShape } from '../edit/make.ts';
@@ -107,7 +108,8 @@ function moving(drawing: VisioDocument, selection: ShapeSelection, from: Point, 
   if (near) [x, y] = [x + near.dx, y + near.dy];
   const seen = near && { lines: near.lines, gaps: near.gaps }, into = dropPlace(drawing, selection, [x, y], to);
   if (copies) return { ...putDown(drawing, duplicateShapes(drawing, selection, [x, y]), to), ...seen };
-  return { edit: dropShapes(drawing, selection, [x, y], to), ...seen, ...(into && { into }) };
+  const edit = dropShapes(drawing, selection, [x, y], to);
+  return { edit: near && options.snap?.guides?.length ? onGuides(drawing, edit, near.lines) : edit, ...seen, ...(into && { into }) };
 }
 
 // What is new is in whatever it is put down in.
@@ -162,7 +164,8 @@ function drawn(drawing: VisioDocument, selection: ShapeSelection, { tool, way }:
   const [x, y] = minus(near ? [to[0] + near.dx, to[1] + near.dy] : to, from), longer = Math.max(Math.abs(x), Math.abs(y));
   const by: Point = held.straight ? [x < 0 ? -longer : longer, y < 0 ? -longer : longer] : [x, y], corner = held.copies ? minus(from, by) : from;
   const box = spanned(corner, [from[0] + by[0], from[1] + by[1]]);
-  return { ...putDown(drawing, put(make(box, false)), [box.x + box.width / 2, box.y + box.height / 2]), ...(near && { lines: near.lines }) };
+  const placed = putDown(drawing, put(make(box, false)), [box.x + box.width / 2, box.y + box.height / 2]);
+  return { ...placed, ...(near && { lines: near.lines, ...(options.snap?.guides?.length && { edit: onGuides(drawing, placed.edit, near.lines) }) }) };
 }
 
 // A shape that is put down is aligned with others by its middle.

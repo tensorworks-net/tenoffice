@@ -7,6 +7,7 @@ import type { Rect } from '../../core/paint/scene.ts';
 import { contentsAt, isLocked, pathTo, type ShapeSelection } from '../edit/context.ts';
 import { frameOf, isLine } from '../edit/frames.ts';
 import { guidesIn } from '../edit/guides.ts';
+import { rulersOf } from '../edit/rulers.ts';
 import { sitesOf, type EndPlace, type Site } from '../edit/glue.ts';
 import type { VisioDocument } from '../model.ts';
 import { hiddenLayers, isHidden, layerAllows, layersOf, sizeOf, type PageSize } from '../resolve/pages.ts';
@@ -57,6 +58,7 @@ export function pageOf(drawing: VisioDocument, page: Path): PageSize | undefined
 // Lines that somebody has pulled from the rulers: shapes that are only there to put others against.
 export function guidesOn(drawing: VisioDocument, page: Path): SnapGuide[] {
   const guides: SnapGuide[] = [];
+  if (page[0] === 'pages' && rulersOf(drawing, page[1] as number)?.snapGuides === false) return guides;
   for (const { direction, at, angle, snap } of guidesIn(drawing, page)) {
     if (!snap) continue;
     if (direction === 'point') guides.push({ direction, at });
