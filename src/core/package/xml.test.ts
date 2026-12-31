@@ -77,6 +77,7 @@ test('what cannot be meant: endless nesting, namespaces without number, more ele
   setLimits({ elements: 100 });
   try {
     expect(() => parseXml(`<a>${'<b/>'.repeat(100)}</a>`)).toThrow(/elements/);
+    expect(() => parseXml(`<a>${'<b/>'.repeat(100)}</a>`, { ownStrings: 'shared' })).toThrow(/elements/);
     let rows = 0;
     parseXml(`<a>${'<b><c/></b>'.repeat(100)}</a>`, { isPiece: (name) => name === 'b', take: () => { rows++; } });
     expect(rows).toBe(100);                // those that are handed over are not in the tree

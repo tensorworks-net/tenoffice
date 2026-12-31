@@ -152,7 +152,7 @@ const EMPTY_SHEET: Sheet = { cells: {}, sections: {} };
 const loader = (file: Package, warn: (warning: Warning) => void) => (part: string | undefined, what: string): XmlElement | undefined => {
   if (part === undefined) return undefined;
   try {
-    const root = file.xml(part);
+    const root = file.xml(part, { compact: true });
     if (root) return root;
     warn({ message: `The ${what} is missing`, where: part });
   } catch (error) {

@@ -15,8 +15,10 @@ export class XmlError extends DamagedError {
   override name = 'XmlError';
 }
 
+type StringStorage = boolean | 'shared';
+
 export interface XmlHandler {
-  readonly ownAttributes?: boolean;      // avoid retaining a large source through a few attribute values
+  readonly ownAttributes?: StringStorage;      // avoid retaining a large source through a few attribute values
   open(name: string, attributes: Record<string, string>): void;
   close(name: string): void;
   text?(text: string): void;
@@ -39,7 +41,7 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
   const pieces = new Pieces(typeof document === 'string' ? [document] : document);
   const open: Name[] = [], outer: Scope[] = []; // the elements around, and the scope around each of them
   let scope = new Scope(new Map([['xml', 'xml']]));
-  const detach = handler.ownAttributes;
+  const detach = handler.ownAttributes === 'shared' ? attributeCopies() : handler.ownAttributes ? own : undefined;
   const deepest = limit('depth');          // functions that go down a tree by calling themselves need an end, too
   let source = '', length = 0, whole = 0, at = 0;
 
@@ -122,7 +124,7 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
       if (!name.declares) {
         const text = source.slice(valueStart, at), value = coded ? decodeAttribute(text) : text;
         if (attributes === NOTHING) attributes = {};
-        setEntry(attributes, name.attribute, name.lists ? scope.prefixesOf(value) : detach ? own(value) : value);
+        setEntry(attributes, name.attribute, name.lists ? scope.prefixesOf(value) : detach ? detach(value) : value);
       }
       at++;
     }
@@ -178,6 +180,21 @@ class Pieces {
 
 // A copy of a text, which else may hold on to all that it was cut out of.
 export const own = (text: string): string => (text.length > 12 ? ` ${text}`.slice(1) : text);
+
+// Some documents repeat a small vocabulary of attribute values across many
+// thousands of elements. Keep one detached copy per XML part. Bound both the
+// number of copies held here and the work of hashing long strings.
+function attributeCopies(): (value: string) => string {
+  const known = new Map<string, string>();
+  return (value) => {
+    if (value.length <= 1 || value.length > 256) return own(value);
+    const previous = known.get(value);
+    if (previous !== undefined) return previous;
+    const copy = own(value);
+    if (known.size < 4096) known.set(copy, copy);
+    return copy;
+  };
+}
 
 const NOTHING: Record<string, string> = Object.freeze({}) as Record<string, string>;
 
@@ -274,24 +291,28 @@ function afterMarkup(source: string, tag: number): number {
   return -1;
 }
 
+interface XmlStorage {
+  readonly ownStrings?: StringStorage; // detach attributes and short texts, optionally sharing repeated attributes
+}
+
 // Elements that are handed over as soon as each is complete, and are not in the tree then: the rows of a large table. Their
 // parents go with them, from the root, as far as they have been read.
-export interface XmlPieces {
-  readonly ownStrings?: boolean;         // give attributes and short texts their own storage
+export interface XmlPieces extends XmlStorage {
   readonly keepCount?: boolean;          // count all elements in the file towards the limit
   isPiece(name: string, parents: readonly XmlElement[]): boolean;
   take(piece: XmlElement, parents: readonly XmlElement[]): void;
 }
 
 // The root element. Text comes back whole, whitespace included: whether it means anything is for the reader to say.
-export function parseXml(source: string | Uint8Array | Iterable<string>, pieces?: XmlPieces): XmlElement {
+export function parseXml(source: string | Uint8Array | Iterable<string>, options?: XmlPieces | XmlStorage): XmlElement {
+  const pieces = options && 'isPiece' in options ? options : undefined;
   type Building = { name: string; attributes: Record<string, string>; children: XmlNode[] };
   let root: Building | undefined;
   let current: Building | undefined, piece: Building | undefined;
   const parents: Building[] = [], most = limit('elements'); // the parents are those of the current one
   let count = 0, before = 0;               // the elements in the tree, and how many there were before the piece
   scanXml(source instanceof Uint8Array ? decodeXml(source) : source, {
-    ownAttributes: pieces?.ownStrings ?? false,
+    ownAttributes: options?.ownStrings ?? false,
     open(name, attributes) {
       const element: Building = { name, attributes, children: [] };
       if (++count > most) throw new XmlError(`More than ${most} elements`);
@@ -314,7 +335,7 @@ export function parseXml(source: string | Uint8Array | Iterable<string>, pieces?
     text(text) {
       if (!current) return;
       // Large text (typically encoded media) is itself a substantial fraction of the source.
-      if (pieces?.ownStrings && text.length <= 8192) text = own(text);
+      if (options?.ownStrings && text.length <= 8192) text = own(text);
       const last = current.children.length - 1;
       if (last >= 0 && typeof current.children[last] === 'string') current.children[last] += text;
       else current.children.push(text);

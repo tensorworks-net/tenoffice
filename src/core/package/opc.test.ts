@@ -80,6 +80,18 @@ test('a package survives writing and reading', () => {
   expect(pack.data('/word/media/image1.png')).toEqual(new Uint8Array([1, 2]));
 });
 
+test('compact XML preserves long, repeated and unique attributes across compression blocks', () => {
+  const rows = Array.from({ length: 4200 }, (_, i) =>
+    `<row id="${i}" n="Repeated &amp; quoted &#34;value&#34;" v="${i % 3 ? '東京 😀' : '12.25'}">one&#13;two</row>`);
+  const address = '/visio/pages/page1.xml', pack = new Package();
+  pack.set(address, 'application/xml', `<page xmlns="urn:example" name="${'A'.repeat(300)}">${rows.join('')}</page>`);
+  pack.set('/empty.xml', 'application/xml', '');
+  const file = Package.read(pack.write());
+  expect(serialize(file.xml(address.toUpperCase(), { compact: true })!)).toBe(serialize(file.xml(address)!));
+  expect(file.xml('/empty.xml', { compact: true })).toBeUndefined();
+  expect(file.xml('/missing.xml', { compact: true })).toBeUndefined();
+});
+
 test('a package in one XML file', () => {
   const pack = sample(), flat = pack.writeFlat('Word.Document'), again = Package.read(flat);
   const parts = (from: Package) => Object.fromEntries(from.names.sort().map((name) => [name, [from.type(name), name.endsWith('.png') ? from.data(name) : serialize(from.xml(name)!)]]));

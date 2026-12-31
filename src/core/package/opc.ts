@@ -32,7 +32,7 @@ export class Package {
       for (const { name, type, data } of readFlat(file)) {
         let isAgain = false;
         const read = (): Uint8Array => { repeats.count(data.length, isAgain); isAgain = true; return data; }, key = decodeName(name);
-        result.#parts.set(key.toLowerCase(), { name: key, type, source: { read } });
+        result.#parts.set(key.toLowerCase(), { name: key, type, source: { read, size: data.length } });
       }
       return result;
     }
@@ -78,9 +78,16 @@ export class Package {
     return decodePieces(part && 'source' in part && part.source.pieces ? part.source.pieces() : [this.data(name) ?? new Uint8Array()]);
   }
 
-  xml(name: string): XmlElement | undefined {
-    const data = this.data(name);
-    return data?.length ? parseXml(data) : undefined;
+  // For large XML parts with many repeated attributes, detach their values
+  // from the decoded input and release each block as soon as it is parsed.
+  xml(name: string, options?: { readonly compact?: boolean }): XmlElement | undefined {
+    const part = this.#parts.get(name.toLowerCase());
+    if (!part) return undefined;
+    if (options?.compact && 'source' in part && part.source.size >= 32768 && part.source.pieces) {
+      return parseXml(decodePieces(part.source.pieces()), { ownStrings: 'shared' });
+    }
+    const data = contentOf(part);
+    return data.length ? parseXml(data) : undefined;
   }
 
   set(name: string, type: string, content: Uint8Array | string | XmlElement): void {
@@ -232,7 +239,7 @@ class Relationships {
 }
 const keyOf = (type: string, target: string, external = false): string => `${type}\n${external}\n${target}`;
 
-type Part = { readonly name: string; readonly type: string } & ({ readonly source: Pick<ZipEntry, 'pieces'> & { read(): Uint8Array } } | { readonly data: Uint8Array } | PackedFile);
+type Part = { readonly name: string; readonly type: string } & ({ readonly source: Pick<ZipEntry, 'pieces' | 'size'> & { read(): Uint8Array } } | { readonly data: Uint8Array } | PackedFile);
 
 const contentOf = (part: Part): Uint8Array => ('data' in part ? part.data : 'body' in part ? inflate(part.body, part.size) : part.source.read());
 
