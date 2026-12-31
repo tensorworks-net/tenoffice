@@ -9,7 +9,7 @@ import { THEMED, type StyleSheet, type VisioField, type VisioPage } from '../mod
 import { fixedTheme } from './fixed-theme.ts';
 import { pathFunction } from './path-functions.ts';
 import { pageCount } from './preview.ts';
-import { hasCategory, RELATION, relationsOf } from './relations.ts';
+import { frontFirst, hasCategory, RELATION, relationsOf } from './relations.ts';
 import type { Place, SheetView } from './sheets.ts';
 import { fromPage, toPage } from './transform.ts';
 import { isThemed, themeCBV, themeProperty, variantProperty } from './theme.ts';
@@ -131,7 +131,20 @@ const timestamp = (key: 'created' | 'modified' | 'printed'): About => (_, place)
 const property = (key: 'title' | 'subject' | 'author' | 'manager' | 'company' | 'category' | 'keywords' | 'description'): About => (_, place) => place.view.page.common.drawing.properties[key] ?? '';
 
 // What a container says of who is in it, and a shape of what it is in.
-const related = (view: SheetView, place: Place, ...kinds: number[]): SheetView[] => { place.view.uses(view); return [...new Set(kinds.flatMap((kind) => relationsOf(view).get(kind) ?? []))].flatMap((id) => { const other = view.page.get(id); return other ? [place.view.uses(other)] : []; }); };
+function related(view: SheetView, place: Place, ...kinds: number[]): SheetView[] {
+  place.view.uses(view);
+  const relations = relationsOf(view), all: SheetView[] = [];
+  let seen: Set<SheetView> | undefined;
+  for (const kind of kinds) for (const id of relations.get(kind) ?? []) {
+    const other = view.page.get(id);
+    if (!other) { place.view.readsElsewhere = true; continue; }
+    if (seen?.has(other) || !seen && all.includes(other)) continue;
+    all.push(place.view.uses(other));
+    if (seen) seen.add(other);
+    else if (all.length === 8) seen = new Set(all);
+  }
+  return all;
+}
 const count = (...kinds: number[]): About => (node, place) => related(sheetOf(node, place), place, ...kinds).length;
 
 // The sheet that a function finds: CONTAINERSHEETREF(1,"Swimlane")!Width.
@@ -146,7 +159,9 @@ export function sheetFound(node: CallNode, place: Place): SheetView {
   if (node.name !== 'CONTAINERSHEETREF') throw unknown();
   // The first may be a shape to begin with
   const [head] = node.arguments, isNested = head?.kind === 'call' && /SHEETREF$|TARGETREF$/.test(head.name), from = isNested ? sheetFound(head, place) : start, index = given(node, isNested ? 1 : 0, place), category = given(node, isNested ? 2 : 1, place);
-  const order = [...from.page.all()], all = related(from, place, RELATION.containers, RELATION.list).sort((a, b) => order.indexOf(b) - order.indexOf(a)).filter((one) => category === undefined || hasCategory(one, textOf(category))), found = all[integerOf(index ?? 1) - 1];
+  const all = related(from, place, RELATION.containers, RELATION.list);
+  if (all.length > 1) place.view.readsOrder = true;
+  const found = frontFirst(category === undefined ? all : all.filter((one) => hasCategory(one, textOf(category))))[integerOf(index ?? 1) - 1];
   if (!found) throw errorOf('#REF!');
   return found;
 }

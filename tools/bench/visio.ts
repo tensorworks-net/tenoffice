@@ -82,3 +82,11 @@ bench('Order container members', () => {
   const drawing = drawingOf([shapeOf('1', { Relationships: [0, 'SUM(DEPENDSON(1,' + order + '))'] }), ...children]);
   return Number(membersOf(pageSheets(drawing, drawing.pages[0]!).get('1')!)[0]?.id);
 });
+
+const members = Array.from({ length: count }, (_, i) => shapeOf(String(i + 3), {
+  Relationships: [0, 'SUM(DEPENDSON(4,Sheet.1!SheetRef(),Sheet.2!SheetRef()))'], Height: [0, 'CONTAINERSHEETREF(1)!Width'],
+}));
+bench('Look up frontmost containers', () => {
+  const drawing = drawingOf([shapeOf('1', { Width: 2 }), shapeOf('2', { Width: 3 }), ...members]);
+  return pageSheets(drawing, drawing.pages[0]!, true).shapes.slice(2).reduce((sum, one) => sum + one.number('Height'), 0);
+});

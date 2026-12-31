@@ -130,13 +130,21 @@ export function pageSheets(drawing: VisioDocument, contents: Contents, anew: Way
   return sheets;
 }
 
+function sameOrder(before: PageSheets, now: PageSheets): boolean {
+  if (before.contents.shapes === now.contents.shapes) return true;
+  const old = before.all();
+  for (const view of now.all()) if (old.next().value?.id !== view.id) return false;
+  return !!old.next().done;
+}
+
 function keepValues(before: PageSheets, now: PageSheets): void {
   const { drawing } = now.common, mastersChanged = before.common.drawing.masters !== drawing.masters;
   const pagesChanged = mastersChanged || before.common.drawing.pages !== drawing.pages;
   const reads = pagesChanged ? pageReaders(before.common.drawing, drawing) : undefined, global = reads?.global(drawing);
   const changed = new Set<string>(), readers = new Map<string, SheetView[]>();
+  let reordered: boolean | undefined;
   const check = (old: SheetView | undefined, view: SheetView): void => {
-    if (!old || !old.isSameAs(view) || old.readsElsewhere || global || (reads && view.levels.some(reads.sheet))
+    if (!old || !old.isSameAs(view) || old.readsElsewhere || (old.readsOrder && (reordered ??= !sameOrder(before, now))) || global || (reads && view.levels.some(reads.sheet))
       || mastersChanged && (old.copied?.master !== view.copied?.master || old.levels.length !== view.levels.length || old.levels.some((level, i) => i > 0 && level !== view.levels[i]))) {
       changed.add(view.id);
       return;
@@ -213,6 +221,7 @@ export class SheetView {
   readonly shapes: readonly SheetView[];   // of a group
   reads: Map<string, Set<CellPlace> | true> | undefined; // true for a dependency on the whole sheet
   readsElsewhere = false;                  // on other pages, or a lookup that could not yet be resolved
+  readsOrder = false;                      // e.g. the frontmost of several containers
   // The previous version usually supplies the values. Avoid allocating two empty collections per
   // shape for every pointer move, including shapes whose cells are never evaluated.
   #values: CellValues | undefined;
@@ -428,6 +437,7 @@ export class SheetView {
   takeOver(old: SheetView): void {
     this.#values = old.#values ??= new CellValues();
     this.reads = old.reads;
+    this.readsOrder = old.readsOrder;
   }
 
   // Notes that something here came from there.

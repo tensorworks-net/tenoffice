@@ -210,6 +210,23 @@ test('after a change only the sheets that go by it are new', () => {
   expect(after.get('3')!.identity).toBe(old.get('3')!.identity);
 });
 
+test('container formulas follow reordering even if the containers themselves stay the same', () => {
+  const back = shapeOf('1', { Width: 2 }), front = shapeOf('2', { Width: 3 });
+  const member = shapeOf('3', {
+    Relationships: [0, 'SUM(DEPENDSON(4,Sheet.1!SheetRef(),Sheet.2!SheetRef()),DEPENDSON(5,Sheet.2!SheetRef()))'],
+    Width: [0, 'CONTAINERSHEETREF(1)!Width'], Height: [0, 'CONTAINERSHEETREF(2)!Width'],
+  });
+  const first = drawingOf([back, front, member, shapeOf('4')]), page = first.pages[0]!;
+  const values = (shapes: typeof page.shapes) => {
+    const view = viewIn({ ...first, pages: [{ ...page, shapes }] }, '3', true);
+    return [view.number('Width'), view.number('Height'), view.identity] as const;
+  };
+  const [w, h, same] = values(page.shapes);
+  expect([w, h]).toEqual([3, 2]);
+  expect(values([back, front, member, shapeOf('4', { Width: 6 })])[2]).toBe(same);
+  expect(values([front, back, member, shapeOf('4')]).slice(0, 2)).toEqual([2, 3]);
+});
+
 test('places in turned and mirrored groups, there and back', () => {
   const inner = shapeOf('2', { ...PLACED, Angle: Math.PI / 6 }), drawing = drawingOf([shapeOf('1', { ...PLACED, Angle: Math.PI / 2, FlipX: 1 }, { type: 'group', shapes: [inner] })]), view = viewIn(drawing, '2');
   expect(ROUND(toPage(viewIn(drawing, '1'), { x: 0, y: 0 }))).toEqual({ x: 2.5, y: 3 });

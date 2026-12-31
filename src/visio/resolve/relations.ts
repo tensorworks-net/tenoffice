@@ -105,12 +105,25 @@ export const calloutsOf = (view: SheetView): readonly SheetView[] => standingOn(
 const others = (view: SheetView, ...kinds: number[]): SheetView[] => { const relations = relationsOf(view); return [...new Set(kinds.flatMap((kind) => relations.get(kind) ?? []))].flatMap((id) => { const other = view.page.get(id); return other && other !== view ? [other] : []; }); };
 export const listOf = (view: SheetView): SheetView | undefined => others(view, RELATION.list)[0];
 export const targetOf = (view: SheetView): SheetView | undefined => others(view, RELATION.target)[0];
+
+// Number the page only once, and only if a member belongs to more than one
+// container. Members of nested groups can have identical sibling indices.
+const positions = new WeakMap<PageSheets, ReadonlyMap<SheetView, number>>();
+export function frontFirst(all: SheetView[]): SheetView[] {
+  if (all.length < 2) return all;
+  const { page } = all[0]!;
+  let order = positions.get(page);
+  if (!order) {
+    const indexed = new Map<SheetView, number>();
+    for (const view of page.all()) indexed.set(view, indexed.size);
+    positions.set(page, order = indexed);
+  }
+  return all.sort((a, b) => order.get(b)! - order.get(a)!);
+}
+
 // The containers that a shape is in, that of a list as well, the one in front first. What these are in is for them to say.
 export function containersOf(view: SheetView): SheetView[] {
-  const all = others(view, RELATION.list, RELATION.containers);
-  if (all.length < 2) return all;          // it is asked of every shape, and most are in one or none
-  const order = [...view.page.all()];
-  return all.sort((a, b) => order.indexOf(b) - order.indexOf(a));
+  return frontFirst(others(view, RELATION.list, RELATION.containers));
 }
 
 // All that goes where a shape goes: what is in it, if it is a container, what is in that, and the callouts of all of these.
