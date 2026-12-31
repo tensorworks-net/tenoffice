@@ -3,17 +3,20 @@
 import { resolveColor, toHex, type Color } from '../../core/color.ts';
 import type { GradientFill } from '../../core/drawing/model.ts';
 import { entryOf, setEntries, setEntry } from '../../core/entries.ts';
-import { placeOf } from '../formula/parse.ts';
-import { cellValue } from '../formula/value.ts';
+import { colorOf } from '../formula/colors.ts';
+import { evaluate } from '../formula/evaluate.ts';
+import { placeOf, writtenCalls, type WrittenCell } from '../formula/parse.ts';
+import { cellValue, FormulaError, textOf } from '../formula/value.ts';
 import { emptyGradient, gradientOf } from '../layout/fills.ts';
 import { INHERITED, NO_FORMULA, THEMED, type Cell, type Cells, type Contents, type Row, type Section, type Sheet, type VisioDocument, type VisioShape } from '../model.ts';
 import { pictureClip } from '../resolve/geometry.ts';
 import { matrixOnPage, sizeOf } from '../resolve/pages.ts';
 import { castsMembers, showsShadow } from '../resolve/shadows.ts';
-import { pageSheets, SheetView } from '../resolve/sheets.ts';
+import { pageSheets, Place, SheetView } from '../resolve/sheets.ts';
 import { GROUPS, ROWS } from './names.ts';
 
 const CELLS = GROUPS.filter(({ name }) => ['Line', 'Fill', 'TextBlock'].includes(name)).flatMap(({ cells }) => cells), LETTERS = ROWS.filter(({ section }) => section === 'Character' || section === 'Paragraph');
+const WITH_USER = [...LETTERS, ...ROWS.filter(({ section }) => section === 'User')];
 
 // What nothing before 2013 can show, by the cell that turns it on.
 const LATER: Readonly<Record<string, string>> = { GlowSize: 'glows', SoftEdgesSize: 'soft edges', ReflectionSize: 'reflections', BevelTopType: 'bevels', BevelBottomType: 'bevels', RotationType: '3-D rotations', SketchEnabled: 'lines as if drawn by hand' };
@@ -47,12 +50,48 @@ export function plainer(drawing: VisioDocument, warn: (message: string) => void)
   return { ...drawing, pages, masters, styles: first ? drawing.styles.map((style) => ({ ...style, ...explicit(style, new SheetView(first, style)) })) : drawing.styles };
 }
 
+const MODERN = /\b(?:THEME(?:VAL|PROP)\s*\(|ISTHEMED\s*\(|QuickStyle\w+)/i;
+
+// VDX has no DrawingML theme. Replace just the lookups inside formulas
+// so a contrast function, condition or SETATREF still responds to edits.
+function withoutTheme(cell: Cell, formula: string, scope: Place): Cell | undefined {
+  const cells: WrittenCell[] = [], parsed = writtenCalls(formula, cells);
+  if (!parsed) return undefined;
+  const terms = [
+    ...parsed.calls.filter(({ node }) => !node.sheet && (node.name === 'THEMEVAL' || node.name === 'THEMEPROP' || node.name === 'ISTHEMED')),
+    ...cells.filter(({ node }) => !node.section && /^QuickStyle/i.test(node.cell)),
+  ].sort((a, b) => b.end - a.end);
+  let made = formula, until = formula.length;
+  // Work backwards so that an outer lookup also replaces any lookups
+  // in its default argument and offsets into the original stay valid.
+  for (const { node, from, end } of terms) {
+    if (end > until) continue;
+    if (node === parsed.root) return { ...cell, formula: NO_FORMULA };
+    try {
+      const value = evaluate(node, scope);
+      const literal = typeof value !== 'string' ? textOf(value) : /^#[0-9a-f]{6}$/i.test(value)
+        ? `RGB(${colorOf(value, scope).join(',')})` : `"${value.replaceAll('"', '""')}"`;
+      made = made.slice(0, from) + literal + made.slice(end);
+      until = from;
+    } catch (error) {
+      if (!(error instanceof FormulaError)) throw error;
+    }
+  }
+  return made !== formula ? { ...cell, formula: made } : undefined;
+}
+
 // Every cell that goes by the theme, in the sheet itself or in what it comes from, with what that says.
 function explicit(sheet: Sheet, view: SheetView, approximated?: Set<string>): Pick<Sheet, 'cells' | 'sections'> {
+  const modern = !!view.page.common.drawing.themeParts?.length;
   const said = (name: string, section?: string, row?: string): Cell | undefined => {
     const place = placeOf(name, section, row), found = view.find(place);
     if (!found) return undefined;
     const { cell, formula } = found;
+    if (modern && found.own && cell.value !== undefined && cell.value !== THEMED && formula && MODERN.test(formula)) {
+      // Sheet numbers in a master's formula belong to the master.
+      if (cell.formula !== formula && formula.includes('!')) return { ...cell, formula: NO_FORMULA };
+      return withoutTheme(cell, formula, new Place(view, place, found.level));
+    }
     // A style can rely on THEMEVAL() with no V attribute. Resolve it on the actual shape, where
     // connector arrowheads, colors and line weights depend on that shape's quick style.
     if (cell.value !== THEMED && !((cell.value === undefined || !found.own) && formula && /\bTHEME(?:VAL|PROP)?\s*\(/i.test(formula))) return undefined;
@@ -77,13 +116,17 @@ function explicit(sheet: Sheet, view: SheetView, approximated?: Set<string>): Pi
       if (line.stops.length > 1) approximated?.add('gradient lines with a single color');
     } else cells['LinePattern'] = { value: 0 };
   }
-  for (const { section, cells: names } of LETTERS) {
-    for (const row of new Set(['0', ...view.rows(section)])) {
+  for (const { section, cells: names } of modern ? WITH_USER : LETTERS) {
+    const keys = section === 'User' ? Object.keys(sheet.sections['User']?.rows ?? {}) : new Set(['0', ...view.rows(section)]);
+    let updated: Record<string, Row> | undefined;
+    for (const row of keys) {
       const own = names.flatMap((name) => { const cell = said(name, section, row); return cell ? [[name, cell] as const] : []; });
       if (!own.length) continue;
-      const { rows = {}, ...rest } = entryOf(sections, section) ?? {}, before = entryOf(rows, row);
-      setEntry(sections, section, { ...rest, rows: { ...rows, [row]: { ...before, cells: { ...before?.cells, ...Object.fromEntries(own) } } } });
+      updated ??= { ...entryOf(sections, section)?.rows };
+      const before = entryOf(updated, row);
+      setEntry(updated, row, { ...before, cells: { ...before?.cells, ...Object.fromEntries(own) } });
     }
+    if (updated) setEntry(sections, section, { ...entryOf(sections, section), rows: updated });
   }
   return { cells, sections };
 }

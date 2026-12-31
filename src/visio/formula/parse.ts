@@ -96,18 +96,21 @@ export interface WrittenCall {
 }
 
 interface WrittenPage { readonly name: string; readonly from: number; readonly end: number }
+export interface WrittenCell { readonly node: CellNode; readonly from: number; readonly end: number }
 
 class Parser {
   readonly #text: string;
   readonly #calls: WrittenCall[] | undefined;
   readonly #pages: WrittenPage[] | undefined;
+  readonly #cells: WrittenCell[] | undefined;
   #at = 0;
   #depth = 0;
 
-  constructor(text: string, calls?: WrittenCall[], pages?: WrittenPage[]) {
+  constructor(text: string, calls?: WrittenCall[], pages?: WrittenPage[], cells?: WrittenCell[]) {
     this.#text = text;
     this.#calls = calls;
     this.#pages = pages;
+    this.#cells = cells;
     if (text.startsWith('=')) this.#at++;
   }
 
@@ -236,6 +239,7 @@ class Parser {
 
   // Cells, functions, and the sheets that they are of.
   #named(): Node {
+    const start = this.#at;
     let sheet: SheetReference | undefined;
     for (;;) {
       this.#take(SPACE);
@@ -274,7 +278,9 @@ class Parser {
       }
       if (words.length === 1 && !sheet && (lower === 'true' || lower === 'false')) return { kind: 'value', value: lower === 'true' };
       const index = this.#take(INDEX)?.[1];
-      return { kind: 'cell', ...parsePlace(words, index === undefined ? undefined : Number(index)), ...(sheet && { sheet }) };
+      const node: CellNode = { kind: 'cell', ...parsePlace(words, index === undefined ? undefined : Number(index)), ...(sheet && { sheet }) };
+      this.#cells?.push({ node, from: start, end: this.#at });
+      return node;
     }
   }
 
@@ -310,9 +316,9 @@ class Parser {
 }
 
 // Children precede their enclosing calls. An unrecognized formula is left intact.
-export function writtenCalls(text: string): { readonly root: Node; readonly calls: readonly WrittenCall[] } | undefined {
+export function writtenCalls(text: string, cells?: WrittenCell[]): { readonly root: Node; readonly calls: readonly WrittenCall[] } | undefined {
   const calls: WrittenCall[] = [];
-  try { return { root: new Parser(text, calls).all(), calls }; }
+  try { return { root: new Parser(text, calls, undefined, cells).all(), calls }; }
   catch (error) {
     if (!(error instanceof Error && 'code' in error)) throw error;
     return undefined;

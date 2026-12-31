@@ -45,6 +45,7 @@ into a new document and the 149 references to pattern masters after each save.
 - [x] What only those files have (`SolutionXML`, windows, event lists) is kept and written again; what both have, such as `GlueSettings`, goes along to vsdx and back
 - [x] Writing vdx: themes become the colors they come to, gradients the shading that is nearest. Glows, soft edges and what else Visio did not have then is left out, and `onWarning` says so
 - [x] VDX keeps theme-based connector heads, closed paths that use other relative points, inherited field labels, gradient corners, page-aligned shading on rotated shapes and the middle color of mirrored gradients. It warns when a two-color shading can only approximate the fill or a gradient line needs a single color
+- [x] VDX replaces modern theme lookups inside formulas with their resolved values. Conditions, custom functions and references to ordinary cells can still respond to edits. Inherited formulas that use master-specific sheet references keep their resolved value.
 - [x] vsd vss vst, binary, read: Visio 2000 to 2010, and Visio 5. There is no specification: how they are built was found by comparing files with what they are as vdx and vsdx
 - [x] Of those: pages, backgrounds, masters and copies, groups, all rows of geometries, lines, fills, shadows, texts with their fields, styles, layers, pictures, connections, shape data, hyperlinks, comments, formulas
 - [x] A part that breaks off or leads nowhere is left out with a warning

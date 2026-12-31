@@ -291,6 +291,10 @@ const PROPERTIES: ReadonlyMap<string, Property> = new Map<string, Property>([
   ['ReflectionSize', { value: effect(({ effects }) => effects?.reflection?.endAt ?? 0), cell: 'ReflectionSize' }], ['ReflectionTrans', { value: effect(({ effects }) => (effects?.reflection ? 1 - effects.reflection.startOpacity : 0)), cell: 'ReflectionTrans' }],
 ]);
 
+// Visio writes both AccentColor2 and Accentcolor2, sometimes in the
+// same document. Keep exact lookups on the common path.
+const folded = new Map([...PROPERTIES].map(([name, value]) => [name.toLowerCase(), value]));
+
 // ---- cells ----
 
 // Which of them a cell stands for. Arrows and the like have their name from lines that connect.
@@ -322,7 +326,7 @@ export function themeProperty({ view, place }: Place, name: string | undefined, 
     if (value === undefined) throw unknown();
     return value;
   }
-  const property = PROPERTIES.get(name) ?? (/^[12]\d\d$/.test(name) ? { value: plainColor(Number(name)), plain: PROPERTIES.get(`VariantColor${Number(name) % 100 + 1}`)?.plain ?? '#000000' } : undefined);
+  const property = PROPERTIES.get(name) ?? folded.get(name.toLowerCase()) ?? (/^[12]\d\d$/.test(name) ? { value: plainColor(Number(name)), plain: PROPERTIES.get(`VariantColor${Number(name) % 100 + 1}`)?.plain ?? '#000000' } : undefined);
   if (!property) throw unknown();
   const value = property.value(view) ?? (usual ? usual() : property.plain ?? (property.cell && ofFirstStyle(view, placeFrom(property.cell))));
   if (value === undefined) throw unknown();

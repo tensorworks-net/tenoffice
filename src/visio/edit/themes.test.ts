@@ -201,6 +201,43 @@ it('saves the actual connector ends in VDX when the style has only a theme formu
   }
 });
 
+it('converts theme lookups inside formulas to VDX literals while keeping the other inputs editable', async () => {
+  const before = two();
+  let doc = done(before, applyTheme(before, undefined, theme('Citrus')));
+  const set = (name: string, formula: string) => { doc = done(doc, setCell(doc, undefined, at(0), name, { formula })); };
+  set('User.Choose', 'IF(ARG("over"),ARG("ink"),RGB(20,40,60))');
+  set('User.Limit', 'THEMEPROP("Embellishment")');
+  set('User.Name', 'IF(THEMEPROP("MultiFormat"),"THEMEVAL()","no")');
+  set('Char.Color', 'THEMEGUARD(EVALCELL(User.Choose,"ink",THEMEVAL("TextColor",THEMEVAL("Light")),"over",Width>1IN))');
+  const field = (name: string) => placeOf('Value', 'User', name), color = placeOf('Color', 'Character', '0');
+  const reference = viewAt(doc, at(0), true)!;
+  expect(reference.value(color)).toBe('#FFFFFF');
+  const back = await read(await write(doc, 'vdx')), view = viewAt(back, at(0), true)!;
+  expect([view.value(field('Limit')), view.value(field('Name')), view.value(color)]).toEqual([reference.value(field('Limit')), 'THEMEVAL()', '#FFFFFF']);
+  expect(view.find(color)?.formula).toBe('THEMEGUARD(EVALCELL(User.Choose,"ink",RGB(255,255,255),"over",Width>1IN))');
+  const narrow = done(back, setCell(back, undefined, at(0), 'Width', 0.5));
+  expect(viewAt(narrow, at(0))!.value(color)).toBe('#14283C');
+});
+
+it('keeps mixed-case theme names and style conditions that refer to another shape', async () => {
+  const first = two(), drawing = done(first, applyTheme(first, undefined, theme('Citrus')));
+  const selected = shapeOf('1', { QuickStyleFillMatrix: 255, ColorSchemeIndex: 65534 });
+  const formula = 'IF(AND(ISTHEMED(),Sheet.1!QuickStyleFillMatrix=255),THEMEVAL("Accentcolor2"),RGB(0,0,0))';
+  const cell = placeOf('Value', 'User', 'Choice'), color = placeOf('Value', 'User', 'Color');
+  const shape = shapeOf('2', { ColorSchemeIndex: 65534, EffectSchemeIndex: 65534, ConnectorSchemeIndex: 65534, FontSchemeIndex: 65534 }, {
+    sections: { User: { rows: {
+      Choice: { cells: cellsOf({ Value: [0, formula] }) },
+      Color: { cells: cellsOf({ Value: [0, 'THEMEVAL("AccentColor2")'] }) },
+    } } },
+  });
+  const doc = { ...drawing, pages: [{ ...drawing.pages[0]!, shapes: [selected, shape] }] }, source = viewIn(doc, '2', true);
+  expect(source.value(color)).toMatch(/^#[A-F0-9]{6}$/);
+  expect(source.value(cell)).toBe(source.value(color));
+  const back = viewIn(await read(await write(doc, 'vdx')), '2', true);
+  expect(back.find(cell)?.formula).toMatch(/^IF\(AND\(TRUE,255=255\),RGB\(/);
+  expect(back.value(cell)).toBe(source.value(cell));
+});
+
 it('keeps legacy color and effects schemes independent, including the language-specific typeface', async () => {
   const shape = shapeOf('1', {
     FillForegnd: ['#9AB3D1', 'THEME("FillColor")'], FillBkgnd: [0, 'THEME("FillColor2")'], LineColor: [0, 'THEME("linecolor")'],
