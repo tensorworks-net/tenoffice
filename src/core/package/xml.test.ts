@@ -12,6 +12,14 @@ test('names get this library’s prefixes, whatever the file calls them', () => 
   expect(parseXml('<w:p xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main" w:id="1"><w:r/></w:p>')).toEqual(usual);
 });
 
+test('short attributes stay unqualified across declarations, pieces and escaped values', () => {
+  const input = `<p N="Name" x='&amp;' V="1&lt;2" q:x="q" xmlns:q="${W}" xmlns="${W}" v = '3'/>`;
+  const expected = { name: 'w:p', attributes: { N: 'Name', x: '&', V: '1<2', 'w:x': 'q', v: '3' }, children: [] };
+  expect(parseXml(input)).toEqual(expected);
+  expect(parseXml([...input], { ownStrings: 'shared' })).toEqual(expected);
+  expect(() => parseXml('<p N="Name" V=1/>')).toThrow(XmlError);
+});
+
 test('finishing XML subtrees early keeps namespace declarations and qualified attributes on the root', () => {
   for (const node of [
     xml('w:p', null, xml('w:t', null, 'plain text with w: in it')),

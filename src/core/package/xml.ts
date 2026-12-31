@@ -102,16 +102,25 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
       if (code === GREATER) { at++; break; }
       if (code === SLASH) { empty = true; at++; continue; }
 
-      const start = at;
-      for (hash = 0; at < length && (code = source.charCodeAt(at)) !== EQUALS && !isSpace(code) && code !== GREATER; at++) hash = (Math.imul(hash, 31) + code) | 0;
-      const name = scope.name(source, start, at, hash);
-      if (name.declares && !declared) {
-        // The names of this tag are in the namespaces it declares, wherever in it that is. Start over with those.
-        scope = declareNamespaces(source, nameEnd, scope);
-        attributes = scope.unknown ? { ...scope.unknown } : NOTHING;
-        declared = true;
-        at = nameEnd;
-        continue;
+      // An unprefixed one-letter attribute needs no namespace lookup.
+      let attribute: string | undefined, lists = false;
+      if (source.charCodeAt(at + 1) === EQUALS && ((code >= 65 && code <= 90) || (code >= 97 && code <= 122))) {
+        attribute = source.charAt(at++);
+        code = EQUALS;
+      } else {
+        const start = at;
+        for (hash = 0; at < length && (code = source.charCodeAt(at)) !== EQUALS && !isSpace(code) && code !== GREATER; at++) hash = (Math.imul(hash, 31) + code) | 0;
+        const name = scope.name(source, start, at, hash);
+        if (name.declares && !declared) {
+          // The names of this tag are in the namespaces it declares, wherever in it that is. Start over with those.
+          scope = declareNamespaces(source, nameEnd, scope);
+          attributes = scope.unknown ? { ...scope.unknown } : NOTHING;
+          declared = true;
+          at = nameEnd;
+          continue;
+        }
+        if (!name.declares) attribute = name.attribute;
+        lists = name.lists;
       }
       while (isSpace(code)) code = source.charCodeAt(++at);
       if (code !== EQUALS) { problem = at < length ? 'Bad attribute' : 'Unfinished tag'; break; }
@@ -121,10 +130,10 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
       let coded = false;
       for (; at < length && (code = source.charCodeAt(at)) !== quote; at++) if (code === AMPERSAND || code < SPACE) coded = true;
       if (at >= length) { problem = 'Unfinished attribute'; break; }
-      if (!name.declares) {
+      if (attribute !== undefined) {
         const text = source.slice(valueStart, at), value = coded ? decodeAttribute(text) : text;
         if (attributes === NOTHING) attributes = {};
-        setEntry(attributes, name.attribute, name.lists ? scope.prefixesOf(value) : detach ? detach(value) : value);
+        setEntry(attributes, attribute, lists ? scope.prefixesOf(value) : detach ? detach(value) : value);
       }
       at++;
     }
