@@ -126,7 +126,7 @@ function listLevel(block: Styled): number {
 
 class SheetMaker {
   readonly cells = new Map<number, Map<number, Cell>>();
-  readonly rows = new Map<number, RowInfo>();
+  readonly rows = new Map<number, RowInfo & { readonly count?: number }>();
   readonly widths = new Map<number, { readonly width?: number; readonly hidden?: boolean }>();
   readonly #needed = new Map<number, number>(); // the widths that columns of tables want of which the page says nothing
   readonly merges: string[] = [];
@@ -153,7 +153,7 @@ class SheetMaker {
     let row = 0;
     for (const box of boxes) { box.place(row, 0, this); row += box.height; }
     const grid = new GridBuilder(), comments = this.#comments();
-    for (const [at, info] of [...this.rows].sort(([a], [b]) => a - b)) if (at < MAX_ROWS) grid.rows(at, 1, info);
+    for (const [at, { count = 1, ...info }] of [...this.rows].sort(([a], [b]) => a - b)) if (at < MAX_ROWS) grid.rows(at, count, info);
     for (const [at, info] of [...this.widths].sort(([a], [b]) => a - b))
       if (at < MAX_COLUMNS) grid.columns(at, 1, info.hidden ? { hidden: true } : { width: info.width!, custom: true });
     for (const [at, width] of this.#needed) if (at < MAX_COLUMNS && width > USUAL_COLUMN && !this.widths.has(at)) grid.columns(at, 1, { width });
@@ -457,6 +457,9 @@ const spanOf = (text: string | undefined, most: number): number => {
 const decode = (text: string): string => { try { return decodeURIComponent(text); } catch { return text; } };
 
 interface TableCell { readonly styled: Styled; readonly boxes: readonly Box[] }
+// Excel represents a run of empty rows with one tr. Its height is that of the whole run.
+const rowCount = (own: Styled['own']): number => spanOf(own['mso-xlrowspan'], MAX_ROWS);
+
 interface Placed extends TableCell {
   readonly row: number;
   readonly column: number;
@@ -492,11 +495,11 @@ class TableBox implements Box {
       }
     });
     this.#rowStarts = starts(
-      rows.length,
+      rows.map(({ styled }) => rowCount(styled.own)),
       this.#cells.map(({ row, rows: count, boxes }) => [row, count, boxes.reduce((sum, box) => sum + box.height, 0)]),
     );
     this.#columnStarts = starts(
-      width,
+      new Array<number>(width).fill(1),
       this.#cells.map(({ column, columns: count, boxes }) => [column, count, maxOf(boxes.map((box) => box.width), 1)]),
     );
   }
@@ -512,10 +515,10 @@ class TableBox implements Box {
     const rowAt = (i: number): number => top + this.#rowStarts[i]!,
       columnAt = (i: number): number => left + this.#columnStarts[i]!;
     this.#rows.forEach(({ styled: { own } }, i) => {
-      const height = cssLength(own.height),
+      const height = cssLength(own.height), count = rowCount(own),
         hidden = own.display === 'none';
-      if ((height || hidden) && rowAt(i + 1) - rowAt(i) === 1)
-        maker.rows.set(rowAt(i), { ...(height && { height }), ...(hidden && { hidden }) });
+      if ((height || hidden) && rowAt(i + 1) - rowAt(i) === count)
+        maker.rows.set(rowAt(i), { count, ...(height && { height: height / count }), ...(hidden && { hidden }) });
     });
     const isWide = (i: number): boolean => columnAt(i + 1) - columnAt(i) > 1;
     this.#columns.forEach(({ own }, i) => {
@@ -573,10 +576,9 @@ class TableBox implements Box {
   }
 }
 
-// Where each of `count` rows or columns starts, so that all things in them have room; behind them the end. Things over
+// Where each row or column starts, so that all things in them have room; behind them the end. Things over
 // several of them make the last one larger.
-function starts(count: number, things: readonly (readonly [at: number, over: number, size: number])[]): number[] {
-  const sizes = new Array<number>(count).fill(1);
+function starts(sizes: number[], things: readonly (readonly [at: number, over: number, size: number])[]): number[] {
   for (const [at, over, size] of things) if (over === 1) sizes[at] = Math.max(sizes[at]!, size);
   for (const [at, over, size] of things) {
     if (over === 1 || size <= over) continue;

@@ -29,6 +29,15 @@ describe('reading', () => {
     ]);
   });
 
+  test('Excel compresses many empty or hidden rows into one table row of their combined height', () => {
+    const { grid } = sheetOf('<table><tr><td>head</td></tr>' +
+      '<tr style="display:none;mso-xlrowspan:6"><td></td></tr>' +
+      '<tr style="height:1499880pt;mso-xlrowspan:99992"><td></td></tr>' +
+      '<tr><td colspan=5 style="mso-ignore:colspan"></td><td>last</td></tr></table>');
+    expect(grid.cell(99_999, 5)?.value).toBe('last');
+    expect([...grid.rows()]).toEqual([[1, 6, { hidden: true }], [7, 99_992, { height: 15 }]]);
+  });
+
   test('a table in a cell takes rows and columns of the sheet', () => {
     expect(valuesOf('<table><tr><td><table><tr><td>1<td>2<tr><td>3<td>4</table><td>x<tr><td>y<td>z</table>')).toEqual([
       [0, 0, 1],
