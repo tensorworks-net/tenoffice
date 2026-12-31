@@ -25,6 +25,8 @@ const AFTER = /[\t\-\u00ad\u0f0b\u0f34\u1361\u1680\u2000-\u2006\u2008-\u200b\u20
 const SYLLABLES = /[\u1b00-\u1bff\ua980-\ua9df\uaa00-\uaa5f]/;
 const DASH = /[-\u2010\u2012-\u2014]/;
 const EAST_ASIAN = /[\u2e80-\u9fff\uac00-\ud7a3\ud840-\ud8bf\uf900-\ufaff\uff00-\uffef]/;
+// Here every pair is wide and neither half is a mark, space, joiner or Hangul. The language lists decide every boundary.
+const ALL_WIDE = /^[\u3001-\u3029\u3041-\u3096\u309b-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff01-\uff5e]+$/;
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u, DIGIT = /\d/;
 
 export { LATE_BREAK };
@@ -52,7 +54,8 @@ export function officeBreaks(text: string, rules: Rules, classOf: ClassOf = line
   // PowerPoint's Korean option permits breaks between syllables and leaves Western words intact either way.
   if (byLanguage && rules.lineBreakRules && (slides || rules.eastAsianLineBreak !== false) && (freely || EAST_ASIAN.test(text))) {
     const korean = freely && /^ko-kr$/i.test(languageAt(0) ?? ''), { wordWrap = true, eastAsianLineBreak = true } = rules;
-    const breaks = officeBreaks(text, { wordWrap: korean || wordWrap, ...(rules.compatibility && { compatibility: rules.compatibility }) }, classOf);
+    const breaks = classOf === lineBreakClassOf && ALL_WIDE.test(text) ? new Uint8Array(text.length)
+      : officeBreaks(text, { wordWrap: korean || wordWrap, ...(rules.compatibility && { compatibility: rules.compatibility }) }, classOf);
     keepRules(text, breaks, rules.lineBreakRules, classOf, languageAt, { wordWrap, eastAsianLineBreak, western: freely && !korean });
     return breaks;
   }

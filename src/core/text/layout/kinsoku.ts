@@ -26,8 +26,10 @@ const PPT_TAIWAN = rules(`${FIRST}′·…〞︶︺︾﹀﹄﹚﹜﹞｜‥﹏�
 const PPT_KOREA = rules(`${FIRST}］｝%°℃％￠>`, `${LAST}｛${OPENERS}\\<€￦`);
 
 type LineBreakRules = NonNullable<LayoutParagraph['lineBreakRules']>;
+const lists = new WeakMap<LineBreakRules, Rules>();
 
-function rulesFor(language: string, { language: whose, notAtStart, notAtEnd, strict, byLanguage }: LineBreakRules, wordWrap: boolean): Rules {
+function rulesFor(language: string, own: LineBreakRules, wordWrap: boolean): Rules {
+  const { language: whose, notAtStart, notAtEnd, strict, byLanguage } = own;
   let tag = language.toLowerCase(), usual: Rules;
   if (byLanguage === 'powerPoint') {
     // The two Simplified Chinese locales share one custom list. Even neutral Chinese uses the other one.
@@ -40,6 +42,12 @@ function rulesFor(language: string, { language: whose, notAtStart, notAtEnd, str
     usual = tag === 'ja-jp' ? (strict ? PPT_STRICT : PPT_JAPAN) : tag === 'zh-cn' ? PPT_CHINA : tag === 'zh-tw' ? PPT_TAIWAN : PPT_KOREA;
   } else usual = tag.startsWith('ja') ? (strict ? STRICT : JAPAN) : !tag.startsWith('zh') ? NONE : /tw|hk|mo|hant/.test(tag) ? TAIWAN : CHINA;
   if ((notAtStart ?? notAtEnd) === undefined || usual === STRICT || (whose && whose.toLowerCase() !== tag)) return usual;
+  // A deck supplies the same two lists to every paragraph. A partial list still needs the defaults of the current language.
+  if (notAtStart !== undefined && notAtEnd !== undefined) {
+    let pair = lists.get(own);
+    if (!pair) lists.set(own, (pair = rules(notAtStart, notAtEnd)));
+    return pair;
+  }
   return { start: notAtStart === undefined ? usual.start : new Set(notAtStart), end: notAtEnd === undefined ? usual.end : new Set(notAtEnd) };
 }
 

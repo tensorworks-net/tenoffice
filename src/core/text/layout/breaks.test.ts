@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { LATE_BREAK, officeBreaks } from './breaks.ts';
+import { lineBreakClassOf } from '../unicode/line-break.ts';
 
 const cut = (text: string, rules: Parameters<typeof officeBreaks>[1] = {}): string => {
   const breaks = officeBreaks(text, rules);
@@ -98,6 +99,15 @@ describe('PowerPoint line break lists', () => {
     expect(stops('日𠮷𠮸月', 'zh-HK', 'zh-CN')).toEqual([0, 1, 0, 1, 0, 1]);
     expect(stops('日𠮷𠮸月', 'ko-KR', 'ko-KR')).toEqual([0, 0, 0, 1, 0, 0]);
   });
+});
+
+test('the language lists alone give the same breaks as a full pass over wide letters', () => {
+  const languages = ['ja-JP', 'zh-CN', 'zh-HK', 'ko-KR', 'en-US'], language = (i: number) => languages[Math.floor(i / 3) % languages.length];
+  for (const byLanguage of [true, 'powerPoint'] as const) for (const text of ['日両。、ぁぃ「形」カタカナ語標。', '月曜；！漢字、漢字。月（火）山口町', '𠮷林山。\u3000日本、漢字\n火木金']) {
+    const lists = { byLanguage, language: 'zh-CN', notAtStart: 'ぁ形', notAtEnd: '漢木' };
+    const expected = officeBreaks(text, { lineBreakRules: lists }, (code) => lineBreakClassOf(code), language);
+    for (let i = 0; i < 2; i++) expect(officeBreaks(text, { lineBreakRules: lists }, undefined, language)).toEqual(expected);
+  }
 });
 
 describe('in scripts that do not mark words', () => {
