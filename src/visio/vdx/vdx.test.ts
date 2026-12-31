@@ -116,6 +116,13 @@ describe('pictures', () => {
     expect(written).toContain(`CompressionType="PNG">${toBase64(PNG)}<`);
   });
 
+  test('sharing picture data on save keeps the attributes of each shape', async () => {
+    const input = ['1', '0', '1'].map((icon) => foreign(PNG, `ForeignType='Bitmap' ShowAsIcon='${icon}'`)).join('');
+    const after = await again(await read(file(page(input))));
+    expect(after.pages[0]!.shapes.map(({ image }) => image?.attributes?.['ShowAsIcon'])).toEqual(['1', '0', '1']);
+    expect(Object.values(after.media).map(({ data }) => data)).toEqual([PNG]);
+  });
+
   test('interleaved pictures with the same length and ends still share their bytes', async () => {
     const bitmap = (red: number): Uint8Array => bytesOf((out) => out.u32(40).u32(64).u32(1).u16(1).u16(24).zeros(24 + 95).u8(red).zeros(96));
     const first = foreign(bitmap(0)), second = foreign(bitmap(255)), drawing = await read(file(page(first + second + first + second)));

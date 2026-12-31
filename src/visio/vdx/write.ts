@@ -33,8 +33,9 @@ export function write(given: VisioDocument, { onWarning }: WriteOptions = {}): U
     ...own, ...attributesOf(one), LineStyle: one.lineStyle, FillStyle: one.fillStyle, TextStyle: one.textStyle,
   }, writeGroups(one.cells, writer), writeSections(one.sections, writer), kept(one.extra), more);
 
+  const encoded = new Map<Media, string>();
   const shapeOf = (shape: VisioShape): XmlElement => {
-    const { id, name, universalName, uniqueId, master, masterShape, deleted, text, image, shapes } = shape, picture = image && pictureOf(shape, media, warn);
+    const { id, name, universalName, uniqueId, master, masterShape, deleted, text, image, shapes } = shape, picture = image && pictureOf(shape, media, encoded, warn);
     return sheetOf('vdx:Shape', shape, {
       ID: id, NameU: universalName ?? name, Name: name, Type: SHAPE_TYPES[shape.type], UniqueID: uniqueId, Master: master, MasterShape: masterShape, Del: deleted && 1,
     }, text && writeText(text), picture, shapes && xml('vdx:Shapes', null, shapes.map(shapeOf)));
@@ -95,12 +96,17 @@ function writeProperties(properties: DocumentProperties, more: XmlElement | unde
 const COMPRESSIONS: Readonly<Record<string, string>> = { 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/gif': 'GIF', 'image/tiff': 'TIFF', 'image/bmp': 'DIB' };
 const PLACEABLE = 22, isPlaceable = (data: Uint8Array): boolean => data[0] === 0xd7 && data[1] === 0xcd && data[2] === 0xc6 && data[3] === 0x9a; // the header that only files of metafiles have
 
-function pictureOf({ image = {} }: VisioShape, media: Readonly<Record<string, Media>>, warn: (message: string) => void): XmlElement | undefined {
+function pictureOf({ image = {} }: VisioShape, media: Readonly<Record<string, Media>>, encoded: Map<Media, string>, warn: (message: string) => void): XmlElement | undefined {
   const { ForeignType: _, CompressionType: __, ...attributes } = image.attributes ?? {}, object = image.object === undefined ? undefined : entryOf(media, image.object);
-  const element = (own: Readonly<Record<string, string>>, data: Uint8Array): XmlElement => xml('vdx:ForeignData', { ...own, ...attributes }, toBase64(data));
   const picture = image.media === undefined ? undefined : entryOf(media, image.media);
-  if (object) return element({ ForeignType: 'Object', ...(object.type === CONTROL && { ObjectType: '33792' }) }, withPreview(object.data, picture?.data, attributes));
+  if (object) return xml('vdx:ForeignData', { ForeignType: 'Object', ...(object.type === CONTROL && { ObjectType: '33792' }), ...attributes }, toBase64(withPreview(object.data, picture?.data, attributes)));
   if (!picture) return undefined;
+  // VDX repeats the data on every shape. Share its text in memory, but keep the attributes of each instance.
+  const element = (own: Readonly<Record<string, string>>, data: Uint8Array): XmlElement => {
+    let text = encoded.get(picture);
+    if (text === undefined) encoded.set(picture, text = toBase64(data));
+    return xml('vdx:ForeignData', { ...own, ...attributes }, text);
+  };
   const type = sniff(picture.data)?.type ?? picture.type, compression = entryOf(COMPRESSIONS, type);
   if (type === 'image/x-emf') return element({ ForeignType: 'EnhMetaFile' }, picture.data);
   if (type === 'image/x-wmf') return element({ ForeignType: 'MetaFile' }, isPlaceable(picture.data) ? picture.data.subarray(PLACEABLE) : picture.data);
