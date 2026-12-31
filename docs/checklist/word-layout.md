@@ -32,8 +32,8 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Space above is dropped at the top of a page, also after a break; it counts at the start of a section, less the space below the text before it, and until Word 2010 with `pageBreakBefore` (word-rules.docx P2a, P2b, and 104 documents asked in four modes)
 - [x] A paragraph that begins with page or column breaks begins behind them: its number, first indent, space and border above are on the new page (asked with 220 documents). The line of a column break
   alone makes its section no higher until Word 2010. When a drawing is anchored before the break, the paragraph begins there and keeps its space there (`0527-doc.doc`, checked in Word 2021).
-- [ ] `pageBreakBefore` with a space above of 72 points: Word leaves 62 of it, ours nothing (word-probes.docx U7a, U7c, pages 123 and 127)
-- [ ] A line of nothing but large blanks and a page break stays on a full page in Word; ours takes it to a page of its own (word-probes.docx U8a7, page 135)
+- [x] `pageBreakBefore` at the start of a continuous section retains space above, less the space of the preceding section mark (`word-probes.docx` U7a, U7c).
+- [x] Large blanks and a final page break take the height of the paragraph mark (`word-probes.docx` U8a7).
 - [x] Keep with next (chains too, up to a page), keep lines together, widow and orphan control, page break before. In cells no paragraph is kept with the next: rows are broken between such in 6 places of the marked files in mode 15 and 2 in older ones. Lines are kept together in them since Word 2013 only
 - [x] Letters with a shadow, raised and engraved, as Word had them before it had effects: a hard shadow, and white letters for black ones
 - [x] A page break alone takes no room. With its paragraph mark it needs a line, which can force a new page.
@@ -209,11 +209,12 @@ tdf58944-repeating-table-header and floattable-wrap-on-all-pages. Both rules wer
 `docx-js/scripts/layout-probes/` with Word's own PDFs in `~/tenoffice/reference-word` on server1 (`test/word-positions.corpus.ts --pdf`).
 
 - [ ] Measure again, and look at tdf104492.docx and tdf38575_fullWidthLine.docx, whose second pages begin elsewhere since the changes to what floats
-- [ ] A word alone in the only gap of a justified line, right of an object, stands at its end in Word (word-stops-drawings.docx page 29); ours does so only for the last of several gaps
+- [x] A word alone in the only gap of a justified line, to the right of an object, stands at its end (`word-stops-drawings.docx` page 29).
 - [ ] An object placed above the top of the page's text by its paragraph (DR9), beside notes (DR10c), an indented table beside an object (DR11b), a VML box as high as its text (DR1c)
 - [x] Word keeps one full line with a drawing taller than the page of text (`word-floats2.docx` G16). A floating table separates the spacing of paragraphs. Text clears its outer borders and a second table that forbids overlap can stand alongside it (`word-floats3.docx` H9, H10, H14b).
 - [ ] For unstyled tables with no explicit indent, Word may supply a different indent when the margins or spacing change.
-- [ ] Other probes: stops-tables RW6 (48 pages for 52), stops-rows2 (33 for 36), rules2 Q5 to Q7 (23 for 24), notes-across-pages (8 for 10), watertight-stops (39 for 42), table-widths TW11 to TW15, KE8b, KE9a, HD4b, HD7 to HD9a, CO1a, GT1, VM4, VM8, VM14, NT21, GR13
+- [x] All 24 pages and all 2,588 words in `word-rules2.docx`, including Q5 to Q7, match Word's positions.
+- [ ] Other probes: stops-tables RW6 (48 pages for 52), stops-rows2 (33 for 36), notes-across-pages (8 for 10), watertight-stops (39 for 42), table-widths TW11 to TW15, KE8b, KE9a, HD4b, HD7 to HD9a, CO1a, GT1, VM4, VM8, VM14, NT21, GR13
 - [ ] Without a common cause: 0047-docx.docx, 0075-docx.docx, 435413.docx, 45690.docm, "Merged table.docx", test_segfault_while_save.docx, tdf115719b.docx, 236054, 409409, 649344
 - [ ] syncfusion Find-and-replace-text-with-page-break/Data/Input.docx: Word's first page ends after "Mountain-200"
 - [ ] Older documents: a floating table's border is one cell margin further left (0960-doc.doc); a shape placed by the column beside a picture (003646.doc); automatic space of exactly 5 and 10 points with `doNotUseHTMLParagraphAutoSpacing` (0785-doc.doc)

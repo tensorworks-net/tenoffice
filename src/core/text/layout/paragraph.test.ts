@@ -169,6 +169,12 @@ describe('where lines stand', () => {
       { fonts, width: 100, region: () => ({ spans: [{ x: 0, width: 40 }, { x: 60, width: 30 }] }) }).lines[0]!.fragments.find(({ text }) => text === 'three')!.x;
     expect([second({}), second({ compatibility: { lineHeight: 'writer' } }), second({ align: 'start' })]).toEqual([65, 60, 60]);
   });
+  test('a single gap after an object keeps a lone justified word at the right edge', () => { // word-stops-drawings.docx DR10a
+    const first = (x: number, rest: Rest = {}) => layoutParagraph(para('one more', { align: 'justify', ...rest }),
+      { fonts, width: 100, region: () => ({ spans: [{ x, width: 30 }] }) }).lines[0]!.x;
+    expect([first(70), first(0), first(70, { indentStart: 70 }), first(70, { align: 'start' })]).toEqual([85, 0, 70, 70]);
+    expect(first(70, { compatibility: { lineHeight: 'writer' } })).toBe(70);
+  });
   test('around something in the middle', () => {
     const region = (top: number) =>
       (top < 15 ? { spans: [{ x: 0, width: 30 }, { x: 60, width: 40 }] } : { spans: [{ x: 0, width: 100 }] });

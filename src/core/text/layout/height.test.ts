@@ -61,6 +61,13 @@ test('a line with nothing but a small picture is as high as one of text', () => 
   expect(box([picture(30)])).toEqual([30, 30]);
 });
 
+test('a line of spaces with a final page break uses its paragraph mark for height', () => { // word-probes.docx U8a7
+  const tall = { size: 28 };
+  expect(box([inline('     ', tall), inline('\f', tall)])).toEqual([10, 8]);
+  expect(box([inline('     ', tall), inline('\fnext', tall)])).toEqual([28, 22.4]);
+  expect(box([inline('     ', tall), inline('\v', tall)])).toEqual([28, 22.4]);
+});
+
 test('of paragraphs shown as one each line is spaced as the one it ends in', () => { // word-stops-hidden2.docx HD16
   const parts = [{ start: 5, lineSpacing: { multiple: 2 } }];
   expect(lines([inline('aaa bbb ccc ddd')], { parts }, 20).map(({ height }) => height)).toEqual([10, 20, 20, 20]);

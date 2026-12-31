@@ -203,7 +203,7 @@ class PageFiller {
         broken = laid.next !== undefined && laid.next.block >= to && following !== undefined;
         if (laid.next && !broken) {
           return this.#goOn(index, { section: index, at: laid.next,
-            ...(laid.stop !== 'full' && this.#spacesAfterBreak(laid.next) && { hard: true, ...this.#taken(before, laid.next.block) }) });
+            ...(laid.stop !== 'full' && this.#spacesAfterBreak(laid.next, index) && { hard: true, ...this.#taken(before, laid.next.block) }) });
         }
         if (this.#tables.length && !goesOn) return this.#goOn(index, { section: index, at: { block: to } });
         above = boxes.length === 1 || this.#context.spacesColumns ? before : undefined;
@@ -271,9 +271,11 @@ class PageFiller {
       : this.#asText(marginBox(section.props, this.#start.number, this.#context.document.settings));
   }
 
-  #spacesAfterBreak({ block }: Cursor): boolean {
+  #spacesAfterBreak({ block }: Cursor, section: number): boolean {
     const { spacesAfterBreaks, spacesColumns, source } = this.#context;
-    return spacesColumns || (spacesAfterBreaks && breaksBefore(source.body.format(block)));
+    // Even in Word 2013 a paragraph that starts a continuous section on a new page gets the
+    // section's usual spacing, less that of its preceding mark (word-probes.docx U7a, U7c).
+    return spacesColumns || ((spacesAfterBreaks || block === this.#sections.starts[section]) && breaksBefore(source.body.format(block)));
   }
 
   // ---- columns ----

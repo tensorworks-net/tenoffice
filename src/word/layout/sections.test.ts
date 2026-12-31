@@ -296,6 +296,14 @@ test('the mark of a section break takes no room: the spaces above and below it a
     paragraph('b')], { section: { start: 'continuous' } })))[0]).toEqual(['10,10 a', '10,20', '10,30 b']);
 });
 
+test('a page break before the first paragraph of a continuous section keeps the section spacing', () => { // word-probes.docx U7a to U7c
+  const start = (after: number, before: number) => bodiesOf(lay(wordDocument([
+    paragraph('a', { spaceAfter: after }), paragraph('', { section: SECTION, spaceAfter: 10 }),
+    paragraph('b', { pageBreakBefore: true, spaceBefore: before }),
+  ], { section: { start: 'continuous' } })))[1];
+  expect([start(0, 72), start(0, 5), start(40, 72)]).toEqual([['10,72 b'], ['10,10 b'], ['10,72 b']]);
+});
+
 test('the section below columns begins below the space after the last paragraph in any of them', () => {
   const columns: SectionProps = { ...SECTION, start: 'continuous', columns: { count: 2, gap: 10 } };
   expect(bodiesOf(lay(wordDocument([paragraph('a', { spaceAfter: 7 }), paragraph('b', { section: columns }), paragraph('c')],

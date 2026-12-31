@@ -23,6 +23,7 @@ interface Segment {
   readonly filled: Filled;
   readonly start: number;
   readonly limit: number;
+  readonly beside: boolean;
 }
 
 // Where a line goes: the stretches it takes up there, and what stands before its text.
@@ -149,7 +150,7 @@ class ParagraphLayouter {
         const filled = filler.fill(at, { start, limit, edge: span.x + span.width, first, goesOn, mayHyphenate: this.mayHyphenate(),
           ...(movable !== undefined && { movable }) });
         if (!filled.placed.length && !filled.ends && (canMove || goesOn || segments.length)) continue;
-        segments.push({ filled, start, limit });
+        segments.push({ filled, start, limit, beside: span.x > Math.max(0, indent) && !goesOn });
         at = filled.next;
         if (filled.ends) { ended = true; break; }
       }
@@ -276,10 +277,12 @@ class ParagraphLayouter {
       content: { ascent, descent } };
   }
 
-  // How far a part is moved up for letters of several sizes to be in line at the top, the middle or the bottom.
-  // A line with nothing in it but blanks is as high as the break it ends with.
+  // A line with nothing in it but blanks is as high as the break it ends with. Where the
+  // paragraph mark stays with a final page break, it gives the height (word-probes.docx U8a7).
   private breakOf(segments: readonly Segment[]): FontMetrics | undefined {
-    const { item } = segments.at(-1)?.filled.placed.at(-1)?.piece ?? {};
+    const filled = segments.at(-1)?.filled;
+    if (this.mode === 'word' && filled?.ends === 'page' && filled.next.index === this.analysis.pieces.length) return undefined;
+    const item = filled?.placed.at(-1)?.piece.item;
     return item?.kind === 'break' ? item.metrics : undefined;
   }
 
@@ -309,14 +312,14 @@ class ParagraphLayouter {
     const physical = (from: number, to: number): number => (paragraph.rtl ? options.width - to : from);
 
     let left = Infinity, right = -Infinity;
-    for (const [index, { filled, start: from, limit: allowed }] of segments.entries()) {
+    for (const [index, { filled, start: from, limit: allowed, beside }] of segments.entries()) {
       // alignment is within the width all the same
       const limit = paragraph.wrap === false ? options.width - (paragraph.indentEnd ?? 0) : allowed;
       const parts = this.partsOf(filled, from, limit, ends);
       const used = this.endOf(filled) - from, room = limit - from - used;
       // In a justified line a word that is alone beside something stands at the end of its room, as if the space before it had been
-      // stretched (word-floats.docx F14).
-      const isLast = index > 0 && !parts.justified && room > 0 && this.mode === 'word' && this.stretchOf(ends) !== undefined;
+      // stretched, even when nothing fit before the object (word-floats.docx F14, word-stops-drawings.docx DR10a).
+      const isLast = (index > 0 || beside) && !parts.justified && room > 0 && this.mode === 'word' && this.stretchOf(ends) !== undefined;
       const shift = isLast ? room : this.shiftOf(room, parts.justified, ends);
       // it stays beside its text
       if (!index) for (const { x, end: labelEnd, part } of label) groups.push([at(part, physical(x + shift, labelEnd + shift))]);
