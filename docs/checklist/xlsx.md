@@ -157,8 +157,15 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 
 ## Where to go on
 
-- [ ] The corpus (xlsx, xlsm, xltx, xltm) once more as a whole: the last complete run was at 04:40 UTC on 2026-12-26 (9,925 files up to 500 KB in six parts, 427 larger ones). After it came `ca`, columns that say only a usual width (`readColumns` in `xlsx/view.ts`), and the changes of others to `grid.ts`, `chunks.ts`, `shift.ts`, `create.ts`; these have the unit tests, random workbooks and a short sample. `./dev small node test/sheets.corpus.ts --below 0.5 --shard 1/6` … `6/6`, `./dev long node test/sheets.corpus.ts --above 0.5 --log`
+- [x] The complete XLSX, XLSM, XLTX and XLTM corpus through `test/sheets.corpus.ts` on 2026-12-31.
+  Of 9,925 files up to 500 KB on server2, 9,743 came back the same, 157 differed and 25 were refused.
+  Of the 427 larger ones on server1, 411 came back the same, 15 differed and one was refused. No crashes.
+  For the faster cell writer, a separate comparison on 10,168 readable workbooks produced byte-identical
+  row XML in all 27,800 sheets.
 - [ ] The text formats have been compared value by value (`--as`) with samples only. Of 9,925 files, SLK 1,629, DIF 1,629, CSV 1,086, 2003 1,086, HTML 1,047. In another sample (`--formats xlsx,xlsm,xls --below 0.2 --every 40`) all 404 came back the same in SLK and DIF. CSV and TSV preserved values as text, with 25 differences each after a second save with guessed types. DBF is read only and has generated tests
-- [ ] "100,000 rows with ten columns open in about a second": measured only on servers with a load of 11 to 22, where reading took 1.8 to 2.3 s of processor time (`test/sheets.speed.ts`)
+- [x] The 100,000-row, ten-column sales workbook of `test/sheets.speed.ts` on server2. Reading used
+  1.02–2.05 s of user CPU under varying load. In alternating trials against the previous writer, median
+  user CPU fell from 1.29 s to 0.71 s for the sheet rows and from 3.12 s to 2.28 s for the full XLSX.
+  Both versions produced 35,989,592 bytes of row XML and a 4,736,558-byte workbook.
 - [ ] Icon filters of 2010 and custom filters of x14 are applied, but no file of the corpus has any whose result could be compared
 - [ ] `gnumeric/samples/excel12/countif.xlsx` keeps its columns 2 to 256 now, but has not been drawn by LibreOffice again (`./dev node tools/compare/converted.ts xlsx:xlsx --only 09e509e70e4b --page 1 --keep`)
