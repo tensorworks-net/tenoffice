@@ -136,15 +136,36 @@ function unpack(data: Uint8Array, room: Room): Uint8Array {
       if (flags >> bit & 1) { out[to++] = data[at++]!; continue; }
       if (at + 1 >= data.length) return out;
       const low = data[at++]!, high = data[at++]!, back = (START + to - (low | (high & 0xf0) << 4) - 1 & RING - 1) + 1;
-      for (let left = (high & 15) + 3; left; left--, to++) if (to >= back) out[to] = out[to - back]!;
+      const end = to + (high & 15) + 3;
+      if (to < back) to = Math.min(end, back);
+      for (; to < end; to++) out[to] = out[to - back]!;
     }
   }
   return out;
 }
 
+// For each flag byte, the positions of the length bytes in the next eight tokens.
+// Counting them this way avoids repeating the decoder's eight branches to size the output.
+const LENGTHS = new Uint8Array(256 * 9); // count, then up to eight offsets
+for (let flags = 0; flags < 256; flags++) {
+  const row = flags * 9;
+  let count = 0;
+  for (let bit = 0; bit < 8; bit++) if (!(flags >> bit & 1)) {
+    count++;
+    LENGTHS[row + count] = bit + count;
+  }
+  LENGTHS[row] = count;
+}
+
 function unpackedSize(data: Uint8Array): number {
-  let size = 0;
-  for (let at = 0; at < data.length;) {
+  let size = 0, at = 0;
+  while (at + 17 <= data.length) {
+    const row = data[at++]! * 9, copies = LENGTHS[row]!;
+    size += 8 + 2 * copies;
+    for (let i = row + 1; i <= row + copies; i++) size += data[at + LENGTHS[i]!]! & 15;
+    at += 8 + copies;
+  }
+  while (at < data.length) {
     const flags = data[at++]!;
     for (let bit = 0; bit < 8 && at < data.length; bit++) {
       if (flags >> bit & 1) { size++; at++; }

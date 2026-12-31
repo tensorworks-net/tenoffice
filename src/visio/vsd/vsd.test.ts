@@ -62,6 +62,21 @@ describe('pages and shapes', () => {
     expect(plainText(shapesOf(packed)[0]!.text!)).toBe('a text of some length');
   });
 
+  test('every combination of literal bytes and runs can precede a final partial group', () => {
+    const parts = Array.from({ length: 256 }, (_, flags) => {
+      const input = [flags], output: number[] = [];
+      for (let bit = 0; bit < 8; bit++) {
+        if (flags >> bit & 1) { input.push(65 + bit); output.push(65 + bit); }
+        else { input.push(0, 0x40 + bit); output.push(...Array<number>(3 + bit).fill(0)); } // from the empty ring
+      }
+      input.push(255, 1, 2, 3, 4, 5, 6, 7, 8, 3, 9, 10);
+      output.push(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+      return { node: part(0x0c, Uint8Array.from(input), { format: 2 }), expected: Uint8Array.from(output.slice(4)) };
+    });
+    const { root, open } = readContainer(streamOf(11, list(0x14, parts.map(({ node }) => node))));
+    expect(root.parts.map((one) => open(one)!.data)).toEqual(parts.map(({ expected }) => expected));
+  });
+
   test('the same packed picture in several masters shares storage, even across a different picture', () => {
     const bytes = Uint8Array.from({ length: 1024 }, (_, i) => (i * i * 17) >> 8), other = bytes.slice();
     other[512] = 1;
