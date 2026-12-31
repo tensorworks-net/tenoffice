@@ -1,8 +1,9 @@
 // What a formula comes to. Lengths are inches, angles radians, times days, all of them plain numbers: what they are shown
 // in is said by the cell. Colors are texts, '#RRGGBB', as cells have them.
+import { currencyText, type Currency } from './currency.ts';
 import { toNumber } from './units.ts';
 
-export type Value = number | string | boolean | Point | Curve;
+export type Value = number | string | boolean | Point | Curve | Currency;
 
 export interface Point { readonly x: number; readonly y: number }
 
@@ -29,12 +30,14 @@ export function errorOf(code: ErrorCode | undefined): FormulaError {
 }
 export const unknown = (): FormulaError => errorOf(undefined);
 
+export const isCurrency = (value: Value): value is Currency => typeof value === 'object' && 'currency' in value;
 export const isPoint = (value: Value): value is Point => typeof value === 'object' && 'x' in value;
 export const isCurve = (value: Value): value is Curve => typeof value === 'object' && 'curve' in value;
 
 export function numberOf(value: Value): number {
   if (typeof value === 'number') return value;
   if (typeof value === 'boolean') return value ? 1 : 0;
+  if (isCurrency(value)) return Number(value.amount) / 10_000;
   if (typeof value === 'string') {
     const number = toNumber(value);
     if (number !== undefined) return number;
@@ -50,6 +53,7 @@ export function textOf(value: Value): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'number') return String(Number(value.toPrecision(15)));
   if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
+  if (isCurrency(value)) return currencyText(value);
   return isPoint(value) ? `PNT(${value.x},${value.y})` : `${value.curve}(${value.numbers.join(',')})`;
 }
 
@@ -61,5 +65,5 @@ export const rounded = (value: number): number => (Number.isInteger(value) && Ma
 export function cellValue(value: Value, unit?: string): number | string {
   if (typeof value === 'number') return unit === 'DATE' ? new Date(Date.UTC(1899, 11, 30) + Math.round(value * 86_400) * 1000).toISOString().slice(0, 19) : rounded(value);
   if (typeof value === 'boolean') return value ? 1 : 0;
-  return isPoint(value) || isCurve(value) ? textOf(value) : value;
+  return typeof value === 'string' ? value : textOf(value);
 }

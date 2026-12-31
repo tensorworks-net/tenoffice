@@ -1,9 +1,10 @@
 // What the tree of a formula comes to in some place. The place, `Scope`, has the cells and knows about shapes and themes.
 // There are no side effects: what a formula does when it is run (SETF, RUNADDON, OPENTEXTWIN) is not done.
 import { entryOf } from '../../core/entries.ts';
+import { currencyResult } from './currency.ts';
 import { FUNCTIONS } from './functions.ts';
 import type { CallNode, CellNode, Node, Operator } from './parse.ts';
-import { booleanOf, errorOf, FormulaError, isPoint, numberOf, textOf, unknown, type Value } from './value.ts';
+import { booleanOf, errorOf, FormulaError, isCurrency, isPoint, numberOf, textOf, unknown, type Value } from './value.ts';
 
 export interface Scope {
   cell(node: CellNode): Value;
@@ -65,6 +66,13 @@ function operation(operator: Operator, left: Value, right: Value): Value {
     const [x1, y1] = isPoint(left) ? [left.x, left.y] : [numberOf(left), numberOf(left)], [x2, y2] = isPoint(right) ? [right.x, right.y] : [numberOf(right), numberOf(right)];
     return { x: calculate(operator, x1, x2), y: calculate(operator, y1, y2) };
   }
+  if (operator !== '^' && (isCurrency(left) || isCurrency(right))) {
+    const a = isCurrency(left) ? left : numberOf(left), b = isCurrency(right) ? right : numberOf(right);
+    if (operator === '/' && !numberOf(b)) throw errorOf('#DIV/0!');
+    const result = currencyResult(operator, a, b);
+    if (!result) throw errorOf('#VALUE!');
+    return result;
+  }
   return calculate(operator, numberOf(left), numberOf(right));
 }
 
@@ -75,6 +83,7 @@ export function evaluate(node: Node, scope: Scope): Value {
     case 'error': throw errorOf(node.code);
     case 'negative': {
       const value = evaluate(node.of, scope);
+      if (isCurrency(value)) return operation('-', 0, value);
       return isPoint(value) ? { x: -value.x, y: -value.y } : -numberOf(value);
     }
     case 'operation': return operation(node.operator, evaluate(node.left, scope), evaluate(node.right, scope));

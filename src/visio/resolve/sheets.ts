@@ -7,6 +7,7 @@
 // leave the values right again, see edit/recalculate.ts, which asks for the sheets `anew`: from their formulas alone.
 import { languageId, languageTag } from '../../core/text/languages.ts';
 import type { RichText } from '../../core/text/text.ts';
+import { storedCurrency } from '../formula/currency.ts';
 import { daysOf } from '../formula/dates.ts';
 import { evaluate, type Scope } from '../formula/evaluate.ts';
 import { parseFormula, placeOf, type CallNode, type CellNode, type CellPlace, type SheetReference } from '../formula/parse.ts';
@@ -355,6 +356,7 @@ export class SheetView {
   // A value as the file has it.
   #literal({ value, unit }: Cell, place: CellPlace): Value | undefined {
     if (value === THEMED) return themeValue(this, place);
+    if (unit === 'CY' && value !== undefined) return storedCurrency(value) ?? value;
     if (typeof value !== 'string') return value;
     if (unit === 'DATE') return daysOf(value) ?? value;
     if (/^(?:PNT|POLYLINE|NURBS)\(/i.test(value) && unit !== 'STR') {

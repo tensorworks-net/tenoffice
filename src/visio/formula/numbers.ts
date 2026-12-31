@@ -16,29 +16,31 @@ const CURRENCIES: Readonly<Record<string, string>> = {
 };
 const currencies = new Map<string, readonly string[]>();
 
-function currency(locale: string, length: number): string {
-  let labels = currencies.get(locale);
+function currency(locale: string, length: number, given?: string): string {
+  if (given === 'XXX') return '';
+  const key = locale + (given ?? '');
+  let labels = currencies.get(key);
   if (!labels) {
     const country = locale.split('-').at(-1)!, euro = /^(AT|BE|BG|CY|DE|EE|ES|FI|FR|GR|HR|IE|IT|LT|LU|LV|MT|NL|PT|SI|SK)$/.test(country);
-    const code = entryOf(CURRENCIES, country) ?? (euro ? 'EUR' : 'USD');
+    const code = given && given !== 'SYS' ? given : entryOf(CURRENCIES, country) ?? (euro ? 'EUR' : 'USD');
     const symbol = new Intl.NumberFormat(locale, { style: 'currency', currency: code }).formatToParts(1).find(({ type }) => type === 'currency')?.value;
-    const long = locale === 'en-US' ? 'U.S. dollar' : new Intl.DisplayNames(locale, { type: 'currency' }).of(code);
-    currencies.set(locale, labels = [symbol ?? code, long ?? code, code]);
+    const long = locale === 'en-US' && code === 'USD' ? 'U.S. dollar' : new Intl.DisplayNames(locale, { type: 'currency' }).of(code);
+    currencies.set(key, labels = [symbol ?? code, long ?? code, code]);
   }
   return labels[length - 1]!;
 }
 
-function label(short: string, marks: string, locale: string): string {
+function label(short: string, marks: string, locale: string, code?: string): string {
   const upper = marks[0] === 'U';
   if (short === '$') {
-    const name = currency(locale, marks.length);
+    const name = currency(locale, marks.length, code);
     return upper ? name : name.toLocaleLowerCase(locale);
   }
   const name = marks.length === 2 ? entryOf(LONG, short) ?? short : short;
   return upper ? name.toUpperCase() : name;
 }
 
-export function formatNumber(value: number, parts: readonly string[], unit: Unit | undefined, locale: string): string {
+export function formatNumber(value: number, parts: readonly string[], unit: Unit | undefined, locale: string, code?: string): string {
   const section = value < 0 && parts[1] ? parts[1] : value === 0 && parts[2] ? parts[2] : parts[0]!;
   const sign = value < 0 && !parts[1] ? '-' : '';
   const percent = section.includes('%') && /%/.test(section.replace(/"[^"]*"|'[^']*'|\\./gs, ''));
@@ -49,9 +51,9 @@ export function formatNumber(value: number, parts: readonly string[], unit: Unit
   const made = section.replace(TOKEN, (_, quoted?: string, single?: string, escaped?: string, digits?: string, space?: string, marks?: string, prefix?: string, dollar?: string) => {
     if (quoted !== undefined || single !== undefined) return quoted ?? single!;
     if (escaped !== undefined) return escaped;
-    if (dollar) return currency(locale, 1);
-    const short = unit?.shown.trim();
-    if (digits === undefined) return short ? label(short, prefix!, locale) : '';
+    if (dollar) return currency(locale, 1, code);
+    const short = code !== 'XXX' && unit?.shown.trim();
+    if (digits === undefined) return short ? label(short, prefix!, locale, code) : '';
     if (done) return '';
     done = true;
     if (split && marks) {
@@ -59,7 +61,7 @@ export function formatNumber(value: number, parts: readonly string[], unit: Unit
       return dimensions.map((part, index) => part && `${part}${space}${label(split[index]!, marks, locale)}`).filter(Boolean).join(' ');
     }
     if ((unit === UNITS['IN_F'] || unit === UNITS['MI_F']) && !digits.includes('/')) digits = '# #/##';
-    return digitsOf(number, digits, locale) + (short && marks ? `${space}${label(short, marks, locale)}` : '');
+    return digitsOf(number, digits, locale) + (short && marks ? `${space}${label(short, marks, locale, code)}` : '');
   });
   return `${/[1-9]/.test(made) ? sign : ''}${made}`;
 }

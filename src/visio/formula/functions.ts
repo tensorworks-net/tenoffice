@@ -1,6 +1,7 @@
 // The functions that go by their arguments alone. Those about shapes, pages and themes are for whoever knows these: see
 // `Scope.call` and resolve/.
 import { colorOf, colorText, fromParts, lighter, moved, toParts } from './colors.ts';
+import { currencyOf } from './currency.ts';
 import { dateOf, dayOf } from './dates.ts';
 import type { Scope } from './evaluate.ts';
 import { fieldPicture, formatValue } from './format.ts';
@@ -130,6 +131,13 @@ export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
   GUARD: first, THEMEGUARD: first, SETATREFEVAL: first, SETATREFEXPR: first, CELLISTHEMED: (given) => truth(given, 0), THEMERESTORE: () => 0, USE: () => 254, DEPENDSON: () => false,
 
   // numbers
+  CY: (given) => {
+    const [amount, code] = given;
+    if ((typeof amount !== 'number' && typeof amount !== 'string') || (code !== undefined && typeof code !== 'number' && typeof code !== 'string')) throw errorOf('#VALUE!');
+    const value = currencyOf(amount, code);
+    if (!value) throw errorOf('#VALUE!');
+    return value;
+  },
   ABS: maths(Math.abs), SQRT: maths(Math.sqrt), EXP: maths(Math.exp), LN: maths(Math.log), LOG10: maths(Math.log10), INT: maths(Math.floor),
   INTUP: maths(Math.ceil), PI: () => Math.PI, SUM: (given) => given.reduce<number>((sum, value) => sum + (value === undefined ? 0 : numberOf(value)), 0),
   MIN: (given) => given.reduce<number>((least, value) => Math.min(least, numberOf(need(value))), Infinity),

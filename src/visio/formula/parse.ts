@@ -1,6 +1,7 @@
 // Formulas as trees. What they are made of is Visio's own: numbers with units (`0.25IN`), cells of this shape and of others
 // (`Geometry1.X2`, `Sheet.5!Prop.Cost`), and functions, some of them about a shape as well (`Sheet.5!NAME()`).
 import { entryOf } from '../../core/entries.ts';
+import { currencyOf } from './currency.ts';
 import { unitOf, UNITS } from './units.ts';
 import { errorOf, type ErrorCode, type Value } from './value.ts';
 
@@ -178,6 +179,8 @@ class Parser {
   #measure(number: number): Node {
     const from = this.#at, name = this.#take(UNIT)?.[1], unit = name === undefined ? undefined : unitOf(name);
     if (!unit) {
+      const currency = name?.length === 3 && currencyOf(number, name);
+      if (currency) return { kind: 'value', value: currency, unit: 'CY' };
       this.#at = from;
       return { kind: 'value', value: number };
     }

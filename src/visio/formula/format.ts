@@ -2,10 +2,11 @@
 // and `@` for texts. In front may stand what the number is in, and what it is to be shown in: `<FT,IN>0.0 u`.
 import { entryOf } from '../../core/entries.ts';
 import { languageId, languageTag } from '../../core/text/languages.ts';
+import { storedCurrency } from './currency.ts';
 import { dateOf, daysOf } from './dates.ts';
 import { formatNumber } from './numbers.ts';
 import { UNITS, unitOf, type Unit } from './units.ts';
-import { errorOf, numberOf, textOf, type Value } from './value.ts';
+import { errorOf, isCurrency, numberOf, textOf, type Value } from './value.ts';
 
 const PICTURES: Readonly<Record<number, string>> = {
   0: '0.####', 1: '0.#### u', 2: '0', 3: '0u', 4: '0.0', 5: '0.0 u', 6: '0.00', 7: '0.00 u', 8: '0.000', 9: '0.000 u', 10: '<,FEET/INCH>0.000 u', 11: '<,rad>0.#### u', 12: '<,deg>0.# u',
@@ -38,12 +39,15 @@ function localeOf(language: string | number): string {
 function pictureOf(index: number, escape: boolean, value: Value, unit?: Unit): string {
   if (escape && index > 18) return PICTURES[0]!;
   if (index >= 40 && index <= 81) return PICTURES[200]!;
-  return PICTURES[index] ?? (unit?.dimension === 'time' ? PICTURES[200]! : typeof value === 'number' ? PICTURES[0]! : '');
+  return PICTURES[index] ?? (unit?.dimension === 'time' ? PICTURES[200]! : typeof value === 'number' || isCurrency(value) ? PICTURES[0]! : '');
 }
 
 export function formatValue(value: Value, picture: string, { from = '', to = '', unit, language = '' }: FormatOptions = {}): string {
   if (!picture) return '';
   if (picture.length > LONGEST) throw errorOf('#VALUE!');
+  if (unit === UNITS['CY'] && typeof value === 'string') value = storedCurrency(value) ?? value;
+  const code = isCurrency(value) ? value.currency : undefined;
+  if (code) unit = UNITS['CY'];
   const locale = language ? localeOf(language) : DEFAULT;
   const cast = /^<([^,<>]*),([^<>]*)>/.exec(picture);
   if (cast) picture = picture.slice(cast[0].length);
@@ -62,7 +66,7 @@ export function formatValue(value: Value, picture: string, { from = '', to = '',
   }
   const number = numberOf(value) * (unit ? 1 : source?.size ?? 1), last = shown ?? unit ?? source;
   if (/[dDMyYHhmSsTtwWcC]/.test(codes) && !/[0#]/.test(codes)) return formatDate(number, format, locale, !!office);
-  return formatNumber(number / (last?.size ?? 1), sectionsOf(format), last, locale);
+  return formatNumber(number / (last?.size ?? 1), sectionsOf(format), last, locale, code);
 }
 
 // A semicolon between quotes is part of what is shown.
