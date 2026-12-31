@@ -34,6 +34,7 @@ export { find, findNext, replace, replaceAll, type Match, type Query, type Repla
 export { fits } from './fits.ts';
 export { controlsOf, moveControl, type ControlHandle } from './controls.ts';
 export { endsOf, frameOf, isLine } from './frames.ts';
+export { rulersOf, setRulers, type RulerChange, type Rulers } from './rulers.ts';
 export { addGuide, guidesIn, moveGuide, type Guide } from './guides.ts';
 export { holdOf, sitesOf, type End, type Hold, type Site } from './glue.ts';
 export { lookOf, setOpacity, type LookNow } from './looks.ts';
