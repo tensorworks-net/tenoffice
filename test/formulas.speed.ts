@@ -34,6 +34,14 @@ const typed = (row: number, column: number, value: number): readonly Op[] => [{ 
 const rowAbove = (book: Workbook): readonly Op[] => insertLines(book, select(0, [{ top: 0, left: 0, bottom: 0, right: 0 }]), 'rows').ops;
 const HUNDRED = 100_000, MILLION = 1_000_000;
 const CASES: Readonly<Record<string, Case>> = {
+  'typing in 100,000 repeated FORECAST.ETS samples': {
+    book: () => bookOf(HUNDRED, (r) => r === 1 ? ['FORECAST.ETS.STAT(A1:A100000,B1:B100000,8,0)'] : []),
+    ops: () => typed(0, 0, 5), at: [0, 2], shows: 1,
+  },
+  'extending a FORECAST.ETS horizon by ten million steps': {
+    book: () => workbookOf({ S: { A1: 10, B1: '=FORECAST.ETS.CONFINT(A1,{1,3,8,4,5},{1,2,3,4,5},0.95,0)>1E6' } }),
+    ops: () => typed(0, 0, 10_000_010), at: [0, 1], shows: true,
+  },
   'typing among sparse FREQUENCY limits': {
     book: () => workbookOf({ S: { A1: 5, A1000000: 3, B1: 4, B1000000: 9, C1: '=INDEX(FREQUENCY(A1:A1000000,B1:B1000000),1)' } }),
     ops: () => typed(0, 1, 6), at: [0, 2], shows: 2,

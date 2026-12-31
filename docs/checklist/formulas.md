@@ -275,6 +275,9 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   agree with Excel 2021 to within 1E-12 absolute or relative error, including coupons on February 29
 - [~] An earlier report of 99.548 instead of 99.562 for ODDLPRICE with the last coupon on February 29 lacks
   the full inputs. That exact case has not been verified
+- [x] FORECAST.ETS groups repeated timestamps in one pass and checks for too many gaps before filling any large ones.
+  Excel allows 30% missing values in the completed series. Calc uses the supplied sample count and fills every step
+  in a gap with the same midpoint. CONFINT sums the variance in constant time for each forecast date
 - [x] FORECAST.ETS without seasons: forecasts, how far off they may be and weights are Excel's to 10 digits, in the one series with Excel's own results at hand (`forecast.test.ts`)
 - [~] FORECAST.ETS with seasons: how the seasons go on, the confidence interval, the statistics (over the last season) and months as steps are Excel's; what it starts with and its way
   to the weights are not known. Of four series with Excel's results three are forecast within 1.5%, the fourth, which has hardly any season, is up to 20% off. The interval and

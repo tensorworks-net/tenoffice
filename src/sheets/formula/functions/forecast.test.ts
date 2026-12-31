@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { results } from '../testing.ts';
+import { Bench, results } from '../testing.ts';
 
 const row = (values: readonly number[]): string => `{${values.join()}}`;
 const value = async (formula: string): Promise<number> => (await results({ [formula]: 0 }))[formula] as number;
@@ -49,4 +49,31 @@ test('repeats what repeats', async () => {
   expect(await value(`FORECAST.ETS(21.5,${known},4)`)).toBeCloseTo(51.5, 9);
   expect(await value(`FORECAST.ETS.CONFINT(21,${known},0.9)`)).toBeCloseTo(0, 9);
   expect(await value(`FORECAST.ETS.MULT(8,{1,2,3,2,4,6,3,6},{0,1,2,3,4,5,6,7},3)`)).toBeGreaterThan(8);
+});
+
+test('FORECAST.ETS bounds gaps before interpolation and applies the native missing-sample limit', async () => {
+  const series = {
+    A1: '=FORECAST.ETS(8,{1,2,5,6,7},{1,2,5,6,7},0)',
+    A2: '=FORECAST.ETS(110,{1,2,3,6},{1,2,3,6},0)',
+    A3: '=FORECAST.ETS(110,{1,2,3,4},{1,2,3,1E100},0)',
+    A4: '=FORECAST.ETS(6,{1,2,3,5},{1,2,3,5},0)',
+    A5: '=FORECAST.ETS(6,{1,2,3,4},{1,2,3,4},0.5)',
+    A6: '=FORECAST.ETS(6,{1,2,3,4},{1,2,3,4},0,0.5)',
+  };
+  const excel = await Bench.of({ S: series }), calc = await Bench.of({ S: series }, { dialect: 'opendocument' });
+  expect(excel.range('A1', 'A6').flat()).toEqual([8, '#NUM!', '#NUM!', 6, '#NUM!', '#NUM!']);
+  expect(calc.range('A1', 'A6').flat()).toEqual(['#VALUE!', '#VALUE!', '#VALUE!', 6, '#NUM!', 6]);
+  const missing = '{1,2,3,16,17,18,19,20},{1,2,3,6,7,8,9,10}';
+  const samples = await Bench.of({ S: {
+    A1: `=FORECAST.ETS(4,${missing},0)`, A2: `=FORECAST.ETS(5,${missing},0)`, A3: `=FORECAST.ETS(5,${missing},0,0)`,
+  } }, { dialect: 'opendocument' });
+  expect(samples.range('A1', 'A3').flat()).toEqual([9.5, 9.5, 0]);
+});
+
+test('FORECAST.ETS.CONFINT sums uncertainty even for very distant dates', async () => {
+  const known = `${row(GROWING)},${row(DAYS)}`;
+  // Excel 2021, one million time steps past the last date.
+  expect(await value(`FORECAST.ETS.CONFINT(1043899,${known},0.95,0)/236749841755.8537`)).toBeCloseTo(1, 10);
+  expect(await value(`FORECAST.ETS.CONFINT(1E50,${known},0.95,0)`)).toBeGreaterThan(1e76);
+  expect(await value(`FORECAST.ETS.CONFINT(43900,${known},0,0)`)).toBe(0);
 });

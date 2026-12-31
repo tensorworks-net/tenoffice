@@ -8,7 +8,7 @@ import { minOf } from '../../../core/lists.ts';
 import type { CellError } from '../../model.ts';
 import { fromSerial, daysInMonth } from '../dates.ts';
 import { normalQuantile } from '../numeric/special.ts';
-import { type Functions, fnAt, fn, integer, logical, matrix, number, omittable, optional } from '../signature.ts';
+import { type Book, type Functions, fnAt, fn, logical, matrix, number, omittable, optional } from '../signature.ts';
 import { DIV0, isError, Matrix, NUM, VALUE, type Value } from '../values.ts';
 import { numbersOf } from './linear.ts';
 import * as series from './series.ts';
@@ -36,29 +36,46 @@ function monthOf(times: readonly number[], date1904: boolean): ((time: number) =
   };
 }
 
-// Evenly spaced values: several of one time become one, and gaps are filled with 0 or what is halfway.
-function timelineOf(values: Matrix, times: Matrix, date1904: boolean, fill: number, aggregate: number): Timeline | CellError {
-  const ys = numbersOf(values), xs = numbersOf(times);
-  if (isError(ys)) return ys;
-  if (isError(xs)) return xs;
-  const y = ys.flat(), x = xs.flat(), combine = AGGREGATES[aggregate];
+// Reuse the flat storage of long numeric columns without making a separate array for each row.
+function samples(matrix: Matrix): readonly number[] | CellError {
+  if (matrix.isFull && matrix.values.every((value) => typeof value === 'number')) return matrix.values;
+  const grid = numbersOf(matrix);
+  return isError(grid) ? grid : grid.flat();
+}
+
+// Evenly spaced values: several of one time become one, and gaps are filled with 0 or interpolated.
+function timelineOf(values: Matrix, times: Matrix, book: Book, fill: number, aggregate: number): Timeline | CellError {
+  const y = samples(values), x = samples(times);
+  if (isError(y)) return y;
+  if (isError(x)) return x;
+  const calc = book.workbook.dialect === 'opendocument';
+  const combine = AGGREGATES[calc ? Math.trunc(aggregate) : aggregate];
+  if (calc) fill = Math.trunc(fill);
   if (y.length !== x.length) return { error: '#N/A' };
-  if (!combine || (fill !== 0 && fill !== 1)) return NUM;
+  if (!combine || (fill !== 0 && fill !== 1)) return calc ? VALUE : NUM;
   const byTime = new Map<number, number[]>();
-  for (const [i, time] of x.entries()) byTime.set(time, [...byTime.get(time) ?? [], y[i]!]);
+  for (const [i, time] of x.entries()) {
+    const group = byTime.get(time);
+    if (group) group.push(y[i]!);
+    else byTime.set(time, [y[i]!]);
+  }
   const known = [...byTime].sort((a, b) => a[0] - b[0]).map(([time, list]) => [time, list.length > 1 ? combine(list) : list[0]!] as const);
   if (known.length < 2) return NUM;
-  const first = known[1]![0] - known[0]![0], month = first >= 28 ? monthOf(known.map(([time]) => time), date1904) : undefined;
+  const first = known[1]![0] - known[0]![0], month = first >= 28 ? monthOf(known.map(([time]) => time), book.date1904) : undefined;
   const place = month ?? ((time: number) => time);
   const step = minOf(known.slice(1).map(([time], i) => place(time) - place(known[i]![0])));
+  // Check before expanding a gap. The next step may be billions of periods away.
+  // Excel counts missing samples against the full series, Calc against the supplied samples.
+  const allowed = known.length < 4 ? 0 : Math.floor(3 * known.length / (calc ? 10 : 7));
   const result: number[] = [known[0]![1]];
+  let missing = 0;
   for (let i = 1; i < known.length; i++) {
     const [before, from] = known[i - 1]!, [time, to] = known[i]!, steps = (place(time) - place(before)) / step, count = Math.round(steps);
-    if (Math.abs(steps - count) > 1e-6) return NUM;
-    for (let k = 1; k < count; k++) result.push(fill ? from + ((to - from) * k) / count : 0);
+    missing += count - 1;
+    if (!Number.isFinite(count) || count < 1 || Math.abs(steps - count) > 1e-6 || missing > allowed) return calc ? VALUE : NUM;
+    for (let k = 1; k < count; k++) result.push(fill ? from + (to - from) * (calc ? 0.5 : k / count) : 0);
     result.push(to);
   }
-  if (result.length - known.length > 0.3 * result.length + 1) return NUM;
   const last = place(known.at(-1)![0]);
   return { values: result, step: first, ...(month && { year: Math.round(12 / step) }), stepsTo: (time) => (place(time) - last) / step };
 }
@@ -142,12 +159,12 @@ function bestModel(values: readonly number[], length: number, multiply: boolean)
 }
 
 interface Forecast { readonly timeline: Timeline; readonly model: Model; readonly length: number; at(steps: number): number }
-interface Wishes { readonly date1904: boolean; readonly multiply: boolean; readonly season?: number | undefined; readonly fill?: number | undefined; readonly aggregate?: number | undefined }
+interface Wishes { readonly book: Book; readonly multiply: boolean; readonly season?: number | undefined; readonly fill?: number | undefined; readonly aggregate?: number | undefined }
 
-function forecastOf(values: Matrix, times: Matrix, { date1904, multiply, season = 1, fill = 1, aggregate = 1 }: Wishes): Forecast | CellError {
-  const timeline = timelineOf(values, times, date1904, fill, aggregate);
+function forecastOf(values: Matrix, times: Matrix, { book, multiply, season = 1, fill = 1, aggregate = 1 }: Wishes): Forecast | CellError {
+  const timeline = timelineOf(values, times, book, fill, aggregate);
   if (isError(timeline)) return timeline;
-  if (season < 0 || season > 8760) return NUM;
+  if (!Number.isInteger(season) || season < 0 || season > 8760) return NUM;
   const known = timeline.values, length = season === 1 ? seasonOf(timeline) : Math.max(1, season); // 1 means: find out. 0: there are none
   if (known.length < 2 * length && length > 1) return NUM;
   if (multiply && known.some((value) => value <= 0)) return NUM;
@@ -164,8 +181,8 @@ function forecastOf(values: Matrix, times: Matrix, { date1904, multiply, season 
   return { timeline, model, length, at };
 }
 
-const ets = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable(integer), omittable(integer), omittable(integer)], ({ book: { date1904 } }, targets, values, times, season, fill, aggregate) => {
-  const forecast = forecastOf(values, times, { date1904, multiply, season, fill, aggregate });
+const ets = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable(number), omittable(number), omittable(number)], ({ book }, targets, values, times, season, fill, aggregate) => {
+  const forecast = forecastOf(values, times, { book, multiply, season, fill, aggregate });
   if (isError(forecast)) return forecast;
   return onlyValue(targets.map((target) => {
     if (typeof target !== 'number') return isError(target) ? target : VALUE;
@@ -174,24 +191,28 @@ const ets = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable(integ
   }));
 });
 // How far off a forecast may be with this confidence, growing with every step ahead.
-const interval = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable(number), omittable(integer), omittable(integer), omittable(integer)],
-  ({ book: { date1904 } }, targets, values, times, confidence = 0.95, season, fill, aggregate) => {
-    if (confidence <= 0 || confidence >= 1) return NUM;
-    const forecast = forecastOf(values, times, { date1904, multiply, season, fill, aggregate });
+const interval = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable(number), omittable(number), omittable(number), omittable(number)],
+  ({ book }, targets, values, times, confidence = 0.95, season, fill, aggregate) => {
+    if (confidence < 0 || confidence >= 1) return NUM;
+    const forecast = forecastOf(values, times, { book, multiply, season, fill, aggregate });
     if (isError(forecast)) return forecast;
     const { model, length } = forecast, { alpha, beta, gamma } = model, usual = squares(model) / model.errors.length;
     return onlyValue(targets.map((target) => {
       if (typeof target !== 'number') return isError(target) ? target : VALUE;
       const steps = Math.ceil(forecast.timeline.stepsTo(target));
-      if (steps < 1) return NUM;
-      let variance = 1;
-      for (let k = 1; k < steps; k++) variance += (alpha + k * beta + (length > 1 && k % length === 0 ? gamma : 0)) ** 2;
+      if (steps < 1 || !Number.isFinite(steps)) return NUM;
+      if (!confidence || !usual) return 0;
+      // Sum (alpha + k*beta)^2 for k = 1 through steps - 1. At the end of
+      // each complete season, add the cross terms for a further gamma.
+      const n = steps - 1, seasons = length > 1 ? Math.floor(n / length) : 0;
+      const variance = 1 + n * (alpha * alpha + steps * beta * (alpha + (2 * n + 1) * beta / 6))
+        + seasons * gamma * (2 * alpha + gamma + (seasons + 1) * length * beta);
       return normalQuantile((1 + confidence) / 2) * Math.sqrt(usual * variance);
     }));
   });
 // The weights, and how well the last season was forecast: its errors against the steps from value to value before it.
-const statistic = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable(integer), omittable(integer), omittable(integer)], ({ book: { date1904 } }, values, times, kinds, season, fill, aggregate) => {
-  const forecast = forecastOf(values, times, { date1904, multiply, season, fill, aggregate });
+const statistic = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable(number), omittable(number), omittable(number)], ({ book }, values, times, kinds, season, fill, aggregate) => {
+  const forecast = forecastOf(values, times, { book, multiply, season, fill, aggregate });
   if (isError(forecast)) return forecast;
   const { timeline: { values: known, step }, model: { alpha, beta, gamma, errors }, length } = forecast;
   const from = length > 1 ? known.length - length : 1, average = (list: readonly number[]): number => series.sum(list) / list.length;
@@ -245,8 +266,8 @@ export const functions: Functions = {
   'FORECAST.ETS.STAT': statistic(false),
   'FORECAST.ETS.STAT.ADD': statistic(false),
   'FORECAST.ETS.STAT.MULT': statistic(true),
-  'FORECAST.ETS.SEASONALITY': fnAt([matrix, matrix, omittable(integer), omittable(integer)], ({ book: { date1904 } }, values, times, fill = 1, aggregate = 1) => {
-    const timeline = timelineOf(values, times, date1904, fill, aggregate);
+  'FORECAST.ETS.SEASONALITY': fnAt([matrix, matrix, omittable(number), omittable(number)], ({ book }, values, times, fill = 1, aggregate = 1) => {
+    const timeline = timelineOf(values, times, book, fill, aggregate);
     return isError(timeline) ? timeline : seasonOf(timeline);
   }),
   // LibreOffice's: one or two rows or columns (the second is imaginary), as parts or as size and angle.
