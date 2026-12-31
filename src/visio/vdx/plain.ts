@@ -110,6 +110,7 @@ function shading(view: SheetView, approximated?: Set<string>): Cells | undefined
     rounded = fill.path === 'shape' || Math.abs(Math.abs(left) - Math.abs(top)) > 1e-6;
     const corner = middle ? 4 : (left > 0 ? 1 : 0) + (top > 0 ? 2 : 0);
     number = (fill.path === 'circle' ? 36 : 31) + corner;
+    if (fill.path === 'circle') approximated?.add('radial gradients with elliptical shadings');
   } else {
     let angle = fill.angle ?? 0;
     if (upright) {

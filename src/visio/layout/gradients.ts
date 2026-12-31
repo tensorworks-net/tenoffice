@@ -84,7 +84,12 @@ export function gradientFill(view: SheetView, fill: GradientFill, inside: PathDa
     item = { type: 'path', path, rule: 'evenodd', fill: { type: 'radial', center: [0, 0], radius: 1, stops, transform: [w, 0, 0, h, box.x + x * box.width, box.y + y * box.height] } };
   } else if (fill.path === 'shape') item = fillItem(path, fill, box, environment);
   else {
-    const brush = paint(fill, box, gradientStops(fill, environment));
+    // Returning shadings (26 and 29) interpolate the actual channel
+    // values. Only the one-way and box presets interpolate in light.
+    const stops = classic && fill.stops.length === 3
+      ? fill.stops.map(({ at, color }) => ({ at, color: resolveColor(color, environment.colors) }))
+      : gradientStops(fill, environment);
+    const brush = paint(fill, box, stops);
     if (brush) item = { type: 'path', path, fill: brush, rule: 'evenodd' };
   }
   return item && upright ? { type: 'group', transform: invertMatrix(linear), items: [item] } : item;

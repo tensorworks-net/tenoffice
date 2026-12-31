@@ -14,6 +14,10 @@ The hashes and attachment numbers are in `test/interop/visio.tsv`. Subsequent ru
 Use `--only tdf165700` to check one report or `--root directory` for a different cache. Each file is drawn and
 saved as both VSDX and VDX. Reopening checks the shapes, connections, pictures, text, placement and drawing commands,
 including clipping, colors, pattern tiles, effects and links. It checks the expected VDX shading and shadow adjustments separately.
+The old radial presets use an ellipse ending at the sides of the outline. Converting a modern circular gradient to VDX
+warns about this change. The tests check the center, both axes and endpoint colors against the original geometry.
+Returning shadings use the [channel interpolation in Visio's page and PDF exports](https://github.com/christophervr/ooxml/blob/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__/half-transparent-native.md).
+
 Add `--patterns` for the five public pattern examples from [Vislog](https://visualsignals.co.uk/blogs/vislog/2008/03/creating-random-custom-line-patterns-part-2/)
 and [John Marshall](https://johnvisiomvp.ca/wp-content/uploads/2020/05/christmaslights.zip), including a copy of each page
 into a new document and the 149 references to pattern masters after each save.

@@ -59,7 +59,9 @@ it('keeps the gradient focus in the VDX corner and centre shadings', async () =>
   const doc = drawingOf(places.map(([direction]) => shapeOf(String(direction), { ...PLACED, FillPattern: 1, FillGradientEnabled: 1, RotateGradientWithShape: 1, FillGradientDir: direction }, {
     sections: { FillGradient: { rows: { 0: start, 1: end } } },
   })));
-  const back = await read(await write(doc, 'vdx'));
+  const warnings: string[] = [];
+  const back = await read(await write(doc, 'vdx', { onWarning: ({ message }) => warnings.push(message) }));
+  expect(warnings).toEqual(['VDX approximates radial gradients with elliptical shadings']);
   for (const [direction, pattern] of places) {
     const id = String(direction), view = viewIn(back, id);
     expect(view.number('FillPattern')).toBe(pattern);

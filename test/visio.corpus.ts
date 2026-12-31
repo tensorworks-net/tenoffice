@@ -6,12 +6,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { applyAll } from '../src/core/document/op.ts';
-import { fillPaint } from '../src/core/drawing/paint/fill.ts';
+import { outlineBounds } from '../src/core/drawing/geometry/path.ts';
 import { entryOf } from '../src/core/entries.ts';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import { readBmp } from '../src/core/image/dib.ts';
 import { readZip } from '../src/core/package/zip.ts';
-import type { GradientStop } from '../src/core/paint/scene.ts';
+import type { GradientStop, PathItem } from '../src/core/paint/scene.ts';
 import { blankDrawing } from '../src/visio/blank.ts';
 import { copyShapes, holdOf, moveShapes, pasteShapes, selectShapes, settled } from '../src/visio/edit/index.ts';
 import { read, write } from '../src/visio/files.ts';
@@ -19,7 +19,6 @@ import { placeOf } from '../src/visio/formula/parse.ts';
 import { fillOf } from '../src/visio/layout/fills.ts';
 import { loadPainters, pages } from '../src/visio/layout/index.ts';
 import type { VisioDocument } from '../src/visio/model.ts';
-import { plainColor } from '../src/visio/resolve/colors.ts';
 import { sizeOf } from '../src/visio/resolve/pages.ts';
 import { CUSTOM, PATTERN_CELLS, patternIn } from '../src/visio/resolve/patterns.ts';
 import { textIn } from '../src/visio/resolve/shape-functions.ts';
@@ -225,6 +224,20 @@ function compareScenes(before: State, after: State, legacy: boolean, source: Sou
       assert.ok(warnings.some((w) => w.includes('shadow blurs')));
       a = { ...a, blur: 0 };
     }
+    // VDX has elliptical shadings in place of circles reaching the far
+    // corner. Check the actual center, each radius and both colors.
+    if (legacy && (source.issue === 76988 || source.issue === 165700) && a['type'] === 'path') {
+      const item = a as unknown as PathItem, fill = item.fill;
+      if (fill?.type === 'radial' && !fill.transform) {
+        assert.ok(warnings.some((w) => w.includes('radial gradients')));
+        const { x, y, width, height } = outlineBounds(item.path);
+        const [cx, cy] = fill.center, w = Math.max(cx - x, x + width - cx), h = Math.max(cy - y, y + height - cy);
+        assert.ok(Math.abs(Math.hypot(w, h) - fill.radius) < 1e-5);
+        assert.equal(fill.stops[0]!.at, 0);
+        assert.equal(fill.stops.at(-1)!.at, 1);
+        a = { ...a, fill: { type: 'radial', center: [0, 0], radius: 1, transform: [w, 0, 0, h, cx, cy], stops: [fill.stops[0], fill.stops.at(-1)] } };
+      }
+    }
     // tdf#76988's mirrored horizontal shading runs right to left with a
     // stop at 1%. The VDX preset runs left to right with stops at 0/50/100%.
     if (legacy && source.issue === 76988 && a['type'] === 'linear') {
@@ -232,12 +245,7 @@ function compareScenes(before: State, after: State, legacy: boolean, source: Sou
       if (stops.length === 3 && stops[0]!.at === 0.01 && stops[1]!.at === 0.5 && stops[2]!.at === 1) {
         assert.deepEqual(stops[0]!.color, stops[2]!.color);
         assert.ok(warnings.some((w) => w.includes('gradient fills')));
-        // With stops at both endpoints the renderer also inserts the
-        // intermediate colors that Office uses for two-color shadings.
-        const preset = fillPaint({ type: 'gradient', stops: stops.map(({ color }, i) => ({ color: plainColor(color), at: i / 2 })) },
-          { x: 0, y: 0, width: 1, height: 1 }, {});
-        assert.ok(preset?.type === 'linear');
-        a = { ...a, from: a['to'], to: a['from'], stops: preset.stops };
+        a = { ...a, from: a['to'], to: a['from'], stops: stops.map(({ color }, i) => ({ color, at: i / 2 })) };
       }
     }
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {

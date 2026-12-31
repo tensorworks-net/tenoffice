@@ -53,6 +53,18 @@ test('a fill gradient suppresses expansion of the line area, even on a straight 
   expect(painted(doc)[0]?.stroke?.paint).toEqual({ type: 'solid', color: [255, 0, 0, 1] });
 });
 
+test('returning classic gradients mix the channels directly while one-way shadings mix light', () => {
+  for (const FillPattern of [25, 26, 27, 28, 29, 30]) {
+    const doc = sample({ FillPattern, FillForegnd: 2, FillBkgnd: 4 }, { Geometry1: box });
+    const fill = painted(doc)[0]?.fill;
+    if (fill?.type !== 'linear') throw new Error('Missing shading');
+    if (FillPattern === 26 || FillPattern === 29) {
+      expect(fill.stops.map((stop) => stop.at)).toEqual([0, 0.5, 1]);
+      expect(fill.stops[0]!.color).toEqual(fill.stops[2]!.color);
+    } else expect(fill.stops.length).toBeGreaterThan(3);
+  }
+});
+
 test('a round gradient starts at its corner, an old radial fill stretches to both axes', () => {
   const modern = sample({ FillGradientEnabled: 1, FillGradientDir: 7 }, { Geometry1: box, FillGradient: gradient });
   expect(painted(modern)[0]?.fill).toMatchObject({ type: 'radial', center: [36, 0], radius: Math.hypot(72, 72) });
