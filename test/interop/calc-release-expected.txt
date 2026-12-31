@@ -22,6 +22,7 @@ libreoffice-5.3.7.2/sc/qa/unit/data/functions/fods/sumif.fods
 libreoffice-5.4.7.2/sc/qa/unit/data/functions/statistical/fods/geomean.fods
 libreoffice-5.4.7.2/sc/qa/unit/data/functions/statistical/fods/maxifs.fods
 libreoffice-5.4.7.2/sc/qa/unit/data/functions/text/fods/find.fods
+libreoffice-5.4.7.2/sc/qa/unit/data/functions/text/fods/jis.fods
 libreoffice-5.4.7.2/sc/qa/unit/data/functions/text/fods/left.fods
 libreoffice-5.4.7.2/sc/qa/unit/data/functions/text/fods/len.fods
 libreoffice-5.4.7.2/sc/qa/unit/data/functions/text/fods/mid.fods
@@ -33,6 +34,7 @@ libreoffice-6.0.7.3/sc/qa/unit/data/functions/mathematical/fods/round.fods
 libreoffice-6.0.7.3/sc/qa/unit/data/functions/statistical/fods/chisq.test.fods
 libreoffice-6.0.7.3/sc/qa/unit/data/functions/statistical/fods/chitest.fods
 libreoffice-6.0.7.3/sc/qa/unit/data/functions/statistical/fods/mode.sngl.fods
+libreoffice-6.0.7.3/sc/qa/unit/data/functions/text/fods/jis.fods
 libreoffice-6.1.6.3/sc/qa/unit/data/functions/spreadsheet/fods/address.fods
 libreoffice-6.1.6.3/sc/qa/unit/data/functions/spreadsheet/fods/column.fods
 libreoffice-6.1.6.3/sc/qa/unit/data/functions/spreadsheet/fods/row.fods
@@ -321,6 +323,7 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/varp.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/weibull.dist.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/weibull.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/arabic.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/asc.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/bahttext.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/base.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/char.fods
@@ -331,6 +334,7 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/decimal.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/exact.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/findb.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/fixed.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/jis.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/left.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/leftb.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/text/fods/lenb.fods

@@ -51,9 +51,6 @@ export const excelFunctions: readonly Example<Workbook>[] = [
   sample('spreadsheet', 'vlookup2', 959, 'An exact VLOOKUP for ABC, BCD or BC misses ABCD', {
     Sheet2: { A2: na, A3: na, A4: na, A5: 2 },
   }),
-  sample('text', 'asc', 1896, 'ASC preserves the U+2015 horizontal bar', {
-    Sheet2: { A47: '―' },
-  }),
   sample('text', 'numbervalue', 924, 'NUMBERVALUE reads 3.5% with the default or explicit decimal point', {
     Sheet2: { A6: 0.035, A7: 0.035 },
   }),

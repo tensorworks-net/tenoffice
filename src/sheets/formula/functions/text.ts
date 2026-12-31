@@ -49,11 +49,12 @@ const charactersIn = (source: string, bytes: number): number => byteSlice(source
 
 // ---- widths ----
 
-const VOICED = 'ガギグゲゴザジズゼゾダヂヅデドバビブベボヴ', UNVOICED = 'カキクケコサシスセソタチツテトハヒフヘホウ', HALF_VOICED = 'パピプペポ', PLAIN = 'ハヒフヘホ';
+const VOICED = 'ガギグゲゴザジズゼゾダヂヅデドバビブベボヴヷヸヹヺ', UNVOICED = 'カキクケコサシスセソタチツテトハヒフヘホウワヰヱヲ', HALF_VOICED = 'パピプペポ', PLAIN = 'ハヒフヘホ';
 const FULL = '。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン';
 // The width of these does not follow from their numbers.
-const HALF_MARKS = ' "\'\\`\uff9e\uff9f', FULL_MARKS = '\u3000\u201d\u2019\uffe5\u2018\u309b\u309c';
-const toHalf = (source: string): string => [...source].map((char) => {
+const HALF_MARKS = '"\'\\`\uff9e\uff9f', FULL_MARKS = '\u201d\u2019\uffe5\u2018\u309b\u309c';
+const toHalf = (source: string, calc: boolean): string => source.replace(/[\u2015\u2018\u2019\u201d\u3001-\u30fc\uff01-\uff5e\uffe5]/g, (char) => {
+  if (char === '―') return calc ? 'ｰ' : char;
   const code = char.charCodeAt(0);
   if (code >= 0xff01 && code <= 0xff5e) return String.fromCharCode(code - 0xfee0);
   const mark = FULL_MARKS.indexOf(char);
@@ -61,11 +62,13 @@ const toHalf = (source: string): string => [...source].map((char) => {
   const voiced = VOICED.indexOf(char), half = HALF_VOICED.indexOf(char);
   const base = voiced >= 0 ? UNVOICED[voiced]! : half >= 0 ? PLAIN[half]! : char;
   const index = FULL.indexOf(base);
-  return index < 0 ? char : String.fromCharCode(0xff61 + index) + (voiced >= 0 ? '\uff9e' : half >= 0 ? '\uff9f' : '');
-}).join('');
-const toFull = (source: string): string => source.replace(/([\uff61-\uff9d])([\uff9e\uff9f])?|[!-~ \uff9e\uff9f]/g, (char, kana?: string, mark?: string) => {
+  return (index < 0 ? base : String.fromCharCode(0xff61 + index)) + (voiced >= 0 ? '\uff9e' : half >= 0 ? '\uff9f' : '');
+});
+const toFull = (source: string): string => source.replace(/([\uff61-\uff9d])([\uff9e\uff9f])?|[!-~\uff9e\uff9f]/g, (char, kana?: string, mark?: string) => {
   if (!kana) return HALF_MARKS.includes(char) ? FULL_MARKS[HALF_MARKS.indexOf(char)]! : String.fromCharCode(char.charCodeAt(0) + 0xfee0);
   const base = FULL[kana.charCodeAt(0) - 0xff61]!;
+  // JIS leaves the dakuten on ウ separate, even though ASC decomposes ヴ.
+  if (base === 'ウ' && mark === '\uff9e') return 'ウ゛';
   const marked = mark === '\uff9e' ? VOICED[UNVOICED.indexOf(base)] : mark ? HALF_VOICED[PLAIN.indexOf(base)] : undefined;
   return marked ?? base + (mark ? (mark === '\uff9e' ? '\u309b' : '\u309c') : '');
 });
@@ -259,7 +262,7 @@ export const functions: Functions = {
   CODE: fn([text], code),
   UNICHAR: fn([integer], (value) => (value < 1 || value > 0x10ffff ? VALUE : (value >= 0xd800 && value < 0xe000) || value === 0xfffe || value === 0xffff ? NA : String.fromCodePoint(value))),
   UNICODE: fn([text], (source) => source.codePointAt(0) ?? VALUE),
-  ASC: fn([text], toHalf),
+  ASC: fnAt([text], ({ book }, source) => toHalf(source, book.workbook.dialect === 'opendocument')),
   DBCS: fn([text], toFull),
   JIS: fn([text], toFull),
   PHONETIC: fn([text], (source) => source),

@@ -197,3 +197,8 @@ test('Calc ADDRESS keeps the dot in text and lets Excel use its own syntax insid
     expect(writeReadable(source)).toBe(source);
   }
 });
+
+test('ASC keeps Excel horizontal bars and converts Calc bars in references and nested calls', () => {
+  expect(writeReadable('ASC(A1)')).toBe('ASC(A1)');
+  expect(writeReadable('JIS(ASC(A1))', { fromOdf: true })).toBe('DBCS(ASC(SUBSTITUTE(A1,"―","ｰ")))');
+});

@@ -11,6 +11,7 @@ import { areaName, parseArea, parseRange, prefixName, rangeName, sameName, type 
 import type { Node, TableNode } from './ast.ts';
 import { spacedTime } from './input.ts';
 import { calcAddresses, indirectAddress } from './odf-address.ts';
+import { calcWidths } from './odf-widths.ts';
 import { FormulaError, parseTokens, tryParse } from './parse.ts';
 import { constantText, print, printChain } from './print.ts';
 import { tableArea } from './table-area.ts';
@@ -29,6 +30,7 @@ const EMPTY_CALL: Readonly<Record<string, string>> = {
 
 // The functions that have another name in the standard, or come from an add-in of long ago.
 const NAMES: Readonly<Record<string, string>> = {
+  JIS: 'DBCS',
   'COM.MICROSOFT.CEILING': 'CEILING', CEILING: 'CEILING.MATH', 'COM.MICROSOFT.FLOOR': 'FLOOR', FLOOR: 'FLOOR.MATH', 'LEGACY.CHIDIST': 'CHIDIST', 'LEGACY.CHIINV': 'CHIINV',
   'LEGACY.CHITEST': 'CHITEST', 'LEGACY.FDIST': 'FDIST', 'LEGACY.FINV': 'FINV', 'LEGACY.NORMSDIST': 'NORMSDIST', 'LEGACY.NORMSINV': 'NORMSINV', 'LEGACY.TDIST': 'TDIST',
   'COM.SUN.STAR.SHEET.ADDIN.DATEFUNCTIONS.GETDIFFWEEKS': 'WEEKS', 'COM.SUN.STAR.SHEET.ADDIN.DATEFUNCTIONS.GETDIFFMONTHS': 'MONTHS',
@@ -84,7 +86,7 @@ export function fromOpenFormula(source: string, nameOf?: (name: string) => strin
     if (type !== 'name' || !nameOf || tokens[i - 1]?.text === ':' || tokens[i + 1]?.text === ':') return text;
     return nameOf(text);
   }).join('');
-  return calcAddresses(formula);
+  return calcWidths(calcAddresses(formula));
 }
 
 // Some old functions have other arguments in the standard. Those that are not the usual ones make them Excel's newer functions.

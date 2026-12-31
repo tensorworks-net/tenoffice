@@ -77,9 +77,9 @@ The issue and test sets overlap. The Python search added 77 paths and located te
 | Application | Paths | Reopens | Specific cases | Checks across stages | Attachment links |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Word | 5,823 | 9,080 | 243 | 596 | 816 |
-| Sheets | 3,658 | 6,557 | 300 | 795 | 267 |
+| Sheets | 3,658 | 6,557 | 301 | 798 | 267 |
 | Slides | 1,184 | 1,699 | 326 | 795 | 132 |
-| Total | 10,665 | 17,336 | 869 | 2,186 | 1,215 |
+| Total | 10,665 | 17,336 | 870 | 2,189 | 1,215 |
 
 Every file is checked against its SHA-256 and opened with TenOffice. Each readable input is saved and reopened in its own
 format (XLT uses XLS). Non-OOXML inputs are also saved as DOCX, XLSX or PPTX and reopened. CSV uses full numeric values
@@ -136,7 +136,7 @@ numbers and was omitted from visual scoring. Its page dimensions were checked at
 ### Package validation
 
 `--all-schemas` checks all 10,645 Office XML saves, including templates and macro-enabled formats. The faster
-`--schemas` option limits validation to the 868 packages with specific expectations. Two cases share the SORT
+`--schemas` option limits validation to the 869 packages with specific expectations. Two cases share the SORT
 workbook. Use `--examples --schemas` to run only the specific cases and expected rejections. Both modes validate
 the exact bytes reopened, then delete the staged copies. The validator isolates large packages in smaller batches.
 For worksheets larger than 32 MB it checks the complete XML stream against the schema, releasing each
@@ -172,7 +172,7 @@ use B3 of the first sheet to summarize checks in the workbook. The release run c
 results in memory and recalculates all 1,169 workbooks on import and after each save. The JSON report records the
 actual B3 values at each stage and counts workbooks returning TRUE or 1 throughout. A lost B3 formula,
 failed calculation run or change from success to failure on save blocks a release.
-[305 current workbooks](../test/interop/calc-expected.txt) and [357 older versions](../test/interop/calc-release-expected.txt)
+[307 current workbooks](../test/interop/calc-expected.txt) and [361 older versions](../test/interop/calc-release-expected.txt)
 have established agreement and must pass from the first read. The aggregate count includes two versions of
 `fake_test_file.fods`, which compare blank cells. Both are outside the required set.
 

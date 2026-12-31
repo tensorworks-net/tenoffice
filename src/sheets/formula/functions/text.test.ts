@@ -25,6 +25,17 @@ test('letters', () => check({
   'UNICHAR(0)': '#VALUE!', 'ASC("ＡＢＣ")': 'ABC', 'DBCS("abc")': 'ａｂｃ', 'ROT13("Hello")': 'Uryyb', 'ENCODEURL("a b/ü")': 'a%20b%2F%C3%BC', 'BAHTTEXT(1234)': 'หนึ่งพันสองร้อยสามสิบสี่บาทถ้วน',
 }));
 
+test('ASC and JIS keep spaces and handle the asymmetric voiced kana and punctuation mappings', async () => {
+  await check({
+    'ASC("―　ヴヷヸヹヺー")': '―　ｳﾞﾜﾞヰﾞヱﾞｦﾞｰ',
+    'JIS(" ｱﾞｲﾞｳﾞｴﾞｵﾞﾜﾞｦﾞ")': ' ア゛イ゛ウ゛エ゛オ゛ヷヺ',
+    'JIS("!""#$%&\'()*+,-./")': '！”＃＄％＆’（）＊＋，－．／', // AOO#78727 and tdf#103550
+    'DBCS("ｶﾞﾊﾟﾏﾞ ﾒ")': 'ガパマ゛ メ',
+  });
+  const calc = { 'ASC("―　ー")': 'ｰ　ｰ' };
+  expect(await results(calc, {}, { dialect: 'opendocument' })).toEqual(calc);
+});
+
 test('numbers as text and back', () => check({
   'TEXT({1,#DIV/0!},#N/A)': [['#N/A', '#DIV/0!']], 'TEXT(10,"[<10]0.00")': '10', 'TEXT(9,"[<10]0.00")': '9.00', 'TEXT(-1,"yyyy")': '#VALUE!',
   'TEXT(123,"tt.mm")': '#VALUE!', 'TEXT(123,"tt:mm")': 'tt:05', 'TEXT(123,"dd tt")': '02 tt', 'TEXT(123,"d n")': '#VALUE!', 'TEXT(123,"mm###")': '#VALUE!', 'TEXT(0.5,"ss.0000")': '#VALUE!',

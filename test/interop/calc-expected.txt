@@ -277,6 +277,7 @@ statistical/fods/varp.fods
 statistical/fods/weibull.dist.fods
 statistical/fods/weibull.fods
 text/fods/arabic.fods
+text/fods/asc.fods
 text/fods/bahttext.fods
 text/fods/base.fods
 text/fods/char.fods
@@ -287,6 +288,7 @@ text/fods/decimal.fods
 text/fods/exact.fods
 text/fods/findb.fods
 text/fods/fixed.fods
+text/fods/jis.fods
 text/fods/left.fods
 text/fods/leftb.fods
 text/fods/lenb.fods

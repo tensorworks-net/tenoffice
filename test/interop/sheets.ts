@@ -89,6 +89,16 @@ export const sheets: readonly Example<Workbook>[] = [
     },
   },
   {
+    file: folder + 'functions/text/fods/jis.fods', issue: 'AOO#78727 and tdf#103550', office: true,
+    source: qa + 'data/functions/text/fods/jis.fods#L1654',
+    title: 'JIS widens the hyphen and keeps a separate voicing mark on vowels',
+    async check(book) {
+      const calculation = await recalculate(book);
+      assert.deepEqual([30, 42].map((row) => calculation.value(1, row - 1, 0)), ['ア゛イ゛ウ゛エ゛オ゛', '！”＃＄％＆’（）＊＋，－．／']);
+      assert.equal(calculation.value(0, 2, 1), true);
+    },
+  },
+  {
     file: folder + 'functions/lambda/fods/lambda.fods', issue: 'Calc LAMBDA', office: true,
     source: revision + 'sc/qa/unit/data/functions/lambda/fods/lambda.fods',
     title: 'A parameter named SQRT still permits calling SQRT and omitted trailing parameters remain optional',

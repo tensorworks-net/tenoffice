@@ -34,10 +34,10 @@ function rows(
 
 // A Calc formula may need a different expression to preserve the answer in Excel. Also run
 // the unmodified arguments in the XLSX workbook against their independently measured Excel 2021 values.
-function dateRows(
-  name: string, line: number, title: string, first: number, rows: readonly [argument: string, calc: Scalar, excel: Scalar][],
+function nativeRows(
+  group: string, name: string, line: number, title: string, first: number, rows: readonly [argument: string, calc: Scalar, excel: Scalar][],
 ): Example<Workbook> {
-  const path = 'sc/qa/unit/data/functions/date_time/fods/' + name + '.fods', fn = name.toUpperCase();
+  const path = 'sc/qa/unit/data/functions/' + group + '/fods/' + name + '.fods', fn = name.toUpperCase();
   return {
     file: 'libreoffice/' + path, issue: 'Excel 2021 ' + fn, source: revision + path + '#L' + line, title, office: true,
     async check(book, stage) {
@@ -60,19 +60,19 @@ export const sheetHistory: readonly Example<Workbook>[] = [
   rows('date_time', 'datevalue', 617, 'DATEVALUE reads Jan1, 2015 as New Year’s Day', 4, 42005),
   rows('date_time', 'isoweeknum', 681, 'ISOWEEKNUM places Jan11, 2015 in the second ISO week', 3, 2),
   rows('date_time', 'eomonth', 558, 'EOMONTH counts one month from Jan11, 2015 to the last day of February', 3, 42063),
-  dateRows('date', 730, 'Calc DATE starts its two-digit years in 1930 and counts continuously through 1900', 2, [
+  nativeRows('date_time', 'date', 730, 'Calc DATE starts its two-digit years in 1930 and counts continuously through 1900', 2, [
     ['1983,1,31', 30347, 30347], ['year,month,day', 30347, 30347], ['J4,J5,J6', 30347, 30347],
     ['J4,,J6', 30316, 30316], [',J5,J6', value, 31], ['J4,J5,', 30316, 30316], ['L6,L5,L4', 37410, 37410],
     ['0,12,31', 36891, 366], ['0,13,31', 36922, 397], ['J4,0,J6', 30316, 30316], ['J4,J5,0', 30316, 30316],
     ['J4,J5,-1', 30315, 30315], ['0,0,0', 36494, num], ['1,10,1', 37165, 640], ['10,1,1', 40179, 3654],
     ['100,1,1', value, 36526], ['1000,1,1', value, 365245], ['1899,1,1', -363, 693598], ['1900,1,1', 2, 1],
   ]),
-  dateRows('minute', 771, 'At 10:11:59.6 Calc keeps minute 11 and Excel rounds up to 12', 9, [['J9', 11, 12]]),
-  dateRows('year', 559, 'Calc counts dates back through 1899 and Excel starts at serial zero', 2, [
+  nativeRows('date_time', 'minute', 771, 'At 10:11:59.6 Calc keeps minute 11 and Excel rounds up to 12', 9, [['J9', 11, 12]]),
+  nativeRows('date_time', 'year', 559, 'Calc counts dates back through 1899 and Excel starts at serial zero', 2, [
     ['1', 1899, 1900], ['2', 1900, 1900], ['J4', 1991, 1991], ['one', 1899, 1900], ['K5', 1899, 1900],
     ['0', 1899, 1900], ['-1', 1899, num],
   ]),
-  dateRows('timevalue', 553, 'Calc reads compact AM and PM suffixes and Excel requires a space', 2, [
+  nativeRows('date_time', 'timevalue', 553, 'Calc reads compact AM and PM suffixes and Excel requires a space', 2, [
     ['"12:00am"', 0, value], ['"4PM"', 2 / 3, value], ['"12PM"', 0.5, value],
   ]),
   rows('logical', 'iferror', 1995, 'IFERROR returns zero for an omitted first argument', 19, 0),
@@ -82,6 +82,7 @@ export const sheetHistory: readonly Example<Workbook>[] = [
   rows('mathematical', 'int', 2009, 'INT corrects the small shortfall from dividing 6 × 15.54 minus 77.7 by 15.54', 5, 1),
   rows('mathematical', 'lcm', 2742, 'LCM ignores a trailing omitted argument', 38, 6),
   rows('mathematical', 'roundup', 1944, 'ROUNDUP retains the excess above 0.06 in 8.06 minus 8', 14, 0.07, 2, 2, 8.23456789014),
+  nativeRows('text', 'asc', 1896, 'Calc maps the horizontal bar to ｰ and Excel keeps ―', 47, [['M8', 'ｰ', '―']]),
   rows('text', 'textjoin', 1287, 'TEXTJOIN includes zero from a formula referring to an empty cell', 13, 'A-0-C'),
   rows('financial', 'ddb', 1439, 'DDB gives zero depreciation for an asset with zero initial cost', 22, 0),
   rows('financial', 'mirr', 1352, 'MIRR returns minus one for an all-negative cash flow', 14, -1),

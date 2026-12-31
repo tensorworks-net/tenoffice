@@ -53,6 +53,8 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   in another cell can still be interpreted differently by Excel.
 - [x] Calc TIMEVALUE and VALUE accept `4PM`. For literal times the reader inserts the space Excel needs.
   [The TIMEVALUE workbook](../../test/interop/sheets-history.ts) checks both forms.
+- [x] Calc ASC and JIS preserve spaces and the Japanese kana width rules. XLSX uses DBCS for JIS and
+  an explicit substitution for ASC’s horizontal bar. Excel's own width conversion depends on the locale.
 - [x] Calc ADDRESS and INDIRECT use dotted A1 addresses. Literal ranges and sheet prefixes joined to ADDRESS
   also work in XLSX. [tdf#131455 and tdf#141914](../../test/interop/sheets-openformula.ts) cover the saved files.
 - [~] INDIRECT can also get a dotted address from another cell in ODS. Excel needs an exclamation mark in that cell.
