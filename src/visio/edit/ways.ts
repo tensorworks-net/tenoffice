@@ -152,7 +152,9 @@ const standAt = (draft: Draft<VisioDocument>, path: Path, end: End): Cell | unde
 
 // ---- where they cross ----
 
-const WHICH = { none: 0, across: 1, upright: 2, upper: 4, lower: 5 } as const, STYLES = { arc: 1, gap: 2, square: 3, corner: 4 } as const, OWN = { page: 0, never: 1, always: 2 } as const;
+const WHICH = { none: 0, across: 1, upright: 2, upper: 4, lower: 5 } as const;
+const STYLES = { arc: 1, gap: 2, square: 3, corner: 4, threeSides: 5, fourSides: 6, fiveSides: 7, sixSides: 8, sevenSides: 9 } as const;
+const OWN = { page: 0, never: 1, always: 2, other: 3, neither: 4 } as const;
 export interface PageJumps {
   readonly which: keyof typeof WHICH;      // of two lines that cross jumps the one that goes across, the one that goes up and down, or that which lies above or below
   readonly style: keyof typeof STYLES;
@@ -169,7 +171,7 @@ export function setPageJumps<S>(drawing: VisioDocument, selection: S, index: num
   return { ops: draft.ops, selection };
 }
 
-// Whether lines jump over others: always, never, or as their page says.
+// A line can also request that the other connector jump, or that neither do so.
 export function setLineJumps(drawing: VisioDocument, selection: ShapeSelection, how: keyof typeof OWN): Edit<ShapeSelection> {
   const draft = new Draft(drawing);
   for (const { path, view } of linesIn(drawing, selection)) if (view.number('ConLineJumpCode') !== OWN[how]) putCell(draft, path, placeOf('ConLineJumpCode'), cell(OWN[how]));

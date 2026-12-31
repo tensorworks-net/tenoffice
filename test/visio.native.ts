@@ -12,6 +12,7 @@ import { drawingColor } from '../src/visio/resolve/colors.ts';
 import { pageSheets, type SheetView } from '../src/visio/resolve/sheets.ts';
 import { rgbaIn, themeOf } from '../src/visio/resolve/theme-part.ts';
 import { LAB } from '../tools/corpus/source.ts';
+import { checkJumps } from './interop/visio-jumps.ts';
 import { input, type Source } from './interop/visio-source.ts';
 
 const { values: { root = join(LAB, 'cache/visio-native'), fetch: download } } = parseArgs({ options: {
@@ -118,3 +119,4 @@ for (const { transforms, colors } of await readings<Transform[]>('theme-color-na
 assert.equal(compared, 1288);
 assert.ok(rounded <= 32, `${rounded} colors differ by one level`);
 console.log({ shapes: themes.cases.length, values: 5676, reopens: 4, colors: compared, rounded });
+await checkJumps(readings);

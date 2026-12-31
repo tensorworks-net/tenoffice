@@ -30,7 +30,10 @@ into a new document and the 149 references to pattern masters after each save.
 Run `./dev node test/visio.native.ts --fetch` to check the [Visio 16 measurements](https://github.com/ChristopherVR/ooxml/tree/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__).
 The test checks 5,676 properties of 172 shapes on opening and after saving and recalculating. It checks shared font IDs,
 saturated colors and themed gradient settings separately, and allows a one-level rounding difference on 32 of 1,288
-color transformations. The inputs are pinned in `test/interop/visio-native.tsv`. Omit `--fetch` for an offline run.
+color transformations. For connector jumps it checks 125 policy combinations, 68 radius measurements and 160 straight
+and curved crossings. The [45-degree ties](https://github.com/ChristopherVR/ooxml/blob/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__/native-line-jumps.md)
+vary with endpoint rounding and are reported separately. The inputs are pinned in `test/interop/visio-native.tsv`.
+Omit `--fetch` for an offline run.
 
 ## Files (`visio/vsdx`)
 
@@ -126,6 +129,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Lines and fills as if drawn by hand (Sketch): bowed strokes, twice over, the same ones each time from the seed of the shape. The changes of width along a line are not shown
 - [x] Front and back bevels, lighting, contours, depth, parallel, oblique and perspective rotation. A label can stay flat. Picking follows the projection, including sides and grouped shapes. Selection rectangles use the scale at the centre under perspective. VDX warns when it leaves out these effects
 - [x] Lines that jump over others where they cross: arcs, gaps and corners, by what the page and the line say. Curved lines do not jump
+- [x] [Connector policies](https://learn.microsoft.com/en-us/office/client-developer/visio/conlinejumpcode-cell-shape-layout-section) can nominate the other line or suppress both. Each segment uses its own axis for size, including zero. [Polygonal jumps](https://learn.microsoft.com/en-us/office/client-developer/visio/linejumpstyle-cell-page-layout-section) have two through seven sides.
 - [x] Header and footer in the margins of every page of a PDF and in print, with their codes for pages, names and dates
 - [x] Custom fills from a master (`USE("…")`), tiled, centered or stretched to the outline, with the drawing scale and pattern color
 - [x] Line ends made from masters, at the pin, in line or upright, fixed to scale or sized with the line

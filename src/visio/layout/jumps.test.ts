@@ -4,7 +4,9 @@ import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { Item } from '../../core/paint/scene.ts';
 import { createDrawing } from '../create.ts';
 import * as edit from '../edit/index.ts';
+import { read, write } from '../files.ts';
 import type { VisioDocument } from '../model.ts';
+import { pageSheets } from '../resolve/sheets.ts';
 import { paintPage } from './index.ts';
 
 const environment = { fonts: fixedFonts() }, box = (name: string, x: number, y: number) => ({ name, x, y, width: 40, height: 40 });
@@ -25,6 +27,34 @@ test('a line may say that it never jumps, or always', () => {
   const never = done(crossed, edit.setLineJumps(crossed, line(4), 'never'));
   expect(lines(never)).toEqual(['ML', 'ML']);
   expect(lines(done(never, edit.setLineJumps(never, line(5), 'always')))).toEqual(['ML', 'MLCCL']);
+});
+
+test('only the page breaks a tie and neither connector overrides a prohibition', async () => {
+  const off = done(crossed, edit.setPageJumps(crossed, undefined, 0, { which: 'none' }));
+  const first = done(off, edit.setLineJumps(off, line(4), 'always'));
+  expect(lines(first)).toEqual(['MLCCL', 'ML']);
+  expect(lines(done(first, edit.setLineJumps(first, line(5), 'always')))).toEqual(['ML', 'ML']);
+  const stop = done(first, edit.setLineJumps(first, line(5), 'neither'));
+  const other = done(crossed, edit.setLineJumps(crossed, line(4), 'other'));
+  expect(lines(other)).toEqual(['ML', 'MLCCL']);
+  expect(lines(done(other, edit.setLineJumps(other, line(5), 'never')))).toEqual(['ML', 'ML']);
+  for (const doc of [stop, await read(await write(stop)), await read(await write(stop, 'vdx'))]) {
+    const view = pageSheets(doc, doc.pages[0]!).shapes[5]!;
+    expect(edit.lineJumpsOf(view)).toBe('neither');
+    expect(lines(doc)).toEqual(['ML', 'ML']);
+  }
+});
+
+test('a zero jump factor turns off that direction and a triangular arch differs from a square', () => {
+  const factor = (n: number) => done(crossed, edit.setCell(crossed, undefined, ['pages', 0], 'LineJumpFactorX', n));
+  expect(lines(factor(0))).toEqual(['ML', 'ML']);
+  const points = (doc: VisioDocument) => {
+    const [item] = scene(doc).slice(4, 5).flatMap((one) => one.type === 'group' ? one.items : []);
+    return item?.type === 'path' ? item.path.map((command) => command.at(-2)) : [];
+  };
+  expect(points(factor(1 / 6))[1]).toBeCloseTo(99.25);
+  expect(points(done(crossed, edit.setPageJumps(crossed, undefined, 0, { style: 'square' })))[2]).toBeCloseTo(97);
+  expect(points(done(crossed, edit.setPageJumps(crossed, undefined, 0, { style: 'threeSides' })))[2]).toBeCloseTo(98.5);
 });
 
 test('a jump goes up, as wide as the page says, and is in the middle of the crossing', () => {
