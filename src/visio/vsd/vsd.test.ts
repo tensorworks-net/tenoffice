@@ -231,6 +231,22 @@ describe('cells', () => {
     }
   });
 
+  test('Visio 2010 submenus keep child flags separate from group separators after either XML conversion', async () => {
+    const action = (id: number, flags: number, mask: number): TestRecord => {
+      const data = new Uint8Array(57);
+      data[23] = flags;
+      data[53] = 0xf0;
+      data[54] = mask;
+      return record(0xa9, id, data);
+    };
+    const group = holder(0x6e, 0, [action(1, 4, 3), action(2, 8, 3), action(3, 12, 3), action(4, 0, 1)]);
+    const file = read(one(11, shape(1, [group])));
+    for (const doc of [file, await openDrawing(await write(file)), await openDrawing(await write(file, 'vdx'))]) {
+      const rows = Object.values(doc.pages[0]!.shapes[0]!.sections['Actions']!.rows);
+      expect(rows.map(({ cells }) => [cells['BeginGroup']!.value, cells['FlyoutChild']?.value])).toEqual([[1, 0], [0, 1], [1, 1], [0, undefined]]);
+    }
+  });
+
   test('hidden timeline properties follow the document setting when recalculated', () => {
     const setting = holder(0x67, 0, [record(0xc9, -1, names([0, 1])), record(0xb4, 1, cells(11, 0xb4, { Value: 0 }))]);
     const document = stream(0x31, holder(0x31, 0, [holder(0x4f, 0, [setting])]));

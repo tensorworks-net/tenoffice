@@ -131,6 +131,9 @@ function cellsOf({ data }: Chunk, { fields, mask, blocks }: Layout, texts: Texts
     if (!field) continue;
     const block = formulas[i], tokens = typeof block === 'string' ? undefined : block, constant = tokens && constantIn(tokens, reader.names);
     const isOwn = block !== undefined || ((data[mask + (i >> 3)] ?? 0) >> (i & 7) & 1) === 1;
+    // Visio 2010 used a spare bit in an existing record. Earlier menus
+    // have neither the cell nor its ownership flag and need no v14 extension.
+    if (field.cell === 'FlyoutChild' && !isOwn && !(data[field.at]! & 1 << field.bit)) continue;
     const own = typeof block === 'string' ? block : tokens && !constant ? readFormula(tokens, reader.names) : undefined;
     const stored = objectIn(objects[i]) ?? valueAt(field, view, texts, isOld, own), said = stored.value === undefined && constant ? (typeof constant.value === 'string' ? text(constant.value) : withUnit(constant.value, constant.unit)) : stored;
     const formula = !isOwn && reader.inherits ? INHERITED : own;

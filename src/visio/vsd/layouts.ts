@@ -68,7 +68,7 @@ const ROWS: Table = {
   0x99: [45, 48, `${POINT} DirX:d18 DirY:d27 Type:b36 AutoGen:b37 -1 Prompt:s38`], 0xb9: [45, 48, `${POINT} DirX:d18 DirY:d27 Type:b36 AutoGen:b37 -1 Prompt:s38`], 0x9e: [55, 56, SIX],
   0xa1: [52, 54, 'Value:d7 EditMode Format:d17 Type:b26 UICat:b28 UICod:b29 UIFmt:b30 Calendar -2 ObjectKind'],
   0xa8: [29, 33, 'Name:s0 -1 Color:b8 Status:b13 Visible:b14 Print:b15 Active:b16 Lock:b17 Snap:b18 Glue:b19 NameUniv:s20 ColorTrans:t12'],
-  0xa9: [53, 57, 'Menu:s0 -2 Action:d12 Checked:b21 Disabled:b22 ReadOnly:f23.0 Invisible:f23.1 BeginGroup:f23.2 -5 TagName:s24 ButtonFace:s28 SortKey:s32'],
+  0xa9: [53, 57, 'Menu:s0 -2 Action:d12 Checked:b21 Disabled:b22 ReadOnly:f23.0 Invisible:f23.1 BeginGroup:f23.2 FlyoutChild:f23.3 -4 TagName:s24 ButtonFace:s28 SortKey:s32'],
   0xaa: [45, 47, `${POINT} XDyn:d18 YDyn:d27 XCon:b36 YCon:b37 CanGlue:b38 -1 Prompt:s40`], 0xb4: [14, 15, 'Value:d0 Prompt:s9'],
   0xb6: [32, 36, 'Value:d0 Prompt:s9 Label:s13 Format:s17 SortKey:s21 Type:b25 Invisible:f27.0 Verify:f27.1 DataLinked:f27.2 -5 LangID:w28 Calendar:b30'],
   0xc4: [43, 46, 'Description:s0 Address:s4 SubAddress:s8 ExtraInfo:s12 Frame:s16 NewWindow -1 Default Invisible -5 Icon SortKey:s34'],

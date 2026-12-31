@@ -49,6 +49,10 @@ test('floor plan controls, event cells and theme checks are editable formulas', 
   expect(said((out) => out.u8(0x7b).u32(0).u32(0x400000c0))).toBe('NAME()');
 });
 
+test('the menu child bit is also addressable as a cell in an action row', () => {
+  expect(said((out) => out.u8(0x72).u32(0).u8(0xf0).u8(9).u8(0xc0))).toBe('Actions.Margin.FlyoutChild');
+});
+
 test('geometry can follow different tab stops of the same paragraph', () => {
   const tab = (out: Writer, row: number, column: number): Writer => out.u8(0x72).u32(row).u8(5).u8(column).u8(0xc0);
   expect(said((out) => tab(width(out), 0, 1).u8(0x81).u32(2).u32(0x4000000a))).toBe('MIN(Width,Tabs.Position0)');
