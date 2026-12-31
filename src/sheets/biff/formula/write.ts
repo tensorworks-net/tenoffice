@@ -98,7 +98,9 @@ class FormulaWriter {
     this.#targets = targets;
     this.#options = options;
     this.#wide = targets.biff === 12;
-    this.#takesArrays = options.as !== 'V';
+    // Array entry affects references, but a constant still has class V
+    // until an enclosing function takes arrays. A defined name uses A.
+    this.#takesArrays = options.as === 'R';
   }
 
   write(node: Node): Tokens {

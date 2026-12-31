@@ -70,14 +70,26 @@ test('newer functions, which are names, take and give what Excel says they do', 
 
 // As Excel 2021 writes them. Of one that is a value it takes the first, and one that is not is #VALUE! where a single value is wanted.
 test.each([
+  ['{13;17}', 'V'], ['{13;17}+{13;17}', 'VV'], ['SUMIF(A1:A2,{13;17},B1:B2)', 'V'],
+  ['MATCH({13;17},A1:A2,0)', 'V'], ['ABS({13;17})', 'V'], ['INDEX({13;17},0)', 'A'], ['TRANSPOSE({13,17})', 'A'],
   ['{1,2}+1', 'V'], ['MONTH({1;2})', 'V'], ['MONTH(MONTH({1,2}))', 'V'], ['T({1,2})', 'V'], ['LOOKUP({1,2},{1,2})', 'VA'], ['VLOOKUP({1,2},A1:B5,{1,2})', 'VA'],
   ['SUM({1,2}+1)', 'A'], ['SUM(MONTH({1;2}))', 'A'], ['MONTH(SUM({1,2}))', 'A'], ['IF({1,0},2,3)', 'A'], ['CHOOSE(1,{1,2},4)', 'A'], ['IF(MONTH({1,2})>1,2,3)', 'A'],
   ['ROUND(IFERROR({1,2},3),{1,2})', 'AV'], ['CEILING.MATH({1,2},{1,2})', 'VV'], ['SUM(CEILING.MATH({1,2}))', 'A'], ['XLOOKUP({1,2},{1,2},{3,4})', 'VAA'], ['WORKDAY({1,2},1,{1,2})', 'VA'],
 ])('the arrays in %s are %s', (text, classes) => {
-  const { tokens } = write(text, 12);
-  // Each has 14 bytes without anything in them behind it
-  const found = [...[...tokens].map((byte) => String.fromCharCode(byte)).join('').matchAll(/([ @`])\0{14}/g)].map(([, token]) => ({ ' ': 'R', '@': 'V', '`': 'A' })[token!]);
-  expect(found.join('')).toBe(classes);
+  // Excel 16.0 build 20326 writes the same constant classes in ordinary
+  // formulas and fixed arrays. A PtgArray has 7 unused bytes in BIFF8, 14 in BIFF12.
+  for (const biff of [8, 12] as const) for (const options of [{ as: 'V' }, { as: 'A', array: true }] as const) {
+    const { tokens } = write(text, biff, options), padding = biff === 12 ? 14 : 7;
+    let found = '';
+    for (let i = 0; i + padding < tokens.length; i++) {
+      const byte = tokens[i];
+      if ((byte === 0x40 || byte === 0x60) && !tokens.subarray(i + 1, i + 1 + padding).some(Boolean)) {
+        found += byte === 0x40 ? 'V' : 'A';
+        i += padding;
+      }
+    }
+    expect(found, biff + ' ' + options.as).toBe(classes);
+  }
 });
 
 test('what is on the sheet of the cell has no sheet in front', () => {
