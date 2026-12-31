@@ -48,6 +48,10 @@ const CASES: Readonly<Record<string, Case>> = {
     book: () => workbookOf({ S: { A1: 4, A1000000: 3, B1: 9, C1: '=SUMPRODUCT(A1:A1000000,B1:B1000000)' } }),
     ops: () => typed(0, 0, 5), at: [0, 2], shows: 45,
   },
+  'typing above 10,000 running counts': {
+    book: () => bookOf(10_000, (r) => [`COUNT(A$1:A${r})`, `COUNTA(A$1:A${r})`, `COUNTBLANK(A$1:A${r})`]),
+    ops: () => typed(0, 0, 5), at: [30, 2], shows: 31,
+  },
   'typing above 10,000 growing COUNTIF ranges': {
     book: () => bookOf(10_000, (r) => [`COUNTIF($A$1:A${r},A${r})`]), ops: () => typed(0, 0, 5), at: [5, 2], shows: 2,
   },

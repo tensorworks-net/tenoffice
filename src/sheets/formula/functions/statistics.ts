@@ -1,7 +1,8 @@
 // Statistics on lists of numbers: averages, ranks, how lists go together, regressions. Distributions are elsewhere.
 import type { CellError } from '../../model.ts';
-import { arrayNumbers, type At, dereference, eachValue, firstCell, type Functions, fn, floored, integer, list, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt, present, severalCells } from '../signature.ts';
+import { arrayNumbers, type At, dereference, firstCell, type Functions, fn, floored, integer, list, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt, present, severalCells } from '../signature.ts';
 import { toNumber } from '../coerce.ts';
+import { columnCounts } from '../totals.ts';
 import { DIV0, eachPair, isError, Matrix, NA, NUM, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { type Grid, numbersOf, transpose } from './linear.ts';
 import { fit } from './regression.ts';
@@ -158,9 +159,21 @@ function kurtosis(list: readonly number[]): number | CellError {
 const covariance = (sample: boolean) => together(sample ? 2 : 1, ({ xy, count }) => xy / (sample ? count - 1 : count));
 const nth = (pick: (list: readonly number[], n: number) => number | CellError) => fn([sortedNumbers, number], pick);
 
-function counted(args: readonly Result[], at: At, counts: (value: Value) => boolean): number {
+function counted(arg: Result, at: At, all: boolean): number {
+  // Text and logical values passed directly have different rules from values in a range.
+  if (typeof arg !== 'object' || arg === null) return all || typeof toNumber(arg ?? null, at.book.date1904) === 'number' ? 1 : 0;
+  const accepts = all ? (value: Value) => value !== null : (value: Value) => typeof value === 'number';
   let count = 0;
-  for (const arg of args) eachValue(arg, at, (value) => void (counts(value) && count++));
+  if (arg instanceof Reference) {
+    for (const area of arg.areas) {
+      const known = columnCounts(at.book, area);
+      if (known) count += all ? known.occupied : known.count;
+      else at.book.each(area, (value) => { if (accepts(value)) count++; });
+    }
+  } else if (arg instanceof Matrix) {
+    if (accepts(arg.rest)) count = arg.size - arg.values.length;
+    for (const value of arg.values) if (accepts(value)) count++;
+  } else if (all && isError(arg)) count = 1;
   return count;
 }
 
@@ -170,10 +183,8 @@ export const functions: Functions = {
     return count ? all.reduce((total, one) => total + one.sum, 0) / count : DIV0;
   }),
   AVERAGEA: ofA(series.mean),
-  COUNT: variadicAt([], raw, (at, ...args) => args.reduce<number>((count, arg) => count + (typeof arg === 'object' && arg !== null
-    ? counted([arg], at, (value) => typeof value === 'number') : typeof toNumber(arg ?? null) === 'number' ? 1 : 0), 0)),
-  COUNTA: variadicAt([], raw, (at, ...args) => args.reduce<number>((count, arg) => count + (typeof arg === 'object' && arg !== null
-    ? counted([arg], at, (value) => value !== null) : 1), 0)),
+  COUNT: variadicAt([], raw, (at, ...args) => args.reduce<number>((count, arg) => count + counted(arg, at, false), 0)),
+  COUNTA: variadicAt([], raw, (at, ...args) => args.reduce<number>((count, arg) => count + counted(arg, at, true), 0)),
   MAX: variadic([], totals, (...all) => finite(all.reduce((best, { greatest }) => Math.max(best, greatest), -Infinity))),
   MIN: variadic([], totals, (...all) => finite(all.reduce((best, { least }) => Math.min(best, least), Infinity))),
   MAXA: ofA(series.largest),

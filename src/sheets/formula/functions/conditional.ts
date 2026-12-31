@@ -5,6 +5,7 @@ import { cellName, prefixName } from '../../refs.ts';
 import { sameText, toText } from '../coerce.ts';
 import { any, type At, type Functions, fnAt, onceAgain, optional, type Param, range, reference, variadicAt } from '../signature.ts';
 import { tokenize } from '../tokens.ts';
+import { columnCounts } from '../totals.ts';
 import { type Area, areaSize, beyond, DIV0, heightOf, isError, Matrix, NUM, Reference, type Result, VALUE, type Value, widthOf } from '../values.ts';
 import { type Criterion, criterion, keyOf } from './criteria.ts';
 import * as series from './series.ts';
@@ -168,6 +169,11 @@ const many = (statistic: Statistic) => variadicAt([reference], pair, (at, what, 
   return matching(at, conditions, { area, statistic });
 });
 const count = (at: At, pairs: readonly (Reference | Value)[]): Value => {
+  const [where, test] = pairs;
+  if (pairs.length === 2 && where instanceof Reference && where.areas.length === 1 && (test === '=' || test === '<>' || test === '')) {
+    const area = where.areas[0]!, known = columnCounts(at.book, area);
+    if (known) return test === '<>' ? known.occupied : areaSize(area) - (test === '=' ? known.occupied : known.nonblank);
+  }
   const conditions = conditionsOf(at, pairs);
   return isError(conditions) ? conditions : matching(at, conditions);
 };
@@ -244,6 +250,8 @@ export const functions: Functions = {
   COUNTBLANK: fnAt([blankRange], ({ book }, values) => {
     if (!(values instanceof Matrix)) {
       let blanks = areaSize(values);
+      const known = columnCounts(book, values);
+      if (known) return blanks - known.nonblank;
       book.each(values, (value) => { if (value !== '') blanks--; });
       return blanks;
     }

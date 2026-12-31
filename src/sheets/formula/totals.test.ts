@@ -25,16 +25,17 @@ test('the first error of a series affects only totals containing it, including a
   expect(bench.range('B1', 'B4')).toEqual([[8], [11], [5], [0]]);
 });
 
-test('filling a SUM down a column does not read all the earlier cells each time, in either direction', async () => {
-  class Counting extends Calculation {
-    visits = 0;
-    override each(area: Area, visit: (value: Value, row: number, column: number) => boolean | void): void {
-      super.each(area, (value, row, column) => {
-        this.visits++;
-        return visit(value, row, column);
-      });
-    }
+class Counting extends Calculation {
+  visits = 0;
+  override each(area: Area, visit: (value: Value, row: number, column: number) => boolean | void): void {
+    super.each(area, (value, row, column) => {
+      this.visits++;
+      return visit(value, row, column);
+    });
   }
+}
+
+test('filling a SUM down a column does not read all the earlier cells each time, in either direction', async () => {
   const rows = 2000;
   for (const reverse of [true, false]) {
     const cells: Record<string, string | number> = {};
@@ -47,4 +48,44 @@ test('filling a SUM down a column does not read all the earlier cells each time,
     expect(calculation.value(0, reverse ? 0 : rows - 1, 1)).toBe(rows * (rows + 1) / 2);
     expect(calculation.visits).toBeLessThan(rows * 65);
   }
+});
+
+test('running counts cross errors, distinguish empty strings and still report the first error to SUM', async () => {
+  // Excel 16.0 build 20326 counts an empty string for COUNTA and COUNTBLANK, but not for COUNTIF("=").
+  const bench = await Bench.of({ S: {
+    A1: 5, A3: '=""', A5: true, A7: '=1/0', A9: 'Some text', A11: '=NA()', A70: 7,
+    B1: '=COUNT(A1:A100)', B2: '=COUNTA(A1:A100)', B3: '=COUNTBLANK(A1:A100)',
+    C1: '=COUNTIF(A1:A100,"=")', C2: '=COUNTIF(A1:A100,"<>")', C3: '=COUNTIF(A1:A100,"")',
+    D1: '=COUNTIFS(A1:A100,"=")', D2: '=COUNTIFS(A1:A100,"<>")', D3: '=COUNTIFS(A1:A100,"")',
+    E1: '=SUM(A1:A100)', E2: '=SUM(A8:A100)', E3: '=COUNT((A1:A100,A1:A69))',
+  } });
+  expect(bench.range('B1', 'E3')).toEqual([[2, 93, 93, '#DIV/0!'], [7, 7, 7, '#N/A'], [94, 94, 94, 3]]);
+  await bench.set({ A3: null, A7: 1, A9: '=""', A11: 2 });
+  expect(bench.range('B1', 'E3')).toEqual([[4, 94, 94, 15], [6, 6, 6, 9], [95, 95, 95, 7]]);
+});
+
+test('running counts share a sparse column in both directions', async () => {
+  for (const reverse of [true, false]) {
+    const cells: Record<string, string | number> = {};
+    for (let row = 1; row <= 1000; row++) {
+      const end = reverse ? 1001 - row : row;
+      if (row % 4) cells[`A${row}`] = row % 2 ? row : '=""';
+      cells[`B${row}`] = `=COUNT(A$1:A${end})`;
+      cells[`C${row}`] = `=COUNTA(A$1:A${end})`;
+      cells[`D${row}`] = `=COUNTBLANK(A$1:A${end})`;
+      cells[`E${row}`] = `=COUNTIF(A$1:A${end},"=")`;
+    }
+    const calc = new Counting(workbookOf({ S: cells }));
+    await calc.finish();
+    expect([1, 2, 3, 4].map((c) => calc.value(0, reverse ? 0 : 999, c))).toEqual([500, 750, 500, 250]);
+    expect(calc.visits).toBeLessThan(150_000);
+  }
+});
+
+test('counts also cover repeated array values and use the workbook epoch for direct text dates', async () => {
+  const bench = await Bench.of({ S: {
+    A1: 5, B1: '#=COUNT(A:A+1)', B2: '#=COUNTA(IF(A:A>0,1,""))', B3: '#=COUNT(IF(A:A>0,1,""))',
+    B4: '=COUNT("1900-01-01","1900-02-29","1904-01-01")', B5: '=COUNT(1,"2",FALSE(),,NA())',
+  } }, { calculation: { date1904: true } });
+  expect(bench.range('B1', 'B5')).toEqual([[1048576], [1048576], [1], [1], [4]]);
 });
