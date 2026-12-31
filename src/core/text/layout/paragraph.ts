@@ -357,8 +357,12 @@ class ParagraphLayouter {
     // The parts of the label, and the text of each segment: from left to right, or the other way in such a paragraph.
     const groups: Fragment[][] = [];
     const at = (part: Part, x: number): Fragment => {
-      const { extent, fragment } = part, baseline = box.baseline - part.raise - this.lift(extent, box);
-      return { ...fragment, x, y: baseline - extent.ascent, height: extent.ascent + extent.descent, baseline };
+      const { extent, fragment } = part, { font, upright } = fragment;
+      const verticalType = options.vertical === 'eastAsian' && font && paragraph.compatibility?.verticalType?.(font);
+      const base = verticalType ? box.height / 2 + (upright ? 0 : verticalType.baseline * font.size) : box.baseline;
+      const height = extent.ascent + extent.descent, baseline = base - part.raise - this.lift(extent, box);
+      const y = baseline - (verticalType && upright ? height / 2 : extent.ascent);
+      return { ...fragment, x, y, height, baseline, ...(verticalType && { verticalType }) };
     };
     const physical = (from: number, to: number): number => (paragraph.rtl ? options.width - to : from);
 

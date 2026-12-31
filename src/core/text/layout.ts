@@ -150,6 +150,15 @@ export interface LayoutLabel {
   readonly height?: number;
 }
 
+// Distances from the centre of a vertical column and the top of a letter,
+// in parts of the font size.
+export interface VerticalType {
+  readonly baseline: number;              // turned letters, relative to the middle
+  readonly ascent: number;                // upright letters, from the top of their place
+  readonly advance: number;
+  readonly forms: boolean;
+}
+
 // Ways in which the applications differ.
 export interface LineCompatibility {
   // How high a line is, and where multiples of it go. 'word' (default): with the font's line gap, multiples add below, and
@@ -159,6 +168,8 @@ export interface LineCompatibility {
   // 'charts': as 'slides', a trace higher. Visio adds the largest typographic ascent and descent.
   readonly lineHeight?: 'word' | 'writer' | 'solid' | 'slides' | 'charts' | 'cells' | 'visio';
   readonly typographicAscent?: (font: Font) => number; // share of the size above the baseline
+  readonly verticalType?: (font: Font) => VerticalType;
+  readonly bidiLevels?: (text: string, rtl: boolean) => Uint8Array;
   readonly fullFirstLine?: boolean;        // multiples of less than one do not make the first line of a paragraph lower
   readonly trailingSpaces?: 'hang' | 'count'; // at the end of a paragraph: outside of its line (default), or part of its width
   readonly breaks?: 'word' | 'spaces' | 'unicode'; // after which characters a line may end: see layout/breaks.ts. ODF documents: 'unicode'
@@ -244,6 +255,7 @@ export interface Fragment extends Rect {   // x is from the edge of the text are
   readonly wordSpacing?: number;           // extra per space, from justification
   readonly features?: readonly string[];
   readonly upright?: boolean;              // in a line that runs down: each letter is turned back
+  readonly verticalType?: VerticalType;
   readonly letterWidths?: readonly number[]; // how wide each of those is by itself, for centering it
   readonly parts?: readonly FragmentPart[]; // what is drawn instead of `text`: letters that stand together, or a label in two fonts or directions
   readonly leader?: { readonly text: string; readonly width: number }; // the dots of a tab, which end where it ends

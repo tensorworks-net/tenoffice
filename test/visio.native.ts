@@ -16,7 +16,7 @@ import { hasLabFonts } from '../tools/lab-fonts.ts';
 import { checkGraphics } from './interop/visio-graphics.ts';
 import { checkJumps } from './interop/visio-jumps.ts';
 import { input, type Source } from './interop/visio-source.ts';
-import { checkPositions, checkScales } from './interop/visio-text.ts';
+import { checkPositions, checkScales, checkVertical } from './interop/visio-text.ts';
 
 const { values: { root = join(LAB, 'cache/visio-native'), fetch: download } } = parseArgs({ options: {
   root: { type: 'string' }, fetch: { type: 'boolean' },
@@ -128,4 +128,5 @@ if (hasLabFonts) {
   await checkScales(await bytes('character-scale-native.vsdx'), await readings('character-scale-native'));
   await checkPositions(await bytes('text-lines-native.vsdx'), await readings('text-lines-native'), 44);
   await checkPositions(await bytes('text-fonts-native.vsdx'), await readings('text-fonts-native'), 318);
+  await checkVertical(await bytes('vertical-text-native.vsdx'), await readings('vertical-text-native'));
 } else console.log('Text controls need the lab fonts');

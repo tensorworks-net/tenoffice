@@ -9,7 +9,7 @@ import type { LayoutInline, LayoutParagraph, ObjectPiece, TextStyle } from '../l
 import { roomOfBorder } from '../strokes.ts';
 import { bidiClassOf, bidiLevels, classInRightToLeft, hasRightToLeft, L, R } from '../unicode/bidi.ts';
 import { BIDI_CLASS } from '../unicode/data.ts';
-import { LINE_CLASS, lineBreakClassOf } from '../unicode/line-break.ts';
+import { LINE_CLASS, lineBreakClassOf, MAY_BREAK } from '../unicode/line-break.ts';
 import { isHalfWide } from '../unicode/vertical.ts';
 import { LATE_BREAK, officeBreaks } from './breaks.ts';
 import { fontExtent, isOnSlide } from './height.ts';
@@ -22,6 +22,8 @@ export type Vertical = 'eastAsian' | 'stacked' | undefined;
 
 // A taller fallback can supply a CJK presentation form. Only its line needs the extra room.
 const presentationForm = (code: number): boolean => code >= 0xfe30 && code <= 0xfe6f;
+// Signs which use a square too when the face has vertical forms.
+const SQUARE_SIGNS = /[‥※℃℉…←↑→↓↔↕\u2460-\u24ff\u25a0-\u25ff★☆“”‘’—―‐–]/u;
 
 export interface Item {
   readonly kind: 'text' | 'tab' | 'object' | 'break' | 'mark'; // 'mark': takes no room
@@ -178,9 +180,24 @@ class Analyzer {
     const baseLevel = paragraph.rtl ? 1 : 0;
     const bidi = baseLevel || hasRightToLeft(this.text)
       || paragraph.inlines.some((inline) => ('shows' in inline && hasRightToLeft(inline.shows)) || ('width' in inline && inline.rtl === true));
-    this.itemize(bidi ? bidiLevels(this.text, baseLevel ? 'rtl' : 'ltr', { classOf: this.directionOf }).levels : undefined);
+    this.itemize(bidi ? paragraph.compatibility?.bidiLevels?.(this.text, !!baseLevel)
+      ?? bidiLevels(this.text, baseLevel ? 'rtl' : 'ltr', { classOf: this.directionOf }).levels : undefined);
     const breaks = officeBreaks(this.text, paragraph,
       paragraph.inlines.every((inline) => 'text' in inline && !inline.hidden) ? undefined : this.breakClassOf, this.languageAt);
+    // Visio can fill a column to its last upright square even if the next
+    // column begins with a comma. Keep combining signs with their letters.
+    if (this.vertical === 'eastAsian' && paragraph.compatibility?.verticalType) {
+      let before = -1;
+      for (const item of this.items) {
+        if (!item.upright || item.shows !== undefined) continue;
+        let at = item.start;
+        for (const letter of graphemes(this.text.slice(at, item.end))) {
+          if (at === before && !breaks[at]) breaks[at] = MAY_BREAK;
+          at += letter.length;
+          before = at;
+        }
+      }
+    }
     if (paragraph.inlines.some(({ style }) => style.fit)) this.fit(breaks);
     const pieces = this.cut(breaks);
     return {
@@ -289,6 +306,9 @@ class Analyzer {
         continue;
       }
       let now = forced ?? (style.font.symbol && isSign(code) ? 'symbol' : this.roles?.[i] ?? fontRole(code, style.font.hint)), nowSmall: boolean = smallCaps && (shown[i] !== text[i] || (code === SPACE && style.smallCapitals !== undefined));
+      if (this.vertical === 'eastAsian' && now === 'other' && this.paragraph.compatibility?.verticalType
+        && (code === 0x2025 || code === 0x203b || (SQUARE_SIGNS.test(text[i]!)
+          && this.paragraph.compatibility.verticalType(settingOf(style, now).font).forms))) now = 'eastAsian';
       let attached = false;
       if (i > start && code >= 0x300) {                       // a mark stays with the letter it belongs to
         const type = lineBreakClassOf(code);
@@ -509,7 +529,8 @@ class Analyzer {
 
   // Letters below each other are as far apart as the letters of East Asia are high, or, if all are stacked, as lines are.
   private readonly stepOf = ({ font, metrics, style }: Item): number => {
-    if (this.paragraph.compatibility?.lineHeight === 'visio') return font.size * (style.scale ?? 1);
+    const vertical = this.paragraph.compatibility?.verticalType;
+    if (vertical) return font.size * (style.scale ?? 1) * vertical(font).advance;
     if (this.vertical !== 'stacked') return font.size;
     const { ascent, descent } = fontExtent(metrics, this.paragraph.compatibility?.lineHeight);
     return ascent + descent;

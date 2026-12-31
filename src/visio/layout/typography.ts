@@ -3,13 +3,14 @@
 // different from PowerPoint's. The numbers are from the fonts' OS/2 tables.
 import { entryOf } from '../../core/entries.ts';
 import type { Font } from '../../core/paint/scene.ts';
-import type { LineCompatibility, TextStyle } from '../../core/text/layout.ts';
+import type { LineCompatibility, TextStyle, VerticalType } from '../../core/text/layout.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Inline, type RichText } from '../../core/text/text.ts';
+import { bidiClassOf } from '../../core/text/unicode/bidi.ts';
+import { BIDI_CLASS } from '../../core/text/unicode/data.ts';
 import { TYPOGRAPHY } from './font-data.ts';
 
-interface Face {
-  readonly ascent: number;
+interface Face extends VerticalType {
   readonly superscript: number;
   readonly up: number;
   readonly subscript: number;
@@ -25,9 +26,14 @@ function faceOf(family: string, { bold, italic }: Pick<Font, 'bold' | 'italic'>)
     if (!data) return undefined;
     all = data.split('|').map((record) => {
       if (!record) return undefined;
-      const [above, below, units, superscript, up, subscript, down, kind] = record.split(',').map(Number);
+      const [above, below, units, superscript, up, subscript, down, kind, winAbove, winBelow, step] = record.split(',').map(Number);
+      const ascent = above! / (above! + below!), sum = (winAbove! + winBelow!) / units!;
+      // The line lies about the middle of the font's Windows box. Approximate
+      // the correction for extra leading in a face without vertical metrics.
+      const baseline = step ? (winAbove! - winBelow!) / (2 * units!) : (ascent - 0.5) * (2 - sum);
       return {
-        ascent: above! / (above! + below!), superscript: superscript! / units!, up: up! / units!,
+        ascent, baseline, advance: step ? step / units! : 1, forms: !!step,
+        superscript: superscript! / units!, up: up! / units!,
         subscript: subscript! / units!, down: down! / units!, family: kind!,
       };
     });
@@ -36,8 +42,26 @@ function faceOf(family: string, { bold, italic }: Pick<Font, 'bold' | 'italic'>)
   return all[(bold ? 1 : 0) + (italic ? 2 : 0)] ?? all[0];
 }
 
+const unknown: VerticalType = { ascent: 0.75, baseline: 0.25, advance: 1, forms: false };
+
+// In Visio the paragraph orders the runs, but each Hebrew or Arabic
+// word is a run of its own. Spaces, numbers and brackets go with Latin
+// letters. Tabs and line breaks start a new stretch in paragraph order.
+function bidiLevels(text: string, rtl: boolean): Uint8Array {
+  const levels = new Uint8Array(text.length), latin = rtl ? 2 : 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.codePointAt(i)!, kind = BIDI_CLASS.values[bidiClassOf(code)];
+    const level = kind === 'R' || kind === 'AL' ? 1 : kind === 'B' || kind === 'S' ? Number(rtl)
+      : i && (kind === 'NSM' || kind === 'BN') ? levels[i - 1]! : latin;
+    levels[i] = level;
+    if (code > 0xffff) levels[++i] = level;
+  }
+  return levels;
+}
+
 export const compatibility: LineCompatibility = {
-  lineHeight: 'visio', typographicAscent: (font) => faceOf(font.family, font)?.ascent ?? 0.75,
+  lineHeight: 'visio', bidiLevels, typographicAscent: (font) => faceOf(font.family, font)?.ascent ?? 0.75,
+  verticalType: (font) => faceOf(font.family, font) ?? unknown,
 };
 
 // The usual Office fonts and those of East Asia use common offsets, even

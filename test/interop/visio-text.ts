@@ -1,11 +1,15 @@
 // Visio's own breaks and character widths, read again after both XML saves.
 import assert from 'node:assert/strict';
+import { paintText } from '../../src/core/drawing/paint/text.ts';
+import type { Fonts } from '../../src/core/fonts/fonts.ts';
+import { IDENTITY, multiply, transformPoint, type Matrix, type Scene } from '../../src/core/paint/scene.ts';
 import { read, write } from '../../src/visio/files.ts';
 import { environmentFor } from '../../src/visio/layout/environment.ts';
 import { measuring } from '../../src/visio/layout/measure.ts';
 import { shapeText } from '../../src/visio/layout/paint.ts';
 import { sizeOf } from '../../src/visio/resolve/pages.ts';
 import { pageSheets } from '../../src/visio/resolve/sheets.ts';
+import { textBody } from '../../src/visio/resolve/text.ts';
 import { officeFonts } from '../../tools/lab-fonts.ts';
 
 type Scales = Record<string, { scale: number; lines: string[] }>;
@@ -74,4 +78,52 @@ export async function checkPositions(data: Uint8Array, expected: Positions, coun
   }
   assert.equal(positions, count * 3);
   console.log({ labels: original.pages.length, positions });
+}
+
+// Compare the origins in the painted scene, down to the quarter turns
+// within the text block. The PDF stores some groups in logical order.
+function origins(scene: Scene, fonts: Fonts, matrix: Matrix = IDENTITY): Position[] {
+  const result: Position[] = [];
+  for (const item of scene) {
+    if (item.type === 'group') result.push(...origins(item.items, fonts, item.transform ? multiply(matrix, item.transform) : matrix));
+    if (item.type !== 'text') continue;
+    const { font, spacing = 0, wordSpacing = 0, scale = 1, rtl } = item;
+    let left = item.x + (rtl ? item.width : 0);
+    for (const letter of item.text) {
+      const width = fonts.width(letter, font, item) * scale + spacing + (letter === ' ' ? wordSpacing : 0);
+      if (rtl) left -= width;
+      if (letter.trim()) result.push([letter, ...transformPoint(matrix, left, item.y)]);
+      if (!rtl) left += width;
+    }
+  }
+  return result;
+}
+
+type Columns = Record<string, { letters: Position[] }>;
+export async function checkVertical(data: Uint8Array, expected: Columns): Promise<void> {
+  const original = await read(data), environment = { fonts: officeFonts() }, controls = Object.entries(expected);
+  // These signs are turned or shifted in their squares to simulate a
+  // vertical variant. The PDF uses a different glyph with its own origin.
+  const simple = ([letter]: Position) => !'、。「」ー，（）：〜…ァッ→'.includes(letter);
+  let vertical = 0;
+  for (const drawing of [original, await read(await write(original)), await read(await write(original, 'vdx'))]) {
+    assert.equal(drawing.pages.length, controls.length);
+    const paint = environmentFor(drawing, environment);
+    for (const [index, page] of drawing.pages.entries()) {
+      const [name, { letters }] = controls[index]!;
+      if (!letters.length) continue; // outlines only
+      const view = pageSheets(drawing, page).shapes[0]!;
+      const layout = shapeText(view, sizeOf(drawing, page), paint, undefined, [false, false])!;
+      const placed = origins(paintText(layout, textBody(view), paint), environment.fonts);
+      assert.deepEqual(placed.map(([c]) => c).sort(), letters.map(([c]) => c).sort(), name);
+      for (const [c, x, y] of letters.filter(simple)) {
+        const at = placed.findIndex(([shown, left, top]) => shown === c && Math.abs(left - x) < 0.35 && Math.abs(top - y) < 0.35);
+        assert.ok(at >= 0, `${name} lacks ${c} at ${x},${y}`);
+        placed.splice(at, 1);
+        vertical++;
+      }
+    }
+  }
+  assert.equal(vertical, 255 * 3);
+  console.log({ vertical });
 }

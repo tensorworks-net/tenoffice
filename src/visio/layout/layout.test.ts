@@ -222,3 +222,26 @@ test('vertical measurements include the unturned margins, scaled ideographs and 
   expect(size.width * 72).toBeCloseTo(54.0036, 4);
   expect(size.height * 72).toBeCloseTo(84.6036, 4);
 });
+
+test('a vertical column can end just before a comma, and its squares follow the font advance', () => {
+  const size = (label: string, Font: string, width?: number) => {
+    const shape = shapeOf('1', { ...PLACED, TextDirection: 1, LeftMargin: 0, RightMargin: 0, TopMargin: 0, BottomMargin: 0 }, {
+      text: richText(label), sections: { Character: { rows: { 0: { cells: cellsOf({ Font, Size: 18 / 72 }) } } } },
+    });
+    return measuring(environment)(viewIn(drawingOf([shape]), '1'), width);
+  };
+  expect(size('日本、語', 'MS Gothic', 36 / 72).height * 72).toBeCloseTo(43.2036, 4);
+  expect(size('한국', 'Malgun Gothic').width * 72).toBeCloseTo(47.2536, 4); // 2 × 19.125 and a space
+  expect(size('★①', 'MS Gothic').width * 72).toBeCloseTo(45.0036, 4);
+});
+
+test('Hebrew words follow paragraph order, with spaces and parentheses in the Latin runs', () => {
+  const words = (Flags: number) => {
+    const drawing = drawingOf([shapeOf('1', { ...PLACED, Width: 6 }, {
+      text: richText('a (שלום עולם) b'), sections: { Paragraph: { rows: { 0: { cells: cellsOf({ Flags }) } } } },
+    })]);
+    return itemsOf(drawing).flatMap((one) => one.type === 'text' ? [one.text] : []).join('');
+  };
+  expect(words(0)).toBe('a (שלום עולם) b');
+  expect(words(1)).toBe(') bעולם שלוםa (');
+});

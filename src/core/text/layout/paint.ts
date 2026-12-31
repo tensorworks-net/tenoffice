@@ -132,12 +132,18 @@ function upright(fragment: Fragment, common: Pick<Extract<Item, { type: 'text' }
   y: number): Item[] {
   const letters = [...graphemes(fragment.text!)], { letterWidths = [], font } = fragment, step = fragment.width / letters.length;
   const { ascent, descent } = fragment.metrics!, middle = y + fragment.y + fragment.height / 2;
+  // In Visio tracking and justification follow a glyph, leaving its origin
+  // where it was. Its advance may include leading from the vertical table.
+  const type = fragment.verticalType, em = font!.size * (fragment.style.scale ?? 1);
+  const half = type ? type.advance * em / 2 : step / 2;
   return letters.map((text, i) => {
     const width = letterWidths[i] ?? font!.size, { turned, right = 0, up = 0 } = standingOf(text, common.language), { size } = font!;
-    if (turned) return { ...common, text, x: left + (i + 0.5) * step - width / 2, y: middle + MIDDLE * size, width };
+    const along = left + i * step + half;
+    if (turned) return { ...common, text, x: along - width / 2, y: middle + MIDDLE * size, width };
+    const below = type ? type.ascent * em - half : isWide(text) ? MIDDLE * size : (ascent - descent) / 2;
     return {
-      type: 'group', transform: [0, -1, 1, 0, left + (i + 0.5) * step, middle] as const,
-      items: [{ ...common, text, x: -width / 2 + right * size, y: (isWide(text) ? MIDDLE * size : (ascent - descent) / 2) - up * size, width }],
+      type: 'group', transform: [0, -1, 1, 0, along, middle] as const,
+      items: [{ ...common, text, x: -width / 2 + right * size, y: below - up * size, width }],
     };
   });
 }
