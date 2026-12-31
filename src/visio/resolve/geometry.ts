@@ -211,6 +211,22 @@ export function filledArea(outlines: readonly Outline[]): PathData {
   return outlines.length === 1 ? filledPath(outlines[0]!) : outlines.flatMap(filledPath);
 }
 
+// MS-VSDX 2.4.4.56. A picture names one local geometry with a string.
+// Its visibility and NoFill only control the shape's own ink. A missing
+// outline falls back to the frame, but a line crops away the whole picture.
+export function pictureClip(view: SheetView, size: number, outlines?: readonly Outline[]): PathData | undefined {
+  const value = view.value('ClippingPath');
+  const name = typeof value === 'string' && /^Geometry(\d+)\.Path$/i.exec(value);
+  if (!name || !Number(name[1])) return undefined;
+  const section = 'Geometry' + Number(name[1]);
+  const known = outlines?.find((part) => part.section === section);
+  if (known) return filledPath({ ...known, filled: true });
+  const { path, fillBreaks } = pathOf(view, section, view.number('Width'), view.number('Height'), size);
+  if (path.length < 2) return undefined;
+  const radius = view.number('Rounding') * 72;
+  return filledPath({ section, path: radius > 0 ? withRoundCorners(path, radius, false) : path, filled: true, lined: false, fillBreaks });
+}
+
 // A path reference in a formula uses local inches, y up, even on a hidden geometry.
 // Keep the boundaries between logical segments. Several cubics can make up one arc.
 export function localPath(view: SheetView, section: string): { path: PathData; ends: number[] } {

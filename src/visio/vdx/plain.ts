@@ -7,6 +7,7 @@ import { placeOf } from '../formula/parse.ts';
 import { cellValue } from '../formula/value.ts';
 import { emptyGradient, gradientOf } from '../layout/fills.ts';
 import { INHERITED, NO_FORMULA, THEMED, type Cell, type Cells, type Contents, type Row, type Section, type Sheet, type VisioDocument, type VisioShape } from '../model.ts';
+import { pictureClip } from '../resolve/geometry.ts';
 import { matrixOnPage, sizeOf } from '../resolve/pages.ts';
 import { sharedShadow, showsShadow } from '../resolve/shadows.ts';
 import { pageSheets, SheetView } from '../resolve/sheets.ts';
@@ -31,6 +32,8 @@ export function plainer(drawing: VisioDocument, warn: (message: string) => void)
       if (view.is('ShdwPattern') && (!visible || inner)) cells = { ...cells, ShdwPattern: { value: 0 } };
       if (inner) lost.add('inner shadows');
       else if (visible && view.is('ShapeShdwBlur')) lost.add('shadow blurs');
+      if (view.image && pictureClip(view, 72)) lost.add('custom picture clips');
+      if (view.is('CompoundType') && view.number('LinePattern', 1)) approximated.add('compound lines with a single stroke');
       for (const [cell, name] of Object.entries(LATER)) if (view.number(cell) > 0) lost.add(name);
       const children = shape.shapes?.map((child) => shapeOf(child, suppressed || sharedShadow(view, visible)));
       return { ...shape, cells, sections: outlines(view, said.sections), ...(children && { shapes: children }) };

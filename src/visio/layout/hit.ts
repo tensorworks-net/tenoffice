@@ -4,18 +4,18 @@
 import { get, type Path, type TextPosition } from '../../core/document/op.ts';
 import { distanceTo, flatten, isInside, type Point, type Polyline } from '../../core/drawing/geometry/path.ts';
 import { intoText, type TextLayout } from '../../core/drawing/paint/text.ts';
-import { inflate, NOWHERE, pointBounds, transformRect, union } from '../../core/paint/bounds.ts';
+import { inflate, intersection, NOWHERE, pointBounds, transformRect, union } from '../../core/paint/bounds.ts';
 import { IDENTITY, invertMatrix, multiply, transformPoint, type Matrix, type Rect } from '../../core/paint/scene.ts';
 import * as lines from '../../core/text/layout.ts';
 import type { TextRange } from '../../core/text/edit/index.ts';
 import type { Contents, VisioDocument, VisioShape } from '../model.ts';
-import { filledPath, outlinesOf } from '../resolve/geometry.ts';
+import { filledPath, outlinesOf, pictureClip } from '../resolve/geometry.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { atCentre, projectionOf, type Projection } from './depth.ts';
 import { environmentFor, type VisioEnvironment } from './environment.ts';
 import { emptyGradient, gradientOf } from './fills.ts';
 import { boardOf, hiddenLayers, inPaintOrder, matrixOnPage, sizeOf, type PageSize } from '../resolve/pages.ts';
-import { shapeText, textRect } from './paint.ts';
+import { pictureBounds, shapeText, textRect } from './paint.ts';
 
 export interface Hit {
   readonly path: Path;                     // of the shape: ['pages', 0, 'shapes', 3, 'shapes', 1]. The group it is in is at the path without the last two
@@ -36,7 +36,7 @@ interface Area {
   readonly outlines: Outlines;
   readonly layout?: TextLayout;
   readonly letters?: Rect;
-  readonly picture?: Rect;
+  readonly picture?: { readonly bounds: Rect; readonly clip?: readonly Polyline[] };
   readonly textPoint?: (x: number, y: number) => Point;
   readonly sides?: readonly Polyline[];
 }
@@ -114,7 +114,11 @@ function linesOf(view: SheetView, { scale }: PageSize): Outlines {
 function areaOf(view: SheetView, page: PageSize, environment: VisioEnvironment): Area {
   const drawing = environmentFor(view.page.common.drawing, environment), projected = projectionOf(view, page, drawing), outlines = linesOf(view, page);
   const layout = shapeText(view, page, drawing), letters = layout && textRect(layout);
-  const picture = view.type === 'picture' ? { x: 0, y: 0, width: view.number('Width') * page.scale, height: view.number('Height') * page.scale } : undefined;
+  let picture: Area['picture'];
+  if (view.type === 'picture') {
+    const { bounds, frame } = pictureBounds(view, page.scale), clip = pictureClip(view, page.scale);
+    picture = clip ? { bounds, clip: flatten(clip, 0.25) } : { bounds: intersection(frame, bounds) };
+  }
   if (projected) {
     const flat = view.is('KeepTextFlat'), label = flat ? projectionOf(view, page, drawing, true) : projected;
     const matrix = matrixOnPage(view, page);
@@ -122,7 +126,7 @@ function areaOf(view: SheetView, page: PageSize, environment: VisioEnvironment):
   }
   const matrix = matrixOnPage(view, page);
   let bounds = outlines.bounds;
-  if (picture) bounds = union(bounds, picture);
+  if (picture) bounds = union(bounds, picture.bounds);
   if (layout && letters) bounds = union(bounds, transformRect(layout.matrix, letters));
   return { back: invertMatrix(matrix), bounds: transformRect(matrix, bounds), outlines, layout, letters, picture };
 }
@@ -134,7 +138,7 @@ const corners = ({ x, y, width, height }: Rect): Point[] => [[x, y], [x + width,
 function projectedArea(area: Area, plane: Projection, label: Projection | undefined, matrix: Matrix, flat: boolean): Area {
   const { outlines, picture, layout, letters } = area;
   const moved = (line: Polyline): Polyline => ({ closed: line.closed, points: line.points.map(([x, y]) => plane.at(x, y)) });
-  const fills = picture ? [{ closed: true, points: corners(picture) }] : outlines.inside;
+  const fills = picture ? picture.clip ?? [{ closed: true, points: corners(picture.bounds) }] : outlines.inside;
   const inside = fills.map(moved), along = outlines.along.map(moved), sides: Polyline[] = [];
   if (plane.thickness) for (const { points } of fills) {
     const front = points.map(([x, y]) => plane.at(x, y, 0)), back = points.map(([x, y]) => plane.at(x, y, -plane.thickness));
@@ -159,7 +163,8 @@ function hitShape({ outlines, layout, letters, picture, textPoint, sides }: Area
     if (contains(letters, x, y) && !(near && !isInside(inside, point, 'evenodd'))) return { part: 'text', offset: lines.blockOffsetAt(layout.block, x, y, fonts).offset };
   }
   if (near) return { part: 'outline' };
-  return (picture && contains(picture, ...point)) || isInside(inside, point, 'evenodd') || sides?.some((side) => isInside([side], point)) ? { part: 'inside' } : undefined;
+  const image = picture && contains(picture.bounds, ...point) && (!picture.clip || isInside(picture.clip, point, 'evenodd'));
+  return image || isInside(inside, point, 'evenodd') || sides?.some((side) => isInside([side], point)) ? { part: 'inside' } : undefined;
 }
 
 // ---- texts ----

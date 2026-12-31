@@ -15,7 +15,7 @@ import { formatValue } from '../formula/format.ts';
 import type { Contents, VisioDocument, VisioField, VisioPage, VisioShape } from '../model.ts';
 import { findCell } from '../resolve/cascade.ts';
 import { colorAt, drawingColor } from '../resolve/colors.ts';
-import { filledArea, outlinesOf, type Outline } from '../resolve/geometry.ts';
+import { filledArea, outlinesOf, pictureClip, type Outline } from '../resolve/geometry.ts';
 import { boardOf, fieldText, heightOf, hiddenLayers, INCH, isHidden, matrixFrom, matrixOf, matrixOnPage, pagesBehind, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { CUSTOM, patternIn, type PatternCell } from '../resolve/patterns.ts';
 import { displayedPicture, pictureIds } from '../resolve/pictures.ts';
@@ -154,24 +154,6 @@ function patternFor(view: SheetView, name: PatternCell, around: Around, color: R
   return inked(pattern, color, paper);
 }
 
-// Picture crops use only closed parts, including those marked NoFill.
-function pictureClip(outlines: readonly Outline[]): PathData {
-  const parts: PathData[number][] = [];
-  for (const { path } of outlines) {
-    let from = 0;
-    for (let i = 0; i < path.length; i++) {
-      const kind = path[i]![0];
-      if (kind === 'M') from = i;
-      if (kind !== 'Z') continue;
-      // A single closed contour can be shared with the outline. A polyline
-      // can contain many more points than fit in an argument list.
-      if (outlines.length === 1 && !from && i === path.length - 1) return path;
-      for (; from <= i; from++) parts.push(path[from]!);
-    }
-  }
-  return parts;
-}
-
 function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, solid?: { space: Space; edges: PathData[] }): Item[] {
   const { page, environment, jumps } = around;
   const outlines = emptyGradient(view) ? [] : outlinesOf(view, page.scale), width = view.number('Width') * page.scale, height = view.number('Height') * page.scale, items: Item[] = [];
@@ -190,7 +172,8 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
     if (fill?.type === 'path') items.push({ ...fill, rule: 'evenodd' });
     else if (fill) items.push(fill.type === 'group' ? { ...fill, clipRule: 'evenodd' } : fill);
   }
-  items.push(...picture(view, page, outlines, environment));
+  const image = picture(view, page, outlines);
+  if (image) items.push(image);
   const face = items.length;
   const stroke = strokeOf(view, environment, outlines, linear);
   if (stroke && onBoard) items.push(...linesOnBoard(view, outlines, stroke, hand));
@@ -218,7 +201,7 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
   let painted = items;
   if (solid) {
     const { space, edges } = solid;
-    if (face) edges.push(inside.length ? inside : rectPath(box));
+    if (face) edges.push(inside.length ? inside : image?.clip ?? rectPath(box));
     painted = [
       ...space.face(items.slice(0, face), edges, IDENTITY, stroke?.width),
       ...space.line(items.slice(face), IDENTITY),
@@ -228,17 +211,25 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
   return effects.length ? [{ type: 'group', items: painted, effects }] : painted;
 }
 
-function picture(view: SheetView, { scale }: PageSize, outlines: readonly Outline[], { themed: _ }: DrawingEnvironment): Item[] {
+function picture(view: SheetView, { scale }: PageSize, outlines: readonly Outline[]): GroupItem | undefined {
   const media = displayedPicture(view.page.common.drawing.media, view.image?.media);
-  if (media === undefined) return [];
-  const width = view.number('Width'), height = view.number('Height'), wide = view.number('ImgWidth', width), high = view.number('ImgHeight', height);
-  const bounds = { x: view.number('ImgOffsetX') * scale, y: (height - view.number('ImgOffsetY') - high) * scale, width: wide * scale, height: high * scale }, clear = view.number('Transparency');
-  if (!(bounds.width > 0 && bounds.height > 0)) return [];
+  if (media === undefined) return undefined;
+  const { bounds, frame } = pictureBounds(view, scale), clear = view.number('Transparency');
+  if (!(bounds.width > 0 && bounds.height > 0)) return undefined;
+  const clip = pictureClip(view, scale, outlines) ?? rectPath(frame);
+  if (!clip.length) return undefined;
   const brightness = view.number('Brightness', 0.5), contrast = view.number('Contrast', 0.5), changed = brightness !== 0.5 || contrast !== 0.5;
-  const clip = pictureClip(outlines);
-  return [{ type: 'group', clip: clip.length ? clip : rectPath({ x: 0, y: 0, width: width * scale, height: height * scale }), items: [{
+  return { type: 'group', clip, clipRule: 'evenodd', items: [{
     type: 'image', image: media, bounds, ...(clear > 0 && { opacity: Math.max(0, 1 - clear) }), ...(changed && { filters: [{ type: 'luminance', brightness: brightness * 2 - 1, contrast: contrast * 2 - 1 }] }),
-  }] }];
+  }] };
+}
+
+export function pictureBounds(view: SheetView, scale: number): { frame: Rect; bounds: Rect } {
+  const width = view.number('Width'), height = view.number('Height'), wide = view.number('ImgWidth', width), high = view.number('ImgHeight', height);
+  return {
+    frame: { x: 0, y: 0, width: width * scale, height: height * scale },
+    bounds: { x: view.number('ImgOffsetX') * scale, y: (height - view.number('ImgOffsetY') - high) * scale, width: wide * scale, height: high * scale },
+  };
 }
 
 // ---- shadows and the like ----

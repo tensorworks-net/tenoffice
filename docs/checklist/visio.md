@@ -92,6 +92,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Shadows on a whole group or on its members according to `ShapeShdwShow`, glows, soft edges, reflections. VDX keeps which shadows are visible and warns when it drops inner shadows or blurs
 - [x] Texts: rows for letters, paragraphs and tabs, bullets, margins, turned blocks, fields that say what is so now, a background behind the text
 - [x] Pictures, among them metafiles; what an embedded object shows
+- [x] Named picture clips follow a hidden or visible geometry, including holes, rounding and parts outside the frame. VDX warns and falls back to a rectangular crop. Checked against [35 Visio 16 picture crops](https://github.com/christophervr/ooxml/blob/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__/picture-clipping-native.json).
 - [x] Groups in groups, mirrored and turned; scales of pages; pages that lie behind; layers that are not seen or not printed
 - [x] Canvas, SVG, PDF and print, as for every document here
 - [x] After a change only what is different is painted: with a thousand shapes on a page some 2 ms
