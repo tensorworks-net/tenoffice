@@ -15,7 +15,7 @@ export interface Outline {
 }
 
 const FAR = 200;                           // inches: how long lines without an end are drawn
-const MOST_KNOTS = 5000;                   // of a spline
+const MOST_KNOTS = 5000, MAX_DEGREE = 25; // MS-VSDX 2.4.2, SplineStart.D                   // of a spline
 const PIECES = 4;                          // that a spline is drawn in between two knots
 
 const isNear = (a: Point, b: Point): boolean => Math.hypot(a.x - b.x, a.y - b.y) < 1e-7;
@@ -80,39 +80,46 @@ function ellipse(pen: Pen, { x, y }: Point, a: Point, b: Point): void {
 
 interface Spline { readonly degree: number; readonly points: readonly Point[]; readonly weights: readonly number[]; readonly knots: readonly number[] }
 
-// By de Boor. The weights are carried along as a third coordinate.
-function pointOn({ degree, points, weights, knots }: Spline, span: number, t: number): Point {
-  const near = Array.from({ length: degree + 1 }, (_, i) => {
-    const at = Math.max(0, Math.min(points.length - 1, span - degree + i)), weight = weights[at] ?? 1, { x, y } = points[at]!;
-    return [x * weight, y * weight, weight] as [number, number, number];
-  });
-  for (let level = 1; level <= degree; level++) {
+interface Sample { readonly x: number; readonly y: number; readonly dx: number; readonly dy: number }
+
+// De Boor in homogeneous coordinates. The last two points also give the exact derivative with respect to
+// the fraction along this knot span. Adjacent knots may differ by as little as one floating-point step.
+function pointOn({ degree, points, weights, knots }: Spline, span: number, fraction: number, near: Float64Array): Sample {
+  const from = knots[span]!, to = knots[span + 1]!;
+  for (let i = 0; i <= degree; i++) {
+    const at = span - degree + i, weight = weights[at] ?? 1, { x, y } = points[at]!;
+    near[3 * i] = x * weight;
+    near[3 * i + 1] = y * weight;
+    near[3 * i + 2] = weight;
+  }
+  for (let level = 1; level < degree; level++) {
     for (let i = degree; i >= level; i--) {
-      const low = knots[span - degree + i] ?? 0, high = knots[span + 1 + i - level] ?? 1, part = high > low ? (t - low) / (high - low) : 0, one = near[i]!, other = near[i - 1]!;
-      near[i] = [other[0] + (one[0] - other[0]) * part, other[1] + (one[1] - other[1]) * part, other[2] + (one[2] - other[2]) * part];
+      const low = knots[span - degree + i]!, high = knots[span + 1 + i - level]!;
+      const part = high > low ? (from - low + fraction * (to - from)) / (high - low) : 0;
+      for (let j = 3 * i; j < 3 * i + 3; j++) near[j] = near[j - 3]! + (near[j]! - near[j - 3]!) * part;
     }
   }
-  const [x, y, weight] = near[degree]!;
-  return weight ? { x: x / weight, y: y / weight } : { x, y };
+  const i = 3 * (degree - 1), dx = near[i + 3]! - near[i]!, dy = near[i + 4]! - near[i + 1]!, dw = near[i + 5]! - near[i + 2]!;
+  const weight = near[i + 2]! + fraction * dw, x = near[i]! + fraction * dx, y = near[i + 1]! + fraction * dy;
+  if (!weight) return { x, y, dx: 0, dy: 0 };
+  const px = x / weight, py = y / weight;
+  return { x: px, y: py, dx: (dx - px * dw) * degree / weight, dy: (dy - py * dw) * degree / weight };
 }
 
-// Drawn as Bézier curves that go the same way at a few places of each piece.
 function spline(pen: Pen, curve: Spline): void {
-  const { degree, points, knots } = curve;
+  const { degree, points, knots, weights } = curve;
   if (points.length < 2 || degree < 1) return;
   if (degree === 1) { for (const point of points.slice(1)) pen.line(point); return; }
-  const { length } = pen.path;
+  // A non-rational quadratic or cubic span is one exact Bézier. Subdivide higher degrees and rational curves.
+  const pieces = degree <= 3 && weights.every((w) => w === weights[0]) ? 1 : PIECES;
+  const { length } = pen.path, near = new Float64Array(3 * (degree + 1)), step = 1 / (3 * pieces);
   for (let span = degree; span < points.length; span++) {
-    const from = knots[span] ?? 0, to = knots[span + 1] ?? from;
-    if (!(to > from)) continue;
-    const step = (to - from) / PIECES, small = step * 1e-3, on = (t: number): Point => pointOn(curve, span, t);
-    const slope = (t: number): Point => { const a = Math.max(from, t - small), b = Math.min(to, t + small), p = on(a), q = on(b); return { x: (q.x - p.x) / (b - a), y: (q.y - p.y) / (b - a) }; };
-    let start = on(from), leaving = slope(from);
-    for (let i = 1; i <= PIECES; i++) {
-      const t = from + step * i, end = on(t), arriving = slope(t);
-      pen.curve({ x: start.x + leaving.x * step / 3, y: start.y + leaving.y * step / 3 }, { x: end.x - arriving.x * step / 3, y: end.y - arriving.y * step / 3 }, end);
+    if (!(knots[span + 1]! > knots[span]!)) continue;
+    let start = pointOn(curve, span, 0, near);
+    for (let i = 1; i <= pieces; i++) {
+      const end = pointOn(curve, span, i / pieces, near);
+      pen.curve({ x: start.x + start.dx * step, y: start.y + start.dy * step }, { x: end.x - end.dx * step, y: end.y - end.dy * step }, end);
       start = end;
-      leaving = arriving;
     }
   }
   if (pen.path.length === length) pen.line(points.at(-1)!); // knots that say nothing
@@ -128,7 +135,7 @@ function nurbs(pen: Pen, to: Point, row: { readonly lastKnot: number; readonly l
   points.push(to);
   weights.push(row.lastWeight);
   knots.push(row.lastKnot);
-  const order = Math.max(1, Math.min(points.length - 1, Math.trunc(degree)));
+  const order = Math.max(1, Math.min(MAX_DEGREE, points.length - 1, Math.trunc(degree)));
   while (knots.length < points.length + order + 1) knots.push(Math.max(endKnot, row.lastKnot));
   spline(pen, { degree: order, points, weights, knots });
 }
@@ -153,8 +160,9 @@ function pathOf(view: SheetView, section: string, width: number, height: number,
     if (!knotted) return;
     const { degree, last, points, knots } = knotted;
     knotted = undefined;
-    while (knots.length < points.length + degree + 1) knots.push(last);
-    spline(pen, { degree: Math.max(1, Math.min(degree, points.length - 1)), points, weights: [], knots });
+    const order = Math.max(1, Math.min(MAX_DEGREE, degree, points.length - 1));
+    while (knots.length < points.length + order + 1) knots.push(last);
+    spline(pen, { degree: order, points, weights: [], knots });
   };
   for (const row of view.rows(section)) {
     const type = view.rowType(section, row) ?? 'LineTo', at = (cell: string): number => view.number(placeOf(cell, section, row));

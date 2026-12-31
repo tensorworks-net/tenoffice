@@ -100,6 +100,23 @@ describe('outlines', () => {
     expect(way.slice(1).every(([kind]) => kind === 'C')).toBe(true);
   });
 
+  test('adjacent knots still have finite exact cubic tangents (tdf#165700)', () => {
+    const [way] = paths(['MoveTo', { X: 0, Y: 0 }], ['NURBSTo', { X: 2, Y: 1, A: 1, B: 1, C: 1, D: 1, E: 'NURBS(1.0000000000000002,3,1,1,0,1,1,1,2,0,1,1)' }]);
+    expect(way).toEqual([['M', 0, 72], ['C', 0, 0, 144, 72, 144, 0]]);
+  });
+
+  test('a rational quadratic quarter circle has tangent ends and passes through the diagonal', () => {
+    const [way] = paths(['MoveTo', { X: 1, Y: 0 }], ['NURBSTo', { X: 0, Y: 1, A: 0, B: 1, C: 0, D: 1, E: 'NURBS(1,2,1,1,1,1,0,0.7071067811865476)' }]);
+    expect(way![1]!.slice(1, 3)).toEqual([72, 63.515]);
+    expect(way![2]!.slice(-2)).toEqual([50.912, 21.088]);
+    expect(way!.at(-1)!.slice(-4)).toEqual([8.485, 0, 0, 0]);
+  });
+
+  test('a malformed spline degree is limited to what its points allow before padding the knots', () => {
+    const [way] = paths(['MoveTo', { X: 0, Y: 0 }], ['SplineStart', { X: 1, Y: 1, A: 0, B: 0, C: 1, D: 100000 }], ['SplineKnot', { X: 2, Y: 0, A: 0 }]);
+    expect(way).toEqual([['M', 0, 72], ['C', 48, 24, 96, 24, 144, 72]]);
+  });
+
   test('what is not to be shown is not there', () => {
     const drawing = drawingOf([shapeOf('1', PLACED, { sections: { Geometry1: { ...rowsOf(['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: 1, Y: 1 }]), cells: cellsOf({ NoShow: 1 }) } } })]);
     expect(outlinesOf(viewIn(drawing, '1'), 72)).toEqual([]);
