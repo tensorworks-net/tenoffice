@@ -70,7 +70,7 @@ const ROWS: Table = {
   0xa8: [29, 33, 'Name:s0 -1 Color:b8 Status:b13 Visible:b14 Print:b15 Active:b16 Lock:b17 Snap:b18 Glue:b19 NameUniv:s20 ColorTrans:t12'],
   0xa9: [53, 57, 'Menu:s0 -2 Action:d12 Checked:b21 Disabled:b22 ReadOnly:f23.0 Invisible:f23.1 BeginGroup:f23.2 -5 TagName:s24 ButtonFace:s28 SortKey:s32'],
   0xaa: [45, 47, `${POINT} XDyn:d18 YDyn:d27 XCon:b36 YCon:b37 CanGlue:b38 -1 Prompt:s40`], 0xb4: [14, 15, 'Value:d0 Prompt:s9'],
-  0xb6: [32, 36, 'Value:d0 Prompt:s9 Label:s13 Format:s17 SortKey:s21 Type:b25 Invisible:b26 Verify:b27 -6 LangID:w28 Calendar:b30'],
+  0xb6: [32, 36, 'Value:d0 Prompt:s9 Label:s13 Format:s17 SortKey:s21 Type:b25 Invisible:f27.0 Verify:f27.1 DataLinked:f27.2 -5 LangID:w28 Calendar:b30'],
   0xc4: [43, 46, 'Description:s0 Address:s4 SubAddress:s8 ExtraInfo:s12 Frame:s16 NewWindow -1 Default Invisible -5 Icon SortKey:s34'],
   0xc5: [39, 42, 'Name:s0 Initials:s4 Color:c12 ReviewerID:i16 CurrentIndex:i20'], 0xc6: [58, 61, `${POINT} ReviewerID:i18 MarkerIndex:w22 Date:d24 Comment:s33 LangID:w37`],
 };
@@ -99,7 +99,7 @@ const OLD: Table = {
   0xa9: [19, 21, 'Menu:r0 -2 Action:d6 Checked:b15 Disabled:b16'],
   0xaa: [43, 45, 'X:d0 Y:d9 XDyn:d18 YDyn:d27 XCon:b36 YCon:b37 CanGlue:b38 -1 Prompt:r40'],
   0xb4: [12, 13, 'Value:d0 Prompt:r9'],
-  0xb6: [24, 26, 'Value:d0 Prompt:r9 Label:r11 Format:r13 SortKey:r15 Type:b17 Invisible:b18 Verify:b19'],
+  0xb6: [24, 26, 'Value:d0 Prompt:r9 Label:r11 Format:r13 SortKey:r15 Type:b17 Invisible:f19.0 Verify:f19.1'],
 };
 
 const SIZES: Readonly<Record<Kind, number>> = { d: 9, n: 8, b: 1, w: 2, p: 2, i: 4, s: 4, r: 2, c: 4, t: 1, f: 1, y: 1, x: 0 };

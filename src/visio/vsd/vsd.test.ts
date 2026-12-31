@@ -125,6 +125,23 @@ describe('cells', () => {
     expect(user(data)).toEqual({ value: '0.0000USD', formula: 'CY(0,"USD")', unit: 'CY' });
   });
 
+  test.each([5, 6, 11])('Visio %i keeps hidden shape data separate from the ask-on-drop flag (tdf#165700)', async (version) => {
+    const property = (id: number, flags: number): TestRecord => {
+      const data = new Uint8Array(version === 5 ? 26 : 36);
+      data[version === 5 ? 19 : 27] = flags;
+      data[version === 5 ? 24 : 32] = 0xc0; // the shape specifies both cells
+      if (version === 11) data[33] = 1;
+      return record(0xb6, id, data);
+    };
+    const group = holder(0x6d, 0, [property(1, 1), property(2, 2), property(3, 4)]);
+    const file = read(one(version, shape(1, [group])));
+    for (const doc of [file, await openDrawing(await write(file))]) {
+      const rows = Object.values(doc.pages[0]!.shapes[0]!.sections['Property']!.rows);
+      expect(rows.map(({ cells }) => [cells['Invisible']!.value, cells['Verify']!.value])).toEqual([[1, 0], [0, 1], [0, 0]]);
+      if (version === 11) expect(rows.map(({ cells }) => cells['DataLinked']!.value)).toEqual([0, 0, 1]);
+    }
+  });
+
   test('hidden timeline properties follow the document setting when recalculated', () => {
     const setting = holder(0x67, 0, [record(0xc9, -1, names([0, 1])), record(0xb4, 1, cells(11, 0xb4, { Value: 0 }))]);
     const document = stream(0x31, holder(0x31, 0, [holder(0x4f, 0, [setting])]));
