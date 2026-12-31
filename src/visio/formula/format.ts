@@ -113,10 +113,33 @@ function sectionsOf(format: string): string[] {
   return parts;
 }
 
+// FIELDPICTURE(38/39) changes individual characters. Visio's alphabet
+// omits some modern case pairs and never expands one letter into several.
+// Ranges measured with Visio 16, grouped by script.
+const CASED = new RegExp('[A-Za-z'
+  + '\u00c0-\u017e\u0180-\u019a\u019c-\u023e\u0241-\u024f\u0253-\u025b\u0260\u0263\u0268\u0269\u026b\u026f\u0272-\u0280\u0283\u0288-\u0292'
+  + '\u0386-\u03ce\u03d0-\u03d6\u03da-\u03f1\u0400-\u0513\u0531-\u0586\u10a0-\u10c5'
+  + '\u1d7d\u1e00-\u1e95\u1ea0-\u1ef9\u2132-\u214e\u2183\u2184\u24b6-\u24e9\u2c60-\u2c6c\u2c75\u2c76\uff21-\uff5a'
+  + '\u{10400}-\u{1044f}\u{104b0}-\u{104fb}\u{10c80}-\u{10cf2}\u{118a0}-\u{118df}\u{16e40}-\u{16e7f}\u{1e900}-\u{1e943}]', 'gu');
+
+function fieldCase(text: string, upper: boolean, locale: string): string {
+  const turkic = /^(?:az|tr)(?:-|$)/.test(locale);
+  if (!turkic && !/[^\x00-\x7f]/.test(text)) return upper ? text.toUpperCase() : text.toLowerCase();
+  return text.replace(CASED, (letter) => {
+    if (turkic && letter === (upper ? 'i' : 'I')) return upper ? 'İ' : 'ı';
+    if (!upper && letter === 'İ') return 'i';
+    if (!upper && letter >= '\u10a0' && letter <= '\u10c5') return String.fromCharCode(letter.charCodeAt(0) + 48);
+    if (upper && letter === 'ΐ') return 'Ϊ';
+    if (upper && letter === 'ΰ') return 'Ϋ';
+    const changed = upper ? letter.toUpperCase() : letter.toLowerCase();
+    return changed.length === letter.length ? changed : letter;
+  });
+}
+
 function formatText(text: string, format: string, locale: string): string {
   const section = sectionsOf(format)[3] ?? format;
   return section.replace(/"([^"]*)"|'([^']*)'|\\(.)|@([+-]?)/gs, (_, quoted?: string, single?: string, escaped?: string, change?: string) =>
-    quoted ?? single ?? escaped ?? (change === '+' ? text.toLocaleUpperCase(locale) : change === '-' ? text.toLocaleLowerCase(locale) : text));
+    quoted ?? single ?? escaped ?? (change ? fieldCase(text, change === '+', locale) : text));
 }
 
 // ---- dates ----

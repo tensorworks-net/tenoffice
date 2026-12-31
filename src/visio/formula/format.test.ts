@@ -46,6 +46,17 @@ test('the German timeline picture of tdf#76829 and the language argument of FORM
   expect(viewIn(drawingOf([shape]), '1', true).value(placeOf('Caption'))).toBe('06.07.2015');
 });
 
+test('text fields change one letter at a time, retaining the Visio alphabet', () => {
+  const change = (text: string, index: number) => formatField(text, fieldPicture(index), 'STR', 'en-US');
+  expect(change('Straße café İΣ', 38)).toBe('straße café iσ');
+  expect(change('Straße café İΣ', 39)).toBe('STRAßE CAFÉ İΣ');
+  expect(change('ΑΒΓΣ ẞ K Ａ 𐐀', 38)).toBe('αβγσ ẞ K ａ 𐐨');
+  expect(change('ﬃ µ ſ ΐ ΰ', 39)).toBe('ﬃ µ ſ Ϊ Ϋ');
+  expect(change('Ⴀ', 38)).toBe('ა');
+  expect(change('ა', 39)).toBe('ა');
+  expect(formatField('Iİ', '@-', 'STR', 'tr-TR')).toBe('ıi');
+});
+
 test('literal text and semicolons in pictures are left alone', () => {
   expect(formatValue('Blue', '"@ is "@ \\@ @-')).toBe('@ is Blue @ blue');
   expect(formatValue('Blue', '0.00;;;"Value; "@+')).toBe('Value; BLUE');
