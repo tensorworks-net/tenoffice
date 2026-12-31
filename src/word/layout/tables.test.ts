@@ -50,6 +50,10 @@ test('a section of a cell continues on the next page after both columns fill', (
   expect(pages.map((page) => page.length)).toEqual([20, 5]);
   expect(pages[0]?.[10]).toBe('60,10 11');
   expect(pages[1]).toEqual(['10,10 21', '10,20 22', '60,10 23', '60,20 24', '10,30 end']);
+  const afterText = places([paragraph('above'), table([90], [[content]]), end]);
+  expect(afterText.map((page) => page.length)).toEqual([19, 7]);
+  expect(afterText[0]?.[10]).toBe('60,20 10');
+  expect(afterText[1]?.[0]).toBe('10,10 19');
 });
 
 test('tables have space above and below them if they say so, which goes together with that of paragraphs', () => {

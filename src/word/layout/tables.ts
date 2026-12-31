@@ -290,8 +290,7 @@ class TableFlow {
       const space = spaceIn(this.#format, this.#grid, row, cell), around = margins.top + margins.bottom + space.top + space.bottom;
       // Before a reference that has to move, even fewer lines than fit in a row of its minimum height.
       const own = (textRoom ?? room) - edge - around, { fragment, bottom, next } = this.#cell(row, cell, Math.max(own, 0), rest?.from, !forced);
-      const empty = fragment.blocks.every((block) => block.type === 'empty');
-      if (!forced && (bottom > own + TOLERANCE || (empty && next))) return false;
+      if (!forced && (bottom > own + TOLERANCE || (next && emptyCell(fragment)))) return false;
       parts.push({ cell, content: fragment });
       rests.push({ row, cell, ...(next && { from: next }) });
       height = Math.max(height, bottom + around);
@@ -383,6 +382,11 @@ export function isKeptWithNext({ rows }: TableFormat, row: number): boolean {
 const isMergedAbove = ({ cells }: TableGrid, row: number): boolean => cells[row]!.some(({ rows }) => !rows);
 
 const key = (row: number, cell: number): string => `${row}/${cell}`;
+
+// A section keeps the blocks in each of its columns.
+function emptyCell(fragment: StoryFragment): boolean {
+  return fragment.columns ? fragment.columns.every(emptyCell) : fragment.blocks.every((block) => block.type === 'empty');
+}
 
 // From the coordinates of a cell's text to those of the cell.
 export const cellMatrix = ({ turn, width, height }: CellFragment): Matrix => turnMatrix(turn, width, height);
