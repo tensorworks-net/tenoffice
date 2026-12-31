@@ -193,6 +193,26 @@ test('formulas with sheets, names, whole columns and external books', async () =
   expect(book.externals?.[0]).toMatchObject({ target: 'other.xlsx' });
 });
 
+test('a global named range with no sheet follows its caller, and a local definition takes precedence (tdf#113991)', async () => {
+  const row = (value: number) => `<table:table-row><table:table-cell office:value-type="float" office:value="${value}"/>
+    <table:table-cell table:formula="of:=SUM(here)"/><table:table-cell table:formula="of:=SUM(there)"/>
+    <table:table-cell table:formula="of:=SUM(both)"/></table:table-row>`;
+  const range = (name: string, area: string) =>
+    `<table:named-range table:name="${name}" table:base-cell-address="$Two.$D$8" table:cell-range-address="${area}"/>`;
+  const book = await read({
+    table: row(3),
+    after: `<table:table table:name="Two">${row(9)}<table:named-expressions>${range('both', '$One.$A$1')}</table:named-expressions></table:table>
+      <table:named-expressions>${range('here', '.$A$1:.$A$3')}${range('there', '$Two.$A$1')}${range('both', '.$A$1')}</table:named-expressions>`,
+  });
+  for (const workbook of [book, await again(book)]) {
+    expect(workbook.names.find(({ name }) => name === 'here')?.formula).toBe('!$A$1:$A$3');
+    const calc = new Calculation(workbook, { all: true });
+    await calc.finish();
+    expect([1, 2, 3].map((c) => calc.value(0, 0, c))).toEqual([3, 9, 3]);
+    expect([1, 2, 3].map((c) => calc.value(1, 0, c))).toEqual([9, 9, 3]);
+  }
+});
+
 test('merged cells, with what is under them', async () => {
   const { sheets: [sheet] } = await again(withGrid((grid) => { grid.cell(0, 0, { value: 'a' }); grid.cell(3, 1, { value: 'under' }); }, { merges: ['A1:C1', 'A3:B4'] }));
   expect(sheet!.merges).toEqual(['A1:C1', 'A3:B4']);

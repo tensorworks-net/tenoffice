@@ -33,7 +33,9 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   Excel recalculates. It cannot calculate a new answer in Excel. Other programs may discard the extension.
 - [x] Sums of thousands of terms, functions within functions far deeper than the 64 of Excel. What is nested too deep to be read is refused as wrong, not a crash
 - [x] Names that mean the sheet they are used in (`!$A$1`), and `[0]!Name` for the workbook's where a sheet has one of its own
-- [ ] LibreOffice's names relative to the sheet, but not on the one they are used in
+- [x] Calc workbook ranges such as `.$A$1:.$A$3` follow the calling sheet and respect local overrides.
+  The [tdf#113991 test](../../test/interop/sheets-openformula.ts) recalculates both sheets after ODS and XLSX saves.
+- [ ] Calc names that refer to a sheet a fixed number of tabs away from the caller
 - [x] Formulas typed and shown in German and French (`locales/`, loaded on request): function names, TRUE and FALSE, errors, parts of tables, separators, decimal commas, the
   separators in arrays. English names are understood there as well. For other languages only the separators
 - [~] 83 of the 580 German names and 97 of the French ones are from knowledge alone, no document at hand has them: PROGNOSE.ETS*, REGEX*, `.N`/`.P` variants and other late ones;

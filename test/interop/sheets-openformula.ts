@@ -55,6 +55,16 @@ export const sheetOpenFormula: readonly Example<Workbook>[] = [
     },
   },
   {
+    file: folder + 'tdf113991_relativeNamedRanges.ods', issue: 'tdf#113991',
+    source: source + 'subsequent_export_test3.cxx#L1410', office: true,
+    title: 'A workbook name follows the sheet of its caller unless a local name overrides it',
+    async check(book) {
+      const calc = await recalculate(book);
+      assert.deepEqual([0, 1, 2, 4, 6].map((column) => calc.value(0, 5, column)), [3, 60, 6, 9, 78]);
+      assert.deepEqual([0, 1, 3, 5, 7].map((column) => calc.value(1, 5, column)), [30, 12, 15, 18, 75]);
+    },
+  },
+  {
     file: folder + 'tdf170292.ods', issue: 'tdf#170292',
     source: source + 'subsequent_export_test3.cxx#L2093', office: true,
     title: 'OFFSET refers to the renamed array constant instead of the grid address CAT1',

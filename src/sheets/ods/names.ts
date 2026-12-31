@@ -55,9 +55,11 @@ export function readNames(parent: XmlElement | undefined, books: Books, sheet?: 
   return [...elements(child(parent, 'table:named-expressions'))].flatMap((element): DefinedName[] => {
     const { attributes } = element, name = attributes['table:name'] ?? '', baseCell = attributes['table:base-cell-address'], base = originOf(baseCell) ?? FIRST;
     if (!name || DOUBLED.test(name)) return [];
-    const home = parseAddress(baseCell)?.sheet ?? sheet?.name, usable = attributes['table:range-usable-as'];
-    // Places are said as the base cell sees them; ours is always the first cell
-    const formula = element.name === 'table:named-range' ? toFormula(attributes['table:cell-range-address'])?.replace(/^(?=[$A-Z\d])(?![^!]*!)/i, home === undefined ? '' : `${quoteSheet(home)}!`)
+    const usable = attributes['table:range-usable-as'];
+    // The base cell fixes relative rows and columns. A leading dot in a global range means the sheet where the
+    // name is used, even when the base is on another sheet (tdf#113991). A local name has its own sheet.
+    const range = element.name === 'table:named-range' ? toFormula(attributes['table:cell-range-address']) : undefined;
+    const formula = range !== undefined ? inName(range, sheet?.name)
       : element.name === 'table:named-expression' ? inName(books.formula(attributes['table:expression'] ?? '')) : undefined;
     if (formula === undefined) return [];
     const uses = usable && usable !== 'none' && usable !== 'hidden' ? { extra: serialize(xml('table:named-range', { 'table:range-usable-as': usable })) } : {};
