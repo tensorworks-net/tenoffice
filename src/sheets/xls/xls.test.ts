@@ -108,6 +108,21 @@ test('texts longer than a record, in both widths', async () => {
   expect(texts.map((_, i) => grid.cell(i, 0)?.value)).toEqual(texts);
 });
 
+test('a formula marked for recalculation keeps its empty cached string distinct from no cache', async () => {
+  // Excel 97 EUSES Option1.xls and VBFns.xls use an explicit String even for empty results.
+  const extra = '<x:c ca="1"/>';
+  const original = book((grid) => {
+    grid.cell(0, 0, { formula: 'IF(B1,42,"")', value: '', extra });
+    grid.cell(1, 0, { formula: 'IF(B1,42,"")', value: '' });
+    grid.cell(2, 0, { formula: 'IF(B1,42,"")' });
+    grid.cell(3, 0, { formula: 'IF(B1,42,"")', value: '', extra, array: 'A4' });
+  });
+  const saved = await again(original), { grid } = saved.sheets[0]!;
+  expect([0, 1, 2, 3].map((row) => grid.cell(row, 0)?.value)).toEqual(['', '', undefined, '']);
+  expect([0, 1, 2, 3].map((row) => grid.cell(row, 0)?.extra)).toEqual([extra, undefined, undefined, extra]);
+  expect(recordsOf(await xls.write!(saved)).filter((id) => id === RECORD.String)).toHaveLength(2);
+});
+
 test('a cached string starts every Continue with its width and does not split a character', async () => {
   const texts = ['x'.repeat(8221), 'ÿ'.repeat(8222), '中'.repeat(4111), 'x' + '😀'.repeat(16_383)];
   const { grid } = await sheetAgain((grid) => texts.forEach((value, i) => {

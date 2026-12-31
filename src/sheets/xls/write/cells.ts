@@ -225,11 +225,15 @@ export class CellWriter {
       token = table ? PART_OF_TABLE : PART_OF_ARRAY;
       if (range.top !== range.bottom || range.left !== range.right) this.#filled.push({ range, at: first, token });
     }
-    const text = typeof value === 'string' || isRichText(value) ? richString(value, {}, () => 0, { losses }).text : undefined;
     const isPart = range !== undefined || isIn !== undefined, mark = cellMark(extra);
+    const calculate = value === undefined || mark.includes(CALCULATE_CELL);
+    const text = typeof value === 'string' || isRichText(value) ? richString(value, {}, () => 0, { losses }).text : undefined;
+    // With fAlwaysCalc, an inline blank is indistinguishable from a missing result.
+    // An explicit String record keeps the cached empty text and the calculation flag.
+    const string = text !== undefined && (text !== '' || calculate);
     records.record(RECORD.Formula, (out) => {
-      writeResult(out.u16(row).u16(column).u16(xf), text ?? (value as Exclude<CellValue, string | object>));
-      out.u16(value === undefined || mark.includes(CALCULATE_CELL) ? CALCULATE : 0).u32(0);
+      writeResult(out.u16(row).u16(column).u16(xf), value, string);
+      out.u16(calculate ? CALCULATE : 0).u32(0);
       if (isPart) out.u16(5).u8(token).u16(Math.floor(first / 0x10000)).u16(first % 0x10000);
       else out.u16(tokens.tokens.length).bytes(tokens.tokens).bytes(tokens.extra);
     });
@@ -238,7 +242,7 @@ export class CellWriter {
       records.record(RECORD.Array, (out) => writeEdges(out, range).u16(mark.includes(CALCULATE_ARRAY) ? CALCULATE : 0)
         .u32(0).u16(tokens.tokens.length).bytes(tokens.tokens).bytes(tokens.extra));
     }
-    if (text) writeFormulaString(records, text);
+    if (string) writeFormulaString(records, text);
     return true;
   }
 }
@@ -257,11 +261,11 @@ const groupOf = ({ value, formula, table }: Cell): 'blank' | 'rk' | undefined =>
     : typeof value === 'number' && toRk(value) !== undefined ? 'rk' : undefined);
 
 // A number as it is; of other results the kind, and the value if it is small. A text comes in a record behind.
-function writeResult(out: Writer, value: Exclude<CellValue, object> | { readonly error?: unknown } | undefined): void {
+function writeResult(out: Writer, value: CellValue | undefined, string: boolean): void {
   if (typeof value === 'number') return void out.f64(finite(value));
-  const [kind, content] = value === undefined || value === '' ? [3, 0] : typeof value === 'string' ? [0, 0]
+  const [kind, content] = string ? [0, 0]
     : typeof value === 'boolean' ? [1, value ? 1 : 0]
-    : [2, errorCode((value as { error: Parameters<typeof errorCode>[0] }).error)];
+    : typeof value === 'object' && 'error' in value ? [2, errorCode(value.error)] : [3, 0];
   out.u8(kind).u8(0).u8(content).u8(0).u16(0).u16(0xffff);
 }
 

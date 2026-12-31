@@ -49,6 +49,7 @@ export function richString(
 
 // The length is only in String. Each Continue starts with its own character width flag.
 export function writeFormulaString(records: RecordWriter, text: string): void {
+  if (!text.length) return records.record(RECORD.String, (out) => out.u16(0).u8(0));
   const wide = !isLatin(text);
   for (let at = 0; at < text.length; ) {
     const room = MOST - (at ? 1 : 3);

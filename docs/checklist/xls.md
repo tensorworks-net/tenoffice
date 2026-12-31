@@ -43,6 +43,8 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 ## Cells (2.2.1)
 
 - [x] Numbers (RK, MulRk, Number), shared strings with their index, rich text, booleans, errors, blanks, formulas with results of every kind
+- [x] An empty formula result marked for recalculation keeps its `String` record and flag. All 180 such results in
+  EUSES `Option1.xls` and `VBFns.xls` survive a save. Excel 16.0 build 20326 recalculated the generated examples after an edit.
 - [x] Long cached formula results have a character width byte on each Continue record. A surrogate pair can span records
   in an Excel save. [Seven generated Excel tests](../../tools/office/cached-strings.ps1) check the cached and recalculated
   values in Excel and after reopening. Longer cell values are cut at a character boundary with a warning.
