@@ -33,6 +33,8 @@ const WORKSHEET_ONLY = new Set(['FILTER', 'SORT', 'PY']); // these have two pref
 FUTURE.delete('ISO.CEILING');              // known since 2007, though its siblings are not
 
 const isLate = (name: string): boolean => FUTURE.has(name) || WORKSHEET_ONLY.has(name);
+const LATE_CALL = new RegExp('\\b(?:' + [...FUTURE, ...WORKSHEET_ONLY].join('|').replaceAll('.', '\\.') + ')\\(', 'i');
+const mayHaveLateCall = (formula: string): boolean => formula.includes('(') && LATE_CALL.test(formula);
 
 const PREFIX = /^(?:_xlfn\.)?(?:_xlws\.|_xlpm\.|_xleta\.)?/i;
 const OPTIONAL = /^\[([^[\]@#]+)\]$/;    // a parameter that can be left out: _xlop.y in files is seen as [y]
@@ -62,14 +64,21 @@ function withoutPrefix({ type, text }: Token): string {
 }
 
 // From a file to the model.
-export function readFormula(source: string, date1904 = false): string {
+export function readFormula(source: string, date1904 = false, fromExcel = false): string {
   const formula = source[0] === '=' ? source.slice(1) : source;
-  if (!/_xl|ORG\.OPENOFFICE\.CONVERT|\.analysis\.get|^(?:IFERROR\()?DUMMYFUNCTION\(/i.test(formula)) return formula;
+  if (!/_xl|ORG\.OPENOFFICE\.CONVERT|\.analysis\.get|^(?:IFERROR\()?DUMMYFUNCTION\(/i.test(formula)
+      && !(fromExcel && mayHaveLateCall(formula))) return formula;
   const own = original(formula);
   if (own !== formula) return own;
   const tokens = tokenize(formula), out = tokens.map(withoutPrefix);
   tokens.forEach(({ type, text }, i) => {
     const name = type === 'function' ? text.toUpperCase() : '';
+    // Excel always prefixes its new functions. In older workbooks Concat may be a
+    // user's own function, which must not silently turn into Excel's CONCAT.
+    if (fromExcel && name && isLate(name)) {
+      out[i] = '_xludf.' + text;
+      return;
+    }
     if (name !== '_XLFN.ANCHORARRAY' && name !== '_XLFN.SINGLE' && !(Object.hasOwn(TRIMS, name))) return;
     const end = closing(tokens, i + 1);
     if (end < 0) return;
@@ -124,7 +133,7 @@ const ALONE = /[\p{L}_\\][\p{L}\p{N}_.\\]*(?![\p{L}\p{N}_.\\[(!'])/gu;
 // From the model to a file.
 export function writeFormula(formula: string, { table, tables, binary }: FormulaPlace = {}): string {
   const isTable = (name: string): boolean => tables !== undefined && tables.has(name.toUpperCase());
-  if (!/[#@[]/.test(formula) && !(tables?.size && formula.match(ALONE)?.some(isTable)) && !(formula.match(/(?<![A-Z\d.])[A-Z][A-Z\d.]*(?=\()/gi) ?? []).some((name) => isLate(name.toUpperCase())))
+  if (!/[#@[]/.test(formula) && !(tables?.size && formula.match(ALONE)?.some(isTable)) && !mayHaveLateCall(formula))
     return formula;
   const tokens = tokenize(formula);
   const parameters = parametersOf(tokens), passed = passedFunctions(tokens);

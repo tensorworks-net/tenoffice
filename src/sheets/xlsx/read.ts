@@ -205,7 +205,9 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
   const themePart = file.related(part, 'theme'),
     themeRoot = themePart === undefined ? undefined : attempt('theme', themePart, () => file.xml(themePart));
   const theme = themeRoot ? readTheme(themeRoot, forPart(drawing, themePart!)) : OFFICE_THEME;
-  const date1904 = isYes(attribute(child(workbook, 'x:workbookPr'), 'date1904'));
+  const date1904 = isYes(attribute(child(workbook, 'x:workbookPr'), 'date1904')),
+    fileVersion = child(workbook, 'x:fileVersion'),
+    fromExcel = source === XML_SOURCE && attribute(fileVersion, 'appName') === 'xl';
   const pivotCaches: Record<string, PivotCache> = {};
   for (const cache of caches) {
     const root = load('data of a pivot table', cache.part), records = file.related(cache.part, 'pivotCacheRecords');
@@ -245,7 +247,7 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
       strings, phonetics, originals, formats: styles.formats, fontOf: styles.font, dynamic: metadata.dynamic,
       keepsMetadata: metadata.hasMore,
       ...richValues,
-      date1904,
+      date1904, fromExcel,
     },
     code: styles.code,
     cacheOf(name) {
@@ -271,7 +273,7 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
   const peoplePart = file.related(part, 'person'),
     peopleRoot = load('people', peoplePart),
     people = peopleRoot && readPeople(peopleRoot);
-  const calcPr = child(workbook, 'x:calcPr'), fileVersion = child(workbook, 'x:fileVersion');
+  const calcPr = child(workbook, 'x:calcPr');
   const calculation: CalculationSettings = {
     ...(date1904 && { date1904 }),
     ...readFields(calcPr, CALCULATION),
@@ -323,7 +325,7 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
   ].some((kept) => /[dD]xfId=/.test(kept));
   const result: Workbook = {
     kind: 'sheets', sheets: withColumns(read),
-    names: readNames(listed('x:definedNames', 'x:definedName'), read, date1904).filter((one) => !isNameOfCache(one, slicerCaches)),
+    names: readNames(listed('x:definedNames', 'x:definedName'), read, date1904, fromExcel).filter((one) => !isNameOfCache(one, slicerCaches)),
     styles: styles.styles,
     ...(isNumbered && styles.differentials.length && { differentials: styles.differentials }),
     ...(styles.tableStyles && { tableStyles: styles.tableStyles }),
@@ -372,10 +374,11 @@ function claimer(): (wanted: string | undefined) => string {
   };
 }
 
-function readNames(list: readonly XmlElement[], sheets: readonly Sheet[], date1904: boolean): DefinedName[] {
+function readNames(list: readonly XmlElement[], sheets: readonly Sheet[], date1904: boolean, fromExcel: boolean): DefinedName[] {
   const tables = new Set(sheets.flatMap(({ tables: own = [] }) => own.map(({ name }) => name.toLowerCase())));
   return list.flatMap((element): DefinedName[] => {
-    const sheet = sheets[Number(attribute(element, 'localSheetId') ?? -1)], formula = readFormula(unescape(textContent(element)), date1904);
+    const sheet = sheets[Number(attribute(element, 'localSheetId') ?? -1)],
+      formula = readFormula(unescape(textContent(element)), date1904, fromExcel);
     const { xlm, function: isFunction, vbProcedure } = element.attributes,
       own = readFields(element, NAME),
       rest = leftover(element, { attributes: ['name', 'comment', 'hidden', 'localSheetId'] });

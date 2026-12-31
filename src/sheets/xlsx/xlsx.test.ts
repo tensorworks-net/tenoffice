@@ -60,6 +60,28 @@ const cells = (sheet: Sheet): (readonly [number, number, Cell])[] =>
 const rows = (sheet: Sheet): (readonly [number, number, RowInfo])[] =>
   [...sheet.grid.rows()].map(([at, count, info]) => [at, count, info]);
 
+test('an older Excel add-in called Concat stays distinct from the built-in, even after recalculation', async () => {
+  const sheet = '<sheetData><row r="1"><c r="A1"><v>3</v></c>'
+    + '<c r="B1" t="e"><f>Concat("C",A1,"QueryPage")</f><v>#VALUE!</v></c>'
+    + '<c r="C1"><f>_xlfn.Concat("Concat(",A1)</f></c>'
+    + '<c r="D1"><f>IFERROR(_xludf.CONCAT(A1),"missing")</f></c>'
+    + '<c r="E1"><f t="shared" si="0" ref="E1:F1">IFERROR(Concat(A1),42)</f></c>'
+    + '<c r="F1"><f t="shared" si="0"/></c></row></sheetData>';
+  const book = await read({ sheet, workbook: '<fileVersion appName="xl" lastEdited="6"/>'
+    + '<definedNames><definedName name="Old">Concat(One!A1)</definedName></definedNames>' });
+  for (const copy of [book, await again(book)]) {
+    expect(copy.names[0]?.formula).toBe('_xludf.Concat(One!A1)');
+    const grid = copy.sheets[0]!.grid;
+    expect(grid.cell(0, 1)).toMatchObject({ formula: '_xludf.Concat("C",A1,"QueryPage")', value: { error: '#VALUE!' } });
+    expect(grid.cell(0, 2)?.formula?.toUpperCase()).toBe('CONCAT("CONCAT(",A1)');
+    const calc = new Calculation(copy, { all: true });
+    await calc.finish();
+    expect([2, 3, 4, 5].map((i) => calc.value(0, 0, i))).toEqual(['Concat(3', 'missing', 42, 42]);
+  }
+  // Some other producers omit the prefixes even for the built-in.
+  expect((await read({ sheet })).sheets[0]!.grid.cell(0, 1)?.formula).toBe('Concat("C",A1,"QueryPage")');
+});
+
 test('an overlong formula survives Excel removing the UDF prefix, without undoing a later edit (tdf#139974)', async () => {
   const formula = Array(1564).fill('1234567890').join('+'), value = 1930864179960;
   const book = withGrid((grid) => grid.cell(0, 0, { formula, value }));

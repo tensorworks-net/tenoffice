@@ -22,7 +22,8 @@ const SPILL = 10, UNION = 7, SIGN = 6, PERCENT = 5;
 const POWERS: Readonly<Record<string, number>> = {
   ':': 9, ' ': 8, ',': UNION, '^': 4, '*': 3, '/': 3, '+': 2, '-': 2, '&': 1, '=': 0, '<>': 0, '<': 0, '<=': 0, '>': 0, '>=': 0,
 };
-const PREFIX = /^(?:_xl(?:fn|ws|udf|dudf|pm|op|eta)\.)+/i;
+// _xludf is part of the function's identity. Stripping it can call a built-in of the same name.
+const PREFIX = /^(?:_xl(?:fn|ws|dudf|pm|op|eta)\.)+/i;
 
 export function parse(formula: string, options?: TokenizeOptions): Node {
   return parseTokens(tokenize(formula.startsWith('=') ? formula.slice(1) : formula, options));

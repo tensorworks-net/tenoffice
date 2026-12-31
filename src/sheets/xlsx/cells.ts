@@ -35,6 +35,7 @@ export interface CellSink {
   readonly errors?: ReadonlyMap<number, ErrorCode>;            // the value metadata that say which error it really is, from 1
   readonly pictures?: ReadonlyMap<number, CellPicture>;        // and those that say which picture a cell shows
   readonly date1904?: boolean;
+  readonly fromExcel?: boolean;
 }
 
 // And where they come from.
@@ -170,7 +171,7 @@ class CellReader {
     this.#column = quick.column - 1;
     if (typeof value === 'string') cell.value = readValue(type, value, strings, this.#sink.date1904 ?? false)!;
     else if (value !== undefined) cell.value = type === 's' ? (strings[value] ?? '') : value;
-    if (formula) cell.formula = readFormula(unescape(own(formula)), this.#sink.date1904);
+    if (formula) cell.formula = readFormula(unescape(own(formula)), this.#sink.date1904, this.#sink.fromExcel);
     const extra = type === 's' ? phonetics?.get(Number(value)) : undefined;
     if (extra) cell.extra = extra;
     this.#add(cell, formats[style]);
@@ -286,7 +287,8 @@ class CellReader {
 
   #readFormula(cell: Mutable<Cell>, attributes: Attributes, row: number, column: number): void {
     const { t: type, ref, si = '' } = attributes, formula = unescape(own(this.#source));
-    const read = (this.extensions && recover(this.extensions, formula)) ?? (formula && readFormula(formula, this.#sink.date1904));
+    const read = (this.extensions && recover(this.extensions, formula))
+      ?? (formula && readFormula(formula, this.#sink.date1904, this.#sink.fromExcel));
     const text = this.extensions && savedForecast(this.extensions, formula) ? forecastNames(read, true) : read;
     if (type === 'dataTable') cell.table = readDataTable(attributes);
     else if (type === 'shared') {

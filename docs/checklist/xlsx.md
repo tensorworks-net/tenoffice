@@ -75,7 +75,9 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 - [ ] `transitionEvaluation` of a sheet, by which formulas follow the rules of Lotus 1-2-3: kept, but calculated by Excel's
 - [x] `ca` refreshes a marked formula result when the workbook opens, leaving other saved results in place.
 - [x] `aca` refreshes every result of a fixed array. Both flags survive [XLS, XLSB and XLSX round trips](../../src/sheets/xlsx/xlsx.test.ts).
-- [-] A function of the workbook's own macros that has the name of a newer one of Excel's (`Concat`, `TextJoin`): it is taken for that, and written as `_xlfn.CONCAT`
+- [x] In cells and defined names from an Excel-authored file, a bare `Concat` remains a [custom function](../../src/sheets/xlsx/xlsx.test.ts).
+  Excel 16.0 build 20326 treated both `Concat` and `_xludf.Concat` as custom calls and calculated `_xlfn.Concat` as the built-in.
+  Other writers that omit Excel's prefixes still get the built-in. The seven affected files in 12,228 scanned workbooks kept these distinctions on reopening.
 
 ## Looks (§18.8)
 
