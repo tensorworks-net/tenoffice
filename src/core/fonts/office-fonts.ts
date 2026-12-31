@@ -7,7 +7,7 @@ import type { FontFile } from './font-file.ts';
 import { extra } from './extras.ts';
 import { baseLetter, DIGITS, gothicCharacters, minchoCharacters, WIDTH_CHARACTERS } from './office-characters.ts';
 import { OFFICE_DATA } from './office-data.ts';
-import { EAST_ASIAN_WIDTHS } from './office-east-asian-data.ts';
+import { OFFICE_ADVANCES } from './office-advances-data.ts';
 import { GOTHIC_SIGNS, PG_KANA, UI_KANA } from './office-gothic-data.ts';
 import { kerningOf } from './office-pairs.ts';
 import { hangulWidth } from './letterings.ts';
@@ -167,7 +167,7 @@ const dataOf = (name: string): string | undefined => {
 };
 
 function read(name: string, style: number): OfficeFont | undefined {
-  const measured = entryOf(EAST_ASIAN_WIDTHS, name)?.split('/');
+  const measured = entryOf(OFFICE_ADVANCES, name)?.split('/');
   if (!measured && Object.hasOwn(SAME_SQUARE, name)) {
     const like = read(entryOf(SAME_SQUARE, name)!, 0);
     return like && OWN_WIDTHS.has(name) ? { ...like, width: hangulWidth, average: undefined } : like;
@@ -178,8 +178,12 @@ function read(name: string, style: number): OfficeFont | undefined {
   const part = [style, style & 1, style & 2, 0].map((i) => styles[i]).find(Boolean)!;
   const [heights, widths = ''] = part.split('|'), gothic = name === 'ms ui gothic' || name === 'ms pgothic';
   const mincho = name === 'ms pmincho', bold = (style & 1) === 1;
+  const advances = measured?.[style] || measured?.[style & 1] || measured?.[0];
+  // PowerPoint synthesizes a narrower bold face for Calibri Light. Other applications
+  // continue to use the regular or italic face's widths.
+  const light = name === 'calibri light' && bold && advances ? readWidths(advances, 1 / 2048) : undefined;
   const codes = gothic ? readWidths(GOTHIC_SIGNS, 1 / 2048, gothicCharacters(false))
-    : readWidths(measured?.[style & 1] ?? measured?.[0] ?? widths, 1 / 2048, mincho ? minchoCharacters() : WIDTH_CHARACTERS);
+    : readWidths(light ? widths : advances || widths, 1 / 2048, mincho ? minchoCharacters() : WIDTH_CHARACTERS);
   if (gothic) for (const [letter, width] of readWidths(name === 'ms ui gothic' ? UI_KANA : PG_KANA, 1 / 2048, gothicCharacters(true))) codes.set(letter, width);
   const values = (heights || styles[0]!.split('|')[0]!).split(' '), eastAsian = values[8] === 'E';
   const square = gothic || mincho ? HAN : SQUARE, fixed = FIXED_JAPANESE.has(name), korean = name === 'malgun gothic';
@@ -197,9 +201,10 @@ function read(name: string, style: number): OfficeFont | undefined {
     if (name === 'mangal' && !codes.size) return mangalWidth(text);
     if (name === 'angsana new' && !codes.size && text === ' ') return 338 / 2048;
     if (!codes.size && !cells) return hangulWidth(text);
+    const letters = steps && light ? light : codes;
     let sum = 0;
     for (const char of PLAIN.test(text) ? text : baseLetter(text).replaceAll('\u00ad', '')) {
-      const one = codes.get(char) ?? (cells && square.test(char) ? squareWidth
+      const one = letters.get(char) ?? (cells && square.test(char) ? squareWidth
         : HANGUL.test(char) ? (koreanBold ? 2009 / 2048 : 1) : cells && HALF_KANA.test(char) ? halfWidth : undefined);
       if (!one) return undefined;
       sum += steps ? Math.round(one * steps) : one;

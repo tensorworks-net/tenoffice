@@ -167,6 +167,17 @@ describe('measures of the fonts of Office', () => {
     expect(units('Gulim', 'A1가', true)).toEqual([1298, 1156, 2009]);
     expect(units('Batang', 'A1가', true)).toEqual([1480, 1198, 2009]);
   });
+  test('PowerPoint makes a narrower bold Calibri Light, and Segoe UI has separate italic advances', () => {
+    const bold = officeFont({ family: 'Calibri Light', bold: true })!;
+    const italic = officeFont({ family: 'Calibri Light', bold: true, italic: true })!;
+    expect(bold.width('A')).toBe(1154 / 2048);
+    expect(bold.width('A', [], 2048)).toBe(1132 / 2048);
+    expect(bold.width('a', [], 2048)).toBe(946 / 2048);
+    expect(italic.width('a', [], 2048)).toBe(1019 / 2048);
+    expect(italic.width('a', [], 144)! * 18).toBe(9);
+    expect(officeFont({ family: 'Segoe UI', italic: true })!.width('a')).toBe(1110 / 2048);
+    expect(officeFont({ family: 'Segoe UI', italic: true, bold: true })!.width('a')).toBe(1214 / 2048);
+  });
   test('MS Mincho and MS Gothic punctuation can take either half a square or a whole one', () => {
     for (const family of ['MS Mincho', 'MS Gothic']) {
       const face = officeFont({ family })!;
