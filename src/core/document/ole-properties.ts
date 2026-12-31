@@ -24,10 +24,10 @@ const IN_SUMMARY: Readonly<Record<number, TextKey>> = {
 };
 const IN_DOCUMENT: Readonly<Record<number, TextKey>> = { 2: 'category', 14: 'manager', 15: 'company', 27: 'status', 28: 'language' };
 const DATES: ReadonlySet<string> = new Set<TextKey>(['printed', 'created', 'modified']);
-const DICTIONARY = 0, CODEPAGE = 1, REVISION = 9, EDIT_TIME = 10, MACRO_SIGNATURE = 24;
+const DICTIONARY = 0, CODEPAGE = 1, REVISION = 9, EDIT_TIME = 10, THUMBNAIL = 17, MACRO_SIGNATURE = 24;
 
 const I2 = 2, I4 = 3, R4 = 4, R8 = 5, CURRENCY = 6, DATE = 7, BSTR = 8, BOOL = 11, I1 = 16, UI1 = 17, UI2 = 18, UI4 = 19, I8 = 20, UI8 = 21,
-  INT = 22, UINT = 23, LPSTR = 30, LPWSTR = 31, FILETIME = 64, BLOB = 65;
+  INT = 22, UINT = 23, LPSTR = 30, LPWSTR = 31, FILETIME = 64, BLOB = 65, CLIPBOARD = 71;
 const UTF16 = 1200, UTF8 = 65001;
 
 // ---- reading ----
@@ -55,6 +55,11 @@ export function readOleProperties(summary: Uint8Array | undefined, documentSumma
   }
   return { ...result, ...(Object.keys(custom).length > 0 && { custom }) };
 }
+
+// MS-OSHARED 2.3.3.1.2. The clipboard format determines how to read the thumbnail bytes.
+interface Thumbnail { readonly format: number; readonly data: Uint8Array }
+export const readOleThumbnail = (summary: Uint8Array | undefined): Thumbnail | undefined =>
+  readSets(summary).get(SUMMARY_SET)?.thumbnail();
 
 // What signs the macros, which is with the properties of the document though it is none of it (MS-OSHARED, VtDigSig). In OOXML
 // the same bytes are a part of their own.
@@ -109,6 +114,16 @@ class PropertySet {
     return this.#at(id, (at) => {
       const end = at + 8 + this.#view.getUint32(at + 4, true);
       return this.#view.getUint16(at, true) === BLOB && end <= this.#data.length ? this.#data.slice(at + 8, end) : undefined;
+    });
+  }
+
+  thumbnail(): Thumbnail | undefined {
+    return this.#at(THUMBNAIL, (at) => {
+      const view = this.#view, length = view.getUint32(at + 4, true), end = at + 8 + length;
+      if (view.getUint16(at, true) !== CLIPBOARD || length <= 8 || end > this.#data.length) return undefined;
+      const tag = view.getInt32(at + 8, true), format = view.getUint32(at + 12, true);
+      if ((tag !== -1 && tag !== -2) || ![3, 14, 0x333].includes(format)) return undefined;
+      return { format, data: this.#data.slice(at + 16, end) };
     });
   }
 

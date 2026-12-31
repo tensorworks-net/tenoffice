@@ -18,6 +18,7 @@ import { DOCUMENT_PART, SETTINGS, SHAPE_TYPES, SHORTCUT, THEME_TYPE } from './na
 import { nestedMasters } from './nested.ts';
 import { numbers, readConnect } from './shared.ts';
 import { readText } from './text.ts';
+import { withThumbnail } from './thumbnail.ts';
 
 // Relationships that the model has a place for. What else the document leads to is kept: windows, macros, data.
 const MODELED: ReadonlySet<string> = new Set(['pages', 'masters', 'theme', 'comments']);
@@ -124,7 +125,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     if (!external && !MODELED_BY_FILE.has(type)) keeper.part(target, { source: '', id, type, ...(uri && { uri }) });
   }
 
-  const drawing = withDocumentLanguage({
+  const drawing = withThumbnail(withDocumentLanguage({
     kind: 'visio',
     pages, masters, styles,
     ...(sheet && { sheet }),
@@ -136,7 +137,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     properties: readProperties(file, warn),
     ...(Object.keys(keeper.parts).length > 0 && { kept: { format: 'vsdx', parts: keeper.parts } }),
     ...(extra && { extra }),
-  });
+  }));
   if (wanted) rememberPageCount(drawing, pageEntries.reduce((count, { element }) => count + Number(!isTrue(element.attributes['Background'])), 0));
   return drawing;
 }

@@ -11,6 +11,7 @@ import { isTrue } from '../vsdx/cells.ts';
 import { checkCopies } from '../vsdx/copies.ts';
 import { SETTINGS, SHAPE_TYPES } from '../vsdx/names.ts';
 import { numbers, readConnect } from '../vsdx/shared.ts';
+import { withThumbnail } from '../vsdx/thumbnail.ts';
 import { keep, localName, readSheet, type SheetReader } from './cells.ts';
 import { commentsIn } from './comments.ts';
 import { withoutInherited } from './inherited.ts';
@@ -88,7 +89,7 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
     styleIds.add(id);
     styles.push({ id, name: name ?? universal ?? id, ...(universal !== undefined && name !== undefined && universal !== name && { universalName: universal }), ...readSheet(element, reader, STYLE) });
   }
-  const settings = part('DocumentSettings'), sheet = part('DocumentSheet'), [properties, rest] = readProperties(part('DocumentProperties'));
+  const settings = part('DocumentSettings'), sheet = part('DocumentSheet'), [properties, rest, thumbnail] = readProperties(part('DocumentProperties'));
   const project = part('VBProjectData'), kept = project && keepProject(fromBase64(textContent(project)));
   if (project && !kept) warn({ message: 'The VBA project could not be read' });
   const extra = elements(root).filter((node) => !(node === project && kept) && !MODELED.has(localName(node.name))).map(keep).join('') + rest + elements(part('Masters')).filter(({ name }) => name === 'vdx:MasterShortcut').map(keep).join('');
@@ -97,7 +98,8 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
     ...(sheet && { sheet: readSheet(sheet, reader, STYLE) }), ...(Object.keys(colors).length > 0 && { colors }), ...(settings && { settings: readSettings(settings) }), ...(extra && { extra }),
   });
   checkCopies(drawing);
-  return withDocumentLanguage(withoutInherited({ ...drawing, ...(comments.length > 0 && { comments }) }));
+  const result = withDocumentLanguage(withoutInherited({ ...drawing, ...(comments.length > 0 && { comments }) }));
+  return withThumbnail(result, thumbnail);
 }
 
 const MODELED = known('DocumentProperties DocumentSettings Colors FaceNames StyleSheets DocumentSheet Masters Pages');
@@ -131,8 +133,8 @@ function readSettings(element: XmlElement): DrawingSettings {
 
 // ---- properties of the document ----
 
-// The rest is kept, but for the picture of the first page, which would soon be wrong.
-function readProperties(element: XmlElement | undefined): [DocumentProperties, string] {
+function readProperties(element: XmlElement | undefined): [DocumentProperties, string, Uint8Array | undefined] {
+  let thumbnail: Uint8Array | undefined;
   const properties: Partial<Record<TextProperty, string>> = {}, custom: Record<string, string | number | boolean> = {}, rest: XmlElement[] = [];
   for (const node of elements(element)) {
     const name = localName(node.name), key = entryOf(PROPERTIES, name), text = textContent(node).trim();
@@ -142,7 +144,8 @@ function readProperties(element: XmlElement | undefined): [DocumentProperties, s
         const { Name: label, PropType: type } = one.attributes, value = textContent(one);
         if (label) setEntry(custom, label, type === 'Number' && Number.isFinite(Number(value)) ? Number(value) : type === 'Boolean' ? isTrue(value) || value === '-1' : value);
       }
-    } else if (name !== 'PreviewPicture') rest.push(node);
+    } else if (name === 'PreviewPicture') thumbnail = fromBase64(text);
+    else rest.push(node);
   }
-  return [{ ...properties, ...(Object.keys(custom).length > 0 && { custom }) }, rest.length ? serialize(xml('vdx:DocumentProperties', null, rest)) : ''];
+  return [{ ...properties, ...(Object.keys(custom).length > 0 && { custom }) }, rest.length ? serialize(xml('vdx:DocumentProperties', null, rest)) : '', thumbnail];
 }

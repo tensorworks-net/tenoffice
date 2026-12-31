@@ -2,18 +2,20 @@
 // records in them, records.ts the cells in those. What is here is what the parts are: the pages, the masters, the styles, and what all of
 // them refer to by number.
 import type { ReadOptions } from '../../core/document/document.ts';
-import { DOCUMENT_SUMMARY, readOleProperties, SUMMARY } from '../../core/document/ole-properties.ts';
+import { DOCUMENT_SUMMARY, readOleProperties, readOleThumbnail, SUMMARY } from '../../core/document/ole-properties.ts';
 import { setEntry } from '../../core/entries.ts';
 import { DamagedError, DocumentError } from '../../core/error.ts';
 import { decodeBytes } from '../../core/image/charsets.ts';
+import { isWmf } from '../../core/image/wmf-header.ts';
 import { isCfb, readCfb, readStream } from '../../core/package/cfb.ts';
 import { withDocumentLanguage } from '../languages.ts';
 import type { DrawingSettings, Master, Sheet, StyleSheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { rememberPageCount } from '../resolve/preview.ts';
 import { commentsIn } from '../vdx/comments.ts';
 import { withoutInherited } from '../vdx/inherited.ts';
-import { Pictures } from '../vdx/pictures.ts';
+import { asMetafile, Pictures } from '../vdx/pictures.ts';
 import { checkCopies } from '../vsdx/copies.ts';
+import { withThumbnail } from '../vsdx/thumbnail.ts';
 import { isOld, treeAt, type Chunk } from './chunks.ts';
 import { readContainer, viewOf, type Container, type Part, type Pointer } from './container.ts';
 import { scalesFor, type Names } from './formulas.ts';
@@ -100,14 +102,26 @@ export function read(data: Uint8Array, { onWarning: warn = () => {}, first = Inf
     return chunk ? readSheet(chunk, { ...sheets, inherits: false }) : { cells: {}, sections: {} };
   }), colors = colorsOf(list(COLORS)), settings = settingsOf(root.data, names.isOld);
   if (lost > told) warn({ message: 'Some of what the drawing refers to could not be found' });
+  const summary = file && readStream(file, SUMMARY);
   const { drawing, comments } = commentsIn({
-    kind: 'visio', pages, masters: inOrder(masters, masterList?.order), styles, media: reader.pictures.media, properties: file ? readOleProperties(readStream(file, SUMMARY), readStream(file, DOCUMENT_SUMMARY)) : {},
+    kind: 'visio', pages, masters: inOrder(masters, masterList?.order), styles, media: reader.pictures.media, properties: file ? readOleProperties(summary, readStream(file, DOCUMENT_SUMMARY)) : {},
     ...(sheet && { sheet }), ...(Object.keys(colors).length > 0 && { colors }), ...(settings && { settings }),
   });
   checkCopies(drawing);
-  const result = withDocumentLanguage(withoutInherited({ ...drawing, ...(comments.length > 0 && { comments }) }));
+  const document = withDocumentLanguage(withoutInherited({ ...drawing, ...(comments.length > 0 && { comments }) }));
+  const result = withThumbnail(document, pictureIn(summary));
   if (wanted) rememberPageCount(result, front.size);
   return result;
+}
+
+function pictureIn(summary: Uint8Array | undefined): Uint8Array | undefined {
+  const thumbnail = readOleThumbnail(summary);
+  if (thumbnail?.format !== 3) return thumbnail?.data;
+  // A 16-bit METAFILEPICT precedes the Windows metafile in an old thumbnail.
+  const { data } = thumbnail;
+  if (!isWmf(data.subarray(8))) return undefined;
+  const view = viewOf(data);
+  return asMetafile(data.subarray(8), Math.abs(view.getInt16(2, true)), Math.abs(view.getInt16(4, true)));
 }
 
 const BEHIND_AT = 8, BUILT_IN = ['No Style', 'Text Only', 'None', 'Normal']; // the first styles of every drawing, which have no names in the file

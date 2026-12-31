@@ -11,6 +11,7 @@ import { drawingColor } from '../resolve/colors.ts';
 import { initialsOf } from '../vsdx/comments.ts';
 import { SETTINGS, SHAPE_TYPES } from '../vsdx/names.ts';
 import { writeConnect } from '../vsdx/shared.ts';
+import { previewPicture } from '../vsdx/thumbnail.ts';
 import { writeGroups, writeSections, type SheetWriter } from './cells.ts';
 import { projectOf } from './macros.ts';
 import { isShared, PROPERTIES } from './names.ts';
@@ -58,7 +59,7 @@ export function write(given: VisioDocument, { onWarning }: WriteOptions = {}): U
     xml('vdx:Pages', null, pages.map((page: VisioPage) => contentsOf('vdx:Page', page, { Background: page.background && 1, BackPage: page.behind }))),
   ];
   const root = xml('vdx:VisioDocument', { version: VERSION, 'xml:space': 'preserve' },
-    writeProperties(drawing.properties, named('DocumentProperties')[0]), settings && writeSettings(settings), writeColors(drawing), named('PrintSetup'), named('Fonts'),
+    writeProperties(drawing.properties, named('DocumentProperties')[0], previewPicture(drawing)), settings && writeSettings(settings), writeColors(drawing), named('PrintSetup'), named('Fonts'),
     xml('vdx:FaceNames', null, [...fonts].map(([name, id]) => xml('vdx:FaceName', { ID: id, Name: name }))), content,
     more.filter((one) => !known.includes(one)).sort((a, b) => (rank(a) < 0 ? LAST.length : rank(a)) - (rank(b) < 0 ? LAST.length : rank(b))));
   return new TextEncoder().encode(writeXml(root, { prefix: 'vdx' }));
@@ -85,10 +86,11 @@ const writeColors = (drawing: VisioDocument): XmlElement => {
 // Times without a zone, as Visio writes them.
 const timeOf = (date: string): string => date.replace(/(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?$/, '');
 
-function writeProperties(properties: DocumentProperties, more: XmlElement | undefined): XmlElement | false {
+function writeProperties(properties: DocumentProperties, more: XmlElement | undefined, thumbnail: Uint8Array | undefined): XmlElement | false {
   const own = Object.entries(PROPERTIES).flatMap(([name, key]) => { const value = properties[key]; return value ? [xml(`vdx:${name}`, null, name.startsWith('Time') ? timeOf(value) : value)] : []; });
   const custom = Object.entries(properties.custom ?? {}).map(([name, value]) => xml('vdx:CustomProp', { Name: name, PropType: typeof value === 'number' ? 'Number' : typeof value === 'boolean' ? 'Boolean' : 'String' }, String(typeof value === 'boolean' ? Number(value) : value)));
   const all = [...own, ...(custom.length ? [xml('vdx:CustomProps', null, custom)] : []), ...elements(more)];
+  if (thumbnail) all.push(xml('vdx:PreviewPicture', { Size: thumbnail.length }, toBase64(thumbnail)));
   return all.length > 0 && xml('vdx:DocumentProperties', null, all);
 }
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { DocumentProperties } from './document.ts';
-import { readMacroSignature, readOleProperties, writeOleProperties } from './ole-properties.ts';
+import { readMacroSignature, readOleProperties, readOleThumbnail, writeOleProperties } from './ole-properties.ts';
 
 const full: DocumentProperties = {
   title: 'Q&A', subject: 'Größe', author: 'Ann', lastAuthor: '山田', keywords: 'a, b', description: 'd', category: 'c', status: 'Draft', language: 'en-US',
@@ -30,11 +30,21 @@ test('either stream may be missing', () => {
 });
 
 // A set with one property, in a stream of its own.
-function stream(codepage: number, value: number[]): Uint8Array {
+function stream(codepage: number, value: number[], id = 2): Uint8Array {
   const [summary] = streams({ title: 'x' });
-  const set = [...new Uint8Array(new Uint32Array([0, 2, 1, 24, 2, 32]).buffer), 2, 0, 0, 0, codepage & 255, codepage >> 8, 0, 0, ...value];
+  const set = [...new Uint8Array(new Uint32Array([0, 2, 1, 24, id, 32]).buffer), 2, 0, 0, 0, codepage & 255, codepage >> 8, 0, 0, ...value];
   return new Uint8Array([...summary.subarray(0, 48), ...set]);
 }
+
+test('the thumbnail is a counted clipboard value without the final alignment padding', () => {
+  const picture = (length: number, tag: number, format: number) =>
+    stream(1252, [...new Uint8Array(new Uint32Array([71, length, tag, format]).buffer), 3, 1, 4, 0], 17);
+  expect(readOleThumbnail(picture(11, -1, 14))).toEqual({ format: 14, data: Uint8Array.of(3, 1, 4) });
+  expect(readOleThumbnail(picture(11, -2, 3))?.format).toBe(3);
+  for (const invalid of [picture(8, -1, 14), picture(13, -1, 14), picture(11, 0, 14), picture(11, -1, 4)]) {
+    expect(readOleThumbnail(invalid)).toBeUndefined();
+  }
+});
 
 test('text is in the code page the set names, and ends at a zero', () => {
   expect(readOleProperties(stream(1251, [30, 0, 0, 0, 4, 0, 0, 0, 0xc4, 0xe0, 0, 0x41])).title).toBe('Да');
