@@ -9,6 +9,7 @@ import { allSections } from '../sections.ts';
 import { MAIN } from './parts.ts';
 import { drawingsOf } from './read.ts';
 import { documentOf, fileOf, partOf, readPackage, written } from './testing.ts';
+import { writePackage } from './write.ts';
 
 const again = (parts: Parameters<typeof createDocument>[1]): WordDocument => readPackage(written(createDocument('x', parts)));
 const P = '<w:p/>';
@@ -277,6 +278,41 @@ test('fonts in the file are scrambled there, and plain in the document', () => {
 test('parts that nothing here knows of stay, with what they lead to', () => {
   const document = documentOf(P, { customXml: '<data/>', glossaryDocument: '<w:glossaryDocument/>' });
   expect(written(document).names).toEqual(expect.arrayContaining(['/word/customXml.xml', '/word/glossaryDocument.xml']));
+});
+
+test('damaged optional Word XML stays in the model and is reported and skipped on saving', () => { // LIBREOFFICE-DBDAZAEC.docx
+  const file = fileOf('<w:p><w:r><w:t>body</w:t></w:r></w:p>', { customXml: '<data/>' });
+  const type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
+  file.set('/word/web.xml', `${type}webSettings+xml`, '<w:webSettings><w:browser"/></w:webSettings>');
+  file.relate(MAIN, 'webSettings', '/word/web.xml');
+  file.set('/word/entries.xml', `${type}document.glossary+xml`, '<w:glossaryDocument><w:docPart name="broken"attr"/></w:glossaryDocument>');
+  file.relate(MAIN, 'glossaryDocument', '/word/entries.xml');
+  const document = readPackage(file), warnings: string[] = [];
+  const out = writePackage(document, { type: file.type(MAIN), macros: false, onWarning: ({ where }) => warnings.push(where ?? '') });
+  expect(warnings.sort()).toEqual(['/word/entries.xml', '/word/web.xml']);
+  expect(out.related(MAIN, 'webSettings')).toBeUndefined();
+  expect(out.related(MAIN, 'glossaryDocument')).toBeUndefined();
+  expect(out.related(MAIN, 'customXml')).toBe('/word/customXml.xml');
+  expect(plainText(readPackage(out).body)).toBe('body');
+  expect(document.kept?.parts['/word/web.xml']?.data).toEqual(file.data('/word/web.xml'));
+});
+
+test('a control with missing data keeps its preview while working controls and their data survive', () => {
+  const file = fileOf('<w:p><w:r>' + [1, 2].map((id) => `<w:object><v:shape id="O${id}" style="width:10pt;height:5pt" o:ole="">`
+    + `<v:imagedata r:id="image1"/></v:shape><w:control r:id="control${id}" w:name="Box${id}" w:shapeid="O${id}"/></w:object>`).join('') + '</w:r></w:p>', { image1: new Uint8Array([1]) });
+  for (const id of [1, 2]) {
+    const path = `/word/activeX${id}.xml`;
+    file.set(path, 'application/vnd.ms-office.activeX+xml', '<ax:ocx xmlns:ax="http://schemas.microsoft.com/office/2006/activeX" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1"/>');
+    file.relate(MAIN, 'control', path, { id: `control${id}` });
+    file.relate(path, 'activeXControlBinary', `/word/data${id}.bin`);
+  }
+  file.set('/word/data2.bin', 'application/vnd.ms-office.activeX', new Uint8Array([2]));
+  const document = readPackage(file), out = written(document), body = partOf(document, MAIN);
+  expect(out.has('/word/activeX1.xml')).toBe(false);
+  expect(body).toContain('<pic:pic>');
+  expect(body).toContain('w:name="Box2"');
+  expect(out.related('/word/activeX2.xml', 'activeXControlBinary')).toBe('/word/data2.bin');
+  expect(out.data('/word/data2.bin')).toEqual(new Uint8Array([2]));
 });
 
 test('custom XML in the usual places of the document and styles keeps its relationships on saving', () => {

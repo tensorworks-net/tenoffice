@@ -1,13 +1,13 @@
 // Writes a WordprocessingML file, the way Word itself would name and arrange its parts.
 import * as charts from '../../core/chart/chartml/part.ts';
-import type { WriteOptions } from '../../core/document/document.ts';
+import type { KeptPart, WriteOptions } from '../../core/document/document.ts';
 import { separateKeptParts, writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import { forPart } from '../../core/drawing/ooxml/context.ts';
 import { writeTheme } from '../../core/drawing/ooxml/theme.ts';
 import { entryOf } from '../../core/entries.ts';
 import { Package } from '../../core/package/opc.ts';
-import { xml } from '../../core/package/xml.ts';
+import { decodeXml, scanXml, xml, XmlError } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { Note, WordDocument } from '../model.ts';
 import { withPlainLevels } from '../resolve/levels.ts';
@@ -35,9 +35,44 @@ export const write = (document: WordDocument, target: Target): Promise<Uint8Arra
 
 const MACROS = /vbaProject|vbaData|\.macroEnabled|keyMapCustomizations|attachedToolbars/i;
 
+// These optional parts are normally copied byte for byte. Keep damaged originals in the model, but
+// never put unreadable Word settings, glossary entries or controls back into a newly written document.
+const OPTIONAL_XML = /\.(?:wordprocessingml\.(?:document\.glossary|settings|webSettings)|activeX)\+xml$/i;
+const checked = new WeakMap<Uint8Array, string | false>();
+function usable({ type, data, relationships }: KeptPart, document: WordDocument): boolean {
+  if (!OPTIONAL_XML.test(type)) return true;
+  let result = checked.get(data);
+  if (result === undefined) {
+    let root: string | undefined;
+    try {
+      scanXml(decodeXml(data), {
+        open(name, attributes) {
+          if (/["'<>]/.test(name)) throw new XmlError('Bad element name');
+          root ??= attributes['r:id'] ?? '';
+        },
+        close() {},
+      });
+      result = root ?? false;
+    } catch (error) {
+      if (!(error instanceof XmlError)) throw error;
+      result = false;
+    }
+    checked.set(data, result);
+  }
+  if (result === false) return false;
+  if (!result || !/\.activeX\+xml$/i.test(type)) return true;
+  const binary = relationships?.find(({ id }) => id === result);
+  return !!binary && (binary.external || Object.hasOwn(document.kept!.parts, binary.target) || Object.values(document.media).some(({ name }) => name === binary.target));
+}
+
 export function writePackage(given: WordDocument, { type, macros, diagram, onWarning }: Target): Package {
   const document = spreadNotes(withPlainLevels(given)), file = new Package();
-  const parts = document.kept?.format === 'docx' ? Object.fromEntries(Object.entries(document.kept.parts).filter(([, part]) => macros || !MACROS.test(part.type))) : {};
+  const parts = document.kept?.format === 'docx' ? Object.fromEntries(Object.entries(document.kept.parts).filter(([name, part]) => {
+    if (!macros && MACROS.test(part.type)) return false;
+    if (usable(part, document)) return true;
+    onWarning?.({ message: 'A damaged optional Word part was left out', where: name });
+    return false;
+  })) : {};
   const kept = separateKeptParts(parts, isFixedPart);
   const context = writeContext(file, MAIN, document, kept.place, { charts, ...(diagram && { diagram }) });
   file.relate('', 'officeDocument', MAIN);
