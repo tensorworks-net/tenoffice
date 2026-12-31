@@ -17,6 +17,15 @@ function worth(formula: string): Value | undefined {
 const near = (formula: string, value: number): void => expect(worth(formula), formula).toBeCloseTo(value, 9);
 
 describe('formulas', () => {
+  test('ATAN2 normalizes both signs of zero on the axes without snapping a sloping line', () => {
+    expect(worth('ATAN2(-0,-1)')).toBe(Math.PI);
+    expect(worth('ATAN2(0,-0)')).toBe(0);
+    expect(worth('ATAN2(-0,1)')).toBe(0);
+    expect(worth('ATAN2(-1E-7,-1)')).toBeLessThan(0);
+    expect(worth('ATAN2(-1E-18,-1)')).toBeGreaterThan(-Math.PI);
+    expect(worth('ATAN2(-1E-18,-1)')).toBeLessThan(0);
+  });
+
   test('lengths keep the selected unit in concatenations, including after arithmetic', () => {
     expect(worth('1cm&":"&12mm')).toBe('1CM:12MM');
     expect(worth('_CAT(1cm,2ft)')).toBe('1CM2FT');
@@ -275,6 +284,8 @@ test('units by any of their names', () => {
   expect(toNumber('3')).toBe(3);
   expect(toNumber('three')).toBeUndefined();
   expect(toNumber('  1/16 in.')).toBe(0.0625);
+  expect(toNumber('1/16 Zoll')).toBe(0.0625);
+  expect(worth('1IN/"1/16 Zoll"')).toBe(16);
   expect(toNumber('-1 3/4 ft.')).toBe(-21);
   expect(toNumber('0FT 0IN')).toBe(0);
   expect(toNumber(`-5'-4 3/8"`)).toBe(-64.375);

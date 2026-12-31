@@ -289,8 +289,11 @@ const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
     }
   }],
   ['MASTERNAME', (node, place) => {
-    const { shape, copied } = sheetOf(node, place);
-    return named(node, place, shape?.master === undefined ? undefined : copied?.master, '<no master>');
+    const { shape, copied, levels } = sheetOf(node, place);
+    // A child linked through MasterShape belongs to the stencil too. An
+    // independent shape grouped with the instance has no such link.
+    const linked = shape?.master !== undefined || shape?.masterShape !== undefined && levels.length > 1;
+    return named(node, place, linked ? copied?.master : undefined, '<no master>');
   }],
   ['IS1D', (_, { view }) => ['BeginX', 'BeginY', 'EndX', 'EndY'].some((name) => view.value(name) !== undefined)],
   ['FORMULAEXISTS', ({ arguments: [cell] }, place) => {

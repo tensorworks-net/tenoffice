@@ -72,6 +72,7 @@ export function measurementInFile(value: number | string | undefined, unit: stri
 
 // What people and FORMATEX write for them besides.
 const OTHERS: Readonly<Record<string, string>> = {
+  ZOLL: 'IN',
   '%': 'PER', '"': 'IN', '\'': 'FT', '°': 'DEG', INCH: 'IN', INCHES: 'IN', 'IN.': 'IN', FEET: 'FT', FOOT: 'FT', 'FT.': 'FT', 'FEET/INCH': 'F_I', YARD: 'YD', YARDS: 'YD', MILE: 'MI', MILES: 'MI',
   MILLIMETER: 'MM', MILLIMETERS: 'MM', CENTIMETER: 'CM', CENTIMETERS: 'CM', METER: 'M', METERS: 'M', KILOMETER: 'KM', KILOMETERS: 'KM', POINT: 'PT', POINTS: 'PT', PICA: 'P', PICAS: 'P',
   '$': 'CY', ACRE: 'AC', ACRES: 'AC', HECTARES: 'HA', PICAPOINTS: 'P_PT', 'CICERO/DIDOT': 'C_D', '˚': 'AD',

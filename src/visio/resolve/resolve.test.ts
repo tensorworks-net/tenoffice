@@ -56,6 +56,20 @@ describe('what a shape has from others', () => {
     expect(['Local', 'Universal', 'Member'].map((key) => target.string(key))).toEqual(['Valve.1', 'Regulator.1', 'Sheet.2']);
   });
 
+  test('MASTERNAME follows a group member back to its stencil, while NAME remains local', () => {
+    const stencil = { ...master, universalName: 'Regulator' };
+    const extra = shapeOf('8', { Label: ['', 'MASTERNAME()'] });
+    const group = { ...copy, shapes: [...copy.shapes!, extra] };
+    const caller = shapeOf('9', {
+      Root: ['', 'Sheet.1!MASTERNAME()'], Local: ['', 'Sheet.2!MASTERNAME()'], Universal: ['', 'Sheet.2!MASTERNAME(750)'],
+      Own: ['', 'Sheet.2!NAME()'], Added: ['', 'Sheet.8!MASTERNAME()'], Unlinked: ['', 'MASTERNAME()'],
+    });
+    const target = viewIn(drawingOf([group, caller], { masters: [stencil] }), '9', true);
+    expect(['Root', 'Local', 'Universal', 'Own', 'Added', 'Unlinked'].map((key) => target.string(key))).toEqual([
+      'Valve', 'Valve', 'Regulator', 'Sheet.2', '<no master>', '<no master>',
+    ]);
+  });
+
   test('its text and its rows, unless it says otherwise', () => {
     expect(view.text).toEqual(richText('Valve'));
     expect(view.rows('Geometry1')).toEqual(['1', '2']);

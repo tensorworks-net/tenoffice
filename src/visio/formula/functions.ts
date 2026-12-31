@@ -36,6 +36,16 @@ const same = (a: string, b: string, anyCase: boolean): boolean => (anyCase ? a.t
 const TURN = 2 * Math.PI;
 const within = (angle: number): number => ((angle % TURN) + TURN) % TURN;
 
+// MS-VSDX 2.5.3.9 has no negative zero and excludes -pi from the range.
+const angleOf: PlainFunction = (given) => {
+  const y = number(given, 0), x = number(given, 1);
+  if (!y) return x < 0 ? Math.PI : 0;
+  const angle = Math.atan2(y, x);
+  // A very small negative slope can round to -pi. Keep it on the
+  // negative side of the axis at the nearest representable angle.
+  return angle === -Math.PI ? -Math.PI + 2 * Number.EPSILON : angle;
+};
+
 // Older drawings call MOD by its stored name _MOD. They take the magnitude of the dividend first.
 const legacyMod: PlainFunction = (given) => {
   const value = number(given, 0), by = number(given, 1);
@@ -199,7 +209,7 @@ export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
 
   // angles
   SIN: maths(Math.sin), COS: maths(Math.cos), TAN: maths(Math.tan), COT: maths((angle) => 1 / Math.tan(angle)), ASIN: maths(Math.asin), ACOS: maths(Math.acos), ATAN: maths(Math.atan),
-  SINH: maths(Math.sinh), COSH: maths(Math.cosh), TANH: maths(Math.tanh), ATAN2: (given) => Math.atan2(number(given, 0), number(given, 1)),
+  SINH: maths(Math.sinh), COSH: maths(Math.cosh), TANH: maths(Math.tanh), ATAN2: angleOf,
   ANG360: (given) => within(number(given, 0)), DEG: maths((angle) => angle * 180 / Math.PI), RAD: maths((angle) => angle),
   GRAVITY: (given) => {
     const angle = within(number(given, 0)), from = within(number(given, 1, Math.PI / 2)), to = within(number(given, 2, Math.PI * 1.5));
