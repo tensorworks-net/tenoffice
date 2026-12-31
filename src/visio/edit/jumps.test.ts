@@ -83,3 +83,18 @@ test('leave authored arcs, cell formulas and references to numbered geometry row
     applyAll(pair, [{ path: [...path, 'cells', 'Price'], set: { value: -half, formula: 'Geometry1.A3' } }]),
   ]) expect(first(set(document, { which: 'none' }))).toEqual(first(document));
 });
+
+test('leave other polylines in place even where an automatic jump would fit', () => {
+  const square = set(pair, { style: 'square' }), at = [...path, 'sections', 'Geometry1', 'rows', '3', 'cells', 'A'];
+  const curve = first(square)!.rows['3']!.cells['A']!;
+  expect(curve.formula).toMatch(/^POLYLINE\(1,1,/);
+  const different = 'POLYLINE(1,1,2.96,3.5,3.04,3.5)';
+  for (const change of [
+    { ...curve, value: different, formula: different },
+    { ...curve, formula: `GUARD(${curve.formula})` },
+    { ...curve, refBy: ['4'] },
+  ]) {
+    const edited = applyAll(square, [{ path: at, set: change }]);
+    expect(first(set(edited, { which: 'none' }))).toEqual(first(edited));
+  }
+});

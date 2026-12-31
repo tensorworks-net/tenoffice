@@ -3,7 +3,8 @@
 // A pen lift or an ArcTo on its own is not evidence that it may be removed.
 import { entryOf } from '../../core/entries.ts';
 import { placeOf, writtenCalls, type WrittenCell } from '../formula/parse.ts';
-import { findJumps, LAST_ROUTED, stretches, type Jumps } from '../layout/jumps.ts';
+import { rounded } from '../formula/value.ts';
+import { corners, cornerValues, findJumps, LAST_ROUTED, stretches, type Jumps } from '../layout/jumps.ts';
 import { NO_FORMULA, type Cell, type Row, type Section, type VisioDocument, type VisioShape } from '../model.ts';
 import { formulasOf, pageReaders, readsPage } from '../resolve/formulas.ts';
 import { hiddenLayers, matrixOnPage, sizeOf, type PageSize } from '../resolve/pages.ts';
@@ -17,7 +18,7 @@ function interrupted(section: Section | undefined): boolean {
   if (!section) return false;
   let known = kinds.get(section);
   if (known === undefined) {
-    known = Object.entries(section.rows).some(([key, { type, deleted }]) => !deleted && (type === 'ArcTo' || type === 'MoveTo' && key !== '1'));
+    known = Object.entries(section.rows).some(([key, { type, deleted }]) => !deleted && (type === 'ArcTo' || type === 'MoveTo' && key !== '1' || type === 'PolylineTo' && Number(key) > 2));
     kinds.set(section, known);
   }
   return known;
@@ -48,11 +49,12 @@ function routeOf(view: SheetView, scale: number): Route | undefined {
   for (const key of view.rows(WAY)) {
     const type = view.rowType(WAY, key), row = own && entryOf(own.rows, key);
     if ((!row && key !== '1') || row?.name || row?.localName) return undefined;
-    if (row && Object.keys(row.cells).some((name) => name !== 'X' && name !== 'Y' && !(name === 'A' && type === 'ArcTo'))) return undefined;
+    const extra = type === 'ArcTo' || type === 'PolylineTo';
+    if (row && Object.keys(row.cells).some((name) => name !== 'X' && name !== 'Y' && !(name === 'A' && extra))) return undefined;
     const get = (name: string) => view.find(placeOf(name, WAY, key))?.cell;
-    const x = get('X'), y = get('Y'), a = type === 'ArcTo' ? get('A') : undefined;
-    if (!simple(x, 'Width') || !simple(y, 'Height') || type === 'ArcTo' && !simple(a)) return undefined;
-    if (raw.length ? type !== 'LineTo' && type !== 'ArcTo' && type !== 'MoveTo' : type !== 'MoveTo') return undefined;
+    const x = get('X'), y = get('Y'), a = extra ? get('A') : undefined;
+    if (!simple(x, 'Width') || !simple(y, 'Height') || type === 'ArcTo' && !simple(a) || type === 'PolylineTo' && !cornerValues(a)) return undefined;
+    if (raw.length ? type !== 'LineTo' && !extra && type !== 'MoveTo' : type !== 'MoveTo') return undefined;
     const full = { type, cells: { X: x, Y: y, ...(a && { A: a }) } };
     raw.push(full);
     if (raw.length > 1 && type !== 'LineTo') {
@@ -69,16 +71,19 @@ function routeOf(view: SheetView, scale: number): Route | undefined {
 }
 
 function withCrossings({ rows, points, height, scale }: Route, jumps: Jumps | undefined): readonly Row[] {
-  // A polygon is indistinguishable from hand-placed bends. Leave the route
-  // undecorated in that case, with the style and size in the ShapeSheet.
-  if (!jumps || jumps.sides !== 0 && jumps.sides !== 1) return rows;
+  if (!jumps) return rows;
   const all: Row[] = [rows[0]!];
   const at = ([x, y]: Point) => ({ X: { value: x / scale }, Y: { value: height - y / scale } });
   for (let i = 1; i < points.length; i++) {
     for (const { from, to, on, high, side } of stretches(points[i - 1]!, points[i]!, jumps.spots)) {
       all.push({ type: 'LineTo', cells: at(on(from)) });
-      all.push(jumps.sides === 1 ? { type: 'MoveTo', cells: at(on(to)) }
-        : { type: 'ArcTo', cells: { ...at(on(to)), A: { value: high * side / scale, unit: 'DL' } } });
+      if (jumps.sides === 1) all.push({ type: 'MoveTo', cells: at(on(to)) });
+      else if (jumps.sides === 0) all.push({ type: 'ArcTo', cells: { ...at(on(to)), A: { value: high * side / scale, unit: 'DL' } } });
+      else {
+        const points = corners(jumps.sides, from, to, high, on).flatMap(([x, y]) => [rounded(x / scale), rounded(height - y / scale)]);
+        const formula = `POLYLINE(1,1,${points.join(',')})`;
+        all.push({ type: 'PolylineTo', cells: { ...at(on(to)), A: { value: formula, unit: 'POLYLINE', formula } } });
+      }
     }
     all.push(rows[i]!);
   }
@@ -86,8 +91,12 @@ function withCrossings({ rows, points, height, scale }: Route, jumps: Jumps | un
 }
 
 const sameRows = (one: readonly Row[], two: readonly Row[], tolerance = TINY) => one.length === two.length &&
-  one.every(({ type, cells }, i) => type === two[i]!.type && Object.entries(cells).every(([name, cell]) =>
-    Math.abs(Number(cell.value) - Number(entryOf(two[i]!.cells, name)?.value)) < tolerance));
+  one.every(({ type, cells }, i) => type === two[i]!.type && Object.entries(cells).every(([name, cell]) => {
+    const other = entryOf(two[i]!.cells, name);
+    if (type !== 'PolylineTo' || name !== 'A') return Math.abs(Number(cell.value) - Number(other?.value)) < tolerance;
+    const a = cornerValues(cell), b = cornerValues(other);
+    return a && b && a.length === b.length && a.every((n, j) => Math.abs(n - b[j]!) < tolerance);
+  }));
 
 interface Saved { routes: ReadonlyMap<string, Route>; jumps: ReadonlyMap<string, Jumps> }
 const saved = new WeakMap<PageSheets, Saved>();

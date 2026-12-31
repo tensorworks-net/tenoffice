@@ -5,6 +5,7 @@ import { transformPath } from '../../core/drawing/geometry/transform.ts';
 import { invertMatrix, transformPoint, type Item, type PathCommand, type PathData, type Stroke } from '../../core/paint/scene.ts';
 import { isBoard } from '../board.ts';
 import { placeOf } from '../formula/parse.ts';
+import type { Cell } from '../model.ts';
 import { outlinesOf } from '../resolve/geometry.ts';
 import { inPaintOrder, matrixOnPage, type PageSize, type Printing } from '../resolve/pages.ts';
 import type { PageSheets, SheetView } from '../resolve/sheets.ts';
@@ -28,7 +29,7 @@ const ACROSS = 1, UPRIGHT = 2, LOWER = 5, NEVER = 1, ALWAYS = 2, OTHER = 3, NEIT
 const WIDE = 0.125, FACTOR = 2 / 3;        // inches between lines, and what part of that a jump is wide
 
 interface Piece { readonly line: Line; readonly a: Point; readonly b: Point; readonly isFirst: boolean; readonly isLast: boolean }
-interface Line { readonly view: SheetView; readonly order: number; readonly code: number; readonly pieces: readonly Piece[]; readonly isStraight: boolean; readonly last?: (at: Point) => number }
+interface Line { readonly view: SheetView; readonly order: number; readonly code: number; readonly pieces: readonly Piece[]; readonly isStraight: boolean; readonly recent: boolean; readonly saved?: (at: Point) => boolean }
 
 const NONE: ReadonlyMap<string, Jumps> = new Map(), known = new WeakMap<PageSheets, { readonly hidden: ReadonlySet<string>; readonly printing: Printing; readonly jumps: ReadonlyMap<string, Jumps> }>();
 
@@ -54,14 +55,15 @@ function waysOnPage(view: SheetView, page: PageSize): Ends {
 // For a page that already stores jumps, find the crossings of the original
 // routes, before the arcs interrupted them. These temporary paths are local.
 export function findJumps(sheets: PageSheets, page: PageSize, hidden: ReadonlySet<string>, printing: Printing, routes?: ReadonlyMap<string, readonly Point[]>, rerouted?: ReadonlySet<string>): ReadonlyMap<string, Jumps> {
-  const { sheet, contents } = sheets, pageCode = sheet.number('LineJumpCode', ACROSS), lines: Line[] = [];
+  const { sheet, contents } = sheets, pageCode = sheet.number('LineJumpCode', ACROSS), pageStyle = sheet.number('LineJumpStyle'), lines: Line[] = [];
   if (isBoard(contents)) return NONE;
   const add = (view: SheetView): void => {
     if (view.number('ObjType') !== 2 || !view.number('LinePattern', 1) || view.number('LineColorTrans') >= 1) return;
     const pieces: Piece[] = [], route = routes?.get(view.id), matrix = route && matrixOnPage(view, page);
     const ways = route && matrix ? [{ points: route.map((point) => transformPoint(matrix, ...point)), isStraight: true }] : waysOnPage(view, page);
-    const last = pageCode !== LAST_ROUTED ? undefined : rerouted?.has(view.id) ? () => 2 : savedJumps(view, page);
-    const line: Line = { view, order: lines.length, code: view.number('ConLineJumpCode'), pieces, isStraight: ways.every(({ isStraight }) => isStraight), last };
+    const polygon = !route && (view.number('ConLineJumpStyle') || pageStyle) >= 3;
+    const saved = pageCode === LAST_ROUTED || polygon ? savedJumps(view, page) : undefined;
+    const line: Line = { view, order: lines.length, code: view.number('ConLineJumpCode'), pieces, isStraight: ways.every(({ isStraight }) => isStraight), recent: !!rerouted?.has(view.id), saved };
     for (const { points } of ways) for (let i = 1; i < points.length; i++) pieces.push({ line, a: points[i - 1]!, b: points[i]!, isFirst: i === 1, isLast: i === points.length - 1 });
     lines.push(line);
   };
@@ -85,6 +87,7 @@ export function findJumps(sheets: PageSheets, page: PageSize, hidden: ReadonlySe
       if (other.line === piece.line || high(other, otherAxis) < start || low(other, otherAxis) > end) continue;
       const at = crossing(piece, other), over = at && jumper(piece, other, pageCode, at);
       if (at && over?.line.isStraight && !meet(piece.line, other.line)) {
+        if (!routes?.has(over.line.view.id) && over.line.saved?.(at)) continue; // polygon already present on the painted line
         const all = found.get(over.line), spot = { at, piece: over };
         if (all) all.push(spot); else found.set(over.line, [spot]);
       }
@@ -124,6 +127,17 @@ function crossing(one: Piece, two: Piece): Point | undefined {
 
 const horizontal = ({ a, b }: Piece) => Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]);
 
+// One PolylineTo row holds the interior vertices of a square or polygonal
+// jump. Other polylines, particularly ones with formulas, remain bends.
+export function cornerValues(cell?: Cell): number[] | undefined {
+  const value = cell?.value;
+  if (typeof value !== 'string' || !value.startsWith('POLYLINE(1,1,') || !value.endsWith(')') || cell?.error || cell?.refBy || cell?.formula && cell.formula !== value) return undefined;
+  const parts = value.slice(13, -1).split(',');
+  if (!parts.length || parts.length > 12 || parts.length % 2 || parts.some((part) => !part.trim())) return undefined;
+  const numbers = parts.map(Number);
+  return numbers.every(Number.isFinite) ? numbers : undefined;
+}
+
 // Visio saves the arc or gap at the crossing, without a timestamp for the
 // route. The crossing on the painted arc can lie one radius off the chord.
 function savedJumps(view: SheetView, page: PageSize) {
@@ -133,16 +147,18 @@ function savedJumps(view: SheetView, page: PageSize) {
   const point = (row: string) => transformPoint(matrix, view.number(placeOf('X', section, row)) * page.scale, (height - view.number(placeOf('Y', section, row))) * page.scale);
   for (let i = 2; i < rows.length - 1; i++) {
     const kind = view.rowType(section, rows[i]!);
-    if (kind !== 'ArcTo' && kind !== 'MoveTo') continue;
+    if (kind !== 'ArcTo' && kind !== 'MoveTo' && !(kind === 'PolylineTo' && cornerValues(view.find(placeOf('A', section, rows[i]!))?.cell))) continue;
     const [x, y] = point(rows[i - 1]!), [p, q] = point(rows[i]!);
     spots.push([(x + p) / 2, (y + q) / 2, Math.hypot(x - p, y - q) / 2 + 0.05]);
   }
   if (!spots.length) return undefined;
   return ([x, y]: Point) => {
-    for (const [a, b, size] of spots) if ((a - x) ** 2 + (b - y) ** 2 <= size ** 2) return 1;
-    return 0;
+    for (const [a, b, size] of spots) if ((a - x) ** 2 + (b - y) ** 2 <= size ** 2) return true;
+    return false;
   };
 }
+
+const priority = (line: Line, at: Point) => line.recent ? 2 : line.saved?.(at) ? 1 : 0;
 
 function jumper(one: Piece, two: Piece, pageCode: number, at: Point): Piece | undefined {
   const a = one.line.code, b = two.line.code;
@@ -157,7 +173,7 @@ function jumper(one: Piece, two: Piece, pageCode: number, at: Point): Piece | un
     if (across === horizontal(two)) return undefined;
     chosen = across === (pageCode === ACROSS) ? one : two;
   } else {
-    const recent = (one.line.last?.(at) ?? 0) - (two.line.last?.(at) ?? 0);
+    const recent = pageCode === LAST_ROUTED ? priority(one.line, at) - priority(two.line, at) : 0;
     if (recent) chosen = recent > 0 ? one : two;
     else chosen = (one.line.order < two.line.order) === (pageCode === LOWER) ? one : two;
   }
@@ -208,14 +224,26 @@ function jumping(path: PathData, { spots, sides }: Jumps): PathData {
         else if (sides === 0) {
           const reach = (b - a) / 2, bend = QUARTER * reach;
           all.push(['C', ...on(a, QUARTER * high), ...on(middle - bend, high), ...on(middle, high)], ['C', ...on(middle + bend, high), ...on(b, QUARTER * high), ...on(b)]);
-        } else if (sides === -1) all.push(['L', ...on(a, high)], ['L', ...on(b, high)], ['L', ...on(b)]);
-        else for (let i = 1; i <= sides; i++) { const angle = Math.PI * (1 - i / sides); all.push(['L', ...on(middle + (Math.cos(angle) * (b - a)) / 2, Math.sin(angle) * high)]); }
+        } else {
+          for (const point of corners(sides, a, b, high, on)) all.push(['L', ...point]);
+          all.push(['L', ...on(b)]);
+        }
       }
     }
     all.push(command);
     from = to ?? from;
   }
   return all;
+}
+
+export function corners(sides: number, from: number, to: number, high: number, on: (along: number, aside: number) => Point): Point[] {
+  if (sides === -1) return [on(from, high), on(to, high)];
+  const points: Point[] = [];
+  for (let i = 1; i < sides; i++) {
+    const angle = Math.PI * (1 - i / sides);
+    points.push(on((from + to + Math.cos(angle) * (to - from)) / 2, Math.sin(angle) * high));
+  }
+  return points;
 }
 
 // The parts of a straight piece that are jumps. Two that would touch are one.

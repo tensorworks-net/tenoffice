@@ -61,6 +61,19 @@ test('only the page breaks a tie and neither connector overrides a prohibition',
   }
 });
 
+test('square and polygonal jumps keep their route and do not become draggable bends', async () => {
+  const lower = done(crossed, edit.setPageJumps(crossed, undefined, 0, { which: 'last' }));
+  for (const [style, count] of [['square', 3], ['corner', 2], ['threeSides', 3], ['fourSides', 4], ['fiveSides', 5], ['sixSides', 6], ['sevenSides', 7]] as const) {
+    const arranged = done(lower, edit.setPageJumps(lower, undefined, 0, { style }));
+    const moved = done(arranged, edit.moveShapes(arranged, line(0), [15, 0]));
+    for (const drawing of [moved, await read(await write(moved)), await read(await write(moved, 'vdx'))]) {
+      expect(lines(drawing), style).toEqual(['M' + 'L'.repeat(count + 2), 'ML']);
+      expect(edit.bendsOf(drawing, ['pages', 0, 'shapes', 4])).toHaveLength(1);
+      expect(lines(done(drawing, edit.setPageJumps(drawing, undefined, 0, { which: 'none' })))).toEqual(['ML', 'ML']);
+    }
+  }
+});
+
 test('a zero jump factor turns off that direction and a triangular arch differs from a square', () => {
   const factor = (n: number) => done(crossed, edit.setCell(crossed, undefined, ['pages', 0], 'LineJumpFactorX', n));
   expect(lines(factor(0))).toEqual(['ML', 'ML']);

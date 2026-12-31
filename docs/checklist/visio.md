@@ -176,7 +176,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Another shape in place of one, shapes combined, the choices that a shape itself offers
 - [x] Pages: add, rename, move, copy, delete, size, scale, background, header and footer, how lines cross
 - [x] Page setup offers Visio’s [jump styles](https://learn.microsoft.com/en-us/office/client-developer/visio/linejumpstyle-cell-page-layout-section), separate directions and sizes as percentages of the line spacing. Connectors can override the page rule.
-- [x] [Last routed](https://learn.microsoft.com/en-us/office/client-developer/visio/linejumpcode-cell-page-layout-section) follows the edited connector at a crossing. A saved arc or gap on a plain route records that choice through both XML formats. Display order breaks ties when there is no routing history.
+- [x] [Last routed](https://learn.microsoft.com/en-us/office/client-developer/visio/linejumpcode-cell-page-layout-section) follows the edited connector at a crossing. A saved arc, gap, square or polygon on a plain route records that choice through both XML formats. Display order breaks ties when there is no routing history.
 - [x] Find and replace; zoom; several people at once, with what they select, drag and point at; to be read only, and back
 - [x] Download as PDF, Visio, Excalidraw, PNG and SVG; print
 - [x] A sketch has few of these: what Excalidraw has, and no more in sight
