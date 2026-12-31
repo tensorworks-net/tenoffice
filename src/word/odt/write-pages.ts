@@ -12,6 +12,7 @@ import type { BorderLine } from '../../core/text/properties.ts';
 import { isParagraph, PAGE_BREAK, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
 import type { ControlStart, HeaderRoom, PageVariants, SectionProps, WordDocument } from '../model.ts';
 import { resolveParagraph } from '../resolve/index.ts';
+import { writeColumns } from './columns.ts';
 import { writeNumberFormat } from './numbers.ts';
 import type { OdtTarget } from './write-context.ts';
 import { readRoom, type Kind } from './areas.ts';
@@ -152,16 +153,6 @@ function shellOf({ extra = '' }: SectionProps): string | undefined {
 function pageColumns(parts: readonly Section[]): SectionProps['columns'] {
   const [first, ...others] = parts.filter(({ props }) => !shellOf(props));
   return first && others.every(({ props }) => equal(props.columns, first.props.columns)) ? first.props.columns : undefined;
-}
-
-export function writeColumns(columns: SectionProps['columns'], room: number): XmlElement | undefined {
-  if (!columns || columns.count < 2) return undefined;
-  const { count, gap, separator, widths } = columns, line = separator && xml('style:column-sep', { 'style:width': '0.5pt', 'style:color': '#000000', 'style:height': '100%', 'style:style': 'solid', 'style:vertical-align': 'top' });
-  const each = widths ?? Array.from({ length: count }, () => ({ width: (room - (count - 1) * gap) / count, gap }));
-  // Each has half of the gap on its sides, and that counts for its share.
-  const own = each.slice(0, count).map(({ width, gap: after }, i) => ({ start: i ? each[i - 1]!.gap / 2 : 0, end: i < count - 1 ? after / 2 : 0, width }));
-  return xml('style:columns', { 'fo:column-count': count, 'fo:column-gap': toLength(gap) }, line,
-    own.map(({ start, end, width }) => xml('style:column', { 'style:rel-width': `${Math.max(1, Math.round((start + end + width) * 20))}*`, 'fo:start-indent': toLength(round(start, 2)), 'fo:end-indent': toLength(round(end, 2)) })));
 }
 
 function writeSection({ columns }: SectionProps, shell: string | undefined, { start, end }: { readonly start: number; readonly end: number }, room: number, content: readonly XmlElement[], { book, shared }: OdtTarget): XmlElement {

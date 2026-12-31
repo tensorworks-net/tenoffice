@@ -16,6 +16,7 @@ import { isParagraph, paragraph, type Block, type Paragraph, type RichText } fro
 import type { HeaderRoom, PageBackground, PageMargins, PageVariants, SectionProps, WordDocument } from '../model.ts';
 import type { Area } from './anchors.ts';
 import { heightOf, readRoom, roomWith, type Kind } from './areas.ts';
+import { fitColumns, readColumns } from './columns.ts';
 import { END } from './ends.ts';
 import { readNumberFormat } from './numbers.ts';
 
@@ -43,24 +44,6 @@ const A4 = { width: 595.3, height: 841.9 }, INCH = 72;
 
 // What stays in `extra`: the names say which of them the writer has from the section itself.
 const READ = /^(draw:.*|fo_?:(page-(width|height)|margin(-\w+)?|border.*|padding.*)|style:(print-orientation|num-format|writing-mode|footnote-max-height|layout-grid-(mode|base-height|base-width|lines|ruby-(height|below)|snap-to-characters)|border-line-width.*)|loext:margin-gutter)$/;
-
-export function readColumns(element: XmlElement | undefined): SectionProps['columns'] {
-  const count = integer(element?.attributes['fo:column-count']) ?? 1, gap = length(element?.attributes['fo:column-gap']) ?? 0;
-  if (!element || count < 2) return undefined;
-  const own = [...elements(element, 'style:column')], sum = own.reduce((total, { attributes }) => total + (integer(attributes['style:rel-width']?.replace('*', '')) ?? 0), 0);
-  const separator = child(element, 'style:column-sep') ? { separator: true } : {};
-  const sides = own.map(({ attributes }) => ({ share: integer(attributes['style:rel-width']?.replace('*', '')) ?? 0, start: length(attributes['fo:start-indent']) ?? 0, end: length(attributes['fo:end-indent']) ?? 0 }));
-  if (!sides.length || !sum) return { count, gap, ...separator };
-  const gaps = sides.map(({ end }, i) => round(end + (sides[i + 1]?.start ?? 0), 2)), widths = sides.map(({ share, start, end }) => ({ share, inset: start + end }));
-  return { count, gap: gaps[0] ?? gap, ...separator, ...(widths.some(({ share }) => Math.abs(share - widths[0]!.share) > sum / 500) && { widths: widths.map(({ share, inset }, i) => ({ width: share / sum, gap: i < count - 1 ? gaps[i]! : 0, inset })) }) } as SectionProps['columns'];
-}
-
-// Shares of the width become widths once that is known.
-export function fitColumns(columns: SectionProps['columns'], room: number): SectionProps['columns'] {
-  if (!columns?.widths) return columns;
-  const own = columns.widths as readonly { readonly width: number; readonly gap: number; readonly inset?: number }[];
-  return { ...columns, widths: own.map(({ width, gap, inset = 0 }) => ({ width: round(width * room - inset, 2), gap })) };
-}
 
 export const STANDARD_GRID = 'style:layout-grid-standard-mode';
 const GRIDS: Readonly<Record<string, NonNullable<SectionProps['grid']>['type']>> = { line: 'lines', both: 'linesAndCharacters' };

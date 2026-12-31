@@ -20,7 +20,7 @@ import { lettersOf } from '../../../core/text/edit/letters.ts';
 import type { Pair } from '../../../core/text/edit/markers.ts';
 import { blockStarts, plainText } from '../../../core/text/text.ts';
 import type { Ruby, WordEmbed } from '../../model.ts';
-import { cellsOf, drawingsOf, frameArea, rootsOf, shapeArea, type DrawingArea, type TextArea } from '../areas.ts';
+import { cellsOf, drawingsOf, frameArea, rootsOf, shapeAreas, type DrawingArea, type TextArea } from '../areas.ts';
 import type { Story } from '../format.ts';
 import { headsOf } from '../heads.ts';
 import { tickOf } from '../inlines.ts';
@@ -194,8 +194,8 @@ class Reader {
     const { drawing, path, frame, matrix } = place, words = this.#words; // the last steps: ['drawing'], or ['children', 2] in a group
     const at = { path: path.slice(start === undefined ? -2 : -1), ...(start !== undefined && { start }), ...placed(matrix, frame, around) };
     if (drawing.hidden) return undefined;
-    const inside = shapeArea(this.#layout.context, this.#page, place), text = inside && this.#area('group', inside, matrix, {}, ['text']);
-    if (text && saysAnything(text)) return linked(drawing, { role: 'group', name: authored(drawing) || words.things[thingOf(drawing)], ...at, children: [text] });
+    const texts = shapeAreas(this.#layout.context, this.#page, place).map((inside) => this.#area('group', inside, matrix, {}, ['text']));
+    if (texts.some(saysAnything)) return linked(drawing, { role: 'group', name: authored(drawing) || words.things[thingOf(drawing)], ...at, children: texts });
     if (drawing.type !== 'group' || drawing.decorative) return thingNode(drawing, at, words);
     const children = drawing.children.flatMap((_, i) => {
       const child = all.find((one) => one.path.length === path.length + 2 && one.path.at(-1) === i && path.every((step, j) => step === one.path[j]));

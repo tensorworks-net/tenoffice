@@ -95,6 +95,14 @@ test('a text box is a group with its text, and the way into it is known', () => 
   expect(textIn(page)).toBe('ab\ninside\nafter');
 });
 
+test('a multi-column text box is read once in column order, with offsets in the shared text', () => {
+  const box = marker('drawing', { drawing: { type: 'shape', id: '1', textBox: true, frame: { x: 0, y: 0, width: 90, height: 10 },
+    body: { columns: 2, columnGap: 10, insetLeft: 0, insetRight: 0, insetTop: 0, insetBottom: 0 }, text: richText('one\ntwo') } });
+  const page = read([paragraph([box])]), group = all(page, 'group').find(({ name }) => name === 'Text box')!;
+  expect(textIn(group)).toBe('one\ntwo');
+  expect(trailTo(page, { path: ['body', 0, 'drawing', 'text'], offset: 5 })!.at(-1)).toMatchObject({ role: 'text', text: 'two' });
+});
+
 test('links, and only what is in them', () => {
   const link = only(read([paragraph([run('see '), run('this', { link: { url: 'https://example.com' } }), run('.')])]), 'link');
   expect([link.url, textIn(link)]).toEqual(['https://example.com', 'this']);

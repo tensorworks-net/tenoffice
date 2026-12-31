@@ -298,7 +298,7 @@ export function moveLine(layout: WordLayout, position: TextPosition, direction: 
 
 // A line further up or down on the page, or on another page or column.
 function isAhead(from: Found, to: Found, direction: -1 | 1): boolean {
-  if (from.page !== to.page || from.area.part !== to.area.part || rootOf(from.area).fragment !== rootOf(to.area).fragment) return true;
+  if (from.page !== to.page || from.area.part !== to.area.part || from.area.column !== to.area.column || rootOf(from.area).fragment !== rootOf(to.area).fragment) return true;
   const place = ({ area, paragraph, line }: Found): number =>
     transformPoint(area.matrix, 0, topOf(paragraph) + line.top + line.baseline)[1];
   return (place(to) - place(from)) * direction > 0.5 || from.area.matrix[0] === 0;
@@ -306,8 +306,12 @@ function isAhead(from: Found, to: Found, direction: -1 | 1): boolean {
 
 // The column of the body that text goes on in, or the box if it is in linked ones.
 function beyond(layout: WordLayout, { area, page }: AreaOnPage, direction: -1 | 1): AreaOnPage | undefined {
-  const { part } = area;
-  if (part !== undefined) return [...placesOf(layout, area.path)].find((place) => place.area.part === part + direction);
+  const { part, column } = area;
+  if (column !== undefined) {
+    const sibling = [...areasWith(layout.context, page, area.path)].find((one) => one.part === part && one.column === column + direction);
+    if (sibling) return { area: sibling, page };
+  }
+  if (part !== undefined) return [...placesOf(layout, area.path)].filter((place) => place.area.part === part + direction).at(direction > 0 ? 0 : -1);
   if (area.kind !== 'body') return undefined;
   const columns = (laid: LaidPage): TextArea[] => [...rootsOf(layout.context, laid)].filter(({ kind }) => kind === 'body');
   const own = columns(page), next = own[own.findIndex(({ fragment }) => fragment === area.fragment) + direction];

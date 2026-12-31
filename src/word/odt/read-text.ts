@@ -22,7 +22,8 @@ import { withDropCap } from './drop-caps.ts';
 import { END as LAST } from './ends.ts';
 import { placeEquations, readInline } from './read-inline.ts';
 import { isHidden, type OdtInput } from './context.ts';
-import { readColumns, type PageFlow } from './pages.ts';
+import { fitColumns, readColumns } from './columns.ts';
+import type { PageFlow } from './pages.ts';
 import { OUTLINE, USUAL_LIST, type ListRun } from './lists.ts';
 import { readTable } from './read-table.ts';
 import { markScripts } from '../scripts.ts';
@@ -265,7 +266,8 @@ export class TextReader {
       this.#flow.columns(outer);
     } else {
       this.blocks.push(defined<ControlStart>({
-        type: 'controlStart', block: true, kind: 'richText', alias: attributes['text:name'], lock: attributes['text:protected'] === 'true' ? 'content' : undefined, extra: shell,
+        type: 'controlStart', block: true, kind: 'richText', alias: attributes['text:name'], lock: attributes['text:protected'] === 'true' ? 'content' : undefined,
+        columns: columns && fitColumns(columns, this.#room ?? this.input.shared.room()), extra: shell,
       }) as ControlStart & { readonly block: true });
       this.#blocks(element, list);
       if (this.blocks.at(-1)?.type === 'controlStart') this.blocks.push(paragraph());
@@ -339,7 +341,8 @@ export class TextReader {
     const base = isBox || holdsText(element, style, input.styles) || isEmpty(own) ? undefined : own, body = readBody(graphic, input.styles.attributes(style, 'style:paragraph-properties'), columns);
     const inset = isBox && framePadding(graphic) === undefined ? { insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0 } : {};
     const chain = input.styles.chain(style), inFrame = isBox ? !chain.length || chain.some(({ automatic }) => !automatic) : holdsText(element, style, input.styles);
-    const said = { ...inset, ...body }, room = width - (said.insetLeft ?? 0) - (said.insetRight ?? 0);
+    const said = { ...inset, ...body }, count = body.columns ?? 1;
+    const room = (width - (said.insetLeft ?? 0) - (said.insetRight ?? 0) - (count - 1) * (body.columnGap ?? 0)) / count;
     return { text: new TextReader(this.input, { base, inShape: !inFrame, ...(room > 0 && { room }) }).read(element), body: said };
   };
 }

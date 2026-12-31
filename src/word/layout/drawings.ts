@@ -11,7 +11,7 @@ import type { Ruby, WordEmbed } from '../model.ts';
 import type { Context } from './context.ts';
 import type { PageFacts } from './format.ts';
 import { drawingInLine, layRuby } from './objects.ts';
-import { framed, shapeText } from './shapes.ts';
+import { framed, shapeTexts } from './shapes.ts';
 import { uprightFrame, uprightMatrix, type Turn } from './turn.ts';
 import type { StoryFragment } from './types.ts';
 
@@ -69,11 +69,12 @@ function withText(painter: DrawingPainter, { standing }: NonNullable<Painters['d
   return {
     ...context.environment,
     shapeText: (shape, width, height) => {
-      const text = use((now, page) => shapeText(now, shape, { width, height }, page));
-      if (!text) return [];
-      const lines = linesOf(text.content), isCut = !isNowhere(lines) && !contains(text.seen, lines);
-      return standing({ type: 'group', items: painter.story(text.content), transform: text.matrix, ...(isCut && { clip: rectPath(text.seen) }) },
-        lines, shape.body ?? {}, context.environment);
+      const columns = use((now, page) => shapeTexts(now, shape, { width, height }, page));
+      return columns.flatMap((text) => {
+        const lines = linesOf(text.content), isCut = !isNowhere(lines) && !contains(text.seen, lines);
+        return standing({ type: 'group', items: painter.story(text.content), transform: text.matrix, ...(isCut && { clip: rectPath(text.seen) }) },
+          lines, shape.body ?? {}, context.environment);
+      });
     },
     // For text that is bent into a form.
     paragraphs: (text, { drawing, box: { width } }) => use((now, page) => {

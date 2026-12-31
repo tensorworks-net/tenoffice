@@ -211,6 +211,34 @@ test('the last Writer frame can grow past its minimum height to show the remaini
   expect(floats.map(({ height }) => height)).toEqual([20, shapes[1]!.fragment.height]);
 });
 
+test('a section around the text of linked frames fills both columns before moving on and balances the last frame', () => {
+  const text = richText([{ type: 'controlStart', block: true, kind: 'richText', columns: { count: 2, gap: 10 } } as never,
+    ...Array.from({ length: 9 }, (_, i) => paragraph(String(i + 1), { lineSpacing: { exactly: 10 } })), { type: 'controlEnd', block: true } as never]);
+  const box = (part: number, y: number) => embedded({
+    type: 'drawing', anchor: { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'page', offset: y }, wrap: 'none' },
+    drawing: { type: 'shape', id: String(part), frame: { x: 0, y: 0, width: 90, height: part ? 60 : 20 },
+      body: { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 }, textFlow: { id: 'f', part }, ...(!part && { text }) },
+  } as never);
+  const layout = lay(wordDocument([paragraph([box(0, 15), box(1, 45)])], { settings: { textRules: 'writer' } }));
+  const columns = [...areasOf(layout.context, layout.pages[0]!)].filter(({ kind }) => kind === 'shape');
+  expect(columns.map(({ fragment, matrix }) => linesOf({ ...fragment, x: matrix[4], y: matrix[5] }))).toEqual([
+    ['10,15 1', '10,25 2'], ['60,15 3', '60,25 4'], ['10,45 5', '10,55 6', '10,65 7'], ['60,45 8', '60,55 9'],
+  ]);
+});
+
+test('a growing frame keeps the minimum height of its columns and grows enough to hold all their lines', () => {
+  const show = (count: number) => {
+    const box = embedded({ type: 'drawing', anchor: { x: { relativeTo: 'page', offset: 10 }, y: { relativeTo: 'page', offset: 10 }, wrap: 'none' },
+      drawing: { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 90, height: 30 }, text: richText([paragraph(lines(count), { widowControl: false, lineSpacing: { exactly: 10 } })]),
+        body: { columns: 2, columnGap: 10, fit: { type: 'shape' }, insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 } } } as never);
+    const layout = lay(wordDocument([paragraph([box])], { settings: { textRules: 'writer' } }));
+    const [frame] = layout.pages[0]!.bands[0]!.columns[0]!.floats;
+    return [frame!.height, ...[...areasOf(layout.context, layout.pages[0]!)].filter(({ kind }) => kind === 'shape').map(({ fragment }) => linesOf(fragment).length)];
+  };
+  expect(show(4)).toEqual([30, 3, 1]);
+  expect(show(9)).toEqual([50, 5, 4]);
+});
+
 test('a paragraph whose mark is hidden goes on in the next', () => {
   expect(textsOf(lay(wordDocument([paragraph('one ', {}, { hidden: true }), paragraph('two'),
     paragraph('three')])))).toEqual([['one two', 'three']]);

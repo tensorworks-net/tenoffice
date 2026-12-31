@@ -165,6 +165,7 @@ export interface CommentEnd extends Embed { readonly type: 'commentEnd'; readonl
 // tables the markers are `block`; around rows and cells they are in the table (`Controls`).
 export interface ControlStart extends Embed {
   readonly type: 'controlStart';
+  readonly columns?: SectionProps['columns']; // of a Writer section inside a frame or table cell
   readonly id?: string;
   readonly kind: 'richText' | 'text' | 'checkbox' | 'dropdown' | 'comboBox' | 'date' | 'picture' | 'gallery' | 'group' | 'repeating' | 'repeatingItem' | 'citation' | 'bibliography' | 'equation' | 'customXml' | 'smartTag';
   readonly element?: { readonly name: string; readonly uri?: string }; // custom XML and smart tags

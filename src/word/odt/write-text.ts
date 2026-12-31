@@ -7,13 +7,14 @@ import { closed } from '../../core/odf/inline.ts';
 import { restoreElement, parseKept } from '../../core/odf/kept.ts';
 import { writeGraphicStyle } from '../../core/odf/look.ts';
 import { round, toLength } from '../../core/odf/values.ts';
-import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { child, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { ParagraphProps, TabStop, TextDirection } from '../../core/text/properties.ts';
 import { COLUMN_BREAK, isParagraph, PAGE_BREAK, paragraph, type Block, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { frameOf, type Anchor, type ControlStart, type FrameProps, type PositionedTab, type Table } from '../model.ts';
 import { resolveParagraph, type Label, type Place } from '../resolve/index.ts';
 import { frameStyle } from '../../core/odf/shapes-write.ts';
 import { writeAnchor } from './anchors.ts';
+import { writeColumns } from './columns.ts';
 import { isHidden } from './context.ts';
 import { dropCapOf } from './drop-caps.ts';
 import { deletionOf, sameRevision } from './write-changes.ts';
@@ -288,14 +289,17 @@ export class TextWriter {
       return end + 1;
     }
     const shell = parseKept(control.extra ?? ''), kept = shell[0]?.name === 'text:section';
-    if (!kept && !control.alias && !control.lock) {
+    if (!kept && !control.alias && !control.lock && !control.columns) {
       this.#blocks(inner);
       return end + 1;
     }
     const { attributes, children } = kept ? restoreElement(control.extra, this.#target.book)! : xml('text:section'), first = this.#first;
     if (isHidden(attributes)) this.#first = undefined;                                        // what is not shown begins no page
     const content = this.#within(inner), locked = control.lock === 'content' || control.lock === 'both';
-    this.#out.push(xml('text:section', { ...attributes, 'text:name': this.#target.shared.uniqueName('section', control.alias ?? 'Section'), 'text:protected': locked ? 'true' : undefined }, children, content.length ? content : xml('text:p')));
+    const columns = writeColumns(control.columns, this.#target.room);
+    const props = columns && child(shell.find(({ attributes }) => attributes['style:name'] === shell[0]?.attributes['text:style-name']), 'style:section-properties');
+    const style = columns ? this.#target.book.style('section', [xml('style:section-properties', props?.attributes, columns, props?.children)]) : attributes['text:style-name'];
+    this.#out.push(xml('text:section', { ...attributes, 'text:style-name': style, 'text:name': this.#target.shared.uniqueName('section', control.alias ?? 'Section'), 'text:protected': locked ? 'true' : undefined }, children, content.length ? content : xml('text:p')));
     if (isHidden(attributes)) this.#first = first;
     return end + 1;
   }

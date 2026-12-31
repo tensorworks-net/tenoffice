@@ -27,13 +27,14 @@ const FRAMED = objectOf<FrameProps>({}, { dropCap: WORD, lines: COUNT, width: NU
 const VARIANTS = objectOf<PageVariants>({}, { default: TEXT, first: TEXT, even: TEXT });
 const NOTES = objectOf<NoteProps>({}, { position: WORD, format: WORD, start: INTEGER, restart: WORD });
 const ROOM = objectOf<HeaderRoom>({ least: NUMBER, gap: NUMBER }, { borders: objectOf<At<HeaderRoom, 'borders'>>({}, { top: BORDER, bottom: BORDER, left: BORDER, right: BORDER }), fill: FILL }), GROUND = objectOf<PageBackground>({ fill: FILL }, {});
+const TEXT_COLUMNS = objectOf<At<SectionProps, 'columns'>>({ count: COUNT, gap: NUMBER }, { widths: listOf(objectOf<{ width: number; gap: number }>({ width: NUMBER, gap: NUMBER }, {})) });
 const SECTION: Shape<SectionProps> = objectOf<SectionProps>({
   width: NUMBER, height: NUMBER, marginTop: NUMBER, marginBottom: NUMBER, marginLeft: NUMBER, marginRight: NUMBER, headerDistance: NUMBER, footerDistance: NUMBER,
 }, {
   start: WORD, gutter: NUMBER, gutterSide: WORD, headers: VARIANTS, footers: VARIANTS, verticalAlign: WORD, footnotes: NOTES, endnotes: NOTES, direction: WORD, paper: NUMBER, extra: XML,
   laterPages: objectOf<At<SectionProps, 'laterPages'>>({}, { marginTop: NUMBER, marginBottom: NUMBER, marginLeft: NUMBER, marginRight: NUMBER, headerDistance: NUMBER, footerDistance: NUMBER, headerRoom: ROOM, footerRoom: ROOM, background: GROUND, extra: XML }),
   headerRoom: ROOM, footerRoom: ROOM, background: GROUND,
-  columns: objectOf<At<SectionProps, 'columns'>>({ count: COUNT, gap: NUMBER }, { widths: listOf(objectOf<{ width: number; gap: number }>({ width: NUMBER, gap: NUMBER }, {})) }),
+  columns: TEXT_COLUMNS,
   pageNumbers: objectOf<At<SectionProps, 'pageNumbers'>>({}, { start: INTEGER, format: WORD, chapterStyle: INTEGER, chapterSeparator: WORD }),
   noteColumns: COUNT, lineNumbers: objectOf<At<SectionProps, 'lineNumbers'>>({ every: COUNT }, { start: INTEGER, distance: NUMBER, restart: WORD }),
   borders: objectOf<At<SectionProps, 'borders'>>({}, { top: BORDER, bottom: BORDER, left: BORDER, right: BORDER, offsetFrom: WORD, display: WORD }),
@@ -57,6 +58,7 @@ const TABLE_PROPS: Shape<TableProps> = objectOf<TableProps>({}, TABLE);
 
 const SYMBOL = objectOf<ControlSymbol>({ text: TEXT }, { font: TEXT });
 const CONTROL = objectOf<Of<'controlStart'>>({ kind: WORD }, {
+  columns: TEXT_COLUMNS,
   id: TEXT, element: objectOf<At<ControlStart, 'element'>>({ name: TEXT }, { uri: TEXT }), alias: TEXT, tag: TEXT, lock: WORD, items: listOf(objectOf<{ text: string; value: string }>({ text: TEXT, value: TEXT }, {})),
   symbols: objectOf<At<ControlStart, 'symbols'>>({ checked: SYMBOL, unchecked: SYMBOL }, {}), appearance: WORD, color: COLOR, character: CHARACTERS,
   binding: objectOf<At<ControlStart, 'binding'>>({ path: TEXT }, { store: TEXT, prefixes: TEXT, version: only(15), shown: TEXT }),

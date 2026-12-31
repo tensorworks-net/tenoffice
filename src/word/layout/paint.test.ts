@@ -206,6 +206,13 @@ test('text in shapes is painted where the shape has it, also in the second of tw
   expect(texts.map(({ text, at, x }) => [text, at[0] + x, Math.floor(at[1] / 10)])).toEqual([['one', 10, 1], ['two', 10, 2]]);
 });
 
+test('each text box column is painted in its own place', () => {
+  const box = inLine({ type: 'shape', frame: { x: 0, y: 0, width: 90, height: 10 },
+    body: { columns: 2, columnGap: 10, insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 }, text: richText('one\ntwo') });
+  const texts = flat(scenes([paragraph([box])])[0]!).filter((item) => item.type === 'text');
+  expect(texts.map(({ text, at, x }) => [text, at[0] + x, Math.floor(at[1] / 10)])).toEqual([['one', 10, 1], ['two', 60, 1]]);
+});
+
 test('there are bars beside paragraphs that have changed, in tables too', () => {
   const changed = paragraph([run('new', { inserted: { author: 'x' } })]);
   const table = { type: 'table', block: true, columns: [40, 60], props: { layout: 'fixed', cellMargins: { start: 0, end: 0 } },

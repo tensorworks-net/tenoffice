@@ -258,6 +258,30 @@ test('the caret goes through boxes that are linked as through one text', () => {
   expect(selectionRects(layout, FIRST, 5, 10).map(({ page, rects }) => [page, rects.length])).toEqual([[0, 1], [1, 1]]);
 });
 
+test('columns of linked boxes have their own hit areas and follow one another in reading order', () => {
+  const path = ['body', 0, 'drawing', 'text'];
+  for (const columnsRtl of [false, true]) {
+    const boxes = [0, 1].map((part) => {
+      const drawing = { type: 'shape', id: String(part), frame: { x: 0, y: 0, width: 90, height: 20 }, textFlow: { id: 'f', part },
+        ...(!part && { text: richText('aa\nbb\ncc\ndd\nee\nff\ngg') }),
+        body: { columns: 2, columnGap: 10, columnsRtl, insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 } };
+      return paragraph([embedded({ type: 'drawing', drawing } as never)], { pageBreakBefore: part === 1 });
+    });
+    const layout = lay(wordDocument(boxes));
+    const [first, second] = columnsRtl ? [60, 10] as const : [10, 60] as const;
+    for (const [i, offset] of [0, 3, 6, 9, 12, 15, 18].entries()) {
+      const page = Math.floor(i / 4), x = i % 4 < 2 ? first : second, y = i % 2 ? 20 : 10;
+      expect(caret(layout, { path, offset })).toMatchObject({ page, x, y });
+      expect(positionAt(layout, page, x + 5, y + 3)).toMatchObject({ path, offset: offset + 1 });
+      if (i > 0) expect(moveLine(layout, { path, offset: offset + 1 }, -1)).toMatchObject({ path, offset: offset - 2 });
+      if (i < 6) expect(moveLine(layout, { path, offset: offset + 1 }, 1)).toMatchObject({ path, offset: offset + 4 });
+    }
+    expect(enterShape(layout, ['body', 2, 'drawing'])).toMatchObject({ path, offset: 12 });
+    expect(leaveShape(layout, { path, offset: 19 }, -1)).toMatchObject({ path: ['body'], offset: 2 });
+    expect(selectionRects(layout, path, 4, 20).flatMap(({ matrix, rects }) => rects.map(({ x, y }) => transformPoint(matrix, x, y)[0]))).toEqual([first + 5, second, second, first, first, second]);
+  }
+});
+
 test('a paragraph in two linked vertical boxes starts on the left in both', () => {
   const path = ['body', 0, 'drawing', 'text'];
   const blocks = [0, 1].map((part) => {

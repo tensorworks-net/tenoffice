@@ -83,7 +83,7 @@ export interface ColumnBox {
 }
 
 // The columns in the order they are filled: from the right in a section that runs that way.
-export function columnBoxes(props: SectionProps, { x, width }: Pick<Rect, 'x' | 'width'>): readonly ColumnBox[] {
+export function columnBoxes(props: Pick<SectionProps, 'columns' | 'rtl'>, { x, width }: Pick<Rect, 'x' | 'width'>): readonly ColumnBox[] {
   const { count = 1, gap = 0, widths } = props.columns ?? {};
   const own = widths && widths.length > 1 ? widths : undefined;
   const number = own ? own.length : Math.max(1, Math.min(count, Math.floor((width + gap) / (gap + 1)) || 1));

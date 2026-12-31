@@ -72,6 +72,19 @@ test('Writer frames carry a single text in link order across pages, including ba
   }
 });
 
+test('columns of the frame and of a section inside it remain separate (tdf#156725)', async () => {
+  const style = (name: string, family: string, gap: number) => `<style:style style:name="${name}" style:family="${family}"><style:${family}-properties><style:columns fo:column-count="2" fo:column-gap="${gap}pt"/></style:${family}-properties></style:style>`;
+  const automatic = style('A', 'graphic', 8) + style('B', 'section', 4);
+  const content = '<text:section text:style-name="B" text:name="Inside"><text:p>a</text:p><text:p>b</text:p><text:p>c</text:p><text:p>d</text:p></text:section>';
+  const document = await flat(`<text:p><draw:frame draw:name="One" draw:style-name="A" svg:width="200pt"><draw:text-box fo:min-height="15pt">${content}</draw:text-box></draw:frame></text:p>`, { automatic });
+  for (const current of [document, await again(document), await fodt.read!(await fodt.write!(document))]) {
+    const box = (embedsIn(paragraphs(current)[0])[0] as InlineDrawing).drawing as Shape;
+    expect(box.body).toMatchObject({ columns: 2, columnGap: 8 });
+    expect(box.text!.blocks[0]).toMatchObject({ type: 'controlStart', alias: 'Inside', columns: { count: 2, gap: 4 } });
+    expect(box.text!.blocks.filter(isParagraph)).toHaveLength(4);
+  }
+});
+
 test('dangling links, cycles, duplicate targets and occupied frames never hide a text', async () => {
   const frame = (name: string, next = '', content = ''): string => `<draw:frame draw:name="${name}" svg:width="50pt" svg:height="20pt"><draw:text-box draw:chain-next-name="${next}"><text:p>${content}</text:p></draw:text-box></draw:frame>`;
   const document = await flat('<text:p>' + frame('one', 'two', 'one') + frame('two', 'missing', 'two') + frame('a', 'b') + frame('b', 'a')

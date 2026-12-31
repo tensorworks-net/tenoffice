@@ -1,7 +1,7 @@
 // The graphic properties of a shape in all: fill, outline, effects, and how its text sits in it ↔ `ShapeLook` and `TextBody`.
 import type { Effects, Fill, Line, Shadow, TextBody } from '../drawing/model.ts';
 import { entryOf } from '../entries.ts';
-import { child, xml, type XmlElement } from '../package/xml.ts';
+import { child, elements, xml, type XmlElement } from '../package/xml.ts';
 import { readShadow } from './borders.ts';
 import { isHollow } from './codec.ts';
 import type { OdfInput } from './context.ts';
@@ -9,7 +9,7 @@ import { readFill, writeFill, type Size } from './fills.ts';
 import { readLine, writeLine } from './lines.ts';
 import type { OdfOutput } from './output.ts';
 import type { OdfStyle } from './styles.ts';
-import { color, defined, integer, length, opacityOf, percent, round, toLength, toPercent, withOpacity, words, type Attributes, type Mutable } from './values.ts';
+import { amount, color, defined, length, opacityOf, percent, round, toLength, toPercent, withOpacity, words, type Attributes, type Mutable } from './values.ts';
 
 const GRAPHIC = 'style:graphic-properties';
 
@@ -95,12 +95,21 @@ const DIRECTIONS = words<NonNullable<TextBody['direction']>>({
   'lr-tb': 'horizontal', 'tb-rl90': 'rotated90', 'bt-lr': 'rotated270', 'tb-rl': 'eastAsian', 'tb-lr': 'mongolian', 'rl-tb': 'horizontal', lr: 'horizontal', rl: 'horizontal', tb: 'eastAsian', page: 'horizontal',
 });
 const SIDES = [['insetLeft', 'left'], ['insetTop', 'top'], ['insetRight', 'right'], ['insetBottom', 'bottom']] as const;
+const MOST_COLUMNS = 45;
+
+function columnGap(columns: XmlElement): number | undefined {
+  const gap = length(columns.attributes['fo:column-gap']);
+  if (gap !== undefined) return gap;
+  // Writer can specify the space between columns solely by their adjacent margins.
+  const [a, b] = elements(columns, 'style:column');
+  return a && b ? (length(a.attributes['fo:end-indent']) ?? 0) + (length(b.attributes['fo:start-indent']) ?? 0) : undefined;
+}
 
 // `paragraph` are the paragraph properties of the same style, which have the direction of text on slides.
 export function readBody({ attributes }: Graphic, paragraph: Attributes = {}, columns?: XmlElement): TextBody {
   const padding = (side: string): number | undefined => length(attributes[`fo:padding-${side}`] ?? attributes['fo:padding']);
   const grows = attributes['draw:auto-grow-height'], fits = attributes['draw:fit-to-size'], shrinks = fits === 'shrink-to-fit' || (attributes['style:shrink-to-fit'] === 'true' && fits !== 'true');
-  const writing = paragraph['loext:writing-mode'] ?? attributes['loext:writing-mode'] ?? paragraph['style:writing-mode'] ?? attributes['style:writing-mode'], count = integer(columns?.attributes['fo:column-count']);
+  const writing = paragraph['loext:writing-mode'] ?? attributes['loext:writing-mode'] ?? paragraph['style:writing-mode'] ?? attributes['style:writing-mode'], count = amount(columns?.attributes['fo:column-count'], MOST_COLUMNS);
   const scale = percent(attributes['draw:fit-to-size-font-scale'] ?? attributes['loext:fit-to-size-font-scale']), spacing = percent(attributes['draw:fit-to-size-spacing'] ?? attributes['loext:fit-to-size-spacing']);
   const direction = DIRECTIONS.read(writing), side = attributes['draw:textarea-horizontal-align'];
   return defined<TextBody>({
@@ -111,7 +120,7 @@ export function readBody({ attributes }: Graphic, paragraph: Attributes = {}, co
     wrap: attributes['fo:wrap-option'] === 'no-wrap' ? false : attributes['fo:wrap-option'] === 'wrap' ? true : undefined,
     direction: direction === 'horizontal' ? undefined : direction,
     columns: count && count > 1 ? count : undefined,
-    columnGap: count && count > 1 ? length(columns?.attributes['fo:column-gap']) : undefined,
+    columnGap: count && count > 1 && columns ? columnGap(columns) : undefined,
     fit: shrinks ? { type: 'text', ...(scale === undefined && { isOpen: true }), ...(scale !== undefined && scale < 1 && { scale }), ...(spacing !== undefined && spacing < 1 && { spacing: round(1 - spacing, 4) }) }
       : grows === 'true' ? { type: 'shape' } : grows === 'false' ? { type: 'none' } : undefined,
   });
@@ -146,8 +155,9 @@ export function writeBody(body: TextBody | undefined, out: Record<string, string
     out['style:shrink-to-fit'] = body.fit.type === 'text' ? 'true' : 'false';
   }
   if (body.columns && body.columns > 1) {
-    children.push(xml('style:columns', { 'fo:column-count': body.columns, 'fo:column-gap': toLength(body.columnGap ?? 0) },
-      Array.from({ length: body.columns }, () => xml('style:column', { 'style:rel-width': '1*', 'fo:start-indent': toLength((body.columnGap ?? 0) / 2), 'fo:end-indent': toLength((body.columnGap ?? 0) / 2) }))));
+    const count = Math.min(Math.floor(body.columns), MOST_COLUMNS), gap = Math.max(body.columnGap ?? 0, 0);
+    children.push(xml('style:columns', { 'fo:column-count': count, 'fo:column-gap': toLength(gap) },
+      Array.from({ length: count }, (_, i) => xml('style:column', { 'style:rel-width': '1*', 'fo:start-indent': toLength(i ? gap / 2 : 0), 'fo:end-indent': toLength(i < count - 1 ? gap / 2 : 0) }))));
   }
   // For the paragraph properties of the shape's style
   if (!body.direction || body.direction === 'horizontal') return {};

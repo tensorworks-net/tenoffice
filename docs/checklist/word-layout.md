@@ -130,6 +130,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] `through`: text goes into the holes of the polygon too
 - [x] Shapes, groups, charts, pictures and text effects are drawn by `core/drawing/paint`: see drawing.md. After an edit they are the same items of the scene, also further down the page, as long as they, their size and the text in them are the same
 - [x] Text in shapes, turned, aligned, growing the shape; linked text boxes. The margins are measured from the inside of the outline, also of one that is invisible but has a width: seen in the heights of about 30 boxes, and taken to be the same at the sides
+- [x] Columns within text boxes, also from right to left. Selection, keyboard navigation, hit testing and accessible text follow the same columns through linked boxes.
 - [x] In Word boxes `mongolianVert`, `wordArtVert` and `wordArtVertRtl` turn the lines clockwise and progress from the left.
   Checked the three anchors, unequal margins, line breaks and multiple paragraphs in Word 2021, including the direction in `tdf149551_mongolianVert.docx`.
 - [x] What does not fit into a shape is cut off above and below its margins, but not at the sides of them, and text in the middle or at the bottom never begins above the top, as the

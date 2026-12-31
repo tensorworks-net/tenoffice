@@ -1,5 +1,23 @@
 import { expect, test } from 'vitest';
+import { elements, xml, type XmlElement } from '../package/xml.ts';
 import { parseTransform, readFrame, transformed, writeFrame } from './frames.ts';
+import { readBody, writeBody } from './look.ts';
+
+test('frame columns leave the gap between them, with no extra inset at the edges', () => {
+  const children: XmlElement[] = [];
+  writeBody({ columns: 3, columnGap: 12 }, {}, children);
+  const indents = [...elements(children[0], 'style:column')].map(({ attributes }) => [attributes['fo:start-indent'], attributes['fo:end-indent']]);
+  expect(indents).toEqual([['0pt', '6pt'], ['6pt', '6pt'], ['6pt', '0pt']]);
+  const columns = xml('style:columns', { 'fo:column-count': 3 }, children[0]!.children);
+  expect(readBody({ attributes: {}, themed: () => undefined }, {}, columns)).toMatchObject({ columns: 3, columnGap: 12 });
+});
+
+test('an impossible column count is bounded on both input and output', () => {
+  const columns = xml('style:columns', { 'fo:column-count': '2147483647' }), children: XmlElement[] = [];
+  expect(readBody({ attributes: {}, themed: () => undefined }, {}, columns).columns).toBe(45);
+  writeBody({ columns: 2_147_483_647 }, {}, children);
+  expect(children[0]!.children).toHaveLength(45);
+});
 
 test('a frame that is turned is turned about its middle', () => {
   const frame = { x: 10, y: 20, width: 100, height: 50, rotation: 30 };

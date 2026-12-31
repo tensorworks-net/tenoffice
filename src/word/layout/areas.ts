@@ -9,7 +9,7 @@ import { blockStarts } from '../../core/text/text.ts';
 import type { InlineDrawing } from '../model.ts';
 import type { Context } from './context.ts';
 import { drawingInLine } from './objects.ts';
-import { framed, shapeText, type Size } from './shapes.ts';
+import { framed, shapeTexts, type Size } from './shapes.ts';
 import { cellMatrix } from './tables.ts';
 import { turnMatrix, uprightFrame, type Turn } from './turn.ts';
 import { START, type FloatFragment, type LaidPage, type ParagraphFragment, type StoryFragment, type TableFragment } from './types.ts';
@@ -19,6 +19,7 @@ export interface TextArea {
   readonly kind: 'body' | 'header' | 'footer' | 'note' | 'cell' | 'frame' | 'shape' | 'chart';
   readonly path: Path;                     // of the text. Boxes that are linked share that of the first,
   readonly part?: number;                  // and this is which of them it is
+  readonly column?: number;                // within a text box, in reading order
   readonly fragment: StoryFragment;        // the part of it that is here
   readonly matrix: Matrix;                 // from the fragment's top left to the page
   readonly box: Rect;                      // what belongs to it when it is clicked, seen from there
@@ -81,24 +82,21 @@ export function* rootsOf(context: Context, page: LaidPage): Generator<TextArea> 
 function* childrenOf(context: Context, page: LaidPage, area: TextArea): Generator<TextArea> {
   for (const table of tablesOf(area)) yield* cellsOf(table, area);
   for (const float of area.fragment.floats) if (float.content) yield frameArea(float, float.content, area);
-  for (const place of drawingsOf(context, page, area)) {
-    const text = shapeArea(context, page, place);
-    if (text) yield text;
-  }
+  for (const place of drawingsOf(context, page, area)) yield* shapeAreas(context, page, place);
 }
 
 // The text in a drawing, if it is a shape with one.
-export function shapeArea(context: Context, page: LaidPage, { drawing, path, frame, area }: DrawingArea): TextArea | undefined {
-  const room = drawing.type === 'shape' ? context.drawings?.textBox(drawing, frame, context.environment) : undefined;
-  const text = drawing.type === 'shape' && room && shapeText(context, drawing, room, page.facts);
-  if (!text) return undefined;
-  const { content } = text, turned = text.matrix[0] === 0, matrix = multiply(area.matrix, multiply(room.matrix, text.matrix));
+export function shapeAreas(context: Context, page: LaidPage, { drawing, path, frame, area }: DrawingArea): TextArea[] {
+  if (drawing.type !== 'shape' || !context.drawings) return [];
+  const room = context.drawings.textBox(drawing, frame, context.environment);
+  const texts = shapeTexts(context, drawing, room, page.facts);
+  if (!texts.length) return [];
   const boxes = context.source.linked(drawing), part = boxes.findIndex(({ shape }) => shape === drawing);
-  return {
-    kind: 'shape', path: [...(boxes[0]?.path ?? path), 'text'], ...(boxes.length && { part }), fragment: content, parent: area,
-    matrix: multiply(matrix, translation(content.x, content.y)),
-    box: { x: -content.x, y: -content.y, width: turned ? room.height : room.width, height: turned ? room.width : room.height },
-  };
+  return texts.map(({ content, matrix, seen }, column) => ({
+    kind: 'shape', path: [...(boxes[0]?.path ?? path), 'text'], ...(boxes.length && { part }), ...(texts.length > 1 && { column }), fragment: content, parent: area,
+    matrix: multiply(multiply(area.matrix, multiply(room.matrix, matrix)), translation(content.x, content.y)),
+    box: { x: seen.x - content.x, y: -content.y, width: seen.width, height: matrix[0] === 0 ? room.width : room.height },
+  }));
 }
 
 // All places of a text on a page. The titles and labels of a chart are not among `areasOf`, for no click leads into them before they are
