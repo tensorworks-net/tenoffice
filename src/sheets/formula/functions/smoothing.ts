@@ -1,9 +1,9 @@
 // Forecasts by exponential smoothing: a level, a trend and seasons, each moved by a part of every error that is made on the
 // way through the known values. And Fourier's transform.
 //
-// Nobody has written down what Excel does. From its results it is known, to the last digit, how the three are moved, how
-// far off a forecast may be, what the statistics are of, and without seasons also where it starts from. The seasons that it
-// starts with and its way to the weights are not, so that forecasts with seasons are near Excel's, not the same.
+// Excel does not publish its initialization or its search for smoothing weights. The starting values and statistics below
+// come from measurements of Excel's forecasts and the weights it reports. Detection of seasons and choice of weights
+// are estimates and can still differ, particularly with outliers.
 import { minOf } from '../../../core/lists.ts';
 import type { CellError } from '../../model.ts';
 import { fromSerial, daysInMonth } from '../dates.ts';
@@ -16,7 +16,7 @@ import * as series from './series.ts';
 interface Timeline {
   readonly values: readonly number[];
   readonly step: number;                   // the first one, as the timeline has it
-  readonly year?: number;                  // the steps of a year, if they are months
+  readonly calc: boolean;
   stepsTo(time: number): number;           // from the last value
 }
 
@@ -77,25 +77,31 @@ function timelineOf(values: Matrix, times: Matrix, book: Book, fill: number, agg
     result.push(to);
   }
   const last = place(known.at(-1)![0]);
-  return { values: result, step: first, ...(month && { year: Math.round(12 / step) }), stepsTo: (time) => (place(time) - last) / step };
+  return { values: result, step: first, calc, stepsTo: (time) => (place(time) - last) / step };
 }
 
-// The length of a season: how many steps on the values, off their line, are most like themselves, compared with one step more
-// or less. Where the timeline has months a year is preferred, as in Excel.
-const MOST_COMPARED = 20_000;              // the last ones: it takes long, and more say nothing new
-function seasonOf({ values, year }: Timeline): number {
-  const { trend, level } = startOf(values, 1, false), rest = values.map((value, i) => value - level - trend * (i + 1)).slice(-MOST_COMPARED);
-  const most = Math.min(Math.floor(rest.length / 2), 8760), alike: number[] = [];
+// Find a local peak in the correlations between a series and shifted copies of it, after removing the trend.
+// Monthly dates are a unit of time. A series sampled monthly need not have a twelve-month cycle.
+const MOST_COMPARED = 20_000;
+function seasonOf({ values, calc }: Timeline): number {
+  const { trend, level } = startOf(values, 1, false);
+  const middle = calc ? level + trend : series.sum(values) / values.length - trend * (values.length - 1) / 2;
+  const first = Math.max(0, values.length - MOST_COMPARED);
+  const rest = values.slice(first).map((value, i) => value - middle - trend * (first + i));
+  const most = Math.min(Math.floor(rest.length * (calc ? 0.5 : 0.4)), 8760);
+  const alike: number[] = [];
   for (let by = 1; by <= most + 1; by++) {
     let total = 0;
     for (let i = by; i < rest.length; i++) total += rest[i]! * rest[i - by]!;
     alike.push(total);
   }
-  const least = 1e-26 * series.sum(values.map((value) => value * value)), at = (by: number): number => alike[by - 1]!;
-  let best = 1;
+  const noise = 1e-26 * series.sum(values.map((value) => value * value));
+  const least = calc || rest.length <= 12 ? noise : Math.max(noise, series.sum(rest.map((v) => v * v)) / 3);
+  const at = (by: number): number => alike[by - 1]!;
+  let best = 0;
   for (let by = 2; by <= most; by++)
-    if (at(by) > least && at(by) > at(by - 1) && at(by) >= at(by + 1) && (best === 1 || at(by) > at(best))) best = by;
-  return best > 1 && year && year <= most && at(year) > at(best) / 2 ? year : best;
+    if (at(by) > least && at(by) > at(by - 1) && at(by) >= at(by + 1) && (!best || at(by) > at(best))) best = by;
+  return best || (calc ? 1 : 0);
 }
 
 interface Start { readonly level: number; readonly trend: number; readonly seasons: readonly number[] }
@@ -121,6 +127,48 @@ function startOf(values: readonly number[], length: number, multiply: boolean): 
   return { level: (multiply ? values[0]! / seasons[0]! : values[0]! - seasons[0]!) - trend, trend, seasons };
 }
 
+// A straight line through the observations after subtracting the initial seasonal effects.
+function slopeOf(values: readonly number[], offsets: readonly number[]): number {
+  const n = values.length, middle = (n - 1) / 2;
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += (i - middle) * (values[i]! - values[0]! - offsets[i % offsets.length]!);
+  return sum / (n * (n * n - 1) / 12);
+}
+
+// Changing one observation at a time in Excel reveals the window and the padding of short histories.
+// The extra points are used only to initialize the model. Updates and forecasts use the real observations.
+function excelStart(values: readonly number[], length: number): Start {
+  const n = values.length, p = Math.max(2, length), half = Math.floor(p / 2);
+  let samples = values;
+  if (n < 4 * p - half) {
+    let slope = 0;
+    if (length === 1) slope = slopeOf(values, [0]);
+    else {
+      for (let i = 0; i < p; i++) slope += values[p + i]! - values[i]! + values[n - p + i]! - values[n - 2 * p + i]!;
+      slope /= 2 * p * p;
+    }
+    const more = values.slice();
+    for (let i = n; i < 4 * p - half; i++) more.push(values[i % p]! + (i - i % p) * slope);
+    samples = more;
+  }
+  const seasons = new Array<number>(length).fill(0);
+  if (length > 1) {
+    const counts = new Uint32Array(length);
+    // Average the deviations from a moving mean over two whole cycles, one mean per phase.
+    let sum = series.sum(samples.slice(0, 2 * p));
+    for (let start = 0; start < samples.length - 2 * p; start++) {
+      const i = start + half - 1, phase = i % p;
+      seasons[phase] = seasons[phase]! + samples[i]! - sum / (2 * p);
+      counts[phase] = counts[phase]! + 1;
+      sum += samples[start + 2 * p]! - samples[start]!;
+    }
+    const first = seasons[0]! / counts[0]!;
+    for (let i = 0; i < p; i++) seasons[i] = seasons[i]! / counts[i]! - first;
+  }
+  const trend = slopeOf(samples, seasons);
+  return { trend, level: values[0]! - trend, seasons };
+}
+
 // Goes through the values, moving the level, the trend and the seasons by these parts of each error.
 function smooth(values: readonly number[], start: Start, multiply: boolean, alpha: number, beta: number, gamma: number): Model {
   const seasons = [...start.seasons], isSeasonal = seasons.length > 1, errors = new Float64Array(values.length);
@@ -138,21 +186,43 @@ function smooth(values: readonly number[], start: Start, multiply: boolean, alph
 const squares = ({ errors }: Model): number => errors.reduce((total, error) => total + error * error, 0);
 const distance = ({ errors }: Model): number => errors.reduce((total, error) => total + Math.abs(error), 0);
 
-// Of a few weights the ones that are off least, and then the one of their neighbors that is better in squares. Excel's
-// weights look like that: 0.126, 0.501, 0.998.
+// Candidate gains measured with Excel's FORECAST.ETS.STAT over level, trending and seasonal histories.
+const ETS_LEVELS = [0.9, 0.1, 0.002, 0.126, 0.25, 0.5, 0.75, 0.998];
+const ETS_TRENDS = [0.099, 0.249, 0.499, 0.749, 0.899];
+type Weights = readonly [number, number, number];
+function weightsOf(season: boolean): Weights[] {
+  const weights: Weights[] = [];
+  if (season) {
+    for (const value of [0.125, 0.25, 0.5, 0.75]) {
+      weights.push([value + 0.001, 0.001, 0.001], [0.002, 0.001, value], [value + 0.001, value, 0.001]);
+    }
+    weights.push([0.251, 0.001, 0.25], [0.5, 0.25, 0.001], [0.998, 0.001, 0.001]);
+    for (const alpha of [0.1, 0.25, 0.5, 0.75, 0.9]) weights.push([alpha, 0.001, 0.999 - alpha]);
+  } else {
+    for (const alpha of ETS_LEVELS) weights.push([alpha, 0.001, 0]);
+    for (const alpha of [0.1, 0.126, 0.25, 0.5, 0.75]) weights.push([alpha, alpha - 0.001, 0]);
+    weights.push([0.5, 0.25, 0]);
+  }
+  for (const beta of ETS_TRENDS) weights.push([0.998, beta, season ? 0.001 : 0]);
+  return weights;
+}
+const SEASONAL = weightsOf(true), NONSEASONAL = weightsOf(false);
+
+// Calc's approximation starts from a coarse search by absolute errors, then compares nearby values by squares.
 const WEIGHTS = [0.001, 0.125, 0.25, 0.5, 0.75, 0.9, 0.999], NEAR = [0, -0.001, 0.001];
-function bestModel(values: readonly number[], length: number, multiply: boolean): Model {
-  const start = startOf(values, length, multiply);
+function bestModel(values: readonly number[], length: number, multiply: boolean, calc: boolean): Model {
+  const start = calc || multiply ? startOf(values, length, multiply) : excelStart(values, length);
   const best = (weights: readonly (readonly [number, number, number])[], measure: (model: Model) => number): Model => {
     let found: Model | undefined, least = Infinity;
     for (const [alpha, beta, gamma] of weights) {
-      if (beta > alpha || gamma > 1.001 - alpha || Math.min(alpha, beta, gamma) < 0.001 || alpha > 0.999) continue;
+      if ((calc || multiply) && (beta > alpha || gamma > 1.001 - alpha || Math.min(alpha, beta, gamma) < 0.001 || alpha > 0.999)) continue;
       const model = smooth(values, start, multiply, alpha, beta, gamma), size = measure(model);
       if (found && !(size < least)) continue;
       [found, least] = [model, size];
     }
     return found!;
   };
+  if (!calc && !multiply) return best(length > 1 ? SEASONAL : NONSEASONAL, squares);
   const all = (a: readonly number[], b: readonly number[], c: readonly number[]) => a.flatMap((x) => b.flatMap((y) => c.map((z) => [x, y, z] as const)));
   const { alpha, beta, gamma } = best(all(WEIGHTS, WEIGHTS, length > 1 ? WEIGHTS : [0.001]), distance);
   return best(all(NEAR.map((by) => alpha + by), NEAR.map((by) => beta + by), length > 1 ? NEAR.map((by) => gamma + by) : [0.001]), squares);
@@ -165,14 +235,14 @@ function forecastOf(values: Matrix, times: Matrix, { book, multiply, season = 1,
   const timeline = timelineOf(values, times, book, fill, aggregate);
   if (isError(timeline)) return timeline;
   if (!Number.isInteger(season) || season < 0 || season > 8760) return NUM;
-  const known = timeline.values, length = season === 1 ? seasonOf(timeline) : Math.max(1, season); // 1 means: find out. 0: there are none
+  const known = timeline.values, length = Math.max(1, season === 1 ? seasonOf(timeline) : season); // 1 means: find out. 0: there are none
   if (known.length < 2 * length && length > 1) return NUM;
   if (multiply && known.some((value) => value <= 0)) return NUM;
-  const model = bestModel(known, length, multiply), last = known.length - 1;
+  const model = bestModel(known, length, multiply, timeline.calc), last = known.length - 1;
   const at = (steps: number): number => {
     const whole = Math.floor(steps), part = steps - whole;
     const ahead = (k: number): number => {
-      if (k <= 0) return known[last + k]!;
+      if (k <= 0 && timeline.calc) return known[last + k]!;
       const season = model.seasons[(last + k) % length]!, base = model.level + k * model.trend;
       return multiply ? base * season : base + season;
     };
@@ -215,12 +285,20 @@ const statistic = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable
   const forecast = forecastOf(values, times, { book, multiply, season, fill, aggregate });
   if (isError(forecast)) return forecast;
   const { timeline: { values: known, step }, model: { alpha, beta, gamma, errors }, length } = forecast;
-  const from = length > 1 ? known.length - length : 1, average = (list: readonly number[]): number => series.sum(list) / list.length;
-  const before = length > 1 ? known.slice(0, from) : known, last = Array.from(errors.subarray(from)), sizes = last.map(Math.abs), absolute = average(sizes);
+  // Excel scores the last two seasons, bounded by a fifth and two fifths of the series.
+  // For short series it uses at least ten samples if the upper bound permits.
+  const n = known.length, average = (list: readonly number[]): number => series.sum(list) / list.length;
+  const window = n <= 10 ? n : Math.min(Math.floor(n * 0.4), Math.max(10, 2 * length, Math.floor(n * 0.2)));
+  const from = forecast.timeline.calc ? (length > 1 ? n - length : 1) : n - window;
+  const before = from > 1 ? known.slice(0, from) : known, last = Array.from(errors.subarray(from)), sizes = last.map(Math.abs), absolute = average(sizes);
   const usual = average(before.slice(1).map((value, i) => Math.abs(value - before[i]!)));
   const relative = average(sizes.map((size, i) => size / ((Math.abs(known[from + i]!) + Math.abs(known[from + i]! - last[i]!)) / 2 || 1)));
-  const statistics: readonly Value[] = [alpha, beta, gamma, usual ? absolute / usual : DIV0, relative, absolute, Math.sqrt(average(last.map((error) => error * error))), step, length];
-  return onlyValue(kinds.map((kind) => statistics[Math.trunc(Number(kind)) - 1] ?? NUM));
+  const statistics: readonly Value[] = [alpha, beta, length === 1 ? 0 : gamma, usual ? absolute / usual : DIV0, relative, absolute, Math.sqrt(average(last.map((error) => error * error))), step, length];
+  return onlyValue(kinds.map((kind) => {
+    const index = Number(kind);
+    if (forecast.timeline.calc) return statistics[Math.trunc(index) - 1] ?? VALUE;
+    return Number.isInteger(index) && index <= 8 ? statistics[index - 1] ?? NUM : NUM;
+  }));
 });
 const onlyValue = (values: Matrix): Matrix | Value => (values.size === 1 ? values.at(0, 0) : values);
 

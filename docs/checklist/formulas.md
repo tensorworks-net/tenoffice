@@ -278,12 +278,15 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] FORECAST.ETS groups repeated timestamps in one pass and checks for too many gaps before filling any large ones.
   Excel allows 30% missing values in the completed series. Calc uses the supplied sample count and fills every step
   in a gap with the same midpoint. CONFINT sums the variance in constant time for each forecast date
-- [x] FORECAST.ETS without seasons: forecasts, how far off they may be and weights are Excel's to 10 digits, in the one series with Excel's own results at hand (`forecast.test.ts`)
-- [~] FORECAST.ETS with seasons: how the seasons go on, the confidence interval, the statistics (over the last season) and months as steps are Excel's; what it starts with and its way
-  to the weights are not known. Of four series with Excel's results three are forecast within 1.5%, the fourth, which has hardly any season, is up to 20% off. The interval and
-  the statistics follow from that and can be off by a multiple. FORECAST.ETS.STAT without seasons is over all values, which is a guess
-- [ ] For that one would have to know what Excel minimizes for alpha, beta and gamma, and over which grid. The present way (`smoothing.ts`): seven weights each by the sum of absolute errors, then
-  steps of 0.001 by squares, from a line of regression with a height for each season. 26 other ways were tried against the four series and none fits all
+- [x] [tdf#165777](https://www.mail-archive.com/libreoffice-bugs%40lists.freedesktop.org/msg1082402.html) uses
+  monthly observations with an eleven-month cycle. Excel 2021 and the tests now give 1461.632054 for the next month,
+  0.126 for the level weight and 31 for the first step. Forcing a twelve-month cycle gives 1404.150354.
+  [FORECAST.ETS.STAT](https://support.microsoft.com/en-us/excel/functions/forecast-ets-stat-function) uses the
+  recent forecast errors, scaled against earlier steps. Forecasts within the series use the fitted model in Excel
+  and the supplied samples in Calc
+- [~] The initial seasons use a moving average over two full cycles. The automatic period and the smoothing weights
+  remain estimates. Excel's weights are chosen from observed combinations by minimizing squared errors here.
+  Forecasts, statistics and confidence intervals can differ, particularly on noisy series and outliers
 - [x] GETPIVOTDATA (`functions/pivot.ts`): fields and items, grand totals, subtotals, several values, items that are dates or numbers, groups of dates, numbers and items. What the pivot
   table does not show is `#REF!`. It follows edits in the pivot table, in xls too
 - [~] GETPIVOTDATA in a pivot table of OpenDocument goes by the cells that are shown, as it is not computed anew. If fields of numbers are among its rows, they are taken for data

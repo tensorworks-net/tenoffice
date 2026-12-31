@@ -19,14 +19,20 @@ test('a line goes on as in a workbook that Excel calculated', async () => {
 const EARNINGS = [879, 1259, 1230, 1471, 1638, 1371, 1562, 1526, 1125, 1340, 830, 726, 917, 1028, 1449, 1225, 1437, 1637, 1345, 1148, 1075, 928, 852, 752, 989, 1304, 1192, 1265];
 const month = (from: number, i: number): number => Math.round((Date.UTC(from, i, 1) - Date.UTC(1899, 11, 30)) / 86_400_000);
 
-test('seasons of months, which are not all as long, near Excel', async () => {
+test('tdf#165777: the cycle of a monthly series can differ from a calendar year', async () => {
   const known = `${row(EARNINGS)},${row(EARNINGS.map((_, i) => month(2015, i)))}`;
-  expect(await value(`FORECAST.ETS.SEASONALITY(${known})`)).toBe(12);
-  expect(await value(`FORECAST.ETS(${month(2017, 4)},${known})/1461.632`)).toBeCloseTo(1, 1);        // Excel: 1461.632
+  expect(await value(`FORECAST.ETS.SEASONALITY(${known})`)).toBe(11);
+  expect(await value(`FORECAST.ETS(${month(2017, 4)},${known})`)).toBeCloseTo(1461.6320543550978, 9);
+  expect(await value(`FORECAST.ETS(${month(2017, 4)},${known},12)`)).toBeCloseTo(1404.150354398638, 9);
+  expect(await value(`FORECAST.ETS(${month(2015, 0)},${known})`)).toBeCloseTo(840.0255619163544, 9);
+  expect(await value(`FORECAST.ETS.STAT(${known},1)`)).toBe(0.126);
+  expect(await value(`FORECAST.ETS.STAT(${known},6)`)).toBeCloseTo(91.89595680225246, 9);
+  expect(await value(`FORECAST.ETS.STAT(${known},7)`)).toBeCloseTo(108.40983156346945, 9);
   expect(await value(`FORECAST.ETS.STAT(${known},8)`)).toBe(31);
+  expect(await value(`FORECAST.ETS.STAT(${known},9)`)).toBe('#NUM!');
 });
 
-test('statistics are of the last season, against the steps before it', async () => {
+test('the recent errors are compared against the preceding steps', async () => {
   const known = `${row([125, 175, 245, 225, 110, 225, 290, 220, 140, 250, 325, 225])},${row(Array.from({ length: 12 }, (_, i) => month(2020, 3 * i)))}`;
   expect(await value(`FORECAST.ETS.SEASONALITY(${known})`)).toBe(4);
   expect(await value(`FORECAST.ETS.STAT(${known},6)/FORECAST.ETS.STAT(${known},4)`)).toBeCloseTo(28.54741 / 0.395707, 3);
@@ -34,13 +40,13 @@ test('statistics are of the last season, against the steps before it', async () 
 
 test('finds the length of a season', async () => {
   const season = (values: readonly number[]) => value(`FORECAST.ETS.SEASONALITY(${row(values)},${row(values.map((_, i) => i))})`);
-  expect(await season(GROWING)).toBe(1);
+  expect(await season(GROWING)).toBe(0);
   expect(await season([5500, 4600, 2600, 3880, 5000, 2800, 4500, 5600, 5300, 3400, 2600, 3600])).toBe(4);
-  expect(await season([500, 550, 700, 800, 550, 600, 775, 875])).toBe(4);
+  expect(await season([500, 550, 700, 800, 550, 600, 775, 875])).toBe(0);
   expect(await season(Array.from({ length: 35 }, (_, i) => [0, 5, 9, 4, -3, -20, -25][i % 7]! + ((i * 7) % 5)))).toBe(7);
   expect(await season(Array.from({ length: 24 }, (_, i) => 1e6 + [0, 5, 9, 4][i % 4]!))).toBe(4);
-  expect(await season([1, 2, 3, 4, 5, 6, 7, 8])).toBe(1);
-  expect(await season([3, 3, 3, 3, 3, 3])).toBe(1);
+  expect(await season([1, 2, 3, 4, 5, 6, 7, 8])).toBe(0);
+  expect(await season([3, 3, 3, 3, 3, 3])).toBe(0);
 });
 
 test('repeats what repeats', async () => {
@@ -76,4 +82,21 @@ test('FORECAST.ETS.CONFINT sums uncertainty even for very distant dates', async 
   expect(await value(`FORECAST.ETS.CONFINT(1043899,${known},0.95,0)/236749841755.8537`)).toBeCloseTo(1, 10);
   expect(await value(`FORECAST.ETS.CONFINT(1E50,${known},0.95,0)`)).toBeGreaterThan(1e76);
   expect(await value(`FORECAST.ETS.CONFINT(43900,${known},0,0)`)).toBe(0);
+});
+
+test('Excel forecasts dates within a series from the fitted line, including fractional steps', async () => {
+  const known = '{3,5,7,11},{1,2,3,4}';
+  expect(await value(`FORECAST.ETS(1,${known},0)`)).toBeCloseTo(2.68845162692857, 11);
+  expect(await value(`FORECAST.ETS(2.5,${known},0)`)).toBeCloseTo(6.650859983107143, 11);
+  expect(await value(`FORECAST.ETS(4,${known},0)`)).toBeCloseTo(10.613268339285714, 11);
+  expect(await value(`FORECAST.ETS.STAT(${known},3,0)`)).toBeCloseTo(0, 13);
+  const calc = await Bench.of({ S: { A1: `=FORECAST.ETS(1,${known},0)`, A2: '=FORECAST.ETS.SEASONALITY({3,3,3,3},{1,2,3,4})' } }, { dialect: 'opendocument' });
+  expect([calc.at('A1'), calc.at('A2')]).toEqual([3, 1]);
+});
+
+test('the error statistics use the recent tail on long series and all samples on short series', async () => {
+  const known = `${row(GROWING)},${row(DAYS)}`;
+  expect(await value(`FORECAST.ETS.STAT(${known},6,0)`)).toBeCloseTo(253.62036149470805, 9);
+  expect(await value(`FORECAST.ETS.STAT(${known},7,0)`)).toBeCloseTo(338.57752171794516, 9);
+  expect(await value('FORECAST.ETS.STAT({1,3,9,3,2,1,5,10},{1,2,3,4,5,6,7,8},6,0)')).toBeCloseTo(2.2809498649161735, 9);
 });
