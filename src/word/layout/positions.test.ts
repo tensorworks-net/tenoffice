@@ -112,7 +112,15 @@ test('a caret on some pages only is found, or not, without a layout of any other
   const here = caret(layout, near, 1, undefined, [first]);
   expect([caret(layout, { path: ['body'], offset: 1500 }, 1, undefined, [first]), layout.pages.length]).toEqual([undefined, 1]);
   expect(here).toEqual(caret(layout, near));
+  expect(layout.pages).toHaveLength(1);
+  expect(selectionRects(layout, ['body'], 2, 13).map(({ page }) => page)).toEqual([0]);
+  expect(layout.pages).toHaveLength(1);
+  const edge = { path: ['body'], offset: first.next!.at.offset! };
+  expect(caret(layout, edge, -1)?.page).toBe(0);
+  expect(caret(layout, edge, 1)?.page).toBe(1);
+  expect(layout.pages).toHaveLength(2);
   expect(caret(layout, { path: ['body'], offset: 1500 })!.page).toBeGreaterThan(1);
+  expect(layout.complete).toBe(false);
 });
 
 test('a selection over lines, a table and pages', () => {
@@ -122,6 +130,14 @@ test('a selection over lines, a table and pages', () => {
   expect(found.map(({ page, rects }) => [page, rects.length])).toEqual([[0, 1 + 1 + 8], [1, 2]]);
   expect(found[0]!.rects[1]).toMatchObject({ x: 0, y: 10, width: 100, height: 10 });
   expect(selectionRects(layout, ['body'], 2, 2)).toEqual([]);
+});
+
+test('the caret and selection can reach the middle pages of paragraphs joined by a hidden mark', () => {
+  const layout = lay(wordDocument([paragraph('ab\fcd', {}, { hidden: true }), paragraph('ef\fg\fhi')]));
+  const path = ['body'], offset = 6;
+  expect(caret(layout, { path, offset })?.page).toBe(1);
+  expect(selectionRects(layout, path, offset, offset + 2).map(({ page }) => page)).toEqual([1]);
+  expect(lineStarts(layout, path, offset, offset + 7)).toEqual([9, 11]);
 });
 
 test('text in a shape, in a header and in a note', () => {

@@ -50,6 +50,27 @@ describe('a block', () => {
     expect(blockCaretAt(result, 0, fonts)).toMatchObject({ x: 0 });
     expect(blockCaretAt(result, 2, fonts)).toMatchObject({ x: 10 });
   });
+  test('a selection in a justified Mongolian paragraph covers each column once, in reading order', () => {
+    const result = block([para('a\vb\vc\vd')], { width: 70, height: 80, direction: 'mongolian', align: 'justify' });
+    const across = (from: number, to: number) => blockSelectionRects(result, from, to, fonts).map(({ x }) => x);
+    expect(across(0, 8)).toEqual([0, 20, 40, 60]);
+    expect(across(2, 5)).toEqual([20, 40]);
+    expect(across(7, 8)).toEqual([60]);
+    expect(blockCaretAt(result, 4, fonts)?.x).toBe(40);
+    expect(blockOffsetAt(result, 45, 200, fonts)).toMatchObject({ offset: 5 });
+  });
+  test('a selection spans columns in either order and stops at the last visible line', () => {
+    for (const rtl of [true, false]) {
+      const result = block([para('aaaa bbbb cccc')], { height: 20, columns: { count: 2, gap: 20, rtl }, width: 60 });
+      const left = rtl ? 40 : 0, right = 40 - left;
+      expect(blockSelectionRects(result, 5, 13, fonts).map(({ x, y }) => [x, y])).toEqual([[left, 10], [right, 0]]);
+      expect(blockCaretAt(result, 10, fonts, -1)).toMatchObject({ y: 10 });
+      expect(blockCaretAt(result, 10, fonts, 1)).toMatchObject({ x: right, y: 0 });
+      expect(blockOffsetAt(result, 100, 5, fonts)).toMatchObject({ offset: rtl ? 5 : 14 });
+      const clipped = { ...result, parts: result.parts.slice(0, 1) };
+      expect(blockSelectionRects(clipped, 5, 15, fonts)).toHaveLength(1);
+    }
+  });
   test('letters that are stacked keep their width and are centered', () => {
     const result = block([para('ab c')], { width: 40, height: 80, direction: 'stackedLtr' });
     expect(blockCaretAt(result, 3, fonts)).toMatchObject({ x: 0, y: 30 });

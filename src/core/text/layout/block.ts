@@ -103,11 +103,15 @@ const eachLine = (parts: readonly BlockPart[]): BlockPart[] =>
   parts.flatMap((part) => part.lines.map((line) => ({ ...part, lines: [line] })));
 
 function spreadLines(parts: readonly BlockPart[], spare: number): BlockPart[] {
-  const lines = eachLine(parts), columns = new Map<number, BlockPart[]>();
-  for (const line of lines) columns.set(line.x, [...(columns.get(line.x) ?? []), line]);
-  return lines.map((line) => {
-    const column = columns.get(line.x)!;
-    return { ...line, y: line.y + (column.length > 1 ? (spare * column.indexOf(line)) / (column.length - 1) : 0) };
+  const columns = new Map<number, { count: number; next: number }>();
+  for (const { x, lines } of parts) {
+    const column = columns.get(x);
+    if (column) column.count += lines.length;
+    else columns.set(x, { count: lines.length, next: 0 });
+  }
+  return parts.flatMap((part) => {
+    const column = columns.get(part.x)!;
+    return part.lines.map((line) => ({ ...part, lines: [line], y: part.y + (column.count > 1 ? spare * column.next++ / (column.count - 1) : 0) }));
   });
 }
 
@@ -135,13 +139,24 @@ const toBox = ({ transform = IDENTITY }: BlockLayout, { x, y, width, height }: R
   return { x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) };
 };
 
+// The last part that can contain the offset. Justification and left-to-right vertical text put each line in its own part.
+function partAt(parts: readonly BlockPart[], offset: number): number {
+  let low = 0, high = parts.length;
+  while (low < high) {
+    const middle = (low + high) >> 1, part = parts[middle]!;
+    if (part.start + part.lines[0]!.start <= offset) low = middle + 1;
+    else high = middle;
+  }
+  return low - 1;
+}
+
 // The caret as a thin rectangle: for text that runs down it lies flat.
 export function blockCaretAt(block: BlockLayout, offset: number, fonts: Fonts, side: -1 | 1 = 1): BlockCaret | undefined {
-  for (const part of block.parts.toReversed()) {
+  for (let i = partAt(block.parts, offset); i >= 0; i--) {
+    const part = block.parts[i]!;
     const { layout, lines, start } = part;
-    if (offset < start + lines[0]!.start) continue;
     const own = Math.min(offset - start, layout.lines.at(-1)!.end), caret = caretAt(layout, own, fonts, side);
-    if (!lines.includes(layout.lines[caret.line]!)) continue;
+    if (lines.length !== layout.lines.length && !lines.includes(layout.lines[caret.line]!)) continue;
     return { ...toBox(block, { x: part.x + caret.x, y: part.y + caret.y, width: 0, height: caret.height }), rtl: caret.rtl };
   }
   return undefined;
@@ -149,13 +164,15 @@ export function blockCaretAt(block: BlockLayout, offset: number, fonts: Fonts, s
 
 export function blockOffsetAt(block: BlockLayout, x: number, y: number, fonts: Fonts): TextPoint {
   const [u, v] = block.transform ? transformPoint(invertMatrix(block.transform), x, y) : [x, y];
-  let nearest: BlockPart | undefined, distance = Infinity;
+  let nearest: BlockPart | undefined, distance = Infinity, rightmost: number | undefined;
   for (const part of block.parts) {
     const top = part.y + part.lines[0]!.top, last = part.lines.at(-1)!, bottom = part.y + last.top + last.height;
     const column = part.x + Math.max(part.layout.width, 1);
+    if (u > column && rightmost === undefined) rightmost = block.parts.reduce((right, other) => Math.max(right, other.x), part.x);
     const away = (v < top ? top - v : v > bottom ? v - bottom : 0)
-      + 1000 * (u < part.x ? part.x - u : u > column && block.parts.some((other) => other.x > part.x) ? u - column : 0);
+      + 1000 * (u < part.x ? part.x - u : u > column && part.x < rightmost! ? u - column : 0);
     if (away < distance) { nearest = part; distance = away; }
+    if (distance === 0) break;
   }
   if (!nearest) return { offset: 0, side: 1 };
   const { layout, lines, start } = nearest;
@@ -165,11 +182,12 @@ export function blockOffsetAt(block: BlockLayout, x: number, y: number, fonts: F
 }
 
 export function blockSelectionRects(block: BlockLayout, from: number, to: number, fonts: Fonts): Rect[] {
-  return block.parts.flatMap((part) => {
-    const { layout, lines, start } = part, top = lines[0]!.top, bottom = lines.at(-1)!.top;
-    if (from - start > layout.lines.at(-1)!.end || to <= start) return [];
-    return selectionRects(layout, from - start, to - start, fonts)
-      .filter(({ y }) => y >= top && y <= bottom)
-      .map((rect) => toBox(block, { ...rect, x: rect.x + part.x, y: rect.y + part.y }));
-  });
+  const rects: Rect[] = [];
+  for (let i = Math.max(0, partAt(block.parts, from)); i < block.parts.length; i++) {
+    const { layout, lines, start, x, y } = block.parts[i]!, first = lines[0]!, last = lines.at(-1)!;
+    if (start + first.start >= to) break;
+    const low = Math.max(from - start, first.start), high = Math.min(to - start, last === layout.lines.at(-1) ? Infinity : last.end);
+    for (const rect of selectionRects(layout, low, high, fonts)) rects.push(toBox(block, { ...rect, x: rect.x + x, y: rect.y + y }));
+  }
+  return rects;
 }

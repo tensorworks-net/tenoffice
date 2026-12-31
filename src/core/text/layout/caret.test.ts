@@ -113,6 +113,17 @@ describe('from a place to an offset', () => {
 });
 
 describe('selections', () => {
+  test('a short selection near the end visits just its lines, including a final empty line', () => {
+    const result = layout('abc\v'.repeat(1024));
+    let reads = 0;
+    const lines = new Proxy(result.lines, { get(target, key) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key);
+    } });
+    const selected = selectionRects({ ...result, lines }, 4094, 4097, fonts);
+    expect(selected.map(({ y }) => y)).toEqual([10230, 10240]);
+    expect(reads).toBeLessThan(50);
+  });
   test('one rectangle for each line', () => {
     expect(selectionRects(layout('one two three', 40), 2, 10, fonts)).toEqual([{ x: 10, y: 0, width: 30, height: 10 },
       { x: 0, y: 10, width: 10, height: 10 }]);

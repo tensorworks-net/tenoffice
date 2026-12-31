@@ -12,7 +12,7 @@ import type { Note } from '../model.ts';
 import { areasOf, areasWith, cellsOf, rootsOf, tablesOf, type TextArea } from './areas.ts';
 import type { WordLayout } from './layout.ts';
 import type { LinkedBox } from './linked.ts';
-import type { LaidPage, ParagraphFragment, StoryFragment } from './types.ts';
+import type { Cursor, LaidPage, ParagraphFragment, StoryFragment } from './types.ts';
 
 interface AreaOnPage {
   readonly area: TextArea;
@@ -176,18 +176,20 @@ function* pagesAt(layout: WordLayout, path: Path, offset: number): Generator<Lai
     }
     return;
   }
-  const block = locate(body, path.length > 1 ? (path[1] as number) : offset).index;
-  while (!layout.complete && (layout.pages.at(-1)?.start.at.block ?? -1) <= block) layout.pageAt(layout.pages.length);
-  const { pages } = layout;
+  // A single paragraph can span hundreds of pages. Search by its actual text offset, including the two sides
+  // of a line break. For a nested text keep all the pages of its enclosing block, e.g. every row of a table.
+  const { pages } = layout, starts = blockStarts(body), nested = path.length > 1, wanted = nested ? starts[locate(body, path[1] as number).index]! : offset;
+  const compare = (at: Cursor): number => (starts[at.block] ?? Infinity) + (nested ? 0 : at.offset ?? 0) - wanted;
+  while (!layout.complete && (!pages.length || compare(pages.at(-1)!.next!.at) <= 0)) layout.pageAt(pages.length);
   let low = 0, high = pages.length - 1;
   while (low < high) {
     const middle = (low + high + 1) >> 1;
-    if (pages[middle]!.start.at.block <= block) low = middle;
+    if (compare(pages[middle]!.start.at) <= 0) low = middle;
     else high = middle - 1;
   }
   let first = low;
-  while (first > 0 && pages[first]!.start.at.block === block) first--;
-  yield* pages.slice(first, low + 1);
+  while (first > 0 && compare(pages[first]!.start.at) === 0) first--;
+  for (let i = first; i <= low; i++) yield pages[i]!;
 }
 
 // The note whose text a path leads into.

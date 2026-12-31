@@ -131,9 +131,13 @@ function offsetInLine(line: Line, x: number, fonts: Fonts): TextPoint {
 // paragraph's mark, a bit of room after the last line shows that.
 export function selectionRects(layout: ParagraphLayout, from: number, to: number, fonts: Fonts): Rect[] {
   const rects: Rect[] = [];
-  for (const [index, line] of layout.lines.entries()) {
-    const last = index === layout.lines.length - 1;
-    if (line.end < from || line.start >= to) if (!(last && to > line.end && from <= line.end)) continue;
+  if (from >= to) return rects;
+  // A long paragraph may be asked about once per page or column. Its offsets stay in reading order even in vertical text.
+  const { lines } = layout;
+  for (let index = from <= 0 ? 0 : lineAt(layout, from); index < lines.length; index++) {
+    const line = lines[index]!, last = index === lines.length - 1;
+    if (line.start >= to) break;
+    if (line.end < from) continue;
     const spans: [number, number][] = [];
     let joined: Fragment | undefined;
     for (const fragment of line.fragments) {

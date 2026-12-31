@@ -13,6 +13,7 @@ import {
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { embedded, isParagraph, paragraph, plainText, richText, type RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, OlderSpacing, Separator, WordDocument, WordEmbed } from '../model.ts';
+import { firstLine } from './breaks.ts';
 import { layStory, type Flowed } from './flow.ts';
 import type { Extents, PageFacts, RowFormat, Story, TableFormat } from './format.ts';
 import { isOlder, isOn } from '../resolve/index.ts';
@@ -130,7 +131,7 @@ export class Context {
     let known = this.memory.lines.get(text);
     if (!known) this.memory.lines.set(text, (known = []));
     const found = known.find((entry) => entry.width === width && entry.vertical === vertical
-      && (entry.from === from || (from > 0 && entry.from === 0 && entry.layout.lines.some((line) => line.start === from))));
+      && (entry.from === from || (from > 0 && entry.from === 0 && entry.layout.lines[firstLine(entry.layout, from)]!.start === from)));
     if (found) return found.layout;
     const layout = layoutParagraph(text, { fonts: this.fonts, width, ...(from && { from }), ...(vertical && { vertical }) });
     if (known.length >= REMEMBERED) known.shift();

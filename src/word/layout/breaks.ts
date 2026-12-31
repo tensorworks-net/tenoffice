@@ -52,8 +52,13 @@ export function breakableAt(format: ParagraphFormat, total: number, first: numbe
 // a line of it begins there too.
 export function firstLine(layout: ParagraphLayout, offset: number): number {
   if (!offset) return 0;
-  const index = layout.lines.findIndex((line) => line.start >= offset);
-  return index < 0 ? layout.lines.length - 1 : index;
+  let low = 0, high = layout.lines.length - 1;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (layout.lines[middle]!.start < offset) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 // After a page break at the end of a paragraph there is only its mark, which stays on the page, and its number is not seen. After a column break it
