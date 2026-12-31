@@ -8,6 +8,7 @@ import { MediaWriter } from '../../core/drawing/ooxml/context.ts';
 import { isCfb } from '../../core/package/cfb.ts';
 import { Package } from '../../core/package/opc.ts';
 import { elements, parseXml, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
+import { withDocumentLanguage } from '../languages.ts';
 import type { Contents, DrawingSettings, Sheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { sheetAttributes, sheetContent } from './cells.ts';
 import { COMMENTS_PART, writeComments } from './comments.ts';
@@ -27,8 +28,8 @@ const RESERVED = /^\/visio\/(document\.xml|comments\.xml|(pages|masters|theme)\/
 
 const OLDER = /^(?:vdx|vx|v14):/;            // what a file of before 2013 had, and these do not
 
-export function write(drawing: VisioDocument, { type, macros, onWarning }: WriteSettings): Promise<Uint8Array<ArrayBuffer>> {
-  const file = new Package(), { pages, masters, styles, themeParts = [], sheet, colors, settings } = drawing;
+export function write(given: VisioDocument, { type, macros, onWarning }: WriteSettings): Promise<Uint8Array<ArrayBuffer>> {
+  const drawing = withDocumentLanguage(given), file = new Package(), { pages, masters, styles, themeParts = [], sheet, colors, settings } = drawing;
   const { parts, place: placed } = separateKeptParts(drawing.kept?.format === 'vsdx' ? drawing.kept.parts : {}, (part) => RESERVED.test(part));
   const place = (part: string): string | undefined => (part === 'officeDocument' ? DOCUMENT_PART : placed(part));
   const allowed = Object.fromEntries(Object.entries(parts).filter(([, part]) => macros || !/vbaProject|vbaData/.test(part.type)));

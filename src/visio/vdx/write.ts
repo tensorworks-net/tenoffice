@@ -5,6 +5,7 @@ import { toBase64 } from '../../core/base64.ts';
 import { entryOf } from '../../core/entries.ts';
 import { sniff } from '../../core/image/sniff.ts';
 import { child, elements, isElement, parseXml, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
+import { withDocumentLanguage } from '../languages.ts';
 import type { Contents, DrawingComment, DrawingSettings, Master, Section, Sheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { drawingColor } from '../resolve/colors.ts';
 import { initialsOf } from '../vsdx/comments.ts';
@@ -26,7 +27,7 @@ const attributesOf = ({ attributes = {} }: Sheet | Contents) => Object.fromEntri
 const LAST = ['Windows', 'EventList', 'HeaderFooter', 'VBProjectData', 'EmailRoutingData', 'SolutionXML'];
 
 export function write(given: VisioDocument, { onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
-  const warn = (message: string): void => onWarning?.({ message }), drawing = withComments(plainer(given, warn)), { pages, masters, styles, sheet, settings, media } = drawing;
+  const warn = (message: string): void => onWarning?.({ message }), drawing = withComments(plainer(withDocumentLanguage(given), warn)), { pages, masters, styles, sheet, settings, media } = drawing;
   const fonts = new Map<string, number>(), writer: SheetWriter = { font: (name) => fonts.get(name) ?? fonts.set(name, fonts.size + 1).get(name)! };
 
   const sheetOf = (name: string, one: Sheet, own: Readonly<Record<string, string | number | undefined>> = {}, ...more: (XmlElement | undefined)[]): XmlElement => xml(name, {

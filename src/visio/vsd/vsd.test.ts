@@ -214,6 +214,7 @@ describe('text', () => {
     const run = holder(0x69, 0, [record(0x94, 0, character)]);
     const file = read(drawing(11, [stream(0x15, page(11, [shape(1, [run])]))], [document, fonts]));
     for (const doc of [file, await openDrawing(await write(file))]) {
+      expect(doc.properties.language).toBe('de-DE');
       expect(doc.sheet!.cells['DocLangID']!.value).toBe('de-DE');
       expect(doc.pages[0]!.shapes[0]!.sections['Character']!.rows['0']!.cells).toMatchObject({ AsianFont: { value: 'MS Mincho' }, ComplexScriptFont: { value: 'Tahoma' } });
     }

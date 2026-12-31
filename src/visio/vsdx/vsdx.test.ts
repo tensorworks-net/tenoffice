@@ -37,6 +37,20 @@ describe('files', () => {
     expect(viewIn(file, '1', true).number('Code')).toBe(9);
   });
 
+  test('a language supplied only in the core properties or only on the document sheet survives conversion', async () => {
+    const shape = shapeOf('1', { Width: [0, 'TheDoc!DocLangID'] }), drawing = drawingOf([shape], { properties: { language: 'de-DE' } });
+    const data = await write(drawing), parts = readZip(data);
+    expect(text(parts.get('visio/document.xml')!.read())).toContain('N="DocLangID" V="de-DE"');
+    expect(text(parts.get('docProps/core.xml')!.read())).toContain('<dc:language>de-DE</dc:language>');
+    const core = await read(await patched(drawing, { 'visio/document.xml': (xml) => xml.replace(/<Cell N="DocLangID"[^>]*\/>/, '') }));
+    const sheet = await read(await patched(drawing, { 'docProps/core.xml': (xml) => xml.replace('<dc:language>de-DE</dc:language>', '') }));
+    for (const doc of [core, sheet, await read(await write(drawing, 'vdx')), await read(await write(core, 'vdx'))]) {
+      expect(doc.properties.language).toBe('de-DE');
+      expect(doc.sheet?.cells['DocLangID']?.value).toBe('de-DE');
+      expect(viewIn(doc, '1', true).number('Width')).toBe(1031);
+    }
+  });
+
   test('a language and script need not imply a country, and unknown regional numbers stay numeric', async () => {
     for (const [id, name] of [[4, 'zh-Hans'], [0x7804, 'zh'], [0x6c1a, 'sr-Cyrl'], [0x141a, 'bs-Latn-BA'], [0x7c14, 'nb'], [0x14, 'no'], [0x3c, 'ga']] as const) {
       expect(languageTag(id)).toBe(name);

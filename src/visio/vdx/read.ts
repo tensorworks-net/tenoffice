@@ -5,6 +5,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import { fromBase64 } from '../../core/base64.ts';
 import { child, decodeXml, elements, parseXml, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isCfb } from '../../core/package/cfb.ts';
+import { withDocumentLanguage } from '../languages.ts';
 import type { Contents, DrawingSettings, Master, ShapeImage, StyleSheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { isTrue } from '../vsdx/cells.ts';
 import { checkCopies } from '../vsdx/copies.ts';
@@ -96,7 +97,7 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
     ...(sheet && { sheet: readSheet(sheet, reader, STYLE) }), ...(Object.keys(colors).length > 0 && { colors }), ...(settings && { settings: readSettings(settings) }), ...(extra && { extra }),
   });
   checkCopies(drawing);
-  return withoutInherited({ ...drawing, ...(comments.length > 0 && { comments }) });
+  return withDocumentLanguage(withoutInherited({ ...drawing, ...(comments.length > 0 && { comments }) }));
 }
 
 const MODELED = known('DocumentProperties DocumentSettings Colors FaceNames StyleSheets DocumentSheet Masters Pages');

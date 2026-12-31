@@ -7,6 +7,7 @@ import { MediaReader } from '../../core/drawing/ooxml/context.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { Package } from '../../core/package/opc.ts';
 import { child, decodeXml, elements, XmlError, type XmlElement } from '../../core/package/xml.ts';
+import { withDocumentLanguage } from '../languages.ts';
 import type { Contents, DrawingSettings, Master, ShapeImage, Sheet, StyleSheet, ThemePart, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { rememberPageCount } from '../resolve/preview.ts';
 import { isTrue, readSheet } from './cells.ts';
@@ -122,7 +123,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     if (!external && !MODELED_BY_FILE.has(type)) keeper.part(target, { source: '', id, type, ...(uri && { uri }) });
   }
 
-  const drawing: VisioDocument = {
+  const drawing = withDocumentLanguage({
     kind: 'visio',
     pages, masters, styles,
     ...(sheet && { sheet }),
@@ -134,7 +135,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     properties: readProperties(file, warn),
     ...(Object.keys(keeper.parts).length > 0 && { kept: { format: 'vsdx', parts: keeper.parts } }),
     ...(extra && { extra }),
-  };
+  });
   if (wanted) rememberPageCount(drawing, pageEntries.reduce((count, { element }) => count + Number(!isTrue(element.attributes['Background'])), 0));
   return drawing;
 }

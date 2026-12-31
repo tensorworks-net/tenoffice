@@ -7,6 +7,7 @@ import { setEntry } from '../../core/entries.ts';
 import { DamagedError, DocumentError } from '../../core/error.ts';
 import { decodeBytes } from '../../core/image/charsets.ts';
 import { isCfb, readCfb, readStream } from '../../core/package/cfb.ts';
+import { withDocumentLanguage } from '../languages.ts';
 import type { DrawingSettings, Master, Sheet, StyleSheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { commentsIn } from '../vdx/comments.ts';
 import { withoutInherited } from '../vdx/inherited.ts';
@@ -92,7 +93,7 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
     ...(sheet && { sheet }), ...(Object.keys(colors).length > 0 && { colors }), ...(settings && { settings }),
   });
   checkCopies(drawing);
-  return withoutInherited({ ...drawing, ...(comments.length > 0 && { comments }) });
+  return withDocumentLanguage(withoutInherited({ ...drawing, ...(comments.length > 0 && { comments }) }));
 }
 
 const BEHIND_AT = 8, BUILT_IN = ['No Style', 'Text Only', 'None', 'Normal']; // the first styles of every drawing, which have no names in the file

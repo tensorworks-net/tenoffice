@@ -2,6 +2,7 @@
 // formats generally want a concrete locale, even when given just a language.
 // MS-VSDX 2.5.9.8–9. Most neutral LCIDs are the low ten bits of a regional one.
 import { languageId as regionalId, languageTag as regionalTag } from '../core/text/languages.ts';
+import type { VisioDocument } from './model.ts';
 
 const NEUTRAL: Readonly<Record<number, string>> = {
   0x0004: 'zh-Hans', 0x0014: 'no', 0x003c: 'ga', 0x641a: 'bs-Cyrl', 0x681a: 'bs-Latn', 0x6c1a: 'sr-Cyrl',
@@ -27,4 +28,17 @@ export function languageId(tag: string): number | undefined {
   if (special !== undefined) return special;
   const id = regionalId(tag);
   return id && key.length <= 3 && languageTag(id & 0x3ff) === key ? id & 0x3ff : id;
+}
+
+// MS-VSDX 2.4.4.88 stores the same language on the document sheet and in the core properties.
+// Older formats only have the cell. Fill in the missing copy without replacing either explicit choice.
+export function withDocumentLanguage(drawing: VisioDocument): VisioDocument {
+  const { sheet, properties } = drawing, cell = sheet?.cells['DocLangID'], value = cell?.value;
+  const language = !cell ? properties.language : typeof value === 'number' ? languageTag(value) : value;
+  if (!language || (value === language && properties.language)) return drawing;
+  return {
+    ...drawing,
+    ...(!properties.language && { properties: { ...properties, language } }),
+    ...(value !== language && { sheet: { sections: {}, ...sheet, cells: { ...sheet?.cells, DocLangID: { ...cell, value: language } } } }),
+  };
 }
