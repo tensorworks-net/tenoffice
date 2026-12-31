@@ -22,6 +22,20 @@ const label = (formula: string, value: string | number, format = '@'): VisioShap
 });
 const shown = (drawing: VisioDocument, index: number) => (embedAt(drawing.pages[index]!.shapes[0]!.text!, 0) as VisioField).text;
 
+it('changes fonts selected by name and preserves the result in both Visio XML formats', async () => {
+  const first = shapeOf('1', { ...PLACED, Other: [9, 'FONTTOID("Arial")'] }, { sections: {
+    User: { rows: { Face: { cells: cellsOf({ Value: 'Calibri' }) } } },
+    Character: { rows: { 0: { cells: cellsOf({ Font: ['Calibri', 'FONT(User.Face)'], AsianFont: ['Calibri', 'FONTTOID(User.Face)'] }) } } },
+  } });
+  const before = drawingOf([first]), after = done(before, setCell(before, undefined, ['pages', 0, 'shapes', 0], 'User.Face', 'Arial'));
+  for (const file of [after, await read(await write(after)), await read(await write(after, 'vdx'))]) {
+    const view = sheets(file, 0, false).get('1')!;
+    expect(view.string(cellNamed('Char.Font[1]'))).toBe('Arial');
+    expect(view.string(cellNamed('Char.AsianFont[1]'))).toBe('Arial');
+  }
+  expect(sheets(after).get('1')!.value('Other')).toBe(9);
+});
+
 it('changes the units of a dimension even when the length stays the same, including a field on another shape', async () => {
   const first = shapeOf('1', PLACED, {
     text: richText([paragraph([embedded(field)])]),

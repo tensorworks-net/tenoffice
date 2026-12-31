@@ -128,7 +128,7 @@ function shifted(given: Given, scope: Pick<Scope, 'color'>, sign: 1 | -1): Value
 
 export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
   // what only says how a cell is to be treated
-  GUARD: first, THEMEGUARD: first, SETATREFEVAL: first, SETATREFEXPR: first, CELLISTHEMED: (given) => truth(given, 0), THEMERESTORE: () => 0, USE: () => 254, DEPENDSON: () => false,
+  GUARD: first, THEMEGUARD: first, SETATREFEVAL: first, SETATREFEXPR: first, CELLISTHEMED: (given) => truth(given, 0), THEMERESTORE: () => 0, USE: () => 254,
 
   // numbers
   CY: (given) => {

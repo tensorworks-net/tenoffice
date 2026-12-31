@@ -4,7 +4,7 @@ import { daysOf } from '../formula/dates.ts';
 import { evaluate } from '../formula/evaluate.ts';
 import { parseFormula, type CallNode, type Node } from '../formula/parse.ts';
 import { errorOf, FormulaError, integerOf, isPoint, numberOf, textOf, unknown, type Point, type Value } from '../formula/value.ts';
-import type { StyleSheet, VisioField, VisioPage } from '../model.ts';
+import { THEMED, type StyleSheet, type VisioField, type VisioPage } from '../model.ts';
 import { pageCount } from './preview.ts';
 import { hasCategory, RELATION, relationsOf } from './relations.ts';
 import type { Place, SheetView } from './sheets.ts';
@@ -147,7 +147,17 @@ export function sheetFound(node: CallNode, place: Place): SheetView {
   return found;
 }
 
+// In a font cell Visio writes the face that the ID denotes. Both XML readers
+// use this name in the model. Elsewhere the numeric ID belongs to the host.
+function fontName(node: CallNode, place: Place): string {
+  if (!/^(?:Asian|ComplexScript|Bullet)?Font$/.test(place.place.cell) || place.view.find(place.place)?.cell.value === THEMED) throw unknown();
+  const name = given(node, 0, place);
+  if (typeof name !== 'string' || !name) throw unknown();
+  return name;
+}
+
 const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
+  ['FONT', fontName], ['FONTTOID', fontName],
   ['THEMEPROP', (node, place) => variantProperty(sheetOf(node, place), textOf(given(node, 0, place) ?? ''))],
   ['THEMEVAL', (node, place) => themeProperty(place, node.arguments.length ? textOf(given(node, 0, place) ?? '') : undefined, node.arguments[1] && (() => evaluate(node.arguments[1]!, place)))],
   ['THEME', (node, place) => { if (!isThemed(place.view)) throw unknown(); return themeProperty(place, textOf(given(node, 0, place) ?? '')); }], // of files older than 2013
@@ -176,11 +186,12 @@ const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
   ['IS1D', (_, { view }) => ['BeginX', 'BeginY', 'EndX', 'EndY'].some((name) => view.value(name) !== undefined)],
   ['FORMULAEXISTS', ({ arguments: [cell] }, place) => {
     if (cell?.kind !== 'cell') throw errorOf('#VALUE!');
-    return ![undefined, '', 'No Formula'].includes((cell.sheet ? place.sheet(cell.sheet) : place.view).find(cell)?.formula);
+    const view = cell.sheet ? place.sheet(cell.sheet) : place.view;
+    return ![undefined, '', 'No Formula'].includes(view.find(view.address(cell))?.formula);
   }],
   ['LOCALFORMULAEXISTS', ({ arguments: [cell] }, place) => {
     if (cell?.kind !== 'cell') throw errorOf('#VALUE!');
-    const found = (cell.sheet ? place.sheet(cell.sheet) : place.view).find(cell);
+    const view = cell.sheet ? place.sheet(cell.sheet) : place.view, found = view.find(view.address(cell));
     return found !== undefined && found.level === 0 && found.formula !== undefined;
   }],
 

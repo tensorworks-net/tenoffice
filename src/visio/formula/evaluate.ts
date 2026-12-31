@@ -155,6 +155,9 @@ function call(node: CallNode, scope: Scope, result?: ResultUnit): Value {
   const { name, arguments: given } = node, [first, second, third] = given;
   // Those that do not need all of their arguments
   switch (name) {
+    // These arguments identify cells that trigger a recalculation. They are not
+    // operands. A SHEETREF or a deleted reference is common in Relationships.
+    case 'DEPENDSON': return false;
     case 'IF': {
       if (!first) throw errorOf('#VALUE!');
       const chosen = condition(evaluate(first, scope), scope) ? second : third;

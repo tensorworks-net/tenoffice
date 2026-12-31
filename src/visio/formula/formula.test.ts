@@ -16,6 +16,12 @@ function worth(formula: string): Value | undefined {
 const near = (formula: string, value: number): void => expect(worth(formula), formula).toBeCloseTo(value, 9);
 
 describe('formulas', () => {
+  test('DEPENDSON records sheet references without treating them as numeric arguments', () => {
+    expect(worth('SUM(DEPENDSON(4,Sheet.2!SheetRef()),DEPENDSON(1,Sheet.9!SheetRef()))')).toBe(0);
+    expect(worth('DEPENDSON(#REF!)')).toBe(false);
+    expect(worth('1+DEPENDSON(1/0)')).toBe(1);
+  });
+
   test('a master may be identified by a bare GUID inside USE', () => {
     expect(worth('GUARD(USE({FF422818-0000-0000-8E40-00608CF305B2}))')).toBe(254);
     expect(isFormula('USE({not-a-guid})')).toBe(false);
@@ -40,6 +46,8 @@ describe('formulas', () => {
   test('text and system date field pictures can themselves be used as strings', () => {
     expect([20, 21, 37, 38, 39].map((n) => worth(`FIELDPICTURE(${n})`))).toEqual(['ddddd', 'dddddd', '@', '@-', '@+']);
     expect(worth('FORMAT("Case",FIELDPICTURE(39))')).toBe('CASE');
+    expect(worth('FIELDPICTURE(999)')).toBe('0');
+    expect(worth('FORMAT(2.6,FIELDPICTURE(999))')).toBe('3');
   });
   test('a Boolean can be a formula in quotes, evaluated in this cell’s scope', () => {
     near('IF("Sheet.2!Width>Width",Width,0)', 2);

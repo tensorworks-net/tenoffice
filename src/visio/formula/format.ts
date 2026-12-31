@@ -17,7 +17,7 @@ const PICTURES: Readonly<Record<number, string>> = {
   211: 'ddddd h:mm tt', 212: 'ddddd h:mm:ss tt', 213: 'h:mm tt', 214: 'h:mm:ss tt', 215: 'HH:mm', 216: 'HH:mm:ss', 217: 'ddddd', 218: 'ddddd', 219: 'ddddd',
 };
 export const fieldPicture = (index: number): string =>
-  index >= 0 && index <= 18 ? `esc(${index})` : index >= 20 && index <= 39 && Number.isInteger(index) ? PICTURES[index]! : `{<${index}>}`;
+  !Number.isInteger(index) || !Object.hasOwn(PICTURES, index) ? '0' : index <= 18 ? `esc(${index})` : index <= 39 ? PICTURES[index]! : `{<${index}>}`;
 
 const LONGEST = 255;                       // letters of a picture; those that people write have twenty
 
