@@ -60,7 +60,7 @@ function same<T>(actual: T[], expected: string[], equal: (one: T, other: string)
 export async function checkOperations(bytes: Uint8Array, { outlines }: Cases): Promise<void> {
   const original = await read(bytes);
   let operations = 0;
-  for (const how of ['union', 'combine', 'intersect', 'subtract'] as const) {
+  for (const how of ['union', 'combine', 'intersect', 'subtract', 'join'] as const) {
     let made = original;
     const ids = original.pages.map(({ shapes }, i) => {
       const selection = selectShapes(...shapes.map((_, j) => ['pages', i, 'shapes', j]));
@@ -78,6 +78,6 @@ export async function checkOperations(bytes: Uint8Array, { outlines }: Cases): P
       }
     }
   }
-  assert.equal(operations, 100 * 3);
+  assert.equal(operations, 125 * 3);
   console.log({ operations });
 }

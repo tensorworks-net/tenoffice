@@ -41,6 +41,7 @@ const app = {
   file: async (data: string, options?: VisioOptions): Promise<void> => app.open(await read(fromBase64(data)), options),
   heads: (): Promise<void> => app.open(createDrawing({ pages: [{ lines: Array.from({ length: 46 }, (_, i) => ({ from: [60 + 180 * Math.floor(i / 12), 40 + 44 * (i % 12)] as const, to: [180 + 180 * Math.floor(i / 12), 40 + 44 * (i % 12)] as const, route: 'straight' as const, text: String(i), look: { line: { width: 1.5 }, ends: { end: i, endSize: 4 } } })) }] })),
   pair: () => createDrawing({ pages: [{ shapes: [{ x: 150, y: 150, width: 200, height: 140 }, { x: 280, y: 220, width: 200, height: 140, outline: 'ellipse' }] }] }),
+  chain: () => createDrawing({ pages: [{ lines: [{ from: [150, 220], to: [280, 140] }, { from: [410, 220], to: [280, 140] }] }] }),
   sketch: (options?: VisioOptions): Promise<void> => app.open(SKETCH(), options),
   // Two people on one board, side by side: what each does goes to the other as plain data, as it would over a network.
   both: [] as ChartUi[],

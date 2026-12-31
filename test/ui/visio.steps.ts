@@ -85,6 +85,15 @@ export default async (trying: Trying): Promise<void> => {
   await press('Control+z');
   await check('and back', 10, rows);
 
+  // ---- operations on the selected paths ----
+  await ask('app.open(app.chain())');
+  await act('select-all');
+  await act('merge');
+  await flyout.getByRole('menuitem', { name: 'Join paths' }).click();
+  await check('join the two lines at their common end', [1, 5], `[${rows}, Object.keys(app.shapes()[0].sections.Geometry1.rows).length]`);
+  await press('Control+z');
+  await check('undo the join', 2, rows);
+
   // ---- boxes that hold others, and what is known of a shape ----
   await ask('app.open()');
   await click([600, 96]);

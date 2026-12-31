@@ -58,7 +58,10 @@ function tidy(ui: ChartUi, options: TidyOptions): void {
 
 // ---- several into one, and what a shape offers itself ----
 
-const MERGING: readonly (readonly [Merging, string, string])[] = [['union', 'Union', icons.union], ['combine', 'Without what they share', icons.combine], ['intersect', 'Only what they share', icons.intersect], ['subtract', 'The first without the rest', icons.subtract], ['fragment', 'Into pieces', icons.fragment]];
+const MERGING: readonly (readonly [Merging, string, string])[] = [
+  ['union', 'Union', icons.union], ['combine', 'Combine outlines', icons.combine], ['join', 'Join paths', icons.connector],
+  ['intersect', 'Only what they share', icons.intersect], ['subtract', 'The first without the rest', icons.subtract], ['fragment', 'Into pieces', icons.fragment],
+];
 function merge(ui: ChartUi, how: Merging): void {
   let isTooMuch = false;
   ui.shapes((document, selection) => { const { tooMuch = false, ...made } = mergeShapes(document, selection, how); isTooMuch = tooMuch; return made; });
@@ -152,7 +155,7 @@ export const DIAGRAM_CONTROLS: readonly Control<ChartUi>[] = [
   { id: 'shape-style', label: 'Shape style', icon: icons.master, kind: 'panel', group: 'Style', words: 'quick style theme look', look: some, panel: async (ui, close) => (await import('../themes.ts')).stylePanel(ui, close) },
   { id: 'change-shape', label: 'Change shape', icon: icons.replace, kind: 'panel', group: 'Style', words: 'replace another kind convert', look: (ui) => ({ off: ui.picked.length === ui.lines.length, gone: ui.isSketch }), panel: async (ui, close) => (await import('../change.ts')).shapePanel(ui, close) },
   { id: 'change-outline', label: 'Change shape', icon: icons.replace, kind: 'menu', group: 'Style', words: 'replace another kind convert', look: (ui) => ({ off: ui.picked.length === ui.lines.length, gone: !ui.isSketch }), entries: async () => (await import('../change.ts')).outlineEntries() },
-  { id: 'merge', label: 'Combine', icon: icons.union, kind: 'menu', group: 'Arrange', words: 'union intersect subtract fragment merge boolean', look: (ui) => ({ off: ui.picked.length - ui.lines.length < 2, gone: ui.isSketch }), entries: () => MERGING.map(([how, label, icon]) => ({ label, icon, run: (ui) => { merge(ui, how); } })) },
+  { id: 'merge', label: 'Combine', icon: icons.union, kind: 'menu', group: 'Arrange', words: 'union join paths intersect subtract fragment merge boolean', look: (ui) => ({ off: ui.picked.length < 2, gone: ui.isSketch }), entries: () => MERGING.map(([how, label, icon]) => ({ label, icon, run: (ui) => { merge(ui, how); } })) },
   { id: 'keep-shape', label: 'Add to shapes', icon: icons.master, group: 'Insert', words: 'stencil master library', opens: true, look: some, run: async (ui) => (await import('../change.ts')).keepShape(ui) },
   { id: 'options', label: 'Options', icon: icons.data, kind: 'menu', group: 'Style', words: 'actions of the shape', look: (ui) => ({ off: !ownActions(ui).length, gone: ui.isSketch }), entries: actionMenu },
   { id: 'reverse', label: 'Reverse lines', icon: icons.connector, group: 'Arrange', look: lines, run: (ui) => ui.shapes(reverseLines) },

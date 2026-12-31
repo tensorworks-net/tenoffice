@@ -3,7 +3,7 @@
 // other hand, make a single even-odd fill.
 import type { Path } from '../../core/document/op.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
-import { mergeOutlines, type Merging } from '../../core/drawing/edit/merge/outlines.ts';
+import { mergeOutlines, type Merging as AreaOperation } from '../../core/drawing/edit/merge/outlines.ts';
 import { transformPath } from '../../core/drawing/geometry/transform.ts';
 import type { PathData } from '../../core/paint/scene.ts';
 import { placeOf } from '../formula/parse.ts';
@@ -14,10 +14,11 @@ import { isContainer } from '../resolve/relations.ts';
 import type { SheetView } from '../resolve/sheets.ts';
 import { contentsAt, isLocked, newId, nothing, pathTo, pickedIn, plain, putCell, selectShapes, type ShapeSelection } from './context.ts';
 import { outlinedShape, type Contour } from './make.ts';
+import { joined } from './join.ts';
 import { applyLook, copyLook } from './painter.ts';
 import { deleteShapes, stylesIn, type Made } from './shapes.ts';
 
-export type { Merging };
+export type Merging = AreaOperation | 'join';
 
 interface Figure {
   readonly view: SheetView;
@@ -40,11 +41,12 @@ function contoursOf({ view, outlines }: Figure, page: PageSize): Contour[] {
 }
 
 function merged(figures: Figure[], page: PageSize, how: Merging): Contour[][] | undefined {
-  if (how === 'combine') {
+  if (how === 'combine' || how === 'join') {
     // Keep the original paths. Their overlap is a hole by the fill rule,
     // and their lines still run through it.
     const paths = figures.flatMap((figure) => contoursOf(figure, page));
-    return paths.length ? [paths] : [];
+    const result = how === 'join' ? joined(paths) : paths;
+    return result.length ? [result] : [];
   }
   const areas = figures.map(({ view, outlines }) => {
     const inside = boardOf(view) ? outlines.flatMap(({ path, filled }) => filled ? path : []) : filledArea(outlines);

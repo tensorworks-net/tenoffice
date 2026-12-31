@@ -164,12 +164,13 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Laying out a page or some shapes by itself (`tidyShapes`): as a flow, a tree, a circle or a grid; the same distance between shapes (`spaceShapes`); a shape put into a line, two shapes swapped
 - [x] Twelve themes of our own with four variants each, also for drawings without one, themes from given colors, quick styles by the theme, the color of a page
 - [x] Another shape in place of one, which keeps number, text, data, look, layers, containers, comments and lines (`replaceShapes`); the look of one shape for others (`copyLook`, `applyLook`)
-- [x] Union, combine, fragment, intersect and subtract of outlines (`mergeShapes`)
+- [x] Union, combine, join, fragment, intersect and subtract of outlines (`mergeShapes`). Join makes one path of lines that end at the same point; crossings stay as they are.
 - [x] Masters made of shapes, renamed and deleted: copies of one that goes stay as they look. A stencil out of masters (`stencilOf`, written as vssx)
 - [x] Comments on pages and shapes, with answers and a mark for those that are done
 - [x] [Auto Size](https://techcommunity.microsoft.com/blog/microsoft_365blog/automatic-page-sizing-in-visio-2010/237438/) adds whole sheets and removes empty outer sheets in the same undo step as moving or deleting shapes (`autoSizePage`). Print margins overlap between sheets as in tdf66421, tdf146684 and tdf163170.
 - [ ] Whether Visio takes themes with numbers of our own, 200 and up, as it takes its own: not tried, for there is no Visio here
-- [ ] Join, trim and offset
+- [ ] Trim and offset
+- [ ] Fragment differs from Visio in 6 of 25 recorded drawings, with holes, unfilled outlines and open lines
 
 ## Working on a drawing (`visio/input`, `ui/visio`)
 
