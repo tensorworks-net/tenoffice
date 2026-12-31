@@ -16,6 +16,14 @@ function worth(formula: string): Value | undefined {
 const near = (formula: string, value: number): void => expect(worth(formula), formula).toBeCloseTo(value, 9);
 
 describe('formulas', () => {
+  test('data graphics compare color values with a palette entry or a fractional sentinel', () => {
+    expect(worth('IF(RGB(253,0,0)<>1.5,"present","absent")')).toBe('present');
+    expect(worth('RGB(255,0,0)=2')).toBe(true);
+    expect(worth('1.5=RGB(0,0,0)')).toBe(false);
+    expect(worth('RGB(0,0,0)=999')).toBe(false);
+    expect(worth('RGB(0,0,0)=0')).toBe(true);
+  });
+
   test('DEPENDSON records sheet references without treating them as numeric arguments', () => {
     expect(worth('SUM(DEPENDSON(4,Sheet.2!SheetRef()),DEPENDSON(1,Sheet.9!SheetRef()))')).toBe(0);
     expect(worth('DEPENDSON(#REF!)')).toBe(false);

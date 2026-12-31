@@ -5,11 +5,12 @@ import { evaluate } from '../formula/evaluate.ts';
 import { parseFormula, type CallNode, type Node } from '../formula/parse.ts';
 import { errorOf, FormulaError, integerOf, isPoint, numberOf, textOf, unknown, type Point, type Value } from '../formula/value.ts';
 import { THEMED, type StyleSheet, type VisioField, type VisioPage } from '../model.ts';
+import { fixedTheme } from './fixed-theme.ts';
 import { pageCount } from './preview.ts';
 import { hasCategory, RELATION, relationsOf } from './relations.ts';
 import type { Place, SheetView } from './sheets.ts';
 import { fromPage, toPage } from './transform.ts';
-import { isThemed, themeProperty, variantProperty } from './theme.ts';
+import { isThemed, themeCBV, themeProperty, variantProperty } from './theme.ts';
 
 type About = (node: CallNode, place: Place) => Value;
 
@@ -160,8 +161,17 @@ const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
   ['FONT', fontName], ['FONTTOID', fontName],
   ['THEMEPROP', (node, place) => variantProperty(sheetOf(node, place), textOf(given(node, 0, place) ?? ''))],
   ['THEMEVAL', (node, place) => themeProperty(place, node.arguments.length ? textOf(given(node, 0, place) ?? '') : undefined, node.arguments[1] && (() => evaluate(node.arguments[1]!, place)))],
-  ['THEME', (node, place) => { if (!isThemed(place.view)) throw unknown(); return themeProperty(place, textOf(given(node, 0, place) ?? '')); }], // of files older than 2013
+  ['THEME', (node, place) => {
+    const name = textOf(given(node, 0, place) ?? ''), fixed = fixedTheme(place, name);
+    if (fixed !== undefined) return fixed;
+    return themeProperty(place, name);
+  }],
   ['ISTHEMED', (_, place) => isThemed(place.view)],
+  ['THEMECBV', (node, place) => {
+    const color = given(node, 0, place), index = given(node, 1, place);
+    if (index === undefined || !(typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) || typeof color === 'number' && Number.isInteger(color) && color >= 0)) throw errorOf('#VALUE!');
+    return themeCBV(sheetOf(node, place), color, numberOf(index));
+  }],
 
   ['PAR', (node, place) => between(place, subject(node.arguments[0], place), place.view.parent, pointAt(node, place))],
   ['LOC', (node, place) => between(place, subject(node.arguments[0], place), place.view, pointAt(node, place))],

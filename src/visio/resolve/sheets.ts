@@ -15,7 +15,7 @@ import { toNumber, unitNamed, type ResultUnit } from '../formula/units.ts';
 import { errorOf, FormulaError, isPoint, numberOf, textOf, unknown, type Value } from '../formula/value.ts';
 import { NO_FORMULA, THEMED, type Cell, type Contents, type Master, type ShapeImage, type Sheet, type StyleSheet, type VisioDocument, type VisioPage, type VisioShape } from '../model.ts';
 import { addressIn, findCell, hasRow, rowKeys, rowType, sectionNames, type Found, type Levels, type Styles } from './cascade.ts';
-import { drawingColor } from './colors.ts';
+import { paletteColor } from './colors.ts';
 import { isEvent, lookAround, pageReaders, sameSettings } from './formulas.ts';
 import { callAbout, sheetFound } from './shape-functions.ts';
 import { themeValue } from './theme.ts';
@@ -518,11 +518,17 @@ export class Place implements Scope {
     return typeof value === 'string' && /^(?:Doc)?LangID$/i.test(place.cell) ? languageId(value) ?? value : value;
   }
 
-  color(index: number): string { return drawingColor(this.view.page.common.drawing, index); }
+  color(index: number): string { return paletteColor(this.view.page.common.drawing, index) ?? ''; }
   call(node: CallNode): Value | undefined { return callAbout(node, this); }
 
   // The sheet that a formula calls so.
   sheet(reference: SheetReference): SheetView { return this.view.uses(this.#sheet(reference)); }
+
+  // USE identifies a master by GUID, even when display names coincide.
+  masterRoot(master: Master): SheetView {
+    const { common } = this.view.page, sheets = pageSheets(common.drawing, master, common.measure ?? common.anew);
+    return this.view.uses(sheets.shapes[0] ?? sheets.sheet);
+  }
 
   page(reference?: SheetReference): VisioPage {
     if (!reference) return this.front ?? this.view.page.contents;

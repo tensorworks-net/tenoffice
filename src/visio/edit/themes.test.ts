@@ -10,7 +10,7 @@ import type { VisioDocument } from '../model.ts';
 import { placeOf } from '../formula/parse.ts';
 import { pageSheets } from '../resolve/sheets.ts';
 import { themeOf } from '../resolve/theme-part.ts';
-import { shapeOf } from '../testing.ts';
+import { cellsOf, drawingOf, shapeOf, viewIn } from '../testing.ts';
 import { addComment, applyTheme, lookOf, makeTheme, pageColorOf, quickStyles, selectShapes, setCell, setLook, setPageColor, setPageLook, setQuickStyle, setVariant, settled, textLookOf, themeColors, THEMES, themeOn, themesIn, viewAt } from './index.ts';
 
 const P: Path = ['pages', 0], at = (i: number, page = 0): Path => ['pages', page, 'shapes', i], done = (drawing: VisioDocument, change: Edit<unknown>): VisioDocument => applyAll(drawing, settled(drawing, change).ops);
@@ -174,6 +174,96 @@ it('saves the actual connector ends in VDX when the style has only a theme formu
     const sheets = pageSheets(one, one.pages[0]!);
     expect(sheets.shapes.map((view) => [view.number('EndArrow'), view.number('EndArrowSize')])).toEqual([[4, 2], [0, 2]]);
   }
+});
+
+it('keeps legacy color and effects schemes independent, including the language-specific typeface', async () => {
+  const shape = shapeOf('1', {
+    FillForegnd: ['#9AB3D1', 'THEME("FillColor")'], FillBkgnd: [0, 'THEME("FillColor2")'], LineColor: [0, 'THEME("linecolor")'],
+    LineWeight: [0, 'THEME("LineWeight")'], Rounding: [0, 'THEME("LineRounding")'], EndArrow: [0, 'THEME("ConnectorEnd")'],
+  }, { sections: {
+    User: { rows: { msvThemeColors: { cells: cellsOf({ Value: 2 }) }, msvThemeEffects: { cells: cellsOf({ Value: 3 }) } } },
+    Character: { rows: { 0: { cells: cellsOf({ Font: ['old', 'THEME("LatinFont")'], AsianFont: ['old', 'THEME("AsianFont")'] }) } } },
+  } });
+  const start = drawingOf([shape]), before = { ...start, properties: { ...start.properties, language: 'ja-JP' } };
+  const first = viewIn(before, '1', true);
+  expect(['FillForegnd', 'FillBkgnd', 'LineColor'].map((key) => first.string(key))).toEqual(['#9AB3D1', '#C4D2E3', '#1F497D']);
+  expect(first.number('LineWeight')).toBeCloseTo(1 / 60, 8);
+  expect(first.number('Rounding')).toBe(0.0625);
+  expect(first.string(placeOf('Font', 'Character', '0'))).toBe('Arial');
+  expect(first.string(placeOf('AsianFont', 'Character', '0'))).toBe('MS PGothic');
+  const after = done(before, setCell(before, undefined, at(0), 'User.msvThemeColors', 56));
+  for (const file of [after, await read(await write(after)), await read(await write(after, 'vdx'))]) {
+    const changed = viewIn(file, '1', true);
+    expect(changed.string('FillForegnd').toUpperCase()).toBe('#31B6FD');
+    expect(changed.string('FillBkgnd').toUpperCase()).toBe('#68C9FD');
+    expect(changed.number('Rounding')).toBe(0.0625);
+  }
+});
+
+it('updates the color of a data graphic when the linked status changes', async () => {
+  const owner = shapeOf('1', {}, { sections: { Property: { rows: { Status: { cells: cellsOf({ Value: 'Available' }) } } } } });
+  const linked = shapeOf('2', {
+    FillBkgnd: [0, 'THEMEGUARD(IF(User.Fill<>1.5,User.Fill,RGB(192,192,192)))'],
+    FillForegnd: [0, 'IF(User.Fill<>1.5,TINT(FillBkgnd,LUMDIFF(THEME("FillColor2"),THEME("FillColor"))),RGB(255,255,255))'],
+  }, { sections: { User: { rows: { Fill: { cells: cellsOf({
+    Value: [1.5, 'IF(STRSAME("Offline",Sheet.1!Prop.Status,TRUE),THEME(RGB(191,64,64)),IF(STRSAME("Unknown",Sheet.1!Prop.Status,TRUE),THEME(RGB(191,159,64)),1.5))'],
+  }) } } } } });
+  let doc = drawingOf([owner, linked]);
+  for (const [status, color, tint] of [['Offline', '#FD0000', '#FF3939'], ['Unknown', '#FDBE00', '#FFCE39'], ['Available', '#C0C0C0', '#FFFFFF']] as const) {
+    doc = done(doc, setCell(doc, undefined, at(0), 'Prop.Status', status));
+    for (const file of [doc, await read(await write(doc)), await read(await write(doc, 'vdx'))]) {
+      const view = viewIn(file, '2');
+      expect(view.string('FillBkgnd').toUpperCase()).toBe(color);
+      expect(view.string('FillForegnd').toUpperCase()).toBe(tint);
+    }
+  }
+});
+
+it('uses the original fill pair for legacy highlights and the local color rows for a scheme preview', () => {
+  const highlight = shapeOf('1', { FillForegnd: [0, 'TINT(RGB(253,0,0),LUMDIFF(THEME("FillColor2"),THEME("FillColor")))'] });
+  const preview = shapeOf('2', { FillForegnd: [0, 'THEME("FillColor")'] }, {
+    sections: { User: { rows: { msvThemeFillColor: { cells: cellsOf({ Value: '#5B9BD5' }) } } } },
+  });
+  const diagram = drawingOf([highlight, preview]);
+  expect(viewIn(diagram, '1', true).string('FillForegnd')).toBe('#FF3939');
+  expect(viewIn(diagram, '2', true).string('FillForegnd')).toBe('#5B9BD5');
+});
+
+it('resolves a fixed color master by UniqueID and updates its users when its color changes', async () => {
+  const guid = '{895E87B0-44C4-4079-932F-5EFF12342A19}';
+  const source = shapeOf('9', {}, { sections: { User: { rows: { msvThemeFillColor: { cells: cellsOf({ Value: '#223344' }) } } } } });
+  const target = shapeOf('1', { FillForegnd: ['#223344', 'THEME("FillColor")'] }, { sections: { User: { rows: {
+    msvThemeColors: { cells: cellsOf({ Value: [254, `USE(${guid.toLowerCase()})`] }) },
+  } } } });
+  const before = drawingOf([target], { masters: [{ id: '8', name: 'Scheme', uniqueId: guid, sheet: { sections: {}, cells: {} }, shapes: [source] }] });
+  expect(viewIn(before, '1', true).string('FillForegnd')).toBe('#223344');
+  const after = done(before, setCell(before, undefined, ['masters', 0, 'shapes', 0], 'User.msvThemeFillColor', '#AABBCC'));
+  expect(viewIn(after, '1').string('FillForegnd').toUpperCase()).toBe('#AABBCC');
+  for (const file of [after, await read(await write(after)), await read(await write(after, 'vdx'))]) {
+    expect(viewIn(file, '1', true).string('FillForegnd').toUpperCase()).toBe('#AABBCC');
+  }
+});
+
+it('applies the selected gradient stop to a supplied data color and keeps the color with no theme', () => {
+  const start = two(), doc = done(start, applyTheme(start, undefined, theme('Harbor'))), part = doc.themeParts![0]!;
+  const gradient = '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="00FF00"><a:alpha val="50000"/></a:srgbClr></a:gs>'
+    + '<a:gs pos="100000"><a:schemeClr val="phClr"><a:shade val="50000"/></a:schemeClr></a:gs></a:gsLst><a:lin ang="0" scaled="0"/></a:gradFill>';
+  const xml = part.xml.replace(/<a:fillStyleLst>.*?<\/a:fillStyleLst>/, `<a:fillStyleLst>${gradient}</a:fillStyleLst>`);
+  const byValue = (id: string, font: number) => shapeOf(id, {
+    ThemeIndex: 65534, EffectSchemeIndex: 65534, ColorSchemeIndex: 65534, ConnectorSchemeIndex: 65534, FontSchemeIndex: font, QuickStyleFillMatrix: 1, QuickStyleFillColor: 2,
+    Enabled: [0, 'ISTHEMED()'], FillForegnd: [0, 'THEMECBV(2,1)'], FillBkgnd: [0, 'THEMECBV(RGB(255,0,0),2)'], Bad: [0, 'IFERROR(THEMECBV(2,11),77)'],
+    Missing: [0, 'IFERROR(THEME("UnknownProperty"),73)'], Outside: [0, 'IFERROR(THEMECBV(999,1),88)'],
+  });
+  const made = { ...doc, themeParts: [{ ...part, xml }], pages: [{ ...doc.pages[0]!, shapes: [byValue('1', 65534), byValue('2', 0)] }] };
+  const active = viewIn(made, '1', true), plain = viewIn(made, '2', true);
+  expect(active.is('Enabled')).toBe(true);
+  expect(active.string('FillForegnd')).toBe('#FF0000');
+  expect(active.string('FillBkgnd')).toBe('#BC0000');
+  expect(active.number('Bad')).toBe(77);
+  expect(active.number('Missing')).toBe(73);
+  expect(active.number('Outside')).toBe(88);
+  expect(plain.is('Enabled')).toBe(false);
+  expect(plain.string('FillBkgnd')).toBe('#FF0000');
 });
 
 it('gets line stops from the line style, including THEMEVAL references and direct overrides', async () => {

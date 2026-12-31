@@ -9,7 +9,7 @@ import { placeOf, type CellPlace } from '../formula/parse.ts';
 import { errorOf, unknown, type Value } from '../formula/value.ts';
 import type { Contents } from '../model.ts';
 import { BEVELS, LIGHTS, MATERIALS } from './bevel.ts';
-import { USUAL_COLORS } from './colors.ts';
+import { paletteColor, USUAL_COLORS } from './colors.ts';
 import type { Place, SheetView } from './sheets.ts';
 import { rgbaIn, themeOf, type Formats, type LineLook, type VisioTheme } from './theme-part.ts';
 
@@ -34,7 +34,9 @@ export function themeFor(view: SheetView, scheme: Scheme): VisioTheme | undefine
   return themes[0] && themeOf(themes[0]);
 }
 
-export const isThemed = (view: SheetView): boolean => themeFor(view, 'ColorSchemeIndex') !== undefined;
+export const isThemed = (view: SheetView): boolean =>
+  setting(view, 'ColorSchemeIndex') !== 0 && setting(view, 'EffectSchemeIndex') !== 0 &&
+  setting(view, 'ConnectorSchemeIndex') !== 0 && setting(view, 'FontSchemeIndex') !== 0;
 
 // THEMEPROP reads the style and color variants independently (MS-VSDX 2.2.7.4.10, 2.5.3.158).
 const SCHEMES: readonly Scheme[] = ['ThemeIndex', 'ColorSchemeIndex', 'EffectSchemeIndex', 'ConnectorSchemeIndex', 'FontSchemeIndex'];
@@ -128,6 +130,20 @@ function varied(view: SheetView, name: 'TextColor' | 'LineColor' | 'FillColor', 
 function fillFor(view: SheetView): { readonly fill: Fill; readonly theme: VisioTheme; readonly color: Rgba } | undefined {
   const format = formatFor(view, 'fill'), fill = format && chosen(format.formats.fills, format.number), color = colored(view, 'Fill');
   return fill && color && { fill, theme: format.theme, color };
+}
+
+// MS-VSDX 2.5.3.156. A data graphic supplies its own base color. Only the
+// indicated stop's tint and shade apply, not its theme color or transparency.
+export function themeCBV(view: SheetView, color: string | number, stop: number): string | number {
+  if (!Number.isInteger(stop) || stop < 1 || stop > 10) throw errorOf('#VALUE!');
+  const rgb = typeof color === 'number' ? paletteColor(view.page.common.drawing, color) : color;
+  if (!rgb) throw errorOf('#VALUE!');
+  if (!isThemed(view) || !setting(view, 'ThemeIndex')) return rgb;
+  const found = fillFor(view);
+  if (!found || found.fill.type !== 'gradient') return rgb;
+  const changes = found.fill.stops[stop - 1]?.color.changes?.filter(([name]) => name === 'tint' || name === 'shade');
+  if (!changes?.length) return rgb;
+  return hex(rgbaIn({ rgb: rgb.slice(1), changes }, found.theme));
 }
 const stopsOf = (fill: Fill): GradientFill['stops'] => (fill.type === 'gradient' ? fill.stops : fill.type === 'solid' ? [{ at: 0, color: fill.color }, { at: 1, color: fill.color }] : []);
 

@@ -88,7 +88,9 @@ function readers(includeNames: boolean) {
   const inRow = (cells: Cells): boolean => Object.values(cells).some(({ formula }) => formula &&
     (PAGE_REFERENCE.test(formula) ? includeNames || !nameOnly(formula) : includeNames && PAGE_FUNCTION.test(formula)));
   const sheet = (one: Sheet): boolean => remember(one, () =>
-    inRow(one.cells) || Object.values(one.sections).some(({ cells, rows }) => cells && inRow(cells) || Object.values(rows).some((row) => inRow(row.cells))));
+    inRow(one.cells) || includeNames && (one.sections['User']?.rows['msvThemeColors']?.cells['Value']?.value === 254 ||
+      one.sections['User']?.rows['msvThemeEffects']?.cells['Value']?.value === 254) ||
+    Object.values(one.sections).some(({ cells, rows }) => cells && inRow(cells) || Object.values(rows).some((row) => inRow(row.cells))));
   const inShapes = (shapes: readonly VisioShape[]): boolean => shapes.some((shape) => sheet(shape) || !!shape.shapes && inShapes(shape.shapes));
   const page = (one: Contents): boolean => remember(one, () => sheet(one.sheet) || inShapes(one.shapes));
   const global = ({ styles, sheet: document }: VisioDocument) => remember(styles, () => styles.some(sheet)) || !!document && sheet(document);

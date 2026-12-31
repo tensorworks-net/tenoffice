@@ -9,7 +9,7 @@ import { booleanOf, errorOf, FormulaError, isCurrency, isPoint, numberOf, textOf
 
 export interface Scope {
   cell(node: CellNode, result?: ResultUnit): Value;
-  color(index: number): string;            // '#RRGGBB'
+  color(index: number): string;            // '#RRGGBB', empty for an index outside the drawing's palette
   // Functions that are about shapes, pages or themes. Undefined: it is not one of them.
   call(node: CallNode): Value | undefined;
 }
@@ -50,9 +50,9 @@ function calculate(operator: Operator, left: number, right: number): number {
   }
 }
 
-const isColor = (value: Value): boolean => typeof value === 'string' && value.startsWith('#');
+const isColor = (value: Value): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 
-function operation(operator: Operator, left: Value, right: Value): Value {
+function operation(operator: Operator, left: Value, right: Value, scope: Scope): Value {
   switch (operator) {
     case '&': return textOf(left) + textOf(right);
     case '+': // the cell of a color behind texts has one more than its number, and that is added to other colors as well
@@ -60,6 +60,17 @@ function operation(operator: Operator, left: Value, right: Value): Value {
       if (isColor(right) && !isColor(left)) return right;
       break;
     case '-': case '*': case '/': case '^': break;
+    case '=': case '<>': {
+      // Data graphics compare an RGB result with a numeric indicator for
+      // “no color”. Only integers can denote a palette entry.
+      const color = isColor(left) ? left : isColor(right) ? right : undefined;
+      const index = typeof left === 'number' ? left : typeof right === 'number' ? right : undefined;
+      if (color && index !== undefined) {
+        const same = Number.isInteger(index) && index >= 0 && color.toUpperCase() === scope.color(index).toUpperCase();
+        return operator === '=' ? same : !same;
+      }
+      return compare(operator, left, right);
+    }
     default: return compare(operator, left, right);
   }
   if (isPoint(left) || isPoint(right)) {
@@ -87,15 +98,15 @@ export function evaluate(node: Node, scope: Scope, result?: ResultUnit): Value {
     case 'error': throw errorOf(node.code);
     case 'negative': {
       const value = evaluate(node.of, scope, result);
-      if (isCurrency(value)) return operation('-', 0, value);
+      if (isCurrency(value)) return operation('-', 0, value, scope);
       return isPoint(value) ? { x: -value.x, y: -value.y } : -numberOf(value);
     }
     case 'operation': {
       const { operator } = node;
-      if (!result || !['+', '-', '*', '/'].includes(operator)) return operation(operator, evaluate(node.left, scope), evaluate(node.right, scope));
+      if (!result || !['+', '-', '*', '/'].includes(operator)) return operation(operator, evaluate(node.left, scope), evaluate(node.right, scope), scope);
       const a: ResultUnit = {}, b: ResultUnit = {};
       const left = evaluate(node.left, scope, a), right = evaluate(node.right, scope, b);
-      const value = operation(operator, left, right);
+      const value = operation(operator, left, right, scope);
       if (typeof value === 'number') {
         if (typeof left === 'string') toNumber(left, a);
         if (typeof right === 'string') toNumber(right, b);
