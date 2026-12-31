@@ -71,7 +71,9 @@ See `tools/office/slides.ps1` for the command.
 - [x] Settings of the show: presenter, window, kiosk, loop, which slides, pen color, narration, animation, timings
 - [x] Settings of printing: what, how many slides to a page, in color or gray, hidden ones, frames
 - [~] Settings of the view, of the browser, recent colors: kept as they are, not modeled. The list of slides unfolded in the outline is left out
-- [~] Password against changes (`p:modifyVerifier`), `p:photoAlbum`, `p:kinsoku`: kept, not modeled
+- [x] Strict Japanese line breaks and custom `p:kinsoku` lists by language. PowerPoint keeps Korean lists when wrapping at words.
+  A missing or unsupported language would stop PowerPoint opening the file, so the reader warns and uses Japanese.
+- [~] Password against changes (`p:modifyVerifier`) and `p:photoAlbum` are kept without a separate model.
 
 ## Made from nothing (`create.ts`, `content.ts`, `markdown/`)
 

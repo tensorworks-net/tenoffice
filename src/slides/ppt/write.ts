@@ -30,7 +30,7 @@ import { colorsOn, writePageShapes, writeTags, type WriteDeck } from './write-sh
 import { Fonts } from './write-style.ts';
 import { writeComments } from './comments.ts';
 import { T, TEXT, units } from './names.ts';
-import { GUIDES_OF, namedShows, writeCustomShows, writeGuides, writeShow } from './settings.ts';
+import { GUIDES_OF, namedShows, writeCustomShows, writeGuides, writeLineBreakRules, writeShow } from './settings.ts';
 import { writeShowInfo } from './transition.ts';
 
 const FIRST_SLIDE = 256, LAST_SLIDE = 0x7fffffff;
@@ -155,10 +155,11 @@ export async function write(given: Presentation, options: WriteOptions = {}): Pr
 
   const { handoutMaster } = presentation, notesMaster = presentation.notesMaster ?? (notes.length ? defaultNotesMaster(presentation) : undefined);
   const notesPart = notesMaster ? writeNotesMaster(notesMaster, 'notesMaster') : 0, handoutPart = handoutMaster ? writeNotesMaster(handoutMaster, 'handoutMaster') : 0;
-  const macros = objects.macros(presentation.kept), nine = [...bullets.records(), ...objects.tips()];
+  const rules = writeLineBreakRules(presentation.lineBreakRules);
+  const macros = objects.macros(presentation.kept), nine = [...bullets.records(), ...rules.nine, ...objects.tips()];
   const { container, pictures } = writeGroupContainer(deck, { picturesAt: 0, menuColors: MENU_COLORS });
   const document = writeContainer(T.Document, [
-    writeDocumentAtom(presentation, notesPart, handoutPart), objects.list(), writeEnvironment(deck.fonts, writeMasterStyle(TEXT.other, general), languagesOf(presentation)), objects.sounds(),
+    writeDocumentAtom(presentation, notesPart, handoutPart), objects.list(), writeEnvironment(deck.fonts, writeMasterStyle(TEXT.other, general), languagesOf(presentation), rules.old), objects.sounds(),
     writeContainer(T.DrawingGroup, [container]), writeList(LISTS.masters, masters.listed),
     writeContainer(T.List, [macros, ...(guides.length ? [writeGuides(guides, GUIDES_OF.slides)] : []), ...(notesGuides.length ? [writeGuides(notesGuides, GUIDES_OF.notes)] : []),
       ...writeTags({ 9: nine, 12: [writeRecord(T.RoundTripDocFlags, bytes('u1', 0))] })]),
@@ -198,8 +199,8 @@ const languagesOf = ({ defaultText }: Presentation): readonly [language: number,
 };
 
 // What holds for all text, as every file of PowerPoint has it, with the fonts that are used.
-const writeEnvironment = (fonts: Fonts, style: Uint8Array, languages: readonly [language: number, eastAsian: number]): Uint8Array => writeContainer(T.Environment, [
-  writeContainer(T.Kinsoku, [writeRecord(T.KinsokuAtom, bytes('u4', 0), { instance: 3 })], 2), fonts.record(),
+const writeEnvironment = (fonts: Fonts, style: Uint8Array, languages: readonly [language: number, eastAsian: number], rules: Uint8Array): Uint8Array => writeContainer(T.Environment, [
+  rules, fonts.record(),
   writeRecord(T.TextCharDefaults, bytes('u4 u4', 0x400080, 0)), writeRecord(T.TextParagraphDefaults, concat([bytes('u2 u4', 0, 0x2e0800), bytes('u2 u4', 0, 2).subarray(0, 6)])),
   writeRecord(T.TextSpecialInfoDefaults, bytes('u4 u2 u2 u2', 7, 2, ...languages)), style,
 ]);

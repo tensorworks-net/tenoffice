@@ -8,7 +8,7 @@ import type { Hyphenate } from '../../text/hyphenation.ts';
 import type { SetEquations } from '../../math/in-text.ts';
 import type { Rect, Scene } from '../../paint/scene.ts';
 import type { ThemedClass } from '../../paint/themed.ts';
-import type { BlockParagraph } from '../../text/layout.ts';
+import type { BlockParagraph, LayoutParagraph } from '../../text/layout.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
 import type { Presets } from '../geometry/presets.ts';
@@ -49,6 +49,7 @@ export interface DrawingEnvironment extends PaintEnvironment {
   readonly stageOf?: (drawing: Group | DiagramFrame, box: Frame) => Stage | undefined; // absent: everything stands by itself
   readonly stage?: Stage;                  // of the group or diagram being painted: set on the way
   readonly paragraphSpace?: 'larger';      // see `Presentation.paragraphSpace`
+  readonly lineBreakRules?: LayoutParagraph['lineBreakRules'];
   readonly legacyTextOverflow?: boolean;   // see `Presentation.legacyTextOverflow`
   readonly powerPointFit?: boolean;        // round shrunken fonts to whole points and keep fixed spacing
   readonly background?: SharedFill;        // the slide's, for shapes that are filled with it

@@ -32,12 +32,23 @@ export interface Presentation extends OfficeDocument {
   readonly hideTitleFooters?: boolean;     // slides with the title layout show no date, footer or number
   readonly rtl?: boolean;
   readonly paragraphSpace?: 'larger';      // of the space after a paragraph and that before the next one the larger counts. Default: both
+  readonly lineBreakRules?: LineBreakRules;
   readonly legacyTextOverflow?: boolean;   // older Impress starts overfull, side-aligned text boxes at the top
   readonly show?: ShowSettings;
   readonly print?: PrintSettings;          // as somebody wants it printed: for `pages` of slides/layout
   readonly guides?: readonly Guide[];
   readonly notesGuides?: readonly Guide[];
   readonly extra?: string;
+}
+
+// PowerPoint uses strict Japanese line breaks unless told otherwise. A custom pair of lists replaces one language's rules.
+export interface LineBreakRules {
+  readonly strict: boolean;
+  readonly custom?: {
+    readonly language: 'ja-JP' | 'zh-CN' | 'zh-TW' | 'ko-KR';
+    readonly notAtStart: string;
+    readonly notAtEnd: string;
+  };
 }
 
 export interface Section {

@@ -36,6 +36,20 @@ test('a new presentation comes back as it was', async () => {
   expect(await back(blank)).toEqual(blank);
 });
 
+test('PowerPoint needs a supported language on custom line break lists and accepts its name regardless of case', async () => {
+  const main = '/ppt/presentation.xml', file = await parts(blank), original = xmlOf(file, main);
+  for (const lang of ['', 'en-US', 'ja-jp', 'zh-cn']) {
+    const warnings: string[] = [], lists = `<p:kinsoku${lang && ` lang="${lang}"`} invalStChars="林" invalEndChars="山"/>`;
+    file.set(main, file.type(main), original.replace('<p:defaultTextStyle', `${lists}<p:defaultTextStyle`));
+    const opened = await pptx.read!(file.write(), { onWarning: ({ message }) => warnings.push(message) });
+    const language = lang === 'zh-cn' ? 'zh-CN' : 'ja-JP';
+    expect(opened.lineBreakRules).toEqual({ strict: language !== 'ja-JP', custom: { language, notAtStart: '林', notAtEnd: '山' } });
+    expect(warnings.some((message) => message.includes('line breaking language'))).toBe(!lang || lang === 'en-US');
+    const saved = (await parts(opened)).xml(main)!;
+    expect([...elements(saved, 'p:kinsoku')].map((node) => node.attributes.lang)).toEqual([language]);
+  }
+});
+
 test('PowerPoint requires a connector preset even when its four turns lie outside the span of its ends', async () => {
   const connector = { start: { shape: '2', site: 0 }, end: { shape: '3', site: 2 } };
   const paths = [{ width: 200, height: 100, fill: 'none', commands: [

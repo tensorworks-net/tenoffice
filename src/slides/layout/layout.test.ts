@@ -4,10 +4,10 @@ import { loadPresets } from '../../core/drawing/geometry/presets.ts';
 import { painters } from '../../core/drawing/paint/testing.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { GroupItem, Item, Scene } from '../../core/paint/scene.ts';
-import { embedded, paragraph, richText } from '../../core/text/text.ts';
+import { embedded, paragraph, richText, run } from '../../core/text/text.ts';
 import { defaultNotesMaster } from '../blank.ts';
 import { createPresentation } from '../create.ts';
-import type { Presentation, Slide } from '../model.ts';
+import type { LineBreakRules, Presentation, Slide } from '../model.ts';
 import { sheetAt, sheetOf, sheetOfNotes } from '../resolve/index.ts';
 import { fieldText } from './fields.ts';
 import {
@@ -32,6 +32,25 @@ function* items(scene: Scene): Generator<Item> {
 }
 const texts = (scene: Scene): string[] => [...items(scene)].flatMap((item) => (item.type === 'text' ? [item.text] : []));
 const sources = (scene: Scene) => scene.map((item) => (typeof item.source === 'string' ? item.source : `${(item.source as DrawingSource).of} ${(item.source as DrawingSource).shape}`));
+
+test('strict and custom line breaks follow the language of each run, as measured in PowerPoint', () => {
+  const languages = ['ja-JP', 'zh-CN', 'zh-TW', 'ko-KR', 'en-US'], texts = ['日月火水ぁ木金', '日月火水林木金', '日月火山竹木金', '日月火水。木金'];
+  const deck = withShapes(...languages.flatMap((language, row) => texts.map((value, col) => box(String(2 + row * 4 + col), {
+    frame: { x: 0, y: 0, width: 103, height: 85 }, body: { insetTop: 0, insetBottom: 0, insetLeft: 0, insetRight: 0 },
+    text: richText([paragraph([run(value, { language, size: 24 })], { eastAsianLineBreak: true, hangingPunctuation: false, wordWrap: true })]),
+  }))));
+  const starts = (lineBreakRules: LineBreakRules) => {
+    const sheet = sheetOf({ ...deck, lineBreakRules }, slideOf(deck));
+    return slideOf(deck).shapes.map((_, index) => lineStarts(sheet, ['slides', 0, 'shapes', index, 'text'], 0, 100, environment)[0]).join('');
+  };
+  const lists = { notAtStart: '林', notAtEnd: '山' };
+  expect(starts({ strict: true })).toBe('34434443444344444444');
+  expect(starts({ strict: false })).toBe('44434443444344444444');
+  expect(starts({ strict: false, custom: { ...lists, language: 'ja-JP' } })).toBe('43344443444344444444');
+  expect(starts({ strict: true, custom: { ...lists, language: 'zh-CN' } })).toBe('34434334444344444444');
+  expect(starts({ strict: false, custom: { ...lists, language: 'zh-TW' } })).toBe('44434443433444444444');
+  expect(starts({ strict: false, custom: { ...lists, language: 'ko-KR' } })).toBe('44434443444344444444');
+});
 
 test('a slide is its background, what it shows of master and layout, and its own shapes', () => {
   const master = blank.masterOrder[0]!, layout = layoutNamed('Blank');

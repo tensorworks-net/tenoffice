@@ -24,7 +24,7 @@ import { readFooterDefaults, readRoundTripMap, readRoundTripOverride, readRoundT
 import { onLayout, onMaster } from '../resolve/index.ts';
 import { PRESENTATION_PART } from '../pptx/names.ts';
 import { colorsOf, DEFAULT_SCHEME, mapOf, readScheme, sameScheme, themeOf } from './scheme.ts';
-import { GUIDES_OF, readCustomShows, readGuides, readShow } from './settings.ts';
+import { GUIDES_OF, readCustomShows, readGuides, readLineBreakRules, readShow } from './settings.ts';
 import { readPageShapes, textFromMaster, type Deck, type OutlineText, type Page, type PageShapes, type Placed } from './shapes.ts';
 import { readAtom, readSlideList, type Listed } from './slide-atom.ts';
 import { readDefaults as readTextDefaults, readStyles, wholeStyle, type Alike } from './styles.ts';
@@ -146,7 +146,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   return {
     kind: 'slides', width: atom.width, height: atom.height, ...(atom.notesWidth && atom.notesHeight && { notesWidth: atom.notesWidth, notesHeight: atom.notesHeight }),
     slides, layouts: masters.layouts, masters: masters.masters, masterOrder: masters.order, ...(notesMaster && { notesMaster }), ...(handoutMaster && { handoutMaster }), themes,
-    defaultText: deck.defaultText, tableStyles: tables.styles, ...(tables.default && { defaultTableStyle: tables.default }), ...(customShows.length && { customShows }),
+    defaultText: deck.defaultText, lineBreakRules: readLineBreakRules(environment, later[9]), tableStyles: tables.styles, ...(tables.default && { defaultTableStyle: tables.default }), ...(customShows.length && { customShows }),
     ...(Object.keys(authors.list).length && { commentAuthors: authors.list }), ...(atom.firstSlideNumber !== 1 && { firstSlideNumber: atom.firstSlideNumber }),
     ...(atom.omitTitle && { hideTitleFooters: true }), ...(atom.rtl && { rtl: true }), ...(show && { show }), ...(guides.length && { guides }), ...(notesGuides.length && { notesGuides }),
     ...(Object.keys(fonts).length && { fonts }), media: pictures.media, properties: readOleProperties(...readProperties(file)),

@@ -62,6 +62,9 @@ export const fits = fitsIn(objectOf<Omit<Presentation, 'kind'>>({
   })),
 }, {
   ...MORE, notesWidth: NUMBER, notesHeight: NUMBER, notesMaster: NOTES_MASTER, handoutMaster: NOTES_MASTER, defaultText: LIST_STYLE, defaultTableStyle: TEXT, firstSlideNumber: INTEGER, paragraphSpace: WORD, guides: GUIDES,
+  lineBreakRules: objectOf<At<Presentation, 'lineBreakRules'>>({}, {
+    custom: objectOf<At<At<Presentation, 'lineBreakRules'>, 'custom'>>({ language: only('ja-JP', 'zh-CN', 'zh-TW', 'ko-KR'), notAtStart: TEXT, notAtEnd: TEXT }, {}),
+  }),
   notesGuides: GUIDES, extra: XML, sections: listOf(objectOf<Section>({ id: TEXT, name: TEXT, slides: NAMES }, {})), customShows: listOf(objectOf<CustomShow>({ id: TEXT, name: TEXT, slides: NAMES }, {})),
   commentAuthors: recordOf(objectOf<CommentAuthor>({ name: TEXT }, { initials: TEXT, color: INTEGER, user: TEXT, provider: TEXT })),
   print: objectOf<PrintSettings>({}, { what: only('slides', 'notes', 'handouts', 'outline'), perPage: only(1, 2, 3, 4, 6, 9), colors: only('color', 'gray', 'blackWhite'), extra: XML }),

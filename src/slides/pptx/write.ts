@@ -193,7 +193,8 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
 
   // ---- the presentation ----
 
-  const root = xml('p:presentation', { ...writeAttributes(presentation, PRESENTATION) },
+  const { lineBreakRules: rules } = presentation, custom = rules?.custom;
+  const root = xml('p:presentation', { ...writeAttributes(presentation, PRESENTATION), strictFirstAndLastChars: rules?.strict === false || custom?.language === 'ja-JP' ? 0 : undefined },
     masterParts.size > 0 && xml('p:sldMasterIdLst', null, [...masterParts].map(([id, part]) => xml('p:sldMasterId', { id: masterNumbers.get(id), 'r:id': file.relate(PRESENTATION_PART, 'slideMaster', part) }))),
     addNotesMaster(notesMaster, 'notesMaster'),
     addNotesMaster(presentation.handoutMaster, 'handoutMaster'),
@@ -202,6 +203,7 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
     xml('p:notesSz', writeAttributes({ width: presentation.notesWidth ?? 540, height: presentation.notesHeight ?? 720 }, SIZE)),
     writeEmbeddedFonts(context, (name) => onWarning?.({ message: `The font ${name} could not be put into the file` })),
     writeCustomShows(shows, context),
+    custom && xml('p:kinsoku', { lang: custom.language, invalStChars: custom.notAtStart, invalEndChars: custom.notAtEnd }),
     presentation.defaultText && writeListStyle(presentation.defaultText, 'p:defaultTextStyle', context),
     writeExtensions({
       [SECTIONS]: writeSections(presentation.sections, (id) => slideNumbers.get(id)),

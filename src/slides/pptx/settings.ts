@@ -1,6 +1,6 @@
 // What is said about the presentation as a whole, in p:presentation and p:presentationPr: how it is shown, custom shows,
 // sections, guides. Its slides and masters are read.ts's and write.ts's.
-import type { CustomShow, Guide, Presentation, PrintSettings, Section, ShowSettings } from '../model.ts';
+import type { CustomShow, Guide, LineBreakRules, Presentation, PrintSettings, Section, ShowSettings } from '../model.ts';
 import { distinctNames } from '../names.ts';
 import { readColor, writeColor } from '../../core/drawing/ooxml/color.ts';
 import type { ReadContext, WriteContext } from '../../core/drawing/ooxml/context.ts';
@@ -168,6 +168,17 @@ export const writePrint = (print: PrintSettings, context: WriteContext): XmlElem
   merge(xml('p:prnPr', { prnWhat: print.what === 'handouts' ? `handouts${print.perPage ?? 6}` : print.what, clrMode: print.colors && COLORS[print.colors], ...writeAttributes(print, PRINT) }), print.extra, context);
 
 // ---- attributes of p:presentation ----
+
+export function readLineBreakRules(root: XmlElement, context: ReadContext): LineBreakRules {
+  const strict = flag.read(root.attributes.strictFirstAndLastChars ?? '1') !== false, lists = child(root, 'p:kinsoku');
+  if (!lists) return { strict };
+  const { lang = '', invalStChars = '', invalEndChars = '' } = lists.attributes;
+  // The schema makes lang optional, but PowerPoint refuses the entire deck without one of these four languages.
+  const language = (['ja-JP', 'zh-CN', 'zh-TW', 'ko-KR'] as const).find((tag) => tag.toLowerCase() === lang.toLowerCase());
+  if (!language) context.warn?.({ message: 'The line breaking language is missing or unsupported. Using Japanese' });
+  const custom = { language: language ?? 'ja-JP', notAtStart: invalStChars, notAtEnd: invalEndChars };
+  return { strict: strict && custom.language !== 'ja-JP', custom };
+}
 
 type Attributes = Pick<Presentation, 'firstSlideNumber' | 'rtl' | 'hideTitleFooters'>;
 const flagOff = { read: (value: string) => flag.read(value) === false, write: (value: boolean) => flag.write(!value) };

@@ -15,12 +15,13 @@ import { embedded, isParagraph, paragraph, richText, run, type Paragraph, type R
 import { createPresentation } from '../create.ts';
 import { pptx } from '../pptx/index.ts';
 import { sheetOf, stylesOf } from '../resolve/index.ts';
-import type { Background, Guide, Master, Presentation, Slide, TimeNode, Timing } from '../model.ts';
+import type { Background, Guide, LineBreakRules, Master, Presentation, Slide, TimeNode, Timing } from '../model.ts';
 import { MAIN, openFile } from './file.ts';
 import { read } from './read.ts';
 import { mergeText } from './merge.ts';
 import { T } from './names.ts';
 import { readStorage } from './objects.ts';
+import { added, stringAt } from './tags.ts';
 import { write } from './write.ts';
 import { characterFields, Fonts, type StyleLook } from './write-style.ts';
 
@@ -54,6 +55,33 @@ test('a new presentation has the same masters, layouts, themes and slides when i
 test('what is written a second time is what was read', async () => {
   const first = await back(blank);
   expect(await back(first)).toEqual(first);
+});
+
+test('PowerPoint stores Japanese line breaks in the environment and other languages in the version 9 tags', async () => {
+  const lists = { notAtStart: '林', notAtEnd: '山' };
+  const cases: [LineBreakRules, number, number?][] = [
+    [{ strict: true }, 1],
+    [{ strict: false }, 0, 0],
+    [{ strict: false, custom: { ...lists, language: 'ja-JP' } }, 2, 128],
+    [{ strict: false, custom: { ...lists, language: 'zh-CN' } }, 0, 8],
+    [{ strict: true, custom: { ...lists, language: 'zh-TW' } }, 1, 96],
+    [{ strict: true, custom: { ...lists, language: 'ko-KR' } }, 1, 66],
+  ];
+  for (const [lineBreakRules, level, levels] of cases) {
+    const file = await write(withSlide({}, { lineBreakRules })), doc = records(openFile(file, {}).document);
+    expect(strictFile(file)).toEqual([]);
+    const old = records(findRecord(records(findRecord(doc, T.Environment)!), T.Kinsoku)!);
+    const tag = findRecord(added(records(findRecord(doc, T.List)!), 9), T.Kinsoku), newer = tag ? records(tag) : [];
+    expect(findRecord(old, T.KinsokuAtom)?.data[0]).toBe(level);
+    expect(findRecord(newer, T.KinsokuAtom)?.data[0]).toBe(levels);
+    if (lineBreakRules.custom) {
+      const source = level === 2 ? old : newer;
+      expect([stringAt(source, 0), stringAt(source, 1)]).toEqual(['山', '林']);
+    }
+    const opened = read(file);
+    expect(opened.lineBreakRules).toEqual(lineBreakRules);
+    expect((await pptx.read!(await pptx.write!(opened))).lineBreakRules).toEqual(lineBreakRules);
+  }
 });
 
 test('a vertical box that the old records would turn the wrong way has its editable text beside a picture', async () => {

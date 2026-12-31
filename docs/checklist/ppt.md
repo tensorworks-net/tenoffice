@@ -61,7 +61,8 @@ With `--ours`, the same checks include all 64 cases from the damage and fuzzing 
 - [x] Fonts with their character set, family and pitch, which go with each name in the text as a .pptx has them; the ten numbers of a font's look (panose) have no place in the format
 - [x] Font files that are in the presentation; they are written packed as PowerPoint has them
 - [-] Default ruler: it only differs from the default style of text beside it in 3 of 785 files, and none of them shows which of the two PowerPoint goes by. The style counts
-- [-] Rules for breaking lines in East Asian text (Kinsoku): written as the standard ones
+- [x] Standard, strict and custom East Asian line break rules (Kinsoku) in the environment and PowerPoint 2000 tags.
+  The Japanese lists go in the environment. The tags identify the language and carry Chinese or Korean lists.
 - [-] Sections, comments' threads, the unused formatting of themes: in newer formats only. The writer says when it leaves something out
 
 ## Masters and layouts (2.5)

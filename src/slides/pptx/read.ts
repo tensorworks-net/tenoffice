@@ -23,7 +23,7 @@ import { readAuthors, readComments, readNumberedComments } from './comments.ts';
 import { extension, keepLeftover, type Known } from './extra.ts';
 import { readEmbeddedFonts } from './fonts.ts';
 import { COMMENTS, HEADER_FOOTER, LAYOUT, LAYOUT_GUIDES, MASTER_GUIDES, NOTES, PRESENTATION_PART, SIZE, SLIDE, TEXT_STYLES } from './names.ts';
-import { NOTES_GUIDES, PRESENTATION, readCustomShows, readGuides, readPrint, readSections, readShow, SECTIONS, SLIDE_GUIDES } from './settings.ts';
+import { NOTES_GUIDES, PRESENTATION, readCustomShows, readGuides, readLineBreakRules, readPrint, readSections, readShow, SECTIONS, SLIDE_GUIDES } from './settings.ts';
 import { readTiming } from './timing.ts';
 import { readTransition } from './transition.ts';
 
@@ -191,10 +191,10 @@ export async function read(data: Uint8Array, options: ReadOptions = {}): Promise
 
   const extra = [
     keepLeftover(presentation, {
-      attributes: [...attributeNames(PRESENTATION), 'conformance'],
+      attributes: [...attributeNames(PRESENTATION), 'strictFirstAndLastChars', 'conformance'],
       children: {
         'p:sldMasterIdLst': true, 'p:notesMasterIdLst': true, 'p:handoutMasterIdLst': true, 'p:sldIdLst': true, 'p:sldSz': { attributes: ['cx', 'cy'] }, 'p:notesSz': true,
-        'p:embeddedFontLst': true, 'p:custShowLst': true, 'p:defaultTextStyle': true, 'p:extLst': { extensions: [SECTIONS, SLIDE_GUIDES, NOTES_GUIDES] },
+        'p:embeddedFontLst': true, 'p:custShowLst': true, 'p:kinsoku': true, 'p:defaultTextStyle': true, 'p:extLst': { extensions: [SECTIONS, SLIDE_GUIDES, NOTES_GUIDES] },
       },
     }, context),
     show.root && keepLeftover(show.root, { children: { 'p:showPr': true, 'p:prnPr': true } }, show.own),
@@ -217,6 +217,7 @@ export async function read(data: Uint8Array, options: ReadOptions = {}): Promise
     height: size.height ?? 540,
     ...(notesSize.width && notesSize.height && { notesWidth: notesSize.width, notesHeight: notesSize.height }),
     ...readAttributes(presentation.attributes, PRESENTATION),
+    lineBreakRules: readLineBreakRules(presentation, context),
     slides, layouts, masters,
     masterOrder: [...masterIds.values()],
     ...(notesMaster && { notesMaster }),

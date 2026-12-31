@@ -173,6 +173,6 @@ export function blankPresentation({ width = 960, height = 540, theme = DEFAULT_T
   };
   return {
     kind: 'slides', width, height, notesWidth: 540, notesHeight: 720, slides: [], layouts, masters: { [master]: only }, masterOrder: [master], themes: { theme1: theme },
-    defaultText, tableStyles: {}, defaultTableStyle: '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}', media: {}, properties: {},
+    defaultText, lineBreakRules: { strict: true }, tableStyles: {}, defaultTableStyle: '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}', media: {}, properties: {},
   };
 }

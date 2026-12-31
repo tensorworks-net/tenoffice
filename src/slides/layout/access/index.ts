@@ -39,7 +39,7 @@ const slides = new Memory<AccessNode>(), drawings = new Memory<AccessNode | unde
 export function accessSlide(presentation: Presentation, slide: Slide, environment: SlideEnvironment, options: AccessSlideOptions = PLAIN): AccessNode {
   const { layouts, masters, themes, defaultText, tableStyles, media, commentAuthors, width, height } = presentation, index = slidePosition(presentation.slides, slide);
   return slides.get([slide, environment, options, index, numberOf(presentation, slide), presentation.slides.length, layouts, masters, themes,
-    defaultText, tableStyles, media, commentAuthors, width, height, presentation.paragraphSpace, presentation.legacyTextOverflow],
+    defaultText, tableStyles, media, commentAuthors, width, height, presentation.paragraphSpace, presentation.legacyTextOverflow, presentation.lineBreakRules],
     () => new Reader(presentation, slide, index, environment, options).slide());
 }
 

@@ -2,7 +2,7 @@
 // guides to align shapes with (GuideAtom, 2.4.21.11).
 import { bytes, concat, findRecord, readUtf16, records, utf16, writeContainer, writeRecord, type OleRecord } from '../../core/ole/records.ts';
 import type { ColorContext } from '../../core/color.ts';
-import type { CustomShow, Guide, ShowSettings } from '../model.ts';
+import type { CustomShow, Guide, LineBreakRules, ShowSettings } from '../model.ts';
 import { distinctNames } from '../names.ts';
 import { points, T, units } from './names.ts';
 import { stringAt } from './tags.ts';
@@ -10,6 +10,34 @@ import { readIndexedColor, writeIndexedColor } from './text-style.ts';
 
 const FLAGS = { auto: 1, still: 2, range: 4, named: 8, window: 0x10, kiosk: 0x20, silent: 0x40, loop: 0x80, noScrollbar: 0x100 } as const;
 const NAME = 64, MANUAL = 1;
+
+// The old record is Japanese only. PowerPoint 2000 added two bits per language to the document's version 9 tags.
+// In both containers PowerPoint stores the characters forbidden at the *end* in string 0 and those at the start in 1.
+const LANGUAGES = ['ko-KR', 'zh-CN', 'zh-TW', 'ja-JP'] as const;
+export function readLineBreakRules(environment: readonly OleRecord[], nine: readonly OleRecord[]): LineBreakRules {
+  const lists = (source: readonly OleRecord[]) => {
+    const record = findRecord(source, T.Kinsoku);
+    return record ? records(record) : [];
+  };
+  const old = lists(environment), newer = lists(nine);
+  const level = (list: readonly OleRecord[]) => findRecord(list, T.KinsokuAtom)?.data[0];
+  const levels = level(newer) ?? ((level(old) ?? 0) & 3) << 6, strict = (levels >> 6) === 1;
+  const language = LANGUAGES.find((_, i) => ((levels >> (2 * i)) & 3) === 2);
+  if (!language) return { strict };
+  const source = language === 'ja-JP' && level(old) === 2 ? old : newer;
+  return { strict, custom: { language, notAtStart: stringAt(source, 1) ?? '', notAtEnd: stringAt(source, 0) ?? '' } };
+}
+
+export function writeLineBreakRules({ strict, custom }: LineBreakRules = { strict: true }): { readonly old: Uint8Array; readonly nine: Uint8Array[] } {
+  const code = custom ? LANGUAGES.indexOf(custom.language) : -1, level = code === 3 ? 2 : strict ? 1 : 0;
+  const container = (value: number, lists: boolean) => writeContainer(T.Kinsoku, [
+    writeRecord(T.KinsokuAtom, bytes('u4', value), { instance: 3 }),
+    lists && custom && writeRecord(T.String, utf16(custom.notAtEnd)),
+    lists && custom && writeRecord(T.String, utf16(custom.notAtStart), { instance: 1 }),
+  ], 2);
+  const levels = (level << 6) | (code >= 0 ? 2 << (2 * code) : 0);
+  return { old: container(level, code === 3), nine: custom || !strict ? [container(levels, code !== 3)] : [] };
+}
 
 export function readShow(list: readonly OleRecord[], shows: readonly CustomShow[]): ShowSettings | undefined {
   const data = findRecord(list, T.SlideShowDocInfoAtom)?.data;

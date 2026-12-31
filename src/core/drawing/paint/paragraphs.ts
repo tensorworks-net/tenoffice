@@ -144,7 +144,7 @@ function withEquations(
 // after it is as far from it as the first line is from the others, or beside it if there is no room.
 const labelStart = ({ indentStart = 0, indentFirst = 0 }: ParagraphProps): number => Math.max(0, indentStart + Math.min(0, indentFirst));
 
-const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], mark: TextStyle, label: LayoutLabel | undefined, { hyphenate }: DrawingEnvironment, inChart?: boolean): LayoutParagraph => ({
+const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], mark: TextStyle, label: LayoutLabel | undefined, { hyphenate, lineBreakRules }: DrawingEnvironment, inChart?: boolean): LayoutParagraph => ({
   inlines, mark,
   compatibility: { ...(props.lineHeight === 'fonts' ? { lineHeight: 'cells', breaks: 'unicode' } as const : { lineHeight: inChart ? 'charts' : 'slides' } as const) },
   defaultTabSize: props.defaultTabSize ?? DEFAULT_TAB,
@@ -158,6 +158,7 @@ const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], ma
   ...(props.tabs?.length && { tabs: props.tabs }),
   ...(props.verticalAlign && { verticalAlign: props.verticalAlign }),
   ...(props.eastAsianLineBreak !== undefined && { eastAsianLineBreak: props.eastAsianLineBreak }),
+  ...(lineBreakRules && props.eastAsianLineBreak !== false && { lineBreakRules }),
   ...(props.wordWrap !== undefined && { wordWrap: props.wordWrap }),
   ...(props.hangingPunctuation !== undefined && { hangingPunctuation: props.hangingPunctuation }),
   ...(hyphenate && props.suppressHyphens === false && { hyphenate, hyphenation: { word: LEAST_WORD, room: 'letter' } as const }),
