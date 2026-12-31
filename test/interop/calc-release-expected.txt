@@ -2,6 +2,7 @@ libreoffice-24.2.7.2/sc/qa/unit/data/functions/date_time/fods/time.fods
 libreoffice-24.8.7.2/sc/qa/unit/data/functions/array/fods/sumproduct.fods
 libreoffice-24.8.7.2/sc/qa/unit/data/functions/spreadsheet/fods/let.fods
 libreoffice-24.8.7.2/sc/qa/unit/data/functions/spreadsheet/fods/xmatch.fods
+libreoffice-24.8.7.2/sc/qa/unit/data/functions/statistical/fods/countif2.fods
 libreoffice-25.2.7.2/sc/qa/unit/data/functions/date_time/fods/weekday.fods
 libreoffice-25.2.7.2/sc/qa/unit/data/functions/date_time/fods/weeknum.fods
 libreoffice-25.2.7.2/sc/qa/unit/data/functions/spreadsheet/fods/lookup.fods
@@ -21,6 +22,7 @@ libreoffice-5.3.7.2/sc/qa/unit/data/functions/fods/nper.fods
 libreoffice-5.3.7.2/sc/qa/unit/data/functions/fods/rri.fods
 libreoffice-5.3.7.2/sc/qa/unit/data/functions/fods/sln.fods
 libreoffice-5.3.7.2/sc/qa/unit/data/functions/fods/sumif.fods
+libreoffice-5.4.7.2/sc/qa/unit/data/functions/statistical/fods/countif.fods
 libreoffice-5.4.7.2/sc/qa/unit/data/functions/statistical/fods/geomean.fods
 libreoffice-5.4.7.2/sc/qa/unit/data/functions/statistical/fods/maxifs.fods
 libreoffice-5.4.7.2/sc/qa/unit/data/functions/text/fods/find.fods
@@ -41,6 +43,7 @@ libreoffice-6.1.6.3/sc/qa/unit/data/functions/spreadsheet/fods/address.fods
 libreoffice-6.1.6.3/sc/qa/unit/data/functions/spreadsheet/fods/column.fods
 libreoffice-6.1.6.3/sc/qa/unit/data/functions/spreadsheet/fods/row.fods
 libreoffice-6.1.6.3/sc/qa/unit/data/functions/statistical/fods/confidence.t.fods
+libreoffice-6.1.6.3/sc/qa/unit/data/functions/statistical/fods/countif.fods
 libreoffice-6.1.6.3/sc/qa/unit/data/functions/statistical/fods/kurt.fods
 libreoffice-6.1.6.3/sc/qa/unit/data/functions/statistical/fods/large.fods
 libreoffice-6.1.6.3/sc/qa/unit/data/functions/statistical/fods/maxifs.fods
@@ -54,6 +57,7 @@ libreoffice-6.2.8.2/sc/qa/unit/data/functions/mathematical/fods/sum.fods
 libreoffice-6.2.8.2/sc/qa/unit/data/functions/statistical/fods/average.fods
 libreoffice-6.3.6.2/sc/qa/unit/data/functions/mathematical/fods/color.fods
 libreoffice-6.4.7.2/sc/qa/unit/data/functions/financial/fods/amordegrc.fods
+libreoffice-6.4.7.2/sc/qa/unit/data/functions/statistical/fods/countif.fods
 libreoffice-7.0.6.2/sc/qa/unit/data/functions/financial/fods/nper.fods
 libreoffice-7.0.6.2/sc/qa/unit/data/functions/fods/gammaln.precise.fods
 libreoffice-7.0.6.2/sc/qa/unit/data/functions/statistical/fods/chisq.inv.fods
@@ -71,6 +75,7 @@ libreoffice-7.1.8.1/sc/qa/unit/data/functions/mathematical/fods/rawsubtract.fods
 libreoffice-7.1.8.1/sc/qa/unit/data/functions/mathematical/fods/round.fods
 libreoffice-7.1.8.1/sc/qa/unit/data/functions/mathematical/fods/sum.fods
 libreoffice-7.1.8.1/sc/qa/unit/data/functions/spreadsheet/fods/vlookup2.fods
+libreoffice-7.1.8.1/sc/qa/unit/data/functions/statistical/fods/countif.fods
 libreoffice-7.1.8.1/sc/qa/unit/data/functions/statistical/fods/rsq.fods
 libreoffice-7.2.7.2/sc/qa/unit/data/functions/date_time/fods/weeks.fods
 libreoffice-7.2.7.2/sc/qa/unit/data/functions/text/fods/textjoin.fods
@@ -247,6 +252,8 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/confidence.norm.f
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/confidence.t.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/correl.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/counta.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/countif.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/countifs.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/covar.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/covariance.p.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/statistical/fods/covariance.s.fods

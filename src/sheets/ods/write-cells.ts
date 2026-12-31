@@ -50,6 +50,7 @@ export interface CellTarget {
   readonly formats: FormatWriter;
   readonly links: ReadonlyMap<string, Hyperlink>; // by the cell
   readonly arrays: readonly CellRange[];
+  readonly seeFormula?: ((formula: string, cached: boolean) => void) | undefined;
 }
 
 export class CellWriter {
@@ -81,7 +82,11 @@ export class CellWriter {
   cell(cell: Cell, row: number, column: number): { readonly attributes: string; readonly content: string } {
     const { formula, array } = cell, value = cell.picture && formula === undefined ? undefined : cell.value, link = isTyped(cell) ? this.#linkAt(row, column) : undefined, script = isTyped(cell) ? this.#scriptOf(cell.format) : undefined, table = this.#dataTable(cell, row, column);
     let attributes = '', content = '';
-    if (formula !== undefined || table) attributes += ` table:formula="${escapeAttribute(table ?? toOpenFormula(formula!, { ...this.#place, row, column }))}"`;
+    if (formula !== undefined || table) {
+      const text = table ?? toOpenFormula(formula!, { ...this.#place, row, column });
+      this.#target.seeFormula?.(text, value !== undefined);
+      attributes += ` table:formula="${escapeAttribute(text)}"`;
+    }
     const range = array === undefined ? undefined : parseRange(array);
     if (range) attributes += ` table:number-matrix-columns-spanned="${range.right - range.left + 1}" table:number-matrix-rows-spanned="${range.bottom - range.top + 1}"`;
     if (value === undefined) return { attributes, content };

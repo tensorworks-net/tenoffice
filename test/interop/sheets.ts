@@ -89,6 +89,37 @@ export const sheets: readonly Example<Workbook>[] = [
     },
   },
   {
+    file: folder + 'functions/statistical/fods/countif.fods', issue: 'AOO#65866, tdf#78840 and tdf#148948', office: true,
+    source: qa + 'data/functions/statistical/fods/countif.fods#L3340',
+    title: 'COUNTIF accepts a calculated matrix, case switches and distinct kinds of empty cells',
+    async check(book) {
+      const calculation = await recalculate(book);
+      const rows = [8, 10, 11, 15, 16, 17, 34, 39, 40, 41, 42, 44, 45, 46];
+      assert.deepEqual(rows.map((row) => calculation.value(1, row - 1, 0)), [4, 3, 3, 1, 0, 2, 9, 1, 2, 3, 2, 3, 1, 1]);
+      assert.equal(calculation.value(0, 2, 1), true);
+    },
+  },
+  {
+    file: folder + 'functions/statistical/fods/countif2.fods', issue: 'tdf#168673', office: true,
+    source: qa + 'data/functions/statistical/fods/countif2.fods#L3151',
+    title: 'Partial-cell matching searches text without turning a larger number into a substring',
+    async check(book) {
+      const calculation = await recalculate(book);
+      assert.deepEqual([2, 3, 4, 5, 6, 7, 8, 9, 10].map((row) => calculation.value(1, row - 1, 0)), [2, 1, 0, 1, 2, 1, 2, 3, 1]);
+      assert.equal(calculation.value(0, 2, 1), true);
+    },
+  },
+  {
+    file: folder + 'functions/statistical/fods/countifs.fods', issue: 'Calc COUNTIFS', office: true,
+    source: qa + 'data/functions/statistical/fods/countifs.fods',
+    title: 'COUNTIFS handles a calculated matrix and regular expressions in a single condition',
+    async check(book) {
+      const calculation = await recalculate(book);
+      assert.deepEqual([8, 10, 11, 16, 38, 39].map((row) => calculation.value(1, row - 1, 0)), [4, 3, 3, 0, 1, 0]);
+      assert.equal(calculation.value(0, 2, 1), true);
+    },
+  },
+  {
     file: folder + 'functions/spreadsheet/fods/lookup.fods', issue: 'AOO#74245', office: true,
     source: qa + 'data/functions/spreadsheet/fods/lookup.fods#L3543',
     title: 'LOOKUP reads across wide vectors, skips gaps and distinguishes blank keys from numeric zero',

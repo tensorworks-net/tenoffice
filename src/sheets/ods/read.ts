@@ -169,7 +169,13 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
     ...(body.attributes['table:structure-protected'] === 'true' && { protection: { structure: true, ...keyOf(body) } }), ...(kept && { kept }),
   }, books);
   const labeled = withLabels(book, body, books.labels);
-  return withPivots(books.usesTypedInputs || books.emptyArrays.size ? withTypedInputs(labeled, books.emptyArrays) : labeled, child(body, 'table:data-pilot-tables'));
+  const settings = child(body, 'table:calculation-settings')?.attributes;
+  const regex = settings?.['table:use-wildcards'] !== 'true' && settings?.['table:use-regular-expressions'] !== 'false';
+  const partial = settings?.['table:search-criteria-must-apply-to-whole-cell'] === 'false';
+  const sensitive = settings?.['table:case-sensitive'] !== 'false';
+  const typed = books.usesTypedInputs || books.emptyArrays.size || partial
+    ? withTypedInputs(labeled, { regex, partial, sensitive, emptyArrays: books.emptyArrays }) : labeled;
+  return withPivots(typed, child(body, 'table:data-pilot-tables'));
 }
 
 // ---- parts of a sheet ----

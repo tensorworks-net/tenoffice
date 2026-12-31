@@ -198,6 +198,9 @@ statistical/fods/confidence.norm.fods
 statistical/fods/confidence.t.fods
 statistical/fods/correl.fods
 statistical/fods/counta.fods
+statistical/fods/countif.fods
+statistical/fods/countif2.fods
+statistical/fods/countifs.fods
 statistical/fods/covar.fods
 statistical/fods/covariance.p.fods
 statistical/fods/covariance.s.fods

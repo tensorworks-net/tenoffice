@@ -48,6 +48,18 @@ export async function write(workbook: Workbook, { kind, flat }: OdsKind, { passw
   };
   const drawing: OdfTarget = { out, book: out.content, text, theme, inSheets: true, diagram: await findDiagrams(workbook), idOf: joinedIds(sheets.flatMap(({ drawings = [] }) => drawings.map((one) => one.drawing))) };
 
+  const declared = [...elements(keptPart(workbook, 'office:declarations'))], kept = (name: string): XmlElement | undefined => declared.find((element) => element.name === name);
+  const settings = kept('table:calculation-settings');
+  // With automatic label lookup, Calc initially treats the first local LET
+  // name as a heading and displays zero until a full recalculation. Disable
+  // this default only if an uncached formula needs local names and no label
+  // references remain. Preserve an explicit choice in an existing document.
+  let locals = false, labels = false;
+  const seeFormula = fromOdf && settings?.attributes['table:automatic-find-labels'] === undefined
+    ? (formula: string, cached: boolean): void => {
+      if (!cached && !locals && formula.includes('_xlpm.') && /\b(?:LET|LAMBDA)\s*\(/i.test(formula)) locals = true;
+      if (!labels && formula.includes("'")) labels = true;
+    } : undefined;
   const checks: XmlElement[] = [], masters: XmlElement[] = [], tables = sheets.map((sheet, index) => {
     const validations = (sheet.validations ?? []).flatMap((validation) => {
       const name = `val${checks.length + 1}`, ranges = parseRanges(validation.ranges);
@@ -56,10 +68,9 @@ export async function write(workbook: Workbook, { kind, flat }: OdsKind, { passw
     });
     const master = !fromOdf || saysMoreThanBreaks(sheet.page) ? `PageStyle_${sheet.name}` : undefined;
     if (master !== undefined) masters.push(writePage(sheet.page, master, { book: out.master, rgb, font: (font) => formats.text(font), size: styleFormat(workbook.styles).font?.size }));
-    return writeSheet(sheet, { workbook, drawing, formats, validations, master: master && encodeName(master) } satisfies SheetTarget);
+    return writeSheet(sheet, { workbook, drawing, formats, validations, seeFormula, master: master && encodeName(master) } satisfies SheetTarget);
   });
 
-  const declared = [...elements(keptPart(workbook, 'office:declarations'))], kept = (name: string): XmlElement | undefined => declared.find((element) => element.name === name);
   const pivots = sheets.flatMap(({ name: sheet, pivots: own = [] }) => own.flatMap((pivot) => {
     const { name, xml: source, cache } = pivot;
     const found = parseKept(source ?? '').filter((element) => element.name === 'table:data-pilot-table');
@@ -69,7 +80,7 @@ export async function write(workbook: Workbook, { kind, flat }: OdsKind, { passw
   tellLosses(workbook, onWarning);
   const key = parseKept(protection?.extra ?? '').find(({ name }) => name === 'office:spreadsheet')?.attributes;
   const body = xml('office:spreadsheet', protection?.structure ? { 'table:structure-protected': 'true', ...key } : null,
-    calculation(workbook, kept('table:calculation-settings')), checks.length > 0 && xml('table:content-validations', null, checks), kept('table:label-ranges'),
+    calculation(workbook, settings, locals && !labels && !names.some(({ formula }) => formula.includes("'"))), checks.length > 0 && xml('table:content-validations', null, checks), kept('table:label-ranges'),
     tables, externals.flatMap((book) => writeExternal(book, workbook, out)), writePeople(workbook), writeNames(names, undefined, { workbook }), writeDatabases(sheets, names, rgb),
     pivots.length > 0 && xml('table:data-pilot-tables', null, pivots), kept('table:consolidation'), kept('table:dde-links'), kept('calcext:data-mappings'));
 
@@ -87,11 +98,11 @@ const scriptsOf = (workbook: Workbook): { readonly scripts?: XmlElement } => {
 const saysMoreThanBreaks = (page: PageSetup | undefined): boolean => page !== undefined && Object.keys(page).some((key) => key !== 'rowBreaks' && key !== 'columnBreaks');
 
 // How the workbook calculates, and how its functions search. Excel's know wildcards and no regular expressions.
-function calculation({ calculation: { date1904, iterate, maxIterations, maxChange, precisionAsDisplayed }, kept }: Workbook, own: XmlElement | undefined): XmlElement | undefined {
+function calculation({ calculation: { date1904, iterate, maxIterations, maxChange, precisionAsDisplayed }, kept }: Workbook, own: XmlElement | undefined, explicitNames: boolean): XmlElement | undefined {
   const attributes = kept?.format === 'odf' ? own?.attributes : { 'table:case-sensitive': 'false', 'table:automatic-find-labels': 'false', 'table:use-regular-expressions': 'false', 'table:use-wildcards': 'true' };
   const iteration = iterate || maxIterations !== undefined || maxChange !== undefined ? { 'table:status': iterate ? 'enable' : undefined, 'table:steps': maxIterations, 'table:maximum-difference': maxChange } : undefined;
-  if (!attributes && !date1904 && !iteration && !precisionAsDisplayed) return undefined;
-  return xml('table:calculation-settings', { ...attributes, 'table:precision-as-shown': precisionAsDisplayed ? 'true' : undefined }, date1904 && xml('table:null-date', { 'table:date-value': '1904-01-01' }), iteration && xml('table:iteration', iteration));
+  if (!explicitNames && !attributes && !date1904 && !iteration && !precisionAsDisplayed) return undefined;
+  return xml('table:calculation-settings', { ...attributes, ...(explicitNames && { 'table:automatic-find-labels': 'false' }), 'table:precision-as-shown': precisionAsDisplayed ? 'true' : undefined }, date1904 && xml('table:null-date', { 'table:date-value': '1904-01-01' }), iteration && xml('table:iteration', iteration));
 }
 
 // What the cells of another workbook last held, in tables that are named for it.

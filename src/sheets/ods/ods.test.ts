@@ -792,3 +792,56 @@ test('an omitted matrix entry counts as zero and as empty text, unlike a literal
     expect([0, 1, 2, 3, 4, 5, 6].map((column) => calc.value(0, 0, column))).toEqual([0, 0, 3, 3, 3, 0, 0]);
   }
 });
+
+// Generated Calc controls. The exported XLSX formulas were also recalculated in Excel.
+async function checkCounts(
+  data: (string | number | null)[], formulas: string[], expected: number[], settings = '', matrix = false,
+): Promise<void> {
+  const cell = (value: string | number | null | undefined, array = false): string => {
+    if (value == null) return '<table:table-cell/>';
+    if (typeof value === 'number') return `<table:table-cell office:value-type="float" office:value="${value}"/>`;
+    if (!value.startsWith('=')) return `<table:table-cell office:value-type="string" office:string-value="${value}"/>`;
+    const span = array ? 'table:number-matrix-columns-spanned="1" table:number-matrix-rows-spanned="1"' : '';
+    return `<table:table-cell ${span} table:formula="of:${value.replaceAll('"', '&quot;').replaceAll('<', '&lt;')}"/>`;
+  };
+  const table = Array.from({ length: Math.max(data.length, formulas.length) }, (_, row) =>
+    `<table:table-row>${cell(data[row])}${cell(formulas[row], matrix)}</table:table-row>`).join('');
+  const book = await read({ table, before: `<table:calculation-settings ${settings}/>` });
+  for (const doc of [book, await again(book), await xlsx.read!(await xlsx.write!(book))]) {
+    const calc = new Calculation(doc, { all: true });
+    await calc.finish();
+    expect(formulas.map((_, row) => calc.value(0, row, 1))).toEqual(expected);
+  }
+}
+
+test('COUNTIF pattern switches, true blanks and calculated arrays survive ODS and XLSX', async () => {
+  const values = [null, 0, 1, '=TRUE()', '=""', 'A', 'a', 'abc', '=1/0', '1', 'Abc', 'AbC', 'aBc', 'abc', 'ABC', 'aBC', 'AbC', 'aBCx'];
+  const patterns = ['.*', '.+', '(?-i)A', '(?-i)abc', 'a(?-i)B(?i)c', '(?-i)a(?i)b(?-i)C', '(?i)abc'];
+  await checkCounts(values, patterns.map((pattern) => `=COUNTIF([.A1:.A18];"${pattern}")`), [17, 16, 1, 2, 3, 1, 8]);
+  const formulas = ['COUNTIF', 'COUNTIFS'].flatMap((fn) => [0, 1, 2].map((key) => `=${fn}(IF([.A1:.A18]=1;[.A1:.A18];0);${key})`));
+  await checkCounts(values, formulas, [16, 3, 1, 15, 2, 0], '', true);
+  const word = ['=COUNTIF(IF([.A1:.A18]="abc";2;0);2)'];
+  await checkCounts(values, word, [3], '', true);
+  await checkCounts(values, word, [9], 'table:case-sensitive="false"', true);
+  await checkCounts(values, ['=COUNTIF([.A1:.A18];".+")'], [0], 'table:use-wildcards="true"');
+});
+
+test('partial COUNTIF criteria search strings and numbers separately', async () => {
+  const values = [null, 0, 5, 55, '5', '55', 'x5', '05', '5.0', 'X5b', 'one', 'onEone', 'stone', 'two'];
+  const keys = ['5', '"5"', '"=5"', '"05"', '"<>5"', '"0"', '0', '"one"', '"<>one"', '"(?-i)One"', '"=x5"'];
+  await checkCounts(values, keys.map((key) => `=COUNTIFS([.A1:.A14];${key})`), [1, 7, 7, 2, 7, 3, 1, 3, 11, 0, 2],
+    'table:search-criteria-must-apply-to-whole-cell="false"');
+});
+
+test('an uncached LET opens without label guessing unless a formula or setting needs it', async () => {
+  const local = 'COM.MICROSOFT.LET(_xlpm.amount;2;_xlpm.amount+2)';
+  const setting = async (formula: string, before = '', other = '', cache = '') => {
+    const table = `<table:table-row><table:table-cell table:formula="of:=${formula}" ${cache}/>${other}</table:table-row>`;
+    return find(await xmlOf(await read({ table, before })), 'table:calculation-settings')[0]?.attributes['table:automatic-find-labels'];
+  };
+  expect(await setting(local)).toBe('false');
+  expect(await setting(local, '<table:calculation-settings table:automatic-find-labels="true"/>')).toBe('true');
+  expect(await setting(local, '', '<table:table-cell table:formula="of:=SUM(\'unresolved\')"/>')).not.toBe('false');
+  expect(await setting(local, '', '', 'office:value-type="float" office:value="4"')).not.toBe('false');
+  expect(await setting('SUM([.A2:.A10])')).not.toBe('false');
+});

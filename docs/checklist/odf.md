@@ -144,6 +144,8 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Values of all kinds, text with formatting in part of it, links, errors; repeated rows and cells without making cells of them (a million rows that are only formatted are one entry)
 - [x] Write separate formula rows, including typed errors, because Calc loses formulas after the first repeated row.
   Repeated columns of formulas and identical rows of values still use repetition.
+- [x] Keep an uncached LET local name from opening as zero in Calc. Turn off implicit label lookup only
+  when a local name needs it and formulas have no quoted labels. Preserve explicit workbook settings.
 - [x] Formulas (part 4) through `sheets/formula/openformula.ts`: OpenFormula and the older `oooc:` ones; array formulas; other workbooks with what they last held
 - [~] Formulas that spill are written as array formulas of the size they had
 - [x] Rows and columns: sizes, hidden, filtered, grouped, breaks, default styles; rows without a height of their own are measured

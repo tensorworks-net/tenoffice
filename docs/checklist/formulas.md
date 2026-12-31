@@ -268,7 +268,10 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [~] GETPIVOTDATA, not proven by a file of Excel's: an inner item that is in several lines is `#REF!`; hours, minutes and seconds are asked for by their number; groups of numbers by their lower bound
 - [x] TEXT with all number formats, TEXTSPLIT, REGEXTEST, REGEXEXTRACT, REGEXREPLACE
 - [~] Regular expressions are JavaScript's, not PCRE2: possessive quantifiers and recursion are missing. A bad pattern can take long
-- [-] Regular expressions in criteria, which LibreOffice allows if a document says so
+- [~] In Calc COUNTIF and single-condition COUNTIFS, `.*`, `.+` and literal words with `(?-i)` and `(?i)` switches
+  follow the document's search settings. Other regular expressions still have no general translation.
+- [x] Partial-cell COUNTIF distinguishes a text fragment such as `"5"` from the number 5 in mixed columns.
+  In a matrix formula COUNTIF and COUNTIFS can test an IF array against a number (AOO#65866).
 - [~] CELL("filename") has the title of the document, INFO says what Excel for Windows would
 - [-] PHONETIC gives the text itself: the reading is not among the values
 - [-] WEBSERVICE, STOCKHISTORY, IMAGE, TRANSLATE, COPILOT, FILTERXML, CALL: `#BLOCKED!`. CUBE functions, RTD, DDE, SQL.REQUEST: `#N/A`. Nothing here asks the outside world
