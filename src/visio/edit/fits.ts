@@ -29,7 +29,7 @@ const MORE_CONTENTS: { readonly [K in 'universalName' | 'extra' | 'contentExtra'
 };
 
 export const fits = fitsIn(objectOf<Omit<VisioDocument, 'kind'>>({
-  ...DOCUMENT, pages: listOf(objectOf<VisioPage>(CONTENTS, { ...MORE_CONTENTS, behind: TEXT, board: objectOf<At<VisioPage, 'board'>>({ color: TEXT }, {}) })), masters: listOf(objectOf<Master>(CONTENTS, { ...MORE_CONTENTS, uniqueId: TEXT, baseId: TEXT })),
+  ...DOCUMENT, pages: listOf(objectOf<VisioPage>(CONTENTS, { ...MORE_CONTENTS, behind: TEXT, board: objectOf<At<VisioPage, 'board'>>({ color: TEXT }, { roundness: only('sharp', 'round'), arrowType: only('sharp', 'round', 'elbow') }) })), masters: listOf(objectOf<Master>(CONTENTS, { ...MORE_CONTENTS, uniqueId: TEXT, baseId: TEXT })),
   styles: listOf(objectOf<StyleSheet>({ ...SHEET, id: TEXT, name: TEXT }, { ...STYLED, universalName: TEXT })),
 }, {
   ...MORE, sheet: OWN_SHEET, themeParts: listOf(objectOf<ThemePart>({ id: TEXT, xml: THEME }, {})), colors: NAMES, extra: XML, own: TEXT,

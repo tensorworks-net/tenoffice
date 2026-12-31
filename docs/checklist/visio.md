@@ -78,7 +78,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] New shapes with ids made of theirs. What Excalidraw has no word for becomes lines with the same outline, and `onWarning` says so: other shapes, gradients, other patterns, shadows, mixed letters
 - [x] Pages of a drawing of Visio side by side, each in a frame; a board for export, PDF and pictures is one page as large as what is on it (`pages`)
 - [x] Embedded pages are boxes with their link. Nothing is fetched
-- [ ] `currentItemRoundness` for new shapes. It is kept
+- [x] `currentItemRoundness` for new shapes and lines, and the separate `currentItemArrowType` for arrows. An explicit radius or route takes precedence
 - [-] Elements that are deleted or that nobody knows here: kept, not shown
 
 ## Formulas (`visio/formula`)

@@ -2,7 +2,7 @@
 // what has changed since: so it goes by nothing but the element.
 import { cssColor } from '../../core/html/values.ts';
 import { richText } from '../../core/text/text.ts';
-import { BOARD_HEIGHT, INK, UNIT } from '../board.ts';
+import { BOARD_HEIGHT, boardRounding, INK, UNIT } from '../board.ts';
 import { cells } from '../blank.ts';
 import { BENT, curveThrough, midOf, shareRows, wayRows, type Way } from '../edit/bends.ts';
 import { newLine, newShape } from '../edit/make.ts';
@@ -48,12 +48,10 @@ function fillCells({ background, fill, opacity }: Element): Cells {
   return own ? { FillPattern: number(pattern), FillForegnd: { value: own.color }, FillForegndTrans: through(own.clear, opacity), ...(pattern > 1 && { FillBkgnd: { value: '#ffffff' }, FillBkgndTrans: number(1) }) } : { FillPattern: number(0) };
 }
 
-const CORNER = 32, SHARE = 0.25;           // units, and of a side
 function rounding({ kind, roundness, width, height }: Element): Cells {
   if (!roundness) return {};
-  const { type, value = CORNER } = roundness;
-  if (kind === 'diamond') return { Rounding: { value: inch(Math.hypot(width, height) / 2 * SHARE), unit: 'PT', formula: 'SQRT(Width^2+Height^2)*0.125' } };
-  return { Rounding: type === PROPORTIONAL || type === 1 ? { value: inch(Math.min(width, height) * SHARE), unit: 'PT', formula: `MIN(Width,Height)*${SHARE}` } : points(value) };
+  const { type, value } = roundness;
+  return { Rounding: boardRounding(kind === 'diamond' ? 'diamond' : type === PROPORTIONAL || type === 1 ? 'proportional' : 'adaptive', width * UNIT, height * UNIT, value) };
 }
 
 const LOCKS = 'LockMoveX LockMoveY LockWidth LockHeight LockRotate LockDelete LockTextEdit LockFormat'.split(' '), ENDS = ['LockBegin', 'LockEnd'];

@@ -6,7 +6,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import { DamagedError, DocumentError } from '../../core/error.ts';
 import { sniff } from '../../core/image/sniff.ts';
 import type { Media, ReadOptions } from '../../core/document/document.ts';
-import { blankBoard, newBoard, UNIT, WHITE, type NewBoard } from '../board.ts';
+import { blankBoard, UNIT, WHITE, type NewBoard } from '../board.ts';
 import { standText, type Stand } from '../edit/bends.ts';
 import { fastened, type End } from '../edit/glue.ts';
 import { related } from '../edit/refs.ts';
@@ -152,8 +152,11 @@ const moved = (cells: Cells, isLine: boolean, outer: Outer | undefined): Cells =
 // saves do not say it, but other programs may.
 function nextLook(appState: Raw): NewBoard {
   const number = (key: string, least: number, most: number): number | undefined => { const value = entryOf(appState, key); return typeof value === 'number' && value >= least && value <= most ? value : undefined; };
+  const roundness = appState['currentItemRoundness'], arrowType = appState['currentItemArrowType'];
   const roughness = number('currentItemRoughness', 0, 2), width = number('currentItemStrokeWidth', 0.1, 100), size = number('currentItemFontSize', 1, 1000), font = appState['currentItemFontFamily'], color = appState['currentItemStrokeColor'], ink = typeof color === 'string' ? cssColor(color) : undefined;
   return {
+    ...((roundness === 'sharp' || roundness === 'round') && { roundness }),
+    ...((arrowType === 'sharp' || arrowType === 'round' || arrowType === 'elbow') && { arrowType }),
     ...(roughness !== undefined && { roughness }), ...(width !== undefined && { width }), ...(size !== undefined && { size }), ...(isKnownFont(font) && { font: fontName(font) }),
     ...(ink && 'rgb' in ink && !ink.changes?.length && { ink: `#${ink.rgb.toLowerCase()}` }),
   };
@@ -272,5 +275,5 @@ export function readDrawing(data: Uint8Array, { onWarning }: ReadOptions = {}): 
   const loose = [...[...spoken].filter((id) => !known.has(id)), ...twice];
   const own: OwnFile = { file: Object.fromEntries(Object.entries(file).map(([key, value]) => [key, key === 'elements' ? null : key === 'files' && isRecord(value) ? {} : value])), color, ...(rest.length && { rest }), ...(Object.keys(files).length && { files }), ...(loose.length && { loose }) };
   const board = blankBoard({ color, ...nextLook(appState) });
-  return { ...board, pages: [{ ...newBoard('0', 'Board', color), shapes, ...(connects.length && { connects }) }], media, own: JSON.stringify(own) };
+  return { ...board, pages: [{ ...board.pages[0]!, shapes, ...(connects.length && { connects }) }], media, own: JSON.stringify(own) };
 }

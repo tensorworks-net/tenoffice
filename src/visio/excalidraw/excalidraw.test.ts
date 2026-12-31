@@ -95,6 +95,44 @@ test('new shapes look as the file says that the next one does', () => {
   expect(readDrawing(dataOf(fileOf([], { appState: wrong }))).styles).toEqual(blankBoard().styles);
 });
 
+test('saved corner preferences apply only to newly drawn shapes and lines', () => {
+  const appState = { currentItemRoundness: 'round', currentItemArrowType: 'sharp' };
+  const before = element('rectangle', 'old', { roundness: null });
+  const place = { x: 0, y: 0, width: 72, height: 54 }, line = { from: [0, 0], to: [72, 54] } as const;
+  const drawing = after(readDrawing(dataOf(fileOf([before], { appState }))), (now) => edit.insertShapes(now, PAGE, [
+    place, { ...place, outline: 'diamond' }, { ...place, outline: 'ellipse' }, line, { ...line, look: { ends: { end: 12 } } },
+    { ...place, look: { rounding: 0 } }, { ...place, outline: 'text', text: 'Title' }, { ...place, look: { rounding: 6 } },
+  ]));
+  const file = saved(drawing);
+  expect(file['appState']).toEqual(appState);
+  expect(file.elements[0]).toEqual(before);
+  expect(file.elements.slice(1).map((item) => [item['type'], item['roundness']])).toEqual([
+    ['rectangle', { type: 3 }], ['diamond', { type: 2 }], ['ellipse', { type: 2 }], ['line', { type: 2 }],
+    ['arrow', null], ['rectangle', null], ['text', null], ['rectangle', { type: 3, value: 8 }],
+  ]);
+  expect(edit.viewAt(drawing, [...PAGE, 'shapes', 2])!.number('Rounding')).toBeCloseTo(1.25 / 8);
+  const straight = after(drawing, (now) => edit.insertShapes(now, PAGE, [{ ...line, look: { rounding: 0 } }]));
+  expect(saved(straight).elements.at(-1)).toMatchObject({ type: 'line', roundness: null });
+  expect(saved(readDrawing(writeDrawing(drawing))).elements).toEqual(file.elements);
+});
+
+test('sharp shapes can be drawn with rounded arrows and an explicit route wins over that default', () => {
+  const before = blankBoard({ roundness: 'sharp', arrowType: 'round' });
+  const file = saved(before), drawing = readDrawing(writeDrawing(before));
+  expect(file['appState']).toMatchObject({ currentItemRoundness: 'sharp', currentItemArrowType: 'round' });
+  const arrow = { from: [0, 0], to: [72, 0], look: { ends: { end: 12 } } } as const;
+  const items = saved(after(drawing, (now) => edit.insertShapes(now, PAGE, [
+    { x: 0, y: 0, width: 72, height: 72 }, arrow, { ...arrow, route: 'straight' }, { ...arrow, route: 'corners' },
+  ]))).elements;
+  expect(items.map((item) => item['roundness'])).toEqual([null, { type: 2 }, null, null]);
+  const elbow = after(blankBoard({ roundness: 'round', arrowType: 'elbow' }), (now) => edit.insertShapes(now, PAGE, [arrow]));
+  expect(saved(elbow).elements[0]).toMatchObject({ type: 'arrow', elbowed: true, roundness: null });
+  const malformed = { currentItemRoundness: 3, currentItemArrowType: 'square' };
+  const restored = readDrawing(dataOf(fileOf([], { appState: malformed })));
+  expect(restored.pages[0]!.board).toEqual(blankBoard().pages[0]!.board);
+  expect(saved(restored)['appState']).toEqual(malformed);
+});
+
 test('a new board says what is drawn on it next', () => {
   const plain = saved(blankBoard({ color: 'FDF8F6', roughness: 0, font: 'Liberation Sans' }));
   expect(plain['appState']).toEqual({ gridSize: 20, viewBackgroundColor: '#fdf8f6', currentItemRoughness: 0, currentItemFontFamily: 9 });

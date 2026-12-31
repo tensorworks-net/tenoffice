@@ -4,7 +4,7 @@ import { blankDrawing, cells, CONNECTOR_STYLE, newPage, NORMAL_STYLE, STYLES, TE
 import { entryOf } from '../core/entries.ts';
 import { fontId, lineOf } from './excalidraw/fonts.ts';
 import { STEADY } from './layout/sketch.ts';
-import type { Contents, Section, StyleSheet, VisioDocument, VisioPage } from './model.ts';
+import type { Cell, Contents, Section, StyleSheet, VisioDocument, VisioPage } from './model.ts';
 
 export const UNIT = 1 / 96;                // of an inch, which is one unit of Excalidraw
 export const BOARD_HEIGHT = 11;            // inches: cells count from the bottom of a page, and this is where that is
@@ -47,11 +47,26 @@ export function boardLook({ styles }: VisioDocument): Pick<BoardLook, 'roughness
   return { ...(roughness !== USUAL.roughness && { roughness }), ...(typeof font === 'string' && font !== USUAL.font && { font }) };
 }
 
-export const newBoard = (id: string, name: string, color = WHITE): VisioPage => ({ ...newPage(id, name, 612, BOARD_HEIGHT * 72), board: { color } });
+// A diamond rounds a quarter of a sloping edge. For an adaptive corner the
+// board renderer limits the requested radius to a quarter of each side.
+export const BOARD_CORNER = 32;
+export function boardRounding(kind: 'diamond' | 'proportional' | 'adaptive', width: number, height: number, radius = BOARD_CORNER): Cell {
+  const inches = kind === 'diamond' ? Math.hypot(width, height) / 8 : kind === 'proportional' ? Math.min(width, height) / 4 : radius * UNIT;
+  const formula = kind === 'diamond' ? 'SQRT(Width^2+Height^2)*0.125' : kind === 'proportional' ? 'MIN(Width,Height)*0.25' : undefined;
+  return { value: Math.round(inches * 1e10) / 1e10, unit: 'PT', ...(formula && { formula }) };
+}
+
+type Defaults = Omit<NonNullable<VisioPage['board']>, 'color'>;
+export const boardRoute = (type: Defaults['arrowType']): 'corners' | 'curved' | 'straight' | undefined =>
+  type === 'elbow' ? 'corners' : type === 'round' ? 'curved' : type === 'sharp' ? 'straight' : undefined;
+export const newBoard = (id: string, name: string, color = WHITE, defaults: Defaults = {}): VisioPage => ({ ...newPage(id, name, 612, BOARD_HEIGHT * 72), board: { color, ...defaults } });
 
 // `color` is that of the board itself, 'RRGGBB', and `ink` that of what is drawn on it.
-export interface NewBoard extends Omit<BoardLook, 'color'> { readonly color?: string; readonly ink?: string }
-export const blankBoard = ({ color, ink, ...look }: NewBoard = {}): VisioDocument => ({ ...blankDrawing(), pages: [newBoard('0', 'Board', color)], styles: boardStyles({ ...look, ...(ink !== undefined && { color: ink }) }) });
+export interface NewBoard extends Omit<BoardLook, 'color'>, Defaults { readonly color?: string; readonly ink?: string }
+export const blankBoard = ({ color, ink, roundness, arrowType, ...look }: NewBoard = {}): VisioDocument => ({
+  ...blankDrawing(), pages: [newBoard('0', 'Board', color, { ...(roundness && { roundness }), ...(arrowType && { arrowType }) })],
+  styles: boardStyles({ ...look, ...(ink !== undefined && { color: ink }) }),
+});
 
 export const isBoard = (page: Contents | undefined): page is VisioPage & { readonly board: NonNullable<VisioPage['board']> } => page !== undefined && 'board' in page && page.board !== undefined;
 

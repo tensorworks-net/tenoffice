@@ -139,7 +139,11 @@ export interface VisioPage extends Contents {
   readonly behind?: string;                // id of the page that lies behind this one
   // It has no edges, as the boards of Excalidraw have none: shapes stand anywhere, also left of nothing and above it, and what is
   // printed is as large as they are. Its size in the sheet only says where the inches of the cells are counted from.
-  readonly board?: { readonly color: string }; // 'RRGGBB', of all that is behind the shapes
+  readonly board?: {
+    readonly color: string;                // 'RRGGBB', of all that is behind the shapes
+    readonly roundness?: 'sharp' | 'round'; // of new shapes and lines
+    readonly arrowType?: 'sharp' | 'round' | 'elbow';
+  };
 }
 
 export interface Master extends Contents {

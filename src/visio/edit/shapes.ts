@@ -8,9 +8,10 @@ import type { Media } from '../../core/document/document.ts';
 import type { Presets } from '../../core/drawing/geometry/presets.ts';
 import type { Frame } from '../../core/drawing/model.ts';
 import { blankDrawing } from '../blank.ts';
+import { boardRounding, boardRoute, isBoard } from '../board.ts';
 import { placeOf } from '../formula/parse.ts';
 import { sizeOf } from '../resolve/pages.ts';
-import type { Master, VisioDocument, VisioShape } from '../model.ts';
+import type { Master, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { outlinesOf } from '../resolve/geometry.ts';
 import { pageSheets, type SheetView } from '../resolve/sheets.ts';
 import { characterCells, characterProps } from '../resolve/text.ts';
@@ -45,8 +46,11 @@ const needPage = (drawing: VisioDocument, page: Path): void => { if (!contentsAt
 export function insertShapes(drawing: VisioDocument, page: Path, shapes: readonly (NewShape | NewLine)[], { presets }: { readonly presets?: Presets } = {}): Made {
   needPage(drawing, page);
   const draft = new Draft(drawing), styles = stylesIn(draft), contents = contentsAt(drawing, page)!, list = [...page, 'shapes'], first = Number(newId(contents)), start = contents.shapes.length;
-  const layers = activeLayerCells(drawing, page), all = shapes.map((one, i) => {
-    const shape = 'from' in one ? newLine(String(first + i), one, styles) : newShape(String(first + i), one, styles, presets);
+  const board = isBoard(contents) ? contents.board : undefined, layers = activeLayerCells(drawing, page);
+  const all = shapes.map((one, i) => {
+    const id = String(first + i);
+    const shape = board ? onBoard(board, id, one, styles, presets)
+      : 'from' in one ? newLine(id, one, styles) : newShape(id, one, styles, presets);
     return layers['LayerMember'] ? { ...shape, cells: { ...shape.cells, ...layers } } : shape;
   });
   draft.insert(list, start, all);
@@ -63,6 +67,23 @@ export function insertShapes(drawing: VisioDocument, page: Path, shapes: readonl
 }
 
 const isPlace = (end: EndPlace): end is readonly [number, number] => Array.isArray(end);
+
+// A board has separate defaults for ordinary lines and arrows. Keep an
+// explicit route, exact path, text box or radius supplied by the caller.
+function onBoard(board: NonNullable<VisioPage['board']>, id: string, one: NewShape | NewLine, styles: (id: string) => string, presets?: Presets): VisioShape {
+  if ('from' in one) {
+    const arrow = one.look?.ends?.begin || one.look?.ends?.end || one.text || !isPlace(one.from) || !isPlace(one.to);
+    const route = one.route ?? (arrow ? boardRoute(board.arrowType) : undefined);
+    const shape = newLine(id, route && route !== one.route ? { ...one, route } : one, styles);
+    const curved = one.look?.rounding === undefined ? board.roundness === 'round' : one.look.rounding > 0;
+    if (route || arrow || !curved) return shape;
+    return { ...shape, cells: { ...shape.cells, ConLineRouteExt: { value: 2 } } };
+  }
+  const shape = newShape(id, one, styles, presets), outline = one.outline ?? 'rect';
+  if (board.roundness !== 'round' || one.path || one.look?.rounding !== undefined || (outline !== 'rect' && outline !== 'diamond' && outline !== 'ellipse')) return shape;
+  const corner = boardRounding(outline === 'rect' ? 'adaptive' : outline === 'diamond' ? 'diamond' : 'proportional', one.width / 72, one.height / 72);
+  return { ...shape, cells: { ...shape.cells, Rounding: corner } };
+}
 
 // A line that finds its way from one shape to another, or to a place.
 export const connectShapes = (drawing: VisioDocument, page: Path, from: EndPlace, to: EndPlace, look: Omit<NewLine, 'from' | 'to'> = {}): Made => insertShapes(drawing, page, [{ route: 'corners', ...look, from, to }]);

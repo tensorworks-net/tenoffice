@@ -4,6 +4,7 @@ import { resolveColor, toHex, type Color } from '../../core/color.ts';
 import { entryOf } from '../../core/entries.ts';
 import { flatten, outlineBounds } from '../../core/drawing/geometry/path.ts';
 import { isParagraph, plainText, type RichText } from '../../core/text/text.ts';
+import { BOARD_CORNER } from '../board.ts';
 import { wayOf } from '../edit/bends.ts';
 import { frameOf, isLine, pointOnPage } from '../edit/frames.ts';
 import { holdOf } from '../edit/glue.ts';
@@ -74,13 +75,12 @@ function shade(view: SheetView): Color {
   return { rgb: toHex([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, 1]), ...(alpha < 1 && { changes: [['alpha', alpha]] }) };
 }
 
-const CORNER = 32;
 function roundness(view: SheetView, kind: Kind, isCurved: boolean): Json {
   if (kind === 'line' || kind === 'arrow' || kind === 'pen') return isCurved ? { type: PROPORTIONAL } : null;
   const value = view.number('Rounding') * 96;
   if (!(value > 0)) return null;
   if (kind !== 'box' && kind !== 'web' && kind !== 'image') return { type: PROPORTIONAL };
-  return /Width|Height/i.test(view.find(placeOf('Rounding'))?.formula ?? '') ? { type: PROPORTIONAL } : { type: ADAPTIVE, ...(Math.abs(value - CORNER) > 0.01 && { value: near(value) }) };
+  return /Width|Height/i.test(view.find(placeOf('Rounding'))?.formula ?? '') ? { type: PROPORTIONAL } : { type: ADAPTIVE, ...(Math.abs(value - BOARD_CORNER) > 0.01 && { value: near(value) }) };
 }
 
 function linkOf(view: SheetView): string | null {
