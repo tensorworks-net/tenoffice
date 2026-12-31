@@ -66,10 +66,11 @@ describe('formulas', () => {
 
   test('numbers', () => {
     for (const [formula, value] of Object.entries({
-      'MODULUS(-7,3)': 2, 'INT(-1.5)': -2, 'INTUP(1.2)': 2, 'ROUND(2.345,2)': 2.35, 'ROUND(1234,-2)': 1200, 'TRUNC(-1.7)': -1, 'CEILING(3.7,0.5)': 4, 'FLOOR(3.7,0.5)': 3.5, 'SIGN(-3)': -1,
+      'MOD(-7,3)': 1, '_MOD(-5,1.4)': 0.8, 'MODULUS(-7,3)': 2, 'INT(-1.5)': -2, 'INTUP(1.2)': 2, 'ROUND(2.345,2)': 2.35, 'ROUND(1234,-2)': 1200, 'TRUNC(-1.7)': -1, 'CEILING(3.7,0.5)': 4, 'FLOOR(3.7,0.5)': 3.5, 'SIGN(-3)': -1,
       'MAX(1,5,3)': 5, 'MIN(4,2)': 2, 'SUM(1,2,3)': 6, 'SQRT(16)': 4, 'ANG360(-90 deg)': 1.5 * Math.PI, 'DEG(PI())': 180, 'ATAN2(1,1)': Math.PI / 4, 'MAGNITUDE(1,3,1,4)': 5,
       'BOUND(5,0,FALSE,1,3)': 3, 'BOUND(1.5,1,FALSE,1,3)': 1, 'BITAND(6,3)': 2, 'INTERSECTX(0,0,0 deg,2,2,90 deg)': 2, 'PNTX(PNT(3,4)*2)': 6,
     })) near(formula, value);
+    expect(worth('ISERR(_MOD(10,0))')).toBe(true);
   });
 
   test('stretched ellipse axes agree with the saved Visio angles and remain stable when very thin', () => {
@@ -109,6 +110,11 @@ describe('formulas', () => {
     expect(worth('BLEND(RGB(0,0,0),RGB(200,100,50),0.5)')).toBe('#643219');
     expect(worth('TINT(RGB(0,0,0),240)')).toBe(-1);   // nobody knows what files have there
     expect(worth('RED(2)')).toBe(255);
+    // The four-color milestone stencil uses signed integer deltas, even with fractional arguments.
+    expect(worth('TONE(TINT(RGB(41,104,160),143*0.45),SAT(RGB(41,104,160))*-0.35)')).toBe('#65ACED');
+    for (const name of ['TONE', 'TINT', 'SHADE', 'MSOTINT', 'MSOSHADE']) {
+      for (const n of [12.9, -12.9]) expect(worth(name + '(RGB(41,104,160),' + n + ')')).toEqual(worth(name + '(RGB(41,104,160),' + Math.trunc(n) + ')'));
+    }
   });
 
   test('what goes round in circles or is too deep comes to an end', () => {

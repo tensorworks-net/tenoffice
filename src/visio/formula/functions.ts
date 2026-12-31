@@ -29,6 +29,13 @@ const same = (a: string, b: string, anyCase: boolean): boolean => (anyCase ? a.t
 const TURN = 2 * Math.PI;
 const within = (angle: number): number => ((angle % TURN) + TURN) % TURN;
 
+// Older drawings call MOD by its stored name _MOD. They take the magnitude of the dividend first.
+const legacyMod: PlainFunction = (given) => {
+  const value = number(given, 0), by = number(given, 1);
+  if (!by) throw errorOf('#DIV/0!');
+  return Math.abs(value % by);
+};
+
 // Digits behind the point, or before it if negative.
 const toDigits = (round: (value: number) => number) => (value: number, digits: number): number => {
   const scale = 10 ** Math.abs(digits);
@@ -113,7 +120,7 @@ const joined = (made: string): string => { if (made.length > LONGEST) throw erro
 
 // No color is more than 240 parts from another. What files have for more than that follows no rule.
 function shifted(given: Given, scope: Pick<Scope, 'color'>, sign: 1 | -1): Value {
-  const by = sign * number(given, 1);
+  const by = sign * integer(given, 1);
   if (Math.abs(by) > 200) throw unknown();
   return moved(colorOf(need(given[0]), scope), by);
 }
@@ -132,6 +139,7 @@ export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
   ROUND: (given) => { const digits = integer(given, 1, 0); return digits <= -9 || digits > 15 ? number(given, 0) : roundAway(number(given, 0), digits); },
   TRUNC: (given) => { const digits = integer(given, 1, 0); return digits < -300 || digits > 15 ? number(given, 0) : cut(number(given, 0), digits); },
   CEILING: (given) => toMultiple(given, Math.ceil), FLOOR: (given) => toMultiple(given, Math.floor),
+  MOD: legacyMod, _MOD: legacyMod,
   MODULUS: (given) => { const by = number(given, 1), value = number(given, 0); if (!by) throw errorOf('#DIV/0!'); return value - by * Math.floor(value / by); },
   MAGNITUDE: (given) => Math.hypot(number(given, 0) * number(given, 1), number(given, 2) * number(given, 3)),
   BOUND: bound,
@@ -204,8 +212,8 @@ export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
   SATDIFF: (given, scope) => toParts(colorOf(need(given[0]), scope))[1] - toParts(colorOf(need(given[1]), scope))[1],
   LUMDIFF: (given, scope) => toParts(colorOf(need(given[0]), scope))[2] - toParts(colorOf(need(given[1]), scope))[2],
   TINT: (given, scope) => shifted(given, scope, 1), SHADE: (given, scope) => shifted(given, scope, -1),
-  TONE: (given, scope) => { const [hue, saturation, light] = toParts(colorOf(need(given[0]), scope)); return fromParts([hue, saturation - number(given, 1), light]); },
-  MSOTINT: (given, scope) => lighter(colorOf(need(given[0]), scope), number(given, 1)), MSOSHADE: (given, scope) => lighter(colorOf(need(given[0]), scope), -number(given, 1)),
+  TONE: (given, scope) => { const [hue, saturation, light] = toParts(colorOf(need(given[0]), scope)); return fromParts([hue, saturation - integer(given, 1), light]); },
+  MSOTINT: (given, scope) => lighter(colorOf(need(given[0]), scope), integer(given, 1)), MSOSHADE: (given, scope) => lighter(colorOf(need(given[0]), scope), -integer(given, 1)),
   BLEND: (given, scope) => {
     const from = colorOf(need(given[0]), scope), to = colorOf(need(given[1]), scope), part = number(given, 2);
     if (part < 0 || part > 1) throw errorOf('#VALUE!');
