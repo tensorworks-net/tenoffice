@@ -331,6 +331,19 @@ test('empty row runs respect hidden rows, row heights and the last merge of a sh
   expect(reopened!.merges).toEqual(['C1048568:J1048572']);
 });
 
+test('only excess blank rows are shortened when several tables would overflow one sheet', () => {
+  const book = createWorkbook({ sheets: [
+    { name: 'First', cells: { A1: 1, A1048576: 2 } },
+    { name: 'Second', cells: { A1: 3 } },
+  ] });
+  const warnings: string[] = [];
+  const page = readHtml(writeHtml(book), { onWarning: ({ message }) => warnings.push(message) });
+  expect(warnings).toEqual(['Omitted 3 blank rows to fit the tables on one sheet']);
+  expect([...page.sheets[0]!.grid.cells()].map(([row, , cell]) => [row, cell.value])).toEqual([
+    [0, 'First'], [1, 1], [1_048_573, 2], [1_048_574, 'Second'], [1_048_575, 3],
+  ]);
+});
+
 test('words that look as usual are not set apart from their cell', () => {
   const cell = (inside: string) => sheetOf(`<table><tr><td>${inside}</table>`).grid.cell(0, 0);
   expect(cell('a <span style="color:#000000">b</span> <font face="Calibri">c</font>')).toEqual({ value: 'a b c' });

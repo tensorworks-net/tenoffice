@@ -161,6 +161,15 @@ class SheetMaker {
     const root = this.#styles.of(this.#page.root),
       [body = this.#page.root] = [...elements(this.#page.root)].filter((element) => element.name === 'body');
     const boxes = this.boxesIn(this.#styles.of(body, root), false);
+    const excess = boxes.reduce((sum, box) => sum + box.height, 0) - MAX_ROWS;
+    if (excess > 0) {
+      let removed = 0;
+      for (const box of boxes) {
+        if (box instanceof TableBox) removed += box.shorten(excess - removed);
+        if (removed === excess) break;
+      }
+      if (removed) this.#options.onWarning?.({ message: `Omitted ${removed} blank rows to fit the tables on one sheet`, where: name });
+    }
     let row = 0;
     for (const box of boxes) { box.place(row, 0, this); row += box.height; }
     const grid = new GridBuilder(), comments = this.#comments();
@@ -547,14 +556,27 @@ class TableBox implements Box {
     return this.#rowStarts.at(-1)!;
   }
 
+  // Several sheets exported to one page may together exceed a sheet's height. Shorten Excel's
+  // runs of empty rows first, keeping each actual table row and its content.
+  shorten(maximum: number): number {
+    let taken = 0, previous = 0;
+    for (const [i, { styled }] of this.#rows.entries()) {
+      const end = this.#rowStarts[i + 1]!, count = rowCount(styled.own);
+      if (count > 1 && end - previous === count) taken += Math.min(count - 1, maximum - taken);
+      this.#rowStarts[i + 1] = end - taken;
+      previous = end;
+    }
+    return taken;
+  }
+
   place(top: number, left: number, maker: SheetMaker): void {
     const rowAt = (i: number): number => top + this.#rowStarts[i]!,
       columnAt = (i: number): number => left + this.#columnStarts[i]!;
     this.#rows.forEach(({ styled: { own } }, i) => {
-      const height = cssLength(own.height), count = rowCount(own),
+      const height = cssLength(own.height), original = rowCount(own), count = rowAt(i + 1) - rowAt(i),
         hidden = own.display === 'none';
-      if ((height || hidden) && rowAt(i + 1) - rowAt(i) === count)
-        maker.rows.set(rowAt(i), { count, ...(height && { height: height / count }), ...(hidden && { hidden }) });
+      if ((height || hidden) && count <= original)
+        maker.rows.set(rowAt(i), { count, ...(height && { height: height / original }), ...(hidden && { hidden }) });
     });
     const isWide = (i: number): boolean => columnAt(i + 1) - columnAt(i) > 1;
     this.#columns.forEach(({ own }, i) => {
