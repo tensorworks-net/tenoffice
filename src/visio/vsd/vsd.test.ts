@@ -596,6 +596,18 @@ describe('before Visio 5', () => {
     expect(shown((await openDrawing(await write(drawing))).pages[0]!.shapes[0]!.text)).toBe('Battery');
   });
 
+  test('the Visio 3 football template retains spare slots beyond its single live page', async () => {
+    const page = stream(0x15, holder(0x15, 0, [holder(0x48, 1, [text(3, 'Play--1')], header)], Uint8Array.of(255, 255)));
+    const pages = list(0x27, [undefined, oldName(2), page, undefined, undefined, undefined], { order: [2], padding: [2, 4, 4], isPacked: true });
+    const { drawing, warnings } = opened(fileOf(3, list(0x14, [oldNames, pages])));
+    expect(warnings).toEqual([]);
+    for (const doc of [drawing, await openDrawing(await write(drawing)), await openDrawing(await write(drawing, 'vdx'))]) {
+      expect(doc.pages).toHaveLength(1);
+      expect(doc.pages[0]).toMatchObject({ id: '2', name: 'Plan' });
+      expect(shown(doc.pages[0]!.shapes[0]!.text)).toBe('Play--1');
+    }
+  });
+
   test('Visio 3 keeps its unflagged master table, Big5 font names and labels without a font run (tdf#154336)', () => {
     const fonts = list(0x18, [part(0x19, (out) => out.zeros(4).latin('Arial\0')), part(0x19, (out) => out.u16(0).u8(136).u8(0).latin('\xbc\xd0\xb7\xa2\xc5\xe9\0'))]);
     const master = list(0x1e, [undefined, list(0x48, [line('Circle')], { data: header })], { isPacked: true, format: 3 });
