@@ -11,6 +11,21 @@ const source = qa + 'unit/';
 
 export const sheetOpenFormula: readonly Example<Workbook>[] = [
   {
+    file: 'libreoffice/sc/qa/uitest/data/tdf100793.ods', issue: 'tdf#100793',
+    source: qa + 'uitest/conditional_format/tdf100793_add_to_range_of_condition.py#L20', office: true,
+    title: 'MATCH finds the next FALSE in a sliding window of logical formulas',
+    async check(book) {
+      const calc = await recalculate(book), sheet = book.sheets[1]!;
+      for (let row = 11; row <= 189; row++) {
+        if (row === 60 || row === 160) continue;
+        assert.equal(calc.value(1, row - 1, 70), 1, 'BS' + row);
+      }
+      const grid = sheet.grid.edited({ cells: [[11, 3, { value: '+' }], [12, 3, { value: '+' }]] });
+      const edited = await recalculate({ ...book, sheets: book.sheets.map((s) => s === sheet ? { ...sheet, grid } : s) });
+      assert.deepEqual([10, 11, 12, 13].map((r) => edited.value(1, r, 70)), [3, '-', '-', 1]);
+    },
+  },
+  {
     file: 'libreoffice/sc/qa/unit/data/functions/date_time/fods/hour.fods', issue: 'AOO #117989',
     source: source + 'data/functions/date_time/fods/hour.fods#L1734', office: true,
     title: 'HOUR extracts six-hour steps on both sides of day zero without rounding the final second up',

@@ -667,3 +667,35 @@ test('early Calc dates can refer to a later sheet or defined name and keep worki
     }
   }
 });
+
+test('Calc lookup keys follow the type of a logical row or column, leaving mixed lines and approximate searches alone', async () => {
+  const formulas = [
+    'MATCH(0;[.A1:.A2];0)', 'MATCH(1;OFFSET([.A1];0;0;2;1);0)', 'VLOOKUP(1;[.A1:.B2];2;0)',
+    'MATCH(FALSE();[.B1:.B2];0)', 'MATCH(0;[.C1:.C2];0)', 'MATCH(0;[.A1:.A2])',
+    'MATCH(0;OFFSET([.A1];0;1;2;1);0)', 'HLOOKUP(0;[.A4:.B5];2;FALSE())',
+  ];
+  const book = await read({
+    table: `<table:table-row>
+        <table:table-cell table:formula="of:=FALSE()" office:value-type="float" office:value="0"/>
+        <table:table-cell office:value-type="float" office:value="0"/>
+        <table:table-cell office:value-type="boolean" office:boolean-value="false"/>
+      </table:table-row>
+      <table:table-row>
+        <table:table-cell table:formula="of:=[.B2]&gt;0"/>
+        <table:table-cell office:value-type="float" office:value="2"/>
+        <table:table-cell office:value-type="float" office:value="0"/>
+      </table:table-row><table:table-row/>
+      <table:table-row><table:table-cell table:formula="of:=FALSE()"/><table:table-cell table:formula="of:=TRUE()"/></table:table-row>
+      <table:table-row/><table:table-row><table:table-cell table:number-columns-repeated="3"/>
+        ${formulas.map((f) => '<table:table-cell table:formula="of:=' + f + '"/>').join('')}
+      </table:table-row>`,
+  });
+  for (const source of [book, await again(book)]) {
+    const { grid } = source.sheets[0]!;
+    expect(formulas.map((_, i) => grid.cell(5, i + 3)?.formula)).toEqual([
+      'MATCH(FALSE(),A1:A2,0)', 'MATCH(TRUE(),OFFSET(A1,0,0,2,1),0)', 'VLOOKUP(TRUE(),A1:B2,2,0)',
+      'MATCH(0,B1:B2,0)', 'MATCH(0,C1:C2,0)', 'MATCH(0,A1:A2)',
+      'MATCH(0,OFFSET(A1,0,1,2,1),0)', 'HLOOKUP(FALSE(),A4:B5,2,FALSE())',
+    ]);
+  }
+});

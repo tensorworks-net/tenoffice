@@ -51,6 +51,10 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] Calc ADDRESS and INDIRECT use dotted A1 addresses. Literal ranges and sheet prefixes joined to ADDRESS
   also work in XLSX. [tdf#131455 and tdf#141914](../../test/interop/sheets-openformula.ts) cover the saved files.
 - [~] INDIRECT can also get a dotted address from another cell in ODS. Excel needs an exclamation mark in that cell.
+- [x] Calc exact lookups accept 0 and 1 for FALSE and TRUE. [tdf#100793](../../test/interop/sheets-openformula.ts)
+  checks 177 sliding MATCH ranges before and after conversion, including edits to the searched cells.
+- [~] For Excel the reader adapts literal lookup keys when it can infer one type for the search range.
+  Mixed types and references to a key in another cell can still give different answers.
 - [x] Declared and automatically discovered Calc labels resolve to cell references, including intersections
   and labels sharing a spelling with a defined name. [Six workbooks](../../test/interop/sheets-openformula.ts)
   cover recalculation and conversion to XLSX.

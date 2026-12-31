@@ -159,3 +159,34 @@ test('OpenDocument text addresses can come from cells and formulas and switch sh
   const excel = await Bench.of(sheets);
   expect(excel.range('B1', 'D1')).toEqual([['#REF!', 'Data!$A$2', 5]]);
 });
+
+test('Calc exact lookups compare Boolean cells to zero and one, keeping text and blanks separate', async () => {
+  const formulas: Cases = {
+    'MATCH(0,A1:A4,0)': 3, 'MATCH(1,A1:A4,0)': 4, 'MATCH("0",A1:A4,0)': 2,
+    'MATCH(0,OFFSET(A1,0,0,4,1),0)': 3, 'MATCH(0,A1:A100,0)': 3, 'MATCH(1,A1:A100,0)': 4,
+    'VLOOKUP(0,A1:B100,2,FALSE)': 13, 'HLOOKUP(1,A4:B5,2,FALSE)': 9,
+    'XLOOKUP(1,A1:A100,B1:B100)': 14, 'XMATCH(1,A1:A100,0,-1)': 4, 'XMATCH(0,A1:A100)': 3,
+    'MATCH(TRUE(),{0,1,2},0)': 2, 'MATCH(FALSE(),{0,1,2},0)': 1, 'MATCH(0,A1:A2,0)': '#N/A',
+  };
+  const data = { A2: '0', A3: false, A4: true, A5: 9, B3: 13, B4: 14, A100: 2 };
+  expect(await results(formulas, data, { dialect: 'opendocument' })).toEqual(formulas);
+  await check({
+    'MATCH(0,A1:A100,0)': '#N/A', 'MATCH(1,A1:A100,0)': '#N/A', 'MATCH(FALSE(),A1:A100,0)': 3,
+    'XLOOKUP(TRUE(),A1:A100,B1:B100)': 14, 'MATCH(TRUE(),{0,1,2},0)': '#N/A',
+  }, data);
+});
+
+test('sparse exact searches preserve their first and last matches through edits', async () => {
+  const bench = await Bench.of({
+    S: {
+      A1: '=MATCH(7,Data!B2:B1048576,0)', A2: '=MATCH("end*",Data!C2:C1048576,0)',
+      A3: '=VLOOKUP(7,Data!B2:C1048576,2,FALSE)', A4: '=XMATCH(7,Data!B2:B1048576,0,-1)',
+      A5: '=HLOOKUP(7,Data!B1:XFD2,2,FALSE)', A6: '=MATCH(0,Data!B2:B1048576,0)',
+    },
+    Data: { B1048576: 7, C1048576: 'end', XFD1: 7, XFD2: 'right' },
+  });
+  const values = () => bench.range('A1', 'A6').flat();
+  expect(values()).toEqual([1048575, 1048575, 'end', 1048575, 'right', '#N/A']);
+  await bench.set({ B50000: 7, C50000: 'ending', B70000: 0, D1: 7, D2: 'left' }, 1);
+  expect(values()).toEqual([49999, 49999, 'ending', 1048575, 'left', 69999]);
+});

@@ -55,28 +55,48 @@ const keyOf = (value: Value): string | number | boolean | undefined =>
 
 const sameKind = (a: Value, b: Value): boolean => typeof a === typeof b && a !== null && b !== null && !isError(a);
 
+// A forward exact search can skip unused blocks. Keep the stopping point of a reverse search so
+// it does not start depending on unrelated pending cells before the match.
+function scanValues(line: Line, at: At, test: (value: Value) => boolean, last: boolean): number {
+  const { area } = line;
+  if (last || line.filled < 64 || !area || area.sheet >= at.book.workbook.sheets.length) return scan(line, test, last);
+  let found = -1;
+  at.book.each(area, (value, row, column) => {
+    if (!test(value)) return false;
+    found = row - area.top + column - area.left;
+    return true;
+  });
+  return found;
+}
+
+// Calc matches numeric 0 and 1 to FALSE and TRUE. Excel distinguishes logical values even in a range of cells.
+const lookupValue = (value: Value, calc: boolean): Value => calc && typeof value === 'boolean' ? Number(value) : value;
+
 // The first place of a value, or -1. Asked again, a range has an index of its values.
 export function findExact(line: Line, wanted: Value, at: At, { wild = true, last = false }: { readonly wild?: boolean; readonly last?: boolean } = {}): number {
-  const value = wanted ?? 0;
+  const calc = at.book.workbook.dialect === 'opendocument', value = lookupValue(wanted, calc) ?? 0;
   if (isError(value)) return -1;
   if (wild && typeof value === 'string' && /[*?~]/.test(value)) {
     const pattern = wildcards(value);
-    return scan(line, (other) => typeof other === 'string' && pattern.test(other), last);
+    return scanValues(line, at, (other) => typeof other === 'string' && pattern.test(other), last);
   }
   if (line.area && !last && line.filled > 16) {
     const { area } = line;
     const index = onceAgain(at, area, 'places', () => {
       const places = new Map<string | number | boolean, number>();
       at.book.each(area, (other, row, column) => {
-        const key = keyOf(other);
+        const key = keyOf(lookupValue(other, calc));
         if (key !== undefined && !places.has(key)) places.set(key, row - area.top + column - area.left);
       });
       return places;
     });
     if (index) return index.get(keyOf(value)!) ?? -1;
   }
-  if (typeof value === 'string') return scan(line, (other) => typeof other === 'string' && sameText(other, value), last);
-  return scan(line, (other) => sameKind(other, value) && compare(other, value) === 0, last);
+  if (typeof value === 'string') return scanValues(line, at, (other) => typeof other === 'string' && sameText(other, value), last);
+  return scanValues(line, at, (other) => {
+    const candidate = lookupValue(other, calc);
+    return sameKind(candidate, value) && compare(candidate, value) === 0;
+  }, last);
 }
 
 export function scan(line: Line, test: (value: Value) => boolean, last = false): number {

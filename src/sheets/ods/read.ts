@@ -30,7 +30,7 @@ import { readDatabases } from './databases.ts';
 import { hasOwnLook, readComments, readPeople } from './comments.ts';
 import { isDrawing, readSheetDrawing } from './drawings.ts';
 import { FormatReader, sheetColor } from './formats.ts';
-import { withDateParts } from './date-parts.ts';
+import { withTypedInputs } from './arguments.ts';
 import { withLabels } from './labels.ts';
 import { ALLOWED } from './losses.ts';
 import { readNames, printNames, safeNames } from './names.ts';
@@ -169,7 +169,7 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
     ...(body.attributes['table:structure-protected'] === 'true' && { protection: { structure: true, ...keyOf(body) } }), ...(kept && { kept }),
   }, books);
   const labeled = withLabels(book, body, books.labels);
-  return withPivots(books.hasDateParts ? withDateParts(labeled) : labeled, child(body, 'table:data-pilot-tables'));
+  return withPivots(books.usesTypedInputs ? withTypedInputs(labeled) : labeled, child(body, 'table:data-pilot-tables'));
 }
 
 // ---- parts of a sheet ----

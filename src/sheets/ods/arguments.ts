@@ -1,5 +1,5 @@
-// Calc's calendar includes dates before 1900. Only translate a date selector when the actual input needs it.
-// Keep cell references live, and never repeat computed arguments (which could depend on RAND, for example).
+// These OpenFormula arguments depend on the types and values in other cells. The whole book
+// must be available before translating them. Ordinary dates and unrecognized expressions stay intact.
 import { applyAll } from '../../core/document/op.ts';
 import { rewriteFormulas } from '../edit/table-cells.ts';
 import type { Workbook } from '../model.ts';
@@ -9,13 +9,17 @@ import { Directory } from '../formula/directory.ts';
 import { isDateFormat, readNumber } from '../formula/input.ts';
 import { tryParse } from '../formula/parse.ts';
 import { constantText, print } from '../formula/print.ts';
+import { LOOKUP_KEY, lookupKeys } from './lookups.ts';
 
-export const DATE_PARTS = /\b(?:YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)\s*\(/i;
+const DATE_PARTS = /\b(?:YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)\s*\(/i;
 
-export function withDateParts(book: Workbook): Workbook {
+export const usesTypedInputs = (formula: string): boolean => DATE_PARTS.test(formula) || LOOKUP_KEY.test(formula);
+
+export function withTypedInputs(book: Workbook): Workbook {
   const date1904 = book.calculation.date1904 === true, first = date1904 ? 0 : 61;
   let directory: Directory | undefined;
   const names = () => directory ??= new Directory(book, () => -1);
+  const lookup = lookupKeys(book, (name) => names().sheetIndex(name));
 
   function serialOf(arg: Node, sheet: number): number | undefined {
     const ref = arg.type === 'name' && !arg.sheet?.book ? names().findName(arg.name, sheet, arg.sheet)?.node : arg;
@@ -28,11 +32,12 @@ export function withDateParts(book: Workbook): Workbook {
   }
 
   return applyAll(book, rewriteFormulas(book, (formula, { sheet }) => {
-    if (sheet === undefined || !DATE_PARTS.test(formula)) return formula;
+    if (sheet === undefined || !usesTypedInputs(formula)) return formula;
     const tree = tryParse(formula);
     if (!tree) return formula;
     return print(tree, (node) => {
-      if (node.type !== 'call' || node.args.length !== 1 || node.prefix || !node.name) return undefined;
+      if (node.type !== 'call' || node.prefix || !node.name) return undefined;
+      if (node.args.length !== 1) return lookup(node, sheet);
       const name = node.name.toUpperCase();
       if (!/^(YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)$/.test(name)) return undefined;
       const arg = node.args[0]!;
