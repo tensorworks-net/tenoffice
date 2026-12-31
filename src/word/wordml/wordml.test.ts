@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { paragraph, plainText } from '../../core/text/text.ts';
+import { partOf } from '../docx/testing.ts';
 import { read } from './read.ts';
 
 const documentOf = (body: string, beside = '', attributes = '') => read(new TextEncoder().encode(`<?xml version="1.0"?><?mso-application progid="Word.Document"?>
@@ -7,6 +8,14 @@ const documentOf = (body: string, beside = '', attributes = '') => read(new Text
   xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:st1="urn:schemas-microsoft-com:office:smarttags" xmlns:own="urn:own"${attributes}>${beside}<w:body>${body}</w:body></w:wordDocument>`));
 const p = (content: string, props = ''): string => `<w:p>${props && `<w:pPr>${props}</w:pPr>`}${content}</w:p>`;
 const r = (text: string, props = ''): string => `<w:r>${props && `<w:rPr>${props}</w:rPr>`}<w:t>${text}</w:t></w:r>`;
+
+test('Word 2003 SP2 revision IDs follow the same rules as the main vocabulary on DOCX export', async () => {
+  const settings = '<w:docPr><w:trackRevisions/><sp:rsids><sp:rsidRoot sp:val="12345678"/></sp:rsids></w:docPr>';
+  const document = await documentOf(p(r('one')), settings, ' xmlns:sp="http://schemas.microsoft.com/office/word/2003/wordml/sp2"');
+  const saved = partOf(document, '/word/settings.xml');
+  expect(saved).not.toContain('rsids');
+  expect(saved).toContain('w:trackRevisions');
+});
 
 test('names and values that were written otherwise', async () => {
   const props = '<w:b-cs/><w:rFonts w:ascii="Arial" w:h-ansi="Arial" w:fareast="Batang" w:hint="fareast"/><w:sz-cs w:val="30"/><w:u w:val="dash-long"/><w:highlight w:val="dark-blue"/>';

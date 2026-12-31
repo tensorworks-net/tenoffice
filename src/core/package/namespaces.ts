@@ -221,6 +221,7 @@ const drafts: Readonly<Record<string, string>> = {
   'urn:openoffice:names:experimental:ooxml-odf-interop:xmlns:field:1.0': 'field',
   'http://schemas.openxmlformats.org/spreadsheetml/2006/5/main': 'x', // betas of Office 2007
   'http://schemas.microsoft.com/office/excel/2006/2': 'x',
+  'http://schemas.microsoft.com/office/word/2003/wordml/sp2': 'w03',
   'http://schemas.openxmlformats.org/drawingml/2006/3/main': 'a',
   'http://schemas.microsoft.com/office/word/2010/11/wordml': 'w15', // the preview of Office 2013
   'http://schemas.microsoft.com/office/visio/2011/1/core': 'vis',
