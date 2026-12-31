@@ -37,7 +37,23 @@ export const sheetHistory: readonly Example<Workbook>[] = [
   rows('date_time', 'isoweeknum', 681, 'ISOWEEKNUM places Jan11, 2015 in the second ISO week', 3, 2),
   rows('date_time', 'eomonth', 558, 'EOMONTH counts one month from Jan11, 2015 to the last day of February', 3, 42063),
   rows('date_time', 'minute', 771, 'MINUTE rounds 10:11:59.6 to the next minute', 9, 12),
-  rows('date_time', 'timevalue', 553, 'TIMEVALUE requires a space before AM and PM', 2, value, value, value),
+  {
+    file: 'libreoffice/sc/qa/unit/data/functions/date_time/fods/timevalue.fods', issue: 'Excel 2021 TIMEVALUE',
+    source: revision + 'sc/qa/unit/data/functions/date_time/fods/timevalue.fods#L553', office: true,
+    title: 'Calc reads compact AM and PM suffixes and Excel requires a space',
+    async check(book, stage) {
+      const sheet = book.sheets[1]!, calc = await recalculate(book);
+      const times = ['12:00 am', '4 PM', '12 PM'];
+      assert.deepEqual(times.map((_, i) => sheet.grid.cell(i + 1, 0)?.formula), times.map((time) => 'TIMEVALUE("' + time + '")'));
+      assert.deepEqual(times.map((_, i) => calc.value(1, i + 1, 0)), [0, 2 / 3, 0.5]);
+      if (stage === 'office') {
+        // Independently checked in Excel 2021 with the original strings.
+        const grid = sheet.grid.edited({ cells: times.map((time, i) => [i + 1, 0, { formula: 'TIMEVALUE("' + time.replace(' ', '') + '")' }]) });
+        const native = await recalculate({ ...book, sheets: [book.sheets[0]!, { ...sheet, grid }] });
+        assert.deepEqual(times.map((_, i) => native.value(1, i + 1, 0)), [value, value, value]);
+      }
+    },
+  },
   rows('logical', 'iferror', 1995, 'IFERROR returns zero for an omitted first argument', 19, 0),
   rows('logical', 'ifna', 1969, 'IFNA returns zero for an omitted first argument', 19, 0),
   rows('mathematical', 'asinh', 2012, 'ASINH returns an error when squaring 1.4E154 overflows', 13, num),

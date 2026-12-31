@@ -102,6 +102,7 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/networkdays.intl.fo
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/networkdays_excel2003.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/second.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/time.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/timevalue.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/weekday.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/weeksinyear.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/workday.fods
@@ -348,4 +349,5 @@ libreoffice-7.4.7.2/sc/qa/unit/data/functions/spreadsheet/fods/hlookup.fods
 libreoffice-7.5.9.2/sc/qa/unit/data/functions/mathematical/fods/rounddown.fods
 libreoffice-7.5.9.2/sc/qa/unit/data/functions/mathematical/fods/roundsig.fods
 libreoffice-7.6.7.2/sc/qa/unit/data/functions/date_time/fods/day.fods
+libreoffice-7.6.7.2/sc/qa/unit/data/functions/date_time/fods/timevalue.fods
 libreoffice-7.6.7.2/sc/qa/unit/data/functions/text/fods/exact.fods

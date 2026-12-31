@@ -4,7 +4,7 @@ import { parseNumberCode, sectionFor } from '../../number/code.ts';
 import { formatValue } from '../../number/format.ts';
 import { constantText } from '../print.ts';
 import { LONGEST_NUMBER, toNumber, toText } from '../coerce.ts';
-import { readNumber } from '../input.ts';
+import { readNumber, spacedTime } from '../input.ts';
 import { roundTo } from '../shown.ts';
 import {
   any, type At, dereference, eachValue, firstCell, type Functions, fn, fnAt, integer, logical, matrix, noLogical, number, omittable, optional, type Param, range, raw, scalar, text, toMatrix,
@@ -269,15 +269,16 @@ export const functions: Functions = {
     return result.length < LONGEST ? result : VALUE; // one less than elsewhere
   }),
 
-  VALUE: fnAt([any], (at, value) => {
+  VALUE: fnAt([any], ({ book }, value) => {
     if (typeof value === 'boolean') return VALUE;
-    return toNumber(value, at.book.date1904);
+    return toNumber(typeof value === 'string' && book.workbook.dialect === 'opendocument' ? spacedTime(value) : value, book.date1904);
   }),
   NUMBERVALUE: fnAt([text, optional(text), optional(text)], (at, ...args) => numberValue(at.book.date1904, ...args)),
   TEXT: fnAt([scalar, text], (at, value, format) => {
     const { date1904 } = at.book;
     const number = typeof value === 'string' ? readNumber(value, date1904)?.value ?? value : value ?? 0;
-    if (format === '') return '';
+    // An empty format hides numbers. Identifiers that cannot be read as numbers stay intact (tdf#131536).
+    if (format === '') return typeof number === 'string' ? number : '';
     const code = parseNumberCode(format);
     if (code.sections.some(({ refused }) => refused)) return VALUE;
     const shown = formatValue(number, format, { date1904 });

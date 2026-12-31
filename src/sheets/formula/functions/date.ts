@@ -1,7 +1,7 @@
 // Dates and times.
 import type { CellError } from '../../model.ts';
 import { daysInMonth, fromSerial, isLeap, LAST_DATE, now, offsetOf, timeOf, toSerial, weekday } from '../dates.ts';
-import { isDateFormat, readNumber } from '../input.ts';
+import { isDateFormat, readNumber, spacedTime } from '../input.ts';
 import { any, type At, dereference, eachValue, type Functions, fnAt, floored, integer, logical, number, omittable, optional, type Param, raw, text, toolPak } from '../signature.ts';
 import { toNumber } from '../coerce.ts';
 import { isError, Matrix, NA, NUM, Reference, type Result, VALUE, type Value } from '../values.ts';
@@ -198,8 +198,8 @@ export const functions: Functions = {
     const found = readNumber(source, at.book.date1904);
     return found && isDateFormat(found.format) ? Math.floor(found.value) : VALUE; // of a time alone it is 0
   }),
-  TIMEVALUE: fnAt([text], (at, source) => {
-    const found = readNumber(source, at.book.date1904);
+  TIMEVALUE: fnAt([text], ({ book }, source) => {
+    const found = readNumber(book.workbook.dialect === 'opendocument' ? spacedTime(source) : source, book.date1904);
     return found && isDateFormat(found.format) ? Math.round(fraction(found.value) * 86_400_000) / 86_400_000 : VALUE;
   }),
   NOW: fnAt([], (at) => now(at.book.date1904), { volatile: true }),

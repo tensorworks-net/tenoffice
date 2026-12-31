@@ -185,7 +185,7 @@ export const sheets: readonly Example<Workbook>[] = [
     cells({ F4: 'Surname', G4: 'Count', H4: 'Region', F5: 'Murray', G5: 15, H5: 'North', F15: 'Total', G15: 296, H15: 0 },
       { formulas: ['F4', 'F5', 'F15'] })),
   calc('tdf131536.xlsx', imported(2, 1468), 'TEXT accepts an empty format string in comparisons of INDEX results',
-    cells({ D10: true, E10: true }, { formulas: true })),
+    cells({ D8: 'L0001', E8: 'L0001', D9: '0001', E9: '0001', D10: true, E10: true }, { formulas: true })),
   calc('tdf153767.xlsx', imported(2, 252), 'NOT applied to IF returns TRUE and FALSE as booleans',
     cells({ H2: true, H3: false }, { formulas: true })),
   calc('tdf141495.xlsx', imported(3, 792), 'An imported EOMONTH add-in formula computes the month end', async (book) => {

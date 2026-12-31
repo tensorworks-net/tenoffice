@@ -172,3 +172,10 @@ test('SUMPRODUCT makes Calc logical arguments and blanks explicit without changi
   }
   expect(fromOpenFormula('msoxl:=SUMPRODUCT(A1:A2>2,B1:B2)')).toBe('SUMPRODUCT(A1:A2>2,B1:B2)');
 });
+
+test('only literal clock times in TIMEVALUE and VALUE get the space before AM or PM', () => {
+  expect(fromOpenFormula('of:=TIMEVALUE("12:00am")+VALUE("4PM")')).toBe('TIMEVALUE("12:00 am")+VALUE("4 PM")');
+  expect(fromOpenFormula('of:=TIMEVALUE("4PM"&[.B1])&"12PM"')).toBe('TIMEVALUE("4PM"&B1)&"12PM"');
+  expect(fromOpenFormula('of:=TIMEVALUE("4P")')).toBe('TIMEVALUE("4P")');
+  expect(fromOpenFormula('of:=TIMEVALUE("04:02:03.5Pm")')).toBe('TIMEVALUE("04:02:03.5 Pm")');
+});

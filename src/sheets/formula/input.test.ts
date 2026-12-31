@@ -40,3 +40,14 @@ test('accepts a single elapsed time field like Excel', () => {
 test('leaves text alone', () => {
   for (const text of ['', ' ', 'abc', '1 2', '1,23', '2/30/2024', '13/13/2024', '1-2-3-4', '1/2/103', '1.2.3', '(5', '1/0', '5 apples', '--5', '$', '%', 'Marching 5']) expect([text, readNumber(text)]).toEqual([text, undefined]);
 });
+
+test('percent shifts the decimal point even when the value has its own exponent', () => {
+  expect(read('1E-8%')).toEqual([1e-10, '0%']);
+  expect(read('0.00000001%')).toEqual([1e-10, '0.00%']);
+  expect(read('(-2E-8%)')).toBeUndefined();
+  expect(read('(2E-8%)')).toEqual([-2e-10, '0%']);
+  expect(read('-1.23E+30%')).toEqual([-1.23e28, '0.00%']);
+  expect(read('1e308%')).toEqual([1e306, '0%']);
+  expect(read('1e9999%')).toBeUndefined();
+  expect(read('9'.repeat(500) + ' 1/2')).toBeUndefined();
+});

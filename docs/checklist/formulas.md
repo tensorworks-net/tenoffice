@@ -46,6 +46,8 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 
 - [x] From it and to it: `of:=SUM([.A1:.B2])`, `[$Sheet1.A1]`, `~` and `!`, inline arrays, functions with other names, `oooc:`, `msoxl:`, workbooks by address
 - [x] Table references, which it does not have, are written as the places they are now
+- [x] Calc TIMEVALUE and VALUE accept `4PM`. For literal times the reader inserts the space Excel needs.
+  [The TIMEVALUE workbook](../../test/interop/sheets-history.ts) checks both forms.
 - [x] Calc ADDRESS and INDIRECT use dotted A1 addresses. Literal ranges and sheet prefixes joined to ADDRESS
   also work in XLSX. [tdf#131455 and tdf#141914](../../test/interop/sheets-openformula.ts) cover the saved files.
 - [~] INDIRECT can also get a dotted address from another cell in ODS. Excel needs an exclamation mark in that cell.

@@ -126,3 +126,11 @@ test('Excel applies the 1904 offset to month ends, coupon dates and the limits o
   };
   expect(await results(cases, {}, { calculation: { date1904: true } })).toEqual(cases);
 });
+
+test('OpenDocument reads a compact AM or PM suffix supplied by another cell', async () => {
+  const cases: Cases = {
+    'TIMEVALUE(A1)': 0, 'VALUE(A2)': 2 / 3, 'TIMEVALUE(A3)': 0.5,
+    'TIMEVALUE("04:02:03"&"pm")': 57723 / 86400, 'TIMEVALUE("13:00pm")': '#VALUE!', 'TIMEVALUE("4P")': '#VALUE!',
+  };
+  expect(await results(cases, { A1: '12:00am', A2: '4PM', A3: '12Pm' }, { dialect: 'opendocument' })).toEqual(cases);
+});

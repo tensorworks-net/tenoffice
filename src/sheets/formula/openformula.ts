@@ -9,6 +9,7 @@ import type { DefinedName, Workbook } from '../model.ts';
 import type { CellRange } from '../grid.ts';
 import { areaName, parseArea, parseRange, prefixName, rangeName, sameName, type SheetPrefix } from '../refs.ts';
 import type { Node, TableNode } from './ast.ts';
+import { spacedTime } from './input.ts';
 import { calcAddresses, indirectAddress } from './odf-address.ts';
 import { FormulaError, parseTokens, tryParse } from './parse.ts';
 import { constantText, print, printChain } from './print.ts';
@@ -113,7 +114,19 @@ function productTerm(arg: Tokens): Tokens {
   return [...start, { type: '(', text: '(', at }, ...arg, { type: ')', text: ')', at }];
 }
 
+// Excel's TIMEVALUE and VALUE expect a space before AM or PM. Preserve the text in unrelated arguments.
+function clock(name: string, args: readonly Tokens[]): [string, Tokens[]] | undefined {
+  if (args.length !== 1) return undefined;
+  const arg = args[0]!, [literal, next] = arg.filter(({ type }) => type !== 'space');
+  if (literal?.type !== 'text' || next) return undefined;
+  const text = '"' + spacedTime(literal.text.slice(1, -1)) + '"';
+  if (text === literal.text) return undefined;
+  return [name, [arg.map((token) => token === literal ? { ...literal, text } : token)]];
+}
+
 const REWRITTEN: Readonly<Record<string, (args: readonly Tokens[]) => readonly [name: string, args: readonly Tokens[]] | undefined>> = {
+  TIMEVALUE: (args) => clock('TIMEVALUE', args),
+  VALUE: (args) => clock('VALUE', args),
   SUMPRODUCT: (args) => {
     if (args.length === 1 && !args[0]!.some(({ type }) => type !== 'space')) return undefined;
     const terms = args.map(productTerm);

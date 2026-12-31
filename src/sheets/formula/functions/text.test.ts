@@ -64,3 +64,9 @@ test('numbers of more than 15 digits, and those that are too small to be written
   'TEXT(1234.567,"0.0.0")': '1234.5.7', 'TEXT(-0.5,"[h]")': '-12', 'TEXT(-0.5,"[h]:mm")': '#VALUE!', 'TEXT(-0.004,"[ss]")': '-346', 'TEXT(12,"0:00")': '#VALUE!', 'TEXT(12,"0\\:00")': '0:12',
   'TEXT(-0.004,"# ?/8")': '-0    ', 'FIXED(1E+300)': '#VALUE!', 'LEFT("😀x")': '😀', 'RIGHT("x😀",1)': '😀', 'MID("😀x",3,1)': 'x', 'NUMBERVALUE("(5)")': -5,
 }));
+
+test('an empty TEXT format leaves alphanumeric identifiers intact (tdf#131536)', () => check({
+  'TEXT("L0001","")': 'L0001', 'MID(TEXT(INDEX(A1:A2,2),""),2,4)': '0001',
+  'TEXT("123","")': '', 'TEXT(123,"")': '', 'TEXT(FALSE,"")': '',
+  'VALUE("1E-8%")': 1e-10, 'VALUE("1.23E+30%")': 1.23e28,
+}, { A1: 'Code', A2: 'L0001' }));

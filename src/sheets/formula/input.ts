@@ -1,6 +1,7 @@
 // Numbers as people write them: '1,234.50', '-$5', '12%', '1 1/2', '3/14/2024 1:30 PM'. Used where a formula computes with
 // text, by VALUE and DATEVALUE, and for what is typed into a cell. The language is American English.
 import { daysInMonth, toSerial } from './dates.ts';
+import { shiftDecimal } from './shown.ts';
 
 export interface NumberInput {
   readonly value: number;
@@ -50,7 +51,7 @@ function readFormatted(text: string): NumberInput | undefined {
   if ((parts.sign && parts.inner) || (parts.open && (parts.sign || parts.inner)) || (parts.currency && parts.after)) return undefined;
   let value = numberOf(parts.number!.replaceAll(',', ''));
   if (!Number.isFinite(value)) return undefined;
-  if (parts.percent) value = Number(`${Number(value.toPrecision(15))}e-2`);
+  if (parts.percent) value = shiftDecimal(Number(value.toPrecision(15)), -2);
   if (parts.sign === '-' || parts.inner === '-' || parts.open) value = -value;
   const decimals = parts.number!.includes('.');
   const currency = parts.currency ?? parts.after;
@@ -64,8 +65,13 @@ function readFraction(text: string): NumberInput | undefined {
   const parts = text.match(/^([+-]?)(\d+) +(\d{1,5})\/(\d{1,5})$/);
   if (!parts || Number(parts[4]) === 0) return undefined;
   const value = Number(parts[2]) + Number(parts[3]) / Number(parts[4]);
+  if (!Number.isFinite(value)) return undefined;
   return { value: parts[1] === '-' ? -value : value, format: parts[4]!.length > 1 ? '# ??/??' : '# ?/?' };
 }
+
+// Calc also accepts the meridiem directly after the hour, minute or second, for example 4PM.
+export const spacedTime = (text: string): string =>
+  text.replace(/^([ \u3000]*\d{1,2}(?::\d{1,2}(?::\d{1,2}(?:\.\d+)?)?)?)([ap]m)([ \u3000]*)$/i, '$1 $2$3');
 
 const TIME = /(?:^|\s)(\d{1,4})(?::(\d{1,4}))?(?::(\d{1,4})(?:\.(\d*))?)?(?: +([ap]m?))?$/i;
 
