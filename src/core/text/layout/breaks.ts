@@ -6,7 +6,7 @@
 // - Hangul ends a line at spaces only, unless `wordWrap` is off.
 // - Japanese small letters may start a line (the "standard" level of Word's rules), unless the document is strict about
 //   them. It may also have lists of its own.
-// - Thai, Lao, Khmer and Burmese, which do not mark where words end, are cut into words by the browser's dictionary.
+// - Thai, Lao, Khmer and Burmese use the browser's dictionary, except Thai in Word.
 import type { LayoutParagraph } from '../layout.ts';
 import { keepRules } from './kinsoku.ts';
 import { isWide, LINE_CLASS, lineBreakClassOf, lineBreaks, MAY_BREAK, MUST_BREAK } from '../unicode/line-break.ts';
@@ -82,7 +82,7 @@ export function officeBreaks(text: string, rules: Rules, classOf: ClassOf = line
         !== MARK) breaks[i] = MAY_BREAK;
     }
     if (!word) breakAtSlashes(text, breaks);
-    addDictionaryBreaks(text, breaks);
+    addDictionaryBreaks(text, breaks, kind === 'word');
   }
   return breaks;
 }
@@ -124,8 +124,11 @@ function anywhere(text: string, rules: Rules, classOf: ClassOf): Uint8Array {
 }
 
 let words: Intl.Segmenter | undefined;
-function addDictionaryBreaks(text: string, breaks: Uint8Array): void {
+function addDictionaryBreaks(text: string, breaks: Uint8Array, word: boolean): void {
   for (const match of text.matchAll(COMPLEX_WORDS)) {
+    // Word keeps Thai together until it has to split a long word. Explicit
+    // zero-width spaces still break (word-unicode2 T1 to T3, word-stops-thai TH1).
+    if (word && /^[\u0e00-\u0e7f]+$/.test(match[0])) continue;
     words ??= new Intl.Segmenter('th', { granularity: 'word' });
     for (const { index } of words.segment(match[0])) {
       const at = match.index + index;

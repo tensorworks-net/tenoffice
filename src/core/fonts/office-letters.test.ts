@@ -22,6 +22,16 @@ test('letters of Arabic stand closer in some fonts, or share a sign', () => {
   expect(width('Arial', 'را')).toBe(Math.round((width('Arial', 'ر')! + width('Arial', 'ا')!) * 1e4) / 1e4);
 });
 test('marks take no room, and letters are joined over them', () => expect(width('Arial', 'שָׁלוֹם')).toBe(width('Arial', 'שלום')));
+test('a Tahoma with only some scripts keeps its own Latin widths and borrows the others at their Windows widths', () => {
+  const faces = readFonts(tinyFont({ family: 'Tahoma' })), font = { family: 'Tahoma', size: 10 };
+  const fonts = fileFonts(faces), plain = fileFonts(faces, { likeOffice: false });
+  expect(fonts.width('AV', font)).toBe(plain.width('AV', font));
+  for (const text of ['เราภาษาไทย', 'שלום']) {
+    expect(fonts.width(text, font)).toBeCloseTo(lettersOf(font, false)!.width(text)! * font.size);
+    expect(fonts.width(text, font)).not.toBeCloseTo(plain.width(text, font));
+    expect(fonts.metrics(font, text)).toEqual(fonts.metrics(font));
+  }
+});
 test('slanted ones that a font does not have are as wide as its upright ones', () => {
   expect(width('Arial', 'السلام', { italic: true })).toBe(width('Arial', 'السلام'));
   expect(width('Arial', 'السلام', { bold: true, italic: true })).toBe(width('Arial', 'السلام', { bold: true }));

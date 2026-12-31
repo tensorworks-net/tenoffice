@@ -10,7 +10,7 @@ import { KnownWidths, type WordWidths } from './known-widths.ts';
 import type { LineMeasure } from './tables.ts';
 import { averageOfOffice, officeFont } from './office-fonts.ts';
 import { extra } from './extras.ts';
-import { hasLetters, widthWith } from './letterings.ts';
+import { hasLetters, partialTahoma, widthWith } from './letterings.ts';
 import type { Letters } from './office-letters.ts';
 import { isIgnorable } from './shape.ts';
 import { canonicalName, Substitutes, type SubstituteOptions } from './substitutes.ts';
@@ -257,7 +257,8 @@ class FontFiles implements FileFonts {
       const file = this.load(source), isOther = !this.names.isItself(family);
       const measured = isOther && this.options.likeOffice !== false ? { family: this.names.measuredAs(family), bold, italic } : undefined;
       const office = measured && officeFont(measured), isSerif = this.names.kindOf(family) === 'serif';
-      const letters = office && ((): Letters | undefined => extra('letters')?.(measured, isSerif));
+      const script = office ? measured : this.options.likeOffice !== false && partialTahoma(family, file) ? font : undefined;
+      const letters = script && ((): Letters | undefined => extra('letters')?.(script, isSerif));
       chosen = { source, file, office, letters, ratio: office?.average ? office.average / averageOf(file) : 1, bolder: bold && source.weight < 600,
         slanted: italic && !source.italic, words: new Map(), shown: new Map() };
     }

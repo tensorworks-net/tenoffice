@@ -114,13 +114,13 @@ function read(name: string, style: number): OfficeFont | undefined {
   const part = [style, style & 1, style & 2, 0].map((i) => styles[i]).find(Boolean)!;
   const [heights, widths = ''] = part.split('|'), codes = readWidths(widths, 1 / 2048);
   const values = (heights || styles[0]!.split('|')[0]!).split(' '), eastAsian = values[8] === 'E';
-  const square = name === 'ms ui gothic' ? HAN : SQUARE, fixed = FIXED_JAPANESE.has(name);
+  const square = name === 'ms ui gothic' ? HAN : SQUARE, fixed = FIXED_JAPANESE.has(name), korean = name === 'malgun gothic';
   const width = (text: string, features?: readonly string[]): number | undefined => {
     if (fixed) return fixedJapanese(text);
     if (!codes.size) return undefined;
     let sum = 0;
     for (const char of PLAIN.test(text) ? text : baseLetter(text).replaceAll('\u00ad', '')) {
-      const one = codes.get(char) ?? (eastAsian && square.test(char) ? 1 : undefined);
+      const one = codes.get(char) ?? (eastAsian && (square.test(char) || korean && HANGUL.test(char)) ? 1 : undefined);
       if (!one) return undefined;
       sum += one;
     }

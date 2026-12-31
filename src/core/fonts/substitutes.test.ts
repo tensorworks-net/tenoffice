@@ -119,6 +119,7 @@ describe('measures of the fonts of Office', () => {
     expect(officeFont({ family: 'Batang' })!.width('ab')).toBeUndefined();
     expect(officeFont({ family: 'SimSun' })!.width('中文，a')).toBe(3.5); // not as narrow as its letters
     expect(officeFont({ family: 'Yu Gothic' })!.width('が')).toBe(1);
+    expect(officeFont({ family: 'Malgun Gothic' })!.width('가나다 라마바')).toBeCloseTo(6.352, 3);
     expect(officeFont({ family: 'MS UI Gothic' })!.width('が')).toBeUndefined();
     expect(officeFont({ family: 'MS Gothic' })!.width('\u2612')).toBe(1); // Word's box to check, for which no other font has to make room
     expect(officeFont({ family: 'Verdana' })!.width('中')).toBeUndefined();

@@ -83,5 +83,11 @@ describe('by the language of the text, as in Word', () => {
 
 describe('in scripts that do not mark words', () => {
   test('Thai is cut by a dictionary', () => expect(cut('ภาษาไทยง่าย')).toBe('ภาษา|ไทย|ง่าย'));
+  test('Thai in Word uses the spaces in the file, including zero-width ones', () => {
+    const word = { compatibility: { breaks: 'word' } } as const;
+    expect(cut('ภาษาไทยง่าย ภาษาไทย', word)).toBe('ภาษาไทยง่าย |ภาษาไทย');
+    expect(cut('ภาษาไทย\u200bง่าย', word)).toBe('ภาษาไทย\u200b|ง่าย');
+    expect(cut('ภาษาไทยง่าย', { compatibility: { breaks: 'unicode' } })).toBe('ภาษา|ไทย|ง่าย');
+  });
   test('and mixed with others', () => expect(cut('abc ภาษาไทย')).toBe('abc |ภาษา|ไทย'));
 });

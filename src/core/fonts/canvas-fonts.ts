@@ -13,7 +13,7 @@ import { provide } from './extras.ts';
 import { OFFICE_DATA_MORE } from './office-data-more.ts';
 import { OFFICE_PAIRS_MORE } from './office-pairs-more.ts';
 import { averageOfOffice, officeFont, type OfficeFont } from './office-fonts.ts';
-import { hasLetters, widthWith } from './letterings.ts';
+import { hasLetters, partialTahoma, widthWith } from './letterings.ts';
 import { type Letters, lettersOf } from './office-letters.ts';
 import { FontError, openFonts } from './sfnt.ts';
 import { canonicalName, Substitutes, type SubstituteOptions } from './substitutes.ts';
@@ -172,7 +172,9 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
       if (!face) {
         const css = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${SIZE}px ${cssName(resolve(family))}, sans-serif`;
         const measured = !names.isItself(family) && options.likeOffice !== false ? { ...font, family: names.measuredAs(family) } : undefined;
-        const office = measured && officeFont(measured), letters = office && lettersOf(measured, names.kindOf(family) === 'serif');
+        const office = measured && officeFont(measured);
+        const script = office ? measured : options.likeOffice !== false && partialTahoma(family, listed(font)) ? font : undefined;
+        const letters = script && lettersOf(script, names.kindOf(family) === 'serif');
         faces.set(key, (face = { css, office, letters, ratio: undefined, joined: undefined, words: new Map(), measures: undefined }));
       }
       return face;

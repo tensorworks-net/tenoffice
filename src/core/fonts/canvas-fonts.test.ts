@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { tinyFont } from '../../../test/tiny-font.ts';
 import { canvasFonts, type CanvasFontsOptions } from './canvas-fonts.ts';
 import { documentFonts, fontsFor } from './document-fonts.ts';
+import { readFonts } from './files/index.ts';
 import { fontExtent } from '../text/layout/height.ts';
 
 const THAI = 'Noto Sans Thai';           // has nothing but Thai
@@ -48,6 +49,10 @@ describe('fonts of a canvas', () => {
       'Source Sans 3', 'Nothing']);
   });
   test('finds a family that has no Latin letters', () => expect(make().fonts.resolve(THAI)).toBe(THAI));
+  test('a listed Tahoma that lacks Thai has the Windows widths for Thai', () => {
+    const files = readFonts(tinyFont({ family: 'Tahoma' })), { fonts } = make({ files, isThere: (family) => family === 'Tahoma' });
+    expect(fonts.width('ภาษาไทย', { family: 'Tahoma', size: 10 })).toBeCloseTo(41.411);
+  });
   test('measures words once, in any size', () => {
     const { context, fonts } = make();
     expect(fonts.width('word', { family: 'Calibri', size: 10 })).toBeCloseTo(4 * 0.49 * 10);

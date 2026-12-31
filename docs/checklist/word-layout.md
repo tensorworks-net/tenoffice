@@ -40,6 +40,11 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
   Through Word 2010 compatibility mode, `splitPgBreakAndParaMark` sends that mark to the next page. A column break sends it to the next column.
 - [x] Words divided at the ends of lines (`autoHyphenation`), if the application says where they may be (`hyphenate`); the zone, the most lines in a row, no capitals
 - [x] Room between letters of East Asia and Latin ones or digits, and punctuation that hangs in the margin, unless the paragraph wants none
+- [x] MS Mincho and MS Gothic punctuation takes either half a square or a whole one. A taller face for a
+  presentation form increases only its own line. Hangul in Malgun Gothic takes a whole square.
+- [x] Thai lines in Word use explicit breaks, including zero-width spaces. Where Tahoma has no Thai or
+  Hebrew letters, their advances still follow the Windows font. The Thai lines in `word-unicode2` T1–T3
+  and `word-stops-thai` TH1a end where they do in the Word PDF.
 - [x] Documents from OpenDocument have Writer's lines: they may also end after ? ! | … and }, after a slash only if there is no other place, not before a digit after a hyphen ("COVID-19"); no room beside Hangul; and lines in fonts of East Asia are not higher than the font says, unless the file was a docx once (`MsWordCompGridMetrics`). Of 135 texts set by LibreOffice 132 end their line in the same place; with Word's rules 90 do. Beside LibreOffice's pages of 190 files, most of them without any of this, three became more alike and none less
 - [~] Indents given in characters go by the size of the paragraph's style. Of about 70 paragraphs that also give the points Word made of it, 30 agree with that and 28 with the next best rule, so this may be wrong for some
 - [~] Full-width punctuation gives up some of its empty half when a letter more fits into the line for it (`characterSpacingControl`), unless the document's own East Asian language is not one (seen in one file). No document says how Word decides this; the rule was found by comparing with the 42 lines in 8 files that Word marked, of which 26 begin right, 13 without it. Those that are wrong have many digits or Latin letters
