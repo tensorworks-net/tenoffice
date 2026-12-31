@@ -293,7 +293,7 @@ function readBase(root: XmlElement, context: ReadContext, own: Own): SlideBase {
   return {
     ...(name && { name }),
     ...(background && { background }),
-    shapes: [...context.oldDiagrams?.drawOldDiagrams(drawings, inside) ?? drawings, ...controls],
+    shapes: [...context.oldDiagrams?.drawLegacy(drawings, inside) ?? drawings, ...controls],
     ...(transition && { transition: readTransition(transition, inside) }),
     ...(timing && { timing: readTiming(timing, inside) }),
     ...keepLeftover(plain ? { ...rest, children: [plain, ...rest.children] } : rest, {

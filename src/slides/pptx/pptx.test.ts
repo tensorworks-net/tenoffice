@@ -661,6 +661,42 @@ test('a control of 2007 has its picture and its place in the VML beside the slid
   expect(others[0]!.id).not.toBe(first!.id);
 });
 
+test('PowerPoint 2007 ink becomes editable slide paths with the original pen data in each shape', async () => {
+  const file = await parts(withSlide({ shapes: [box('2')] })), slide = '/ppt/slides/slide1.xml', vml = '/ppt/drawings/vmlDrawing1.vml';
+  const ink = (id: number, top: number) => `<v:shape id="_x0000_s${id}" style="position:absolute;left:1in;top:${top}pt;width:50pt;height:30pt" `
+    + 'coordorigin="10,15" coordsize="100,60" path="m10,15v10,20,90,40,100,60e" filled="f" strokecolor="#7030a0" strokeweight="1.5pt">'
+    + `<v:stroke endcap="round"/><o:ink i="pen${id}" annotation="t"/><p:iscomment/></v:shape>`;
+  file.set(vml, 'application/vnd.openxmlformats-officedocument.vmlDrawing', '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:p="urn:schemas-microsoft-com:office:powerpoint">'
+    + `<v:shape id="Other"/>${ink(1026, 90)}${ink(1027, 140)}</xml>`);
+  file.relate(slide, 'vmlDrawing', vml);
+  const read = await pptx.read!(file.write()), [text, first, second] = read.slides[0]!.shapes;
+  expect(read.slides[0]!.shapes).toHaveLength(3);
+  expect(first).toMatchObject({
+    type: 'shape', frame: { x: 72, y: 90, width: 50, height: 30 },
+    geometry: { custom: { paths: [{ width: 10000, height: 6000, commands: [['moveTo', 0, 0], ['cubicTo', 1000, 2000, 9000, 4000, 10000, 6000]] }] } },
+    line: { width: 1.5, cap: 'round', fill: { color: { rgb: '7030A0' } } },
+  });
+  expect(new Set([text!.id, first!.id, second!.id]).size).toBe(3);
+  const saved = await parts(read), strokes = xmlOf(saved, slide);
+  expect(saved.related(slide, 'vmlDrawing')).toBeUndefined();
+  expect(strokes).toMatch(/<a:custGeom>.*<p:extLst>.*<o:ink i="pen1026".*<a:custGeom>.*<o:ink i="pen1027"/);
+  expect(strokes).not.toContain('Other');
+  expect((await pptx.read!(saved.write())).slides[0]!.shapes).toMatchObject(read.slides[0]!.shapes);
+  const moved = { ...first!, frame: { ...first!.frame!, x: 100 } };
+  expect((await back(withSlide({ shapes: [moved, second!, text!] }))).slides[0]!.shapes).toMatchObject([
+    { frame: { x: 100 }, geometry: (first as Shape).geometry, extra: first!.extra }, { frame: { y: 140 } }, { name: text!.name },
+  ]);
+});
+
+test('an unreadable optional VML part leaves ordinary slide shapes in place', async () => {
+  const file = await parts(withSlide({ shapes: [box('2')] })), slide = '/ppt/slides/slide1.xml', vml = '/ppt/drawings/vmlDrawing1.vml';
+  file.set(vml, 'application/vnd.openxmlformats-officedocument.vmlDrawing', '<xml><v:shape');
+  file.relate(slide, 'vmlDrawing', vml);
+  const warnings: string[] = [], read = await pptx.read!(file.write(), { onWarning: ({ message }) => warnings.push(message) });
+  expect(read.slides[0]!.shapes).toMatchObject([{ name: 'Box 2' }]);
+  expect(warnings).toContainEqual(expect.stringContaining(vml));
+});
+
 test('a worksheet without a preview has the empty picture PowerPoint requires and no image relationship', async () => {
   const sheet = { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', data: Uint8Array.of(1, 2, 3) };
   const frame = box('7').frame!, slide = '/ppt/slides/slide1.xml';

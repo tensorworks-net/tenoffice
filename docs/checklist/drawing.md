@@ -85,7 +85,9 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
   What it cannot say (a shape is gone or hidden, two points have become one) makes ordinary shapes of it. If the outline was edited too, both are merged, and what
   cannot be is lost with a warning
 - [x] The diagrams of PowerPoint 2002 and 2003 (`com:legacyDrawing`: VML, and texts in the form of .ppt files) become groups of shapes (`slides/pptx/old-diagrams.ts`)
-- [-] Ink of PowerPoint 2007, which is only in the VML beside the slide: kept, not drawn. Of 3,351 presentations one has it (`Ink2.pptx`)
+- [~] PowerPoint 2007 annotations stored only in VML (`Ink2.pptx`) appear as editable freeforms.
+  Each shape keeps the original pen data in an extension. PowerPoint 16 retains that data on save
+  and edits the paths with its shape tools. The highlighter follows the opacity in the VML.
 - [x] Ink: kept, drawn from its picture, which is larger than the strokes' frame by the width of the pen
 - [x] Slicers, timelines and other objects that we do not know: kept, drawn as what the file has for older versions, a picture or a shape
 - [x] ActiveX controls on slides: kept, drawn from their pictures, on top of the shapes
