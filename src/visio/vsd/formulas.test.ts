@@ -116,6 +116,7 @@ test('cells of rows and of other shapes', () => {
   expect(said((out) => out.u8(0x74).u32(0x60000003).u32(12))).toBe('Sheet.12!Height');
   expect(said((out) => out.u8(0x74).u32(0x60000053).u32(0))).toBe('ThePage!PageWidth');
   expect(said((out) => out.u8(0x72).u32(1).u8(0xf2).u8(0).u8(0))).toBe('User.Weight.Value');
+  expect(said((out) => out.u8(0x72).u32(1).u8(0xf4).u8(15).u8(0))).toBe('Hyperlink.Weight.SortKey');
   expect(said((out) => out.u8(0x72).u32(3).u8(0x0b).u8(1).u8(0))).toBe('Geometry2.Y3');
   expect(said((out) => out.u8(0x70).u32(5).u32(0).u8(0x07).u8(0).u8(0))).toBe('Sheet.5!Connections.X1');
   expect(said((out) => out.u8(0x72).u32(9).u8(0xf2).u8(0).u8(0))).toBeUndefined();   // a name that is not in the list

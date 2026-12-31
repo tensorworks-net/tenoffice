@@ -62,7 +62,7 @@ const CELLS: Readonly<Record<number, string>> = {
 const NUMBERED: Readonly<Record<number, readonly [section: string, cells: readonly string[]]>> = { 0x06: ['Scratch', words('X Y A B C D')], 0x07: ['Connections', words('X Y A B C D')] };
 const NAMED: Readonly<Record<number, readonly [section: string, cells: readonly string[]]>> = {
   0x09: ['Controls', words('X Y XDyn YDyn XCon YCon CanGlue - Prompt')], 0xf2: ['User', words('Value Prompt')], 0xf3: ['Prop', words('Value Prompt Label Format SortKey Type Invisible Verify DataLinked - - - - - LangID Calendar')],
-  0xf0: ['Actions', words('Menu - - Action Checked Disabled ReadOnly Invisible BeginGroup FlyoutChild - - - - TagName ButtonFace SortKey')], 0xf4: ['Hyperlink', words('Description Address SubAddress ExtraInfo Frame NewWindow - Default Invisible')],
+  0xf0: ['Actions', words('Menu - - Action Checked Disabled ReadOnly Invisible BeginGroup FlyoutChild - - - - TagName ButtonFace SortKey')], 0xf4: ['Hyperlink', words('Description Address SubAddress ExtraInfo Frame NewWindow - Default Invisible - - - - - - SortKey')],
 };
 const CHARACTER = [...words('Font Color Style Case Pos FontScale - Size DblUnderline Overline Strikethru - - DoubleStrikethrough - - Letterspace ColorTrans'), ...Array<string>(33).fill('-'), ...words('AsianFont ComplexScriptFont LocalizeFont ComplexScriptSize - - LangID')];
 const SINGLE: Readonly<Record<number, readonly [section: string, cells: readonly string[]]>> = {
