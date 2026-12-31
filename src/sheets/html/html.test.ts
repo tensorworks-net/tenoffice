@@ -298,8 +298,36 @@ test('black text in a colored cell stays black', () => {
 test('a sheet that begins further down keeps its places, so that its formulas stay right', () => {
   const written = writeHtml(createWorkbook({ sheets: [{ name: 'S', cells: { C3: 1, C4: { formula: 'C3+1', value: 2 } } }] }));
   expect([...sheetOf(written).grid.cells()].map(([row, column, cell]) => [row, column, cell])).toEqual([[2, 2, { value: 1 }], [3, 2, { value: 2, formula: 'C3+1' }]]);
-  const far = createWorkbook({ sheets: [{ name: 'S', cells: { A500000: 1 } }] });
-  expect(writeHtml(far).match(/<tr/g)).toHaveLength(1);
+  const far = writeHtml(createWorkbook({ sheets: [{ name: 'S', cells: { A500000: 1 } }] }));
+  expect(far.match(/<tr/g)).toHaveLength(2);
+  expect(far).toContain('mso-xlrowspan:499999');
+  expect(valuesOf(far)).toEqual([[499_999, 0, 1]]);
+});
+
+test('the far corner of a sparse sheet stays at its address and costs only a few HTML elements', () => {
+  const warnings: string[] = [];
+  const cells = { A1: 'start', XFD1048576: { value: 6, formula: 'LEN(A1)+1' } };
+  const written = writeHtml(createWorkbook({ sheets: [{ name: 'S', cells }] }), { onWarning: ({ message }) => warnings.push(message) });
+  expect(warnings).toEqual([]);
+  expect(written.length).toBeLessThan(4_096);
+  const sheet = sheetOf(written);
+  expect(sheet.grid.cell(0, 0)?.value).toBe('start');
+  expect(sheet.grid.cell(1_048_575, 16_383)).toMatchObject(cells.XFD1048576);
+  expect(sheet.merges).toBeUndefined();
+});
+
+test('empty row runs respect hidden rows, row heights and the last merge of a sheet', () => {
+  const grid = gridOf({
+    cells: [[0, 0, { value: 1 }], [5, 0, { value: 2 }], [1_048_571, 2, { value: 'last' }]],
+    rows: [[3, 4, { hidden: true }], [7, 5, { height: 22 }]],
+  });
+  const book = createWorkbook({ sheets: [{ name: 'S', grid, merges: ['C1048572:J1048576'] }] });
+  const [reopened] = readHtml(writeHtml(book)).sheets;
+  expect(reopened!.grid.row(3)?.height).toBe(22);
+  expect(reopened!.grid.row(7)?.height).toBe(22);
+  expect(reopened!.grid.cell(5, 0)).toBeUndefined();
+  expect(reopened!.grid.cell(1_048_567, 2)?.value).toBe('last');
+  expect(reopened!.merges).toEqual(['C1048568:J1048572']);
 });
 
 test('words that look as usual are not set apart from their cell', () => {
