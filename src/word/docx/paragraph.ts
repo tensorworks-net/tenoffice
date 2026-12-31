@@ -3,7 +3,7 @@ import { entryOf } from '../../core/entries.ts';
 import type { Alignment, CharacterProps, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
 import { fromTwips, twips } from '../../core/units.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
-import { frameOf, type AnchorPosition, type FrameProps } from '../model.ts';
+import { frameOf, validOutlineLevel, type AnchorPosition, type FrameProps } from '../model.ts';
 import { readMark, writeMark } from './character.ts';
 import {
   flag, ignored, isOn, optionalOn, property, readProps, single, text, value, word, words, writeProps, type Codec, type Codecs, type Mutable, type Words,
@@ -243,7 +243,7 @@ const PARAGRAPH: Codecs<ParagraphProps> = {
   'w:textDirection': word('frameDirection', TEXT_DIRECTIONS),
   'w:textAlignment': word('verticalAlign', words({ auto: 'auto', top: 'top', center: 'center', baseline: 'baseline', bottom: 'bottom' })),
   'w:textboxTightWrap': null,
-  'w:outlineLvl': value('outlineLevel', integer, Number),
+  'w:outlineLvl': value('outlineLevel', (text) => validOutlineLevel(integer(text)), validOutlineLevel),
   'w:divId': null,
   'w:cnfStyle': property('conditional', readConditional, writeConditional),
   'w:rPr': ignored as Codec<ParagraphProps>, // the mark's: below

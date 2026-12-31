@@ -39,7 +39,7 @@ export function readLists(data: Uint8Array | undefined, overrides: Uint8Array | 
     const raw = readCharacter(readPrls(reader.bytes(characterSize)), context, () => false), character = characterProps(raw);
     const text = String.fromCharCode(...reader.list(Math.min(reader.u16(), 255), 2, (inner) => inner.u16()));
     const level: Mutable<ListLevel> = {
-      start, format, text: [...text].map((char, i) => (places.includes(i + 1) && char.charCodeAt(0) < 9 ? `%${char.charCodeAt(0) + 1}` : char)).join(''),
+      start, format, text: text.replace(/[\x00-\x08]/g, (char, i: number) => (places.includes(i + 1) ? `%${char.charCodeAt(0) + 1}` : char)),
       align: ALIGNS[bits & 3] ?? 'start', ...(FOLLOWS[follow] && follow && { follow: FOLLOWS[follow] }), ...(bits & 4 && { legal: true }),
       ...(bits & 0x40 && { room: { width, distance } }),
       ...(bits & 8 && restart !== index && { restart }), ...(bits & 0x80 && { tentative: true }), ...(style !== undefined && { style }),

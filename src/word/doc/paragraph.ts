@@ -1,7 +1,7 @@
 // Paragraph properties ([MS-DOC] 2.6.2). Frames are spread over many of them, and so is where a paragraph is in a table.
 import type { Reader } from '../../core/image/reader.ts';
 import { NO_LIST, type Alignment, type BorderLine, type ParagraphProps, type Spacing, type TabStop } from '../../core/text/properties.ts';
-import type { AnchorPosition, FrameProps } from '../model.ts';
+import { validOutlineLevel, type AnchorPosition, type FrameProps } from '../model.ts';
 import type { Bytes } from './bytes.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import { extra, extraFlag } from './extra.ts';
@@ -209,7 +209,7 @@ export const PARAGRAPH: Codecs<RawParagraph> = codecs<RawParagraph>(
   [0x2438, flag('autoSpaceNumbers')],
   [0x4439, oneOf('verticalAlign', choice({ 0: 'top', 1: 'center', 2: 'baseline', 3: 'bottom', 4: 'auto' }), 2)],
   [0x443a, oneOf('frameDirection', TEXT_FLOWS, 2)],
-  [0x2640, property('outlineLevel', (value) => Math.min(9, value.u8()), (level) => [level])],
+  [0x2640, property('outlineLevel', (value) => validOutlineLevel(value.u8()), (level) => (validOutlineLevel(level) === undefined ? undefined : [level]))],
   [0x2447, flag('snapToGrid')],
   [0x2448, flag('adjustRightIndent')],
   [0x2462, flag('suppressOverlap')],

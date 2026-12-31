@@ -94,6 +94,11 @@ test('tracked changes have their authors', () => {
 
 // ---- styles and paragraphs ----
 
+test('empty aliases and out-of-range outline levels leave the valid style and its outline level alone', () => {
+  const doc = read('\\pard\\s1\\outlinelevel-2 text', '{\\stylesheet{\\s0 Normal;}{\\s1\\sbasedon0\\outlinelevel2 Base,First,,Second,;}}');
+  expect(doc.styles['Base']?.aliases).toBe('First,Second');
+  expect(resolveParagraph(doc, paragraphs(doc.body)[0]!.props).props.outlineLevel).toBe(2);
+});
 test('what a style says is not said again', () => {
   const document = read('\\pard\\plain\\s1\\sb240\\b\\fs32 a\\par\\pard\\plain\\s1\\sb120\\b0\\fs32 b\\par', '{\\stylesheet{\\snext0 Normal;}{\\s1\\sbasedon0\\snext0\\sb240\\b\\fs32 heading 1;}{\\*\\cs2\\additive\\i Emphasis;}}'), [one, two] = paragraphs(document.body);
   expect(document.styles).toMatchObject({ Normal: { name: 'Normal' }, Heading1: { name: 'heading 1', basedOn: 'Normal', next: 'Normal', paragraph: { spaceBefore: 12 }, character: { bold: true, size: 16 } } });

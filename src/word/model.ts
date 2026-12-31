@@ -441,6 +441,10 @@ export function frameOf(props: ParagraphProps): FrameProps | undefined {
 }
 export const sectionOf = (props: ParagraphProps): SectionProps | undefined => props.section as SectionProps | undefined;
 
+// Levels 0–8 are headings and 9 is body text. An invalid value leaves the inherited level intact.
+export const validOutlineLevel = (value: number | undefined): number | undefined =>
+  value !== undefined && Number.isInteger(value) && value >= 0 && value <= 9 ? value : undefined;
+
 // ---- styles and lists ----
 
 export interface Style {

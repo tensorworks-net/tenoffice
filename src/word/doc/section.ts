@@ -192,14 +192,33 @@ function apply(prls: readonly Prl[], context: ReadContext, defaults: SectionProp
 export function writeSection(to: Bytes, props: SectionProps, context: WriteContext): void {
   const { formatChange, ...now } = props;
   writeProps(to, rawSection(now), SECTION, context);
-  now.columns?.widths?.forEach(({ width, gap }, i) => {
-    writePrl(to, 0xf203, [i, ...i16(width * 20)]);
-    writePrl(to, 0xf204, [i, ...i16(gap * 20)]);
-  });
+  if (now.columns?.widths) writeColumns(to, now.columns);
   if (!formatChange) return;
   // What it was could stand before a wall, but LibreOffice takes the first of two for what is, and Word says only this much.
   context.lost('What sections were like before a tracked change');
   writePrl(to, CHANGE, writeChange(formatChange, context));
+}
+
+// Every unequal column needs a width of at least 718 twips (§2.9.242). RTF files use narrower columns as spacers.
+// Preserve the following column's position where possible, using its preceding gap before moving it to the right.
+function writeColumns(to: Bytes, { count, gap, widths }: NonNullable<SectionProps['columns']>): void {
+  const minimum = 718, twips = (value: number): number => Math.max(0, Math.min(LONGEST, Math.round(value * 20)));
+  const size = Math.max(1, Math.min(44, count));
+  const columns = Array.from({ length: size }, (_, i) => ({
+    width: twips(widths?.[i]?.width ?? 0), gap: i + 1 < size ? twips(widths?.[i]?.gap ?? gap) : 0,
+  }));
+  const total = columns.reduce((n, column) => n + column.width + column.gap, 0);
+  let requested = 0, left = 0;
+  columns.forEach(({ width, gap }, i) => {
+    const latest = total - (columns.length - i - 1) * minimum;
+    requested += width;
+    const right = Math.max(left + minimum, Math.min(requested, latest));
+    requested += gap;
+    const next = Math.max(right, Math.min(requested, latest));
+    writePrl(to, 0xf203, [i, ...i16(right - left)]);
+    if (i + 1 < columns.length) writePrl(to, 0xf204, [i, ...i16(next - right)]);
+    left = next;
+  });
 }
 
 function rawSection(props: SectionProps): RawSection {

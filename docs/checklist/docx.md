@@ -90,6 +90,7 @@ Time of the processor on a server that was busy with other work, so rather less 
 - [x] Closing markers following the last paragraph inside a content control no longer cause a second
   paragraph on save. Word 2021 confirmed the counts, text and bookmarks in the body and a table cell.
 - [x] Paragraphs with all of `w:pPr`: indents (also in characters), spacing (also in lines), tabs, borders, shading, frames and drop caps, outline level…
+- [x] An invalid outline level leaves the inherited heading level intact. Level nine explicitly selects body text (`tdf143692_outlineLevelTortureTest.docx`).
 - [x] `w:suppressOverlap` keeps frames apart. A paragraph can clear the setting and still inherit its frame. Word 2021 starts a new frame where the setting changes.
 - [x] A frame without `w:vAnchor` takes its alignment or vertical offset from the margin, despite [MS-OI29500] 2.1.43.
   In 28 tests of vertical position in Word 2021 the frames with the anchor omitted were at the same height as those with

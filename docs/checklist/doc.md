@@ -64,6 +64,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Frames kept apart by `sprmPFNoAllowOverlap` (0x2462), including a paragraph that clears this setting of its style, in documents and templates
 - [x] Lists (their tab, "list tab", is read as one to the left): definitions with nine levels, their text, picture bullets, single, multilevel and hybrid ones, overrides of start and level, names, levels with styles
 - [x] A level of 12 skips the paragraph. When writing a ten-level Writer list, the ninth level is the last available and overrides stop there too.
+- [x] LISTNUM names stay unique and within 255 UTF-16 units (`tdf153613`, `HC048-Excerpt`). Number placeholders after a non-BMP letter keep their position. Bullets treat `%1` as text.
 - [x] The automatic numbers of Word 6 and 95 (ANLD) become lists that number the same, also with bullets or paragraphs without a number between them, in headings, and down the columns of a table `[r]`. Headings and bullets have them from their style, as in later files
 - [ ] Those that count across the cells of a row: none of the 2,308 files has them, and they count down
 - [~] What a list can say in other formats and not here: a custom number format such as `001` (told with a warning), and that its levels come from a list style (they are written with the list)
@@ -85,7 +86,8 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 
 ## Sections (2.6.4)
 
-- [x] Page, margins, gutter, columns of any width, page and line numbers, borders of pages, vertical alignment, grid, direction, kind of break, paper source,
+- [x] Unequal columns written to DOC have at least 718 twips each. Narrow RTF spacers take room from the gap before the next column moves (`284215.rtf`, `359646.rtf`, `735038.rtf`).
+- [x] Page, margins, gutter, columns, page and line numbers, borders of pages, vertical alignment, grid, direction, kind of break, paper source,
   numbering of notes
 - [~] Tracked changes of sections: what was there before is read. Written is only that there was a change, by whom and when, since LibreOffice takes what
   was for what is. The writer warns

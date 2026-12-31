@@ -100,6 +100,24 @@ it('puts what is said about all text into the styles that are based on nothing',
   expect(defaults.character.font?.latin).toBe('Georgia');
   expect(styles['Normal']).toMatchObject({ character: { size: 12 }, paragraph: { spaceAfter: 8 } });
 });
+it('keeps nonempty style aliases and leaves illegal outline levels to the paragraph style', () => {
+  const style = { type: 'paragraph', name: 'Base', aliases: 'one,,two,', paragraph: { outlineLevel: 2 } } as const;
+  const doc = trip([paragraph('x', { style: 'Base', outlineLevel: -2 })], { styles: { ...createDocument().styles, Base: style } });
+  expect(doc.styles['Base']?.aliases).toBe('one,two');
+  expect(resolveParagraph(doc, (doc.body.blocks[0] as Paragraph).props).props.outlineLevel).toBe(2);
+});
+it('writes distinct LISTNUM names, keeping the first and leaving existing names free (tdf#153613)', () => {
+  const names = ['List', 'List', 'List 2', '', '', 'x'.repeat(254) + '𐐀y', 'x'.repeat(254) + '𐐀z'];
+  const listDefinitions = Object.fromEntries(names.map((name, i) => [i, { name, levels: [{ format: 'decimal', text: '%1.' }] }]));
+  const after = Object.values(trip(['a'], { listDefinitions }).listDefinitions).map(({ name }) => name);
+  expect(after.slice(0, 5)).toEqual(['List', 'List 3', 'List 2', undefined, undefined]);
+  expect(after.slice(5)).toEqual(['x'.repeat(254), 'x'.repeat(253) + ' 2']);
+});
+it('uses UTF-16 positions for number placeholders and treats a bullet as literal text', () => {
+  const levels = [{ format: 'decimal', text: '😀%1.' }, { format: 'bullet', text: '%2' }];
+  const doc = trip(['a'], { listDefinitions: { a: { type: 'multi', levels } } });
+  expect(Object.values(doc.listDefinitions)[0]!.levels.slice(0, 2)).toMatchObject([levels[0], { format: 'none', text: '%2' }]);
+});
 it('writes lists with their levels and what single ones change', () => {
   const levels = [{ start: 3, format: 'upperRoman', text: '%1.', paragraph: { indentStart: 36, indentFirst: -18 } }, { start: 1, format: 'decimal', text: '%1-%2)', follow: 'space' as const, room: { width: 18, distance: 6 }, character: { bold: true } }];
   const { listDefinitions, lists, body } = trip([paragraph('a', { list: { id: '2', level: 1 } })], {
@@ -163,6 +181,13 @@ it('writes equations in one line', () => {
 it('writes no grid that does not say how high its lines are', () => {
   const { section } = createDocument(), gridOf = (grid: WordDocument['section']['grid']): unknown => read(write(createDocument(text('a'), { section: { ...section, grid } as never }))).section.grid;
   expect([gridOf({ type: 'lines', linePitch: 18 }), gridOf({ type: 'lines' })]).toEqual([{ type: 'lines', linePitch: 18 }, undefined]);
+});
+it('fits narrow spacer columns into the available width and preserves the next position when possible', () => {
+  const widths = [{ width: 247.5, gap: 4.5 }, { width: 7.2, gap: 28.8 }, { width: 182.9, gap: 0 }];
+  const save = (items: typeof widths) => trip(['x'], { section: { ...createDocument().section, columns: { count: items.length, gap: 0, widths: items } } }).section.columns!.widths;
+  expect(save(widths)).toEqual([widths[0], { width: 35.9, gap: 0.1 }, widths[2]]);
+  expect(save([{ width: 100, gap: 0 }, { width: 10, gap: 0 }])).toEqual([{ width: 74.1, gap: 0 }, { width: 35.9, gap: 0 }]);
+  expect(save(Array.from({ length: 45 }, () => ({ width: 36, gap: 0 })))).toHaveLength(44);
 });
 it('writes a section first of all as it is, and that it was changed', () => {
   const now = { width: 500, height: 700 }, formatChange = { author: 'Ann', before: { width: 300, height: 400 } }, data = write(createDocument(text('a'), { section: { ...now, formatChange } as never }));

@@ -1,7 +1,7 @@
 // Paragraph formatting.
 import { entryOf } from '../../core/entries.ts';
 import type { Alignment, LineSpacing, ParagraphProps, Shading, Spacing, TabStop } from '../../core/text/properties.ts';
-import type { AnchorPosition, FrameProps } from '../model.ts';
+import { validOutlineLevel, type AnchorPosition, type FrameProps } from '../model.ts';
 import { flag, oneOf, pair, reading, twipsOf, wordsOf, writeProps, type Codec, type Mutable, type ReadWord } from './codec.ts';
 import { revisionOf } from './character.ts';
 import type { OldNumber } from './old-lists.ts';
@@ -177,8 +177,11 @@ const CODECS: readonly Codec<RawParagraph>[] = [
   pair('widowControl', 'widctlpar', 'nowidctlpar'),
   pair('suppressLineNumbers', 'noline'),
   { words: { hyphpar: (props, value) => { props.suppressHyphens = value === 0; } }, write: ({ suppressHyphens }) => (suppressHyphens === undefined ? '' : `\\hyphpar${suppressHyphens ? 0 : 1}`) },
-  { words: { outlinelevel: (props, value = OUTLINE_NONE) => { props.outlineLevel = value; }, level: (props, value) => { if (value) props.outlineLevel ??= Math.min(OUTLINE_NONE, value - 1); } },
-    write: ({ outlineLevel }) => (outlineLevel === undefined ? '' : `\\outlinelevel${outlineLevel}`) },
+  { words: {
+      outlinelevel: (props, value = OUTLINE_NONE) => { if (validOutlineLevel(value) !== undefined) props.outlineLevel = value; },
+      level: (props, value) => { if (value && value > 0) props.outlineLevel ??= Math.min(OUTLINE_NONE, value - 1); },
+    },
+    write: ({ outlineLevel }) => (validOutlineLevel(outlineLevel) === undefined ? '' : `\\outlinelevel${outlineLevel}`) },
   oneOf<RawParagraph, 'verticalAlign'>('verticalAlign', { faauto: 'auto', fahang: 'top', facenter: 'center', faroman: 'baseline', favar: 'bottom', fafixed: 'bottom' }),
   pair('snapToGrid', undefined, 'nosnaplinegrid'),
   pair('adjustRightIndent', 'adjustright'),

@@ -72,7 +72,7 @@ function styleEntry(reader: Reader, done: (style: RawStyle) => void, property: L
     text: (text) => { name += text; },
     isName: true,
     close({ character, paragraph }) {
-      const [main = '', ...aliases] = name.replace(/;\s*$/, '').split(',');
+      const [main = '', ...rest] = name.replace(/;\s*$/, '').split(','), aliases = rest.filter((part) => part.trim());
       done({
         number, type, name: main.trim(), ...(aliases.length && { aliases: aliases.join(',').trim() }), ...(basedOn !== undefined && { basedOn }), ...(next !== undefined && { next }),
         ...(linked !== undefined && { linked }), ...(condition && { condition }), flags, character, paragraph, row: reader.row, cell: reader.cell,

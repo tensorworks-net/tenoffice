@@ -4,6 +4,7 @@ import { Package } from '../../core/package/opc.ts';
 import { paragraph, plainText, richText, run, type Paragraph } from '../../core/text/text.ts';
 import { createDocument, LETTER } from '../create.ts';
 import type { Bibliography, ListDefinition, SectionProps, Settings, Style, WordDocument } from '../model.ts';
+import { resolveParagraph } from '../resolve/index.ts';
 import { allSections } from '../sections.ts';
 import { MAIN } from './parts.ts';
 import { drawingsOf } from './read.ts';
@@ -30,6 +31,16 @@ test('list codes occupy four bytes even when imported with leading zeroes missin
   const ids = (d: WordDocument) => Object.values(d.listDefinitions).map(({ code }) => code);
   expect(ids(readPackage(written(doc)))).toEqual(['00000001', '0abcdef1', 'F123ABCD', undefined]);
   expect(ids(doc)).toEqual(['1', 'abcdef1', 'F123ABCD', 'broken']);
+});
+
+test('an illegal outline level inherits the style while level nine cancels it (tdf#143692)', () => {
+  const styles = '<w:styles><w:style w:type="paragraph" w:styleId="Base"><w:name w:val="Base"/><w:pPr><w:outlineLvl w:val="2"/></w:pPr></w:style>'
+    + '<w:style w:type="paragraph" w:styleId="Sub"><w:name w:val="Sub"/><w:basedOn w:val="Base"/><w:pPr><w:outlineLvl w:val="25"/></w:pPr></w:style></w:styles>';
+  const body = [-2, 9, 0, 8, 10].map((level) => `<w:p><w:pPr><w:pStyle w:val="Sub"/><w:outlineLvl w:val="${level}"/></w:pPr></w:p>`).join('');
+  const document = documentOf(body, { styles });
+  for (const doc of [document, readPackage(written(document))]) {
+    expect((doc.body.blocks as readonly Paragraph[]).map(({ props }) => resolveParagraph(doc, props).props.outlineLevel)).toEqual([2, 9, 0, 8, 2]);
+  }
 });
 
 test('styles of every kind', () => {

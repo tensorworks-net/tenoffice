@@ -116,7 +116,8 @@ function writeStyle({ style }: PlacedStyle, istd: number, number: number, places
   to.u16((style.hidden ? HIDDEN : 0) | (style.locked ? LOCKED : 0) | (style.unhideWhenUsed ? UNHIDE : 0) | (style.quick ? QUICK : 0)
     | EXTRAS.reduce((bits, [bit, element]) => (style.extra?.includes(`<w:${element}/>`) ? bits | bit : bits), 0));
   to.u16(linked < 0 ? 0 : linked).u32(0).u16(Math.min(99, style.priority ?? 0) << 4);
-  const named = style.name || `Style ${istd}`, name = style.aliases ? `${named},${style.aliases}` : named;
+  const named = style.name || `Style ${istd}`, all = style.aliases ? `${named},${style.aliases}` : named;
+  const name = all.includes(',') ? all.split(',').filter((part) => part.trim()).join(',') || `Style ${istd}` : all;
   to.u16(name.length).text(name).u16(0);
   for (const part of formatting) to.align(2).u16(part.length).bytes(part.take());
   to.align(2).setU16(6, to.length);
@@ -174,8 +175,27 @@ export function writeLists(definitions: Readonly<Record<string, ListDefinition>>
       if (level) writeLevel(more, level, Number(at), start);
     }
   }
-  return { definitions: heads.bytes(levels.take()).take(), overrides: overrides.bytes(more.take()).take(), names: entries.map(([, { name = '' }]) => name) };
+  return { definitions: heads.bytes(levels.take()).take(), overrides: overrides.bytes(more.take()).take(), names: listNames(entries.map(([, { name = '' }]) => name)) };
 }
+
+// SttbListNames (§2.9.292). Preserve the first list addressed by LISTNUM and keep distinct names already in the file.
+function listNames(names: string[]): string[] {
+  const reserved = new Set(names), used = new Set<string>(), next = new Map<string, number>();
+  return names.map((name) => {
+    if (!name) return name;
+    const base = limited(name);
+    let candidate = base;
+    while (used.has(candidate) || (candidate !== name && reserved.has(candidate))) {
+      const n = next.get(base) ?? 2, suffix = ` ${n}`;
+      next.set(base, n + 1);
+      candidate = limited(base, 255 - suffix.length) + suffix;
+    }
+    used.add(candidate);
+    return candidate;
+  });
+}
+
+const limited = (text: string, count = 255): string => text.slice(0, count).replace(/[\ud800-\udbff]$/, '');
 
 const firstOf = (start: number): number => Math.max(0, Math.min(0x7fff, start)); // no list begins with more
 // What numbers of lists cannot be, though those of pages and notes can.
@@ -184,8 +204,8 @@ function putLevel(to: Bytes, { start = 1, format, text, align = 'start', follow 
   // '%1.' is the number of the first level and a point; the places of the numbers are listed as well. None is of a level below.
   const places: number[] = [];
   let letters = '';
-  for (const [piece, level] of text.slice(0, 255).matchAll(/%([1-9])|[^]/g)) {
-    if (level === undefined) letters += piece;
+  for (const [piece, level] of limited(text).matchAll(/%([1-9])|[^]/g)) {
+    if (level === undefined || format === 'bullet') letters += piece;
     else if (Number(level) <= index + 1 && places.length <= index) places.push((letters += String.fromCharCode(Number(level) - 1)).length);
   }
   const paragraphs = new Bytes(), characters = new Bytes();
