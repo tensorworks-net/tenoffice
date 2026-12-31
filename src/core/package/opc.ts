@@ -3,7 +3,7 @@ import { isFlat, readFlat, writeFlat } from './flat.ts';
 import { inflate } from './inflate.ts';
 import { Repeats } from './room.ts';
 import { child, decodePieces, elements, isElement, parseXml, writeXml, xml, XmlError, type XmlElement } from './xml.ts';
-import { isZip, packAside, type PackedFile, packText, readZip, writeZip, type ZipEntry, type ZipFile } from './zip.ts';
+import { isZip, type PackedFile, packText, readZip, writeZip, writeZipAside, type ZipEntry, type ZipFile } from './zip.ts';
 
 export interface Relationship {
   readonly id: string;
@@ -168,7 +168,7 @@ export class Package {
 
   // The same, with long parts compressed by the browser: see `packText`.
   async writeAside(): Promise<Uint8Array<ArrayBuffer>> {
-    return writeZip(await Promise.all(this.#files().map((file) => ('data' in file ? packAside(file) : file))));
+    return writeZipAside(this.#files());
   }
 
   #files(): (ZipFile | PackedFile)[] {

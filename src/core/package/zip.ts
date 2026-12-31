@@ -307,10 +307,28 @@ export async function packText(name: string, pieces: Iterable<string>): Promise<
   return { name, size, crc, body: deflater.finish() };
 }
 
+// A stencil can have hundreds of medium-sized XML parts. Once a part is in
+// memory, even 16 KiB pays for a stream. Keep only a few streams in flight,
+// and replace parts in the caller's fresh list to keep directory order.
+const NATIVE_FROM = 16 * 1024;
+export async function writeZipAside(files: (ZipFile | PackedFile)[]): Promise<Uint8Array<ArrayBuffer>> {
+  let next = 0;
+  const pack = async (): Promise<void> => {
+    while (next < files.length) {
+      const i = next++, file = files[i]!;
+      if ('data' in file && file.data.length >= NATIVE_FROM) files[i] = await packAside(file);
+    }
+  };
+  const workers: Promise<void>[] = [];
+  while (next < files.length && workers.length < 4) workers.push(pack());
+  await Promise.all(workers);
+  return writeZip(files);
+}
+
 // The same for a file that is in memory: a short one is packed when the archive is written.
 export async function packAside(file: ZipFile): Promise<ZipFile | PackedFile> {
   const { name, data, store } = file, size = data.length;
-  if (store || size <= MUCH || compressed.has(data) || isCompressed(data)) return file;
+  if (store || size < NATIVE_FROM || compressed.has(data) || isCompressed(data)) return file;
   const native = await packNatively(function* () { for (let at = 0; at < size; at += AT_ONCE) yield data.subarray(at, at + AT_ONCE) as Uint8Array<ArrayBuffer>; }());
   if (!native) return file;
   compressed.set(data, native);
@@ -319,7 +337,7 @@ export async function packAside(file: ZipFile): Promise<ZipFile | PackedFile> {
 
 // Undefined, and nothing taken, where there is no such thing. As gzip, for that comes with the checksum.
 async function packNatively(pieces: Iterable<Uint8Array<ArrayBuffer>>): Promise<Pick<PackedFile, 'crc' | 'body'> | undefined> {
-  if (typeof CompressionStream === 'undefined') return undefined;
+  if (typeof CompressionStream === 'undefined' || typeof Response === 'undefined') return undefined;
   const { readable, writable } = new CompressionStream('gzip'), packed = new Response(readable).arrayBuffer(), writer = writable.getWriter();
   for (const data of pieces) await writer.write(data);
   await writer.close();

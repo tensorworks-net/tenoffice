@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { chooseAlternates, Package } from './opc.ts';
 import { parseXml, serialize, xml } from './xml.ts';
 import { readZip } from './zip.ts';
@@ -149,4 +149,53 @@ test('of damaged relationships those before the damage count, and any namespace 
   expect(id(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${one}<Relationship Id="b" Ty`)).toEqual(['a']);
   expect(id(`<Relationships>${one}</Relationships>`)).toEqual(['a']);
   expect(id(`<x:Relationships xmlns:x="urn:x">${one.replace('<', '<x:')}</x:Relationships>`)).toEqual(['a']);
+});
+
+test('native compression uses a bounded number of streams while keeping medium parts in their original order', async () => {
+  const Native = globalThis.CompressionStream;
+  let opened = 0, active = 0, peak = 0;
+  class Counted {
+    readonly writable;
+    readonly readable;
+    constructor(format: CompressionFormat) {
+      const stream = new Native(format);
+      opened++;
+      peak = Math.max(peak, ++active);
+      this.writable = stream.writable;
+      this.readable = stream.readable.pipeThrough(new TransformStream({ flush() { active--; } }));
+    }
+  }
+  const file = new Package(), contents = new Map<string, Uint8Array>();
+  for (let i = 0; i < 12; i++) {
+    const data = new Uint8Array(32 * 1024 + 9).fill(65 + i).subarray(7, -2), name = `visio/masters/master${i}.xml`;
+    contents.set(name, data);
+    file.set('/' + name, 'application/xml', data);
+  }
+  file.set('/short.xml', 'application/xml', 's'.repeat(5 * 1024));
+  await file.setText('/streamed.xml', 'application/xml', ['t'.repeat(32 * 1024)]);
+  try {
+    vi.stubGlobal('CompressionStream', Counted);
+    const packed = await file.writeAside(), entries = readZip(packed);
+    expect(opened).toBe(contents.size);
+    expect(peak).toBe(4);
+    expect(active).toBe(0);
+    expect([...entries.keys()]).toEqual(['[Content_Types].xml', ...contents.keys(), 'short.xml', 'streamed.xml']);
+    for (const [name, data] of contents) expect(entries.get(name)!.read().every((x, i) => x === data[i])).toBe(true);
+    const first = 'visio/masters/master0.xml';
+    expect((await file.writeAside()).length).toEqual(packed.length);
+    expect(opened).toBe(contents.size);
+    contents.get(first)![0] = 89;
+    expect(readZip(await file.writeAside()).get(first)!.read()[0]).toBe(89);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test('medium parts can still be written without a native compression or fetch API', async () => {
+  for (const feature of ['CompressionStream', 'Response']) {
+    const file = new Package();
+    file.set('/page.xml', 'application/xml', 'abc'.repeat(16 * 1024));
+    try {
+      vi.stubGlobal(feature, undefined);
+      expect(await file.writeAside()).toEqual(file.write());
+    } finally { vi.unstubAllGlobals(); }
+  }
 });
