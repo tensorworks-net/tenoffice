@@ -1,4 +1,5 @@
 // Functions that count, add or compare only what meets conditions, and those that do it in a table with headings.
+import { MAX_ROWS } from '../../grid.ts';
 import type { CellError } from '../../model.ts';
 import { cellName, prefixName } from '../../refs.ts';
 import { sameText, toText } from '../coerce.ts';
@@ -65,11 +66,14 @@ function matching(at: At, conditions: readonly Condition[], target?: Target): nu
       count++;
       return false;
     };
-    const index = key === undefined ? undefined : indexOf(at, area);
-    if (index) {
-      const found = index.get(key!) ?? [], height = heightOf(area);
-      if (!target && !others.length) return found.length;
-      for (const offset of found) if (accept(offset % height, Math.floor(offset / height))) break;
+    const found = key === undefined ? undefined : indexed(at, area, key);
+    if (found) {
+      const { offsets, length } = found, height = heightOf(area);
+      if (!target && !others.length) return length;
+      for (let i = 0; i < length; i++) {
+        const offset = offsets[i]!;
+        if (accept(offset % height, Math.floor(offset / height))) break;
+      }
     } else at.book.each(area, (value, row, column) => test(value) && accept(row - area.top, column - area.left));
   } else if (target) {
     // All conditions match blanks. The target can extend beyond the last used cell of every criterion,
@@ -83,20 +87,59 @@ function matching(at: At, conditions: readonly Condition[], target?: Target): nu
   return target.statistic === 'average' ? count ? total / count : DIV0 : total;
 }
 
-// Offsets in column order, grouped by value when a range is queried a second time.
-const indexOf = (at: At, area: Area): ReadonlyMap<string, readonly number[]> | undefined =>
-  onceAgain(at, area, 'cells', () => {
-    const index = new Map<string, number[]>(), height = heightOf(area);
-    at.book.each(area, (value, row, column) => {
-      const key = keyOf(value, at.book.date1904);
-      if (key === undefined) return;
-      const offset = (column - area.left) * height + row - area.top;
-      const list = index.get(key);
-      if (list) list.push(offset);
-      else index.set(key, [offset]);
+// Offsets by value in column order. Filled-down formulas such as COUNTIF(A$1:A9,A9) can share the
+// index of their column. Extend it only as far as requested, without reading unrelated pending cells.
+type Index = Map<string, number[]>;
+interface ColumnIndex { readonly top: number; bottom: number; readonly index: Index }
+interface Indexed { readonly offsets: readonly number[]; readonly length: number }
+
+function insert(index: Index, key: string | undefined, offset: number): void {
+  if (key === undefined) return;
+  const list = index.get(key);
+  if (list) list.push(offset);
+  else index.set(key, [offset]);
+}
+
+function indexed(at: At, area: Area, key: string): Indexed | undefined {
+  const { book } = at, height = heightOf(area);
+  if (area.left === area.right && height >= 64 && area.sheet < book.workbook.sheets.length) {
+    const columns = book.remember({ ...area, top: 0, bottom: MAX_ROWS - 1 }, 'conditional columns', (): ColumnIndex[] => []);
+    const column = columns.find(({ top }) => top === area.top);
+    if (!column) {
+      // On the first search a direct scan will do. Bound storage when a sliding window changes its first row.
+      if (columns.length === 4) columns.shift();
+      columns.push({ top: area.top, bottom: area.top - 1, index: new Map() });
+      return undefined;
+    }
+    if (column.bottom < area.bottom) {
+      book.each({ ...area, top: column.bottom + 1 }, (value, row) => {
+        insert(column.index, keyOf(value, book.date1904), row - area.top);
+        column.bottom = row; // a later pending cell can interrupt this scan
+      });
+      column.bottom = area.bottom;
+    }
+    const offsets = column.index.get(key) ?? [];
+    if (!offsets.length || offsets.at(-1)! < height) return { offsets, length: offsets.length };
+    // Evaluation can start below the current cell and move up the sheet.
+    let low = 0, high = offsets.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (offsets[middle]! < height) low = middle + 1;
+      else high = middle;
+    }
+    return { offsets, length: low };
+  }
+  const index = onceAgain(at, area, 'cells', () => {
+    const index: Index = new Map();
+    book.each(area, (value, row, column) => {
+      insert(index, keyOf(value, book.date1904), (column - area.left) * height + row - area.top);
     });
     return index;
   });
+  if (!index) return undefined;
+  const offsets = index.get(key) ?? [];
+  return { offsets, length: offsets.length };
+}
 
 function conditionsOf(at: At, pairs: readonly (Reference | Value)[]): Condition[] | CellError {
   const list: Condition[] = [];

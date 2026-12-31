@@ -65,3 +65,23 @@ test('a numeric criterion uses the same date system for indexed cells and direct
   await bench.set({ A1: '1904-01-02' });
   expect(bench.range('B1', 'B3').flat()).toEqual([2, 2, 1]);
 });
+
+test('indexed criteria tolerate shorter requests, edits and different starting rows', async () => {
+  const bench = await Bench.of({
+    S: {
+      A1: '=COUNTIF(Data!A1:A80,7)', A2: '=COUNTIF(Data!A1:A200,7)', A3: '=COUNTIF(Data!A1:A100,7)',
+      A4: '=COUNTIF(Data!A2:A200,7)', A5: '=COUNTIF(Data!A2:A80,7)', A6: '=SUMIF(Data!A1:A100,7,Data!B1)',
+      A7: '=SUMIF(Data!A1:A200,7,Data!B1)', A8: '=COUNTIFS(Data!A1:A100,7,Data!B1:B100,">0")',
+    },
+    Data: {
+      A1: 7, A80: '=B80+4', A100: '7', A101: 7, A200: 7, B1: 1, B80: 3, B100: 5, B101: -1, B200: 7,
+      A201: '=S!A1',
+    },
+  });
+  const totals = () => bench.range('A1', 'A8').flat();
+  expect(totals()).toEqual([2, 5, 3, 4, 1, 9, 15, 3]);
+  await bench.set({ B80: 11, A100: null, A150: 7, B150: 13 }, 1);
+  expect(totals()).toEqual([1, 4, 1, 3, 0, 1, 20, 1]);
+  await bench.set({ A120: 7, B120: { error: '#N/A' }, B1: 9 }, 1);
+  expect(totals()).toEqual([1, 5, 1, 4, 0, 9, '#N/A', 1]);
+});
