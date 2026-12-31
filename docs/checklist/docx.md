@@ -22,11 +22,11 @@ they should be against what Word 365 wrote after opening them, 372 pairs of whic
 ## The page for trying it (`examples/svelte`, tried by `test/svelte.browser.ts` in Chromium, Firefox and WebKit, and as on a phone)
 
 - [x] Any file is opened, looked at, written in, saved in any format and taken back, for all three applications; long documents by `ScrolledPages` of `word/input`
-- [~] Ctrl+End in a document of 3,000 pages took 5 to 20 s in the three browsers: `ScrolledPages.update` passed over a caret that moved without a change, and
-  the field for the keys then had all pages laid out to know its line. Corrected; without a browser it takes 0.1 s now. In a browser not measured again
+- [x] Ctrl+End and typing a word in a document of 3,000 pages took 481 ms in Chromium, 546 ms in Firefox and 608 ms in WebKit
+  on server2, down from 5 to 20 seconds. The caret stayed within half a pixel of its position as the remaining pages were laid out.
 - [x] On a phone's screen (390 px) with fingers and the keyboard, in Chromium: all three applications. A sheet goes on under a pointer that is held past its edge
-- [ ] After the last changes not tried again: Firefox (there the start knob of a selection and pasting at the end had failed) and WebKit, SvelteKit's `dev`,
-  and `npm start` in a copy of the repository.
+- [x] Dragging the selection past the lower edge and pasting at the end in Chromium, Firefox and WebKit. Chromium also passed
+  the Word checks under SvelteKit's `dev` and `npm start` in a separate copy of the repository.
 - [x] GemBox LargeDocument.docx (12,566,833 words) yielded all 18,473 pages in Node with Windows line measures. On server2, reading and
   painting the first page took 1.8 CPU seconds, jumping near the end 11 ms and laying out the whole document 33 seconds including the read.
   Looking up 4,000 page numbers took 14 ms after indexing the laid pages by block.
