@@ -1,5 +1,6 @@
 // The functions that ask about shapes, pages, the document and the theme.
 import { plainText } from '../../core/text/text.ts';
+import { daysOf } from '../formula/dates.ts';
 import { evaluate } from '../formula/evaluate.ts';
 import type { CallNode, Node } from '../formula/parse.ts';
 import { errorOf, integerOf, isPoint, numberOf, textOf, unknown, type Point, type Value } from '../formula/value.ts';
@@ -89,6 +90,11 @@ function pageNumbers(place: Place): ReadonlyMap<VisioPage, number> {
   return known;
 }
 const pageOf = (node: CallNode, place: Place): VisioPage => (!node.sheet && place.front) || sheetOf(node, place).page.contents as VisioPage;
+const timestamp = (key: 'created' | 'modified' | 'printed'): About => (_, place) => {
+  const saved = place.view.page.common.drawing.properties[key], date = saved && daysOf(saved);
+  if (date === undefined || date === '') throw unknown(); // Keep the saved field when metadata is missing.
+  return date;
+};
 const property = (key: 'title' | 'subject' | 'author' | 'manager' | 'company' | 'category' | 'keywords' | 'description'): About => (_, place) => place.view.page.common.drawing.properties[key] ?? '';
 
 // What a container says of who is in it, and a shape of what it is in.
@@ -156,6 +162,7 @@ const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
     const { behind } = pageOf(node, place);
     return named(node, place, place.view.page.common.drawing.pages.find(({ id }) => id === behind), '<no background>');
   }],
+  ['DOCCREATION', timestamp('created')], ['DOCLASTEDIT', timestamp('modified')], ['DOCLASTSAVE', timestamp('modified')], ['DOCLASTPRINT', timestamp('printed')],
   ['TITLE', property('title')], ['SUBJECT', property('subject')], ['CREATOR', property('author')], ['MANAGER', property('manager')], ['COMPANY', property('company')], ['CATEGORY', property('category')],
   ['KEYWORDS', property('keywords')], ['DESCRIPTION', property('description')],
 ]);

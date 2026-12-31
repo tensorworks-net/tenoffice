@@ -65,6 +65,25 @@ test('a control row may refer to its own coordinates by name, without masking or
   expect(view.number(placeOf('DynX', 'Control', 'Width'))).toBe(2);
 });
 
+test('formulas work with Windows language numbers and can change the tag on the letters', () => {
+  const shape = shapeOf('1', { Number: [0, 'Prop.Date.LangID'], Language: [0, 'Char.LangID[1]'] }, { sections: {
+    Property: { rows: { Date: { cells: cellsOf({ LangID: 'en-US' }) } } },
+    Character: { rows: { 0: { cells: cellsOf({ LangID: ['en-US', '1031'] }) } } },
+  } });
+  const view = viewIn(drawingOf([shape]), '1', true);
+  expect(view.number('Number')).toBe(1033);
+  expect(view.number('Language')).toBe(1031);
+  expect(characterProps(view).language).toBe('de-DE');
+});
+
+test('document timestamps come from file properties and missing timestamps keep the saved date', () => {
+  const shape = shapeOf('1', { Year: [0, 'YEAR(DOCCREATION())'], Hour: [0, 'HOUR(DOCLASTEDIT())'], Day: [0, 'DAY(DOCLASTSAVE())'], Printed: [99, 'DOCLASTPRINT()'] });
+  const properties = { created: '2020-03-04T11:30:00Z', modified: '2025-08-17T09:33:00Z' };
+  const view = viewIn(drawingOf([shape], { properties }), '1', true);
+  expect(['Year', 'Hour', 'Day', 'Printed'].map((name) => view.number(name))).toEqual([2020, 9, 17, 99]);
+  expect(viewIn(drawingOf([shape], { properties: { printed: '1899-12-30T00:00:00' } }), '1', true).number('Printed')).toBe(0);
+});
+
 test('stored values count, and formulas where they are asked for anew', () => {
   const drawing = drawingOf([shapeOf('1', { ...PLACED, Height: [9, 'Width*2'] })]);
   expect([viewIn(drawing, '1').number('Height'), viewIn(drawing, '1', true).number('Height')]).toEqual([9, 4]);

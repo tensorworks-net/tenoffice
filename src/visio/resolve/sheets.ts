@@ -5,6 +5,7 @@
 // What a cell last came to stands in the file beside its formula, and there it counts, as it does for Visio: not all
 // programs that write drawings write the formulas right. Only what a shape has from others is worked out. Every change is to
 // leave the values right again, see edit/recalculate.ts, which asks for the sheets `anew`: from their formulas alone.
+import { languageId, languageTag } from '../../core/text/languages.ts';
 import type { RichText } from '../../core/text/text.ts';
 import { daysOf } from '../formula/dates.ts';
 import { evaluate, type Scope } from '../formula/evaluate.ts';
@@ -19,7 +20,7 @@ import { themeValue } from './theme.ts';
 
 const DEEPEST_FORMULA = 400;               // cells that lead to one another. What is deeper keeps the value it had
 const DEEPEST_MASTER = 8;
-const NAMED = /Font$|^LangID$/;
+const isLanguage = (cell: string): boolean => cell === 'LangID' || cell === 'DocLangID';
 const EMPTY: Sheet = { cells: {}, sections: {} };
 
 let depth = 0;
@@ -337,8 +338,9 @@ export class SheetView {
     if (formula === undefined || this.#isLiteral(found)) return this.#literal(cell, place);
     try {
       const value = coordinate(evaluate(parseFormula(formula), new Place(this, place, level)), place);
-      // Fonts and languages have names in files but numbers in formulas, and what these mean is written nowhere
-      return typeof value === 'number' && NAMED.test(place.cell) && typeof cell.value === 'string' && cell.value !== THEMED ? cell.value : value;
+      // Files store language tags, whereas a formula that reads one gets a Windows language ID.
+      if (typeof value === 'number' && isLanguage(place.cell) && value > 0) return languageTag(value) ?? value;
+      return typeof value === 'number' && /Font$/.test(place.cell) && typeof cell.value === 'string' && cell.value !== THEMED ? cell.value : value;
     } catch (error) {
       if (!(error instanceof FormulaError)) throw error;
       return error.code ? error : this.#literal(cell, place); // what this library cannot tell, the file does
@@ -427,7 +429,8 @@ export class Place implements Scope {
   }
 
   cell(node: CellNode): Value {
-    return (node.sheet ? this.sheet(node.sheet) : this.view).read(this.#local(node));
+    const value = (node.sheet ? this.sheet(node.sheet) : this.view).read(this.#local(node));
+    return typeof value === 'string' && isLanguage(node.cell) ? languageId(value) ?? value : value;
   }
 
   unit(node: CellNode): string | undefined {
