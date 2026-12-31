@@ -38,6 +38,15 @@ describe('files', () => {
     expect(viewIn(file, '1', true).number('Code')).toBe(9);
   });
 
+  test('a property with no language has a numeric LangID in VDX', async () => {
+    const property = { rows: { Length: { cells: cellsOf({ LangID: 'x-none' }) } } };
+    const file = await again(drawingOf([shapeOf('1', {}, { sections: { Property: property } })]));
+    const legacy = await write(file, 'vdx');
+    expect(text(legacy)).toContain('<LangID>0</LangID>');
+    const copy = await read(legacy);
+    expect(copy.pages[0]!.shapes[0]!.sections['Property']?.rows['Length']?.cells['LangID']?.value).toBe('x-none');
+  });
+
   test('a language supplied only in the core properties or only on the document sheet survives conversion', async () => {
     const shape = shapeOf('1', { Width: [0, 'TheDoc!DocLangID'] }), drawing = drawingOf([shape], { properties: { language: 'de-DE' } });
     const data = await write(drawing), parts = readZip(data);

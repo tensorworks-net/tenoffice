@@ -77,10 +77,10 @@ const withUnit = (value: number, unit: string | undefined): Value =>
   (unit === undefined ? { value } : unit === 'DATE' ? (Math.abs(value) < FARTHEST_DAY ? { value: cellValue(value, unit), unit } : NOTHING) : { value, unit });
 
 // Fonts and languages have numbers here, and names in the model.
-function named(cell: string, stored: Value, reader: SheetReader): Value {
+function named(cell: string, stored: Value, reader: SheetReader, section?: string): Value {
   const { value } = stored;
   if (typeof value !== 'number') return stored;
-  const name = FONT_CELLS.has(cell) ? reader.fontOf(value) : LANGUAGE_CELLS.has(cell) ? languageTag(value) : undefined;
+  const name = FONT_CELLS.has(cell) ? reader.fontOf(value) : LANGUAGE_CELLS.has(cell) ? languageTag(value, section) : undefined;
   return name === undefined ? stored : { ...stored, value: name };
 }
 
@@ -106,7 +106,7 @@ function objectIn(data: Uint8Array | undefined): Value | undefined {
 
 const FORMULA = 2, OBJECT = 4, BLOCK_HEAD = 6, OLD_BLOCK_HEAD = 4;
 
-function cellsOf({ data }: Chunk, { fields, mask, blocks }: Layout, texts: Texts, reader: SheetReader): Record<string, Cell> {
+function cellsOf({ data }: Chunk, { fields, mask, blocks }: Layout, texts: Texts, reader: SheetReader, section?: string): Record<string, Cell> {
   const cells: Record<string, Cell> = {};
   if (data.length < mask) return cells;
 
@@ -129,7 +129,7 @@ function cellsOf({ data }: Chunk, { fields, mask, blocks }: Layout, texts: Texts
     const own = typeof block === 'string' ? block : tokens && !constant ? readFormula(tokens, reader.names) : undefined;
     const stored = objectIn(objects[i]) ?? valueAt(field, view, texts, isOld, own), said = stored.value === undefined && constant ? (typeof constant.value === 'string' ? text(constant.value) : withUnit(constant.value, constant.unit)) : stored;
     const formula = !isOwn && reader.inherits ? INHERITED : own;
-    const value = named(field.cell, said.value === undefined ? pictureIn(own) : said, reader);
+    const value = named(field.cell, said.value === undefined ? pictureIn(own) : said, reader, section);
     if (value.value !== undefined || (formula !== undefined && formula !== INHERITED)) setEntry(cells, field.cell, formula === undefined ? value : { ...value, formula });
   }
   return cells;
@@ -214,7 +214,7 @@ function readRows(list: Chunk, section: string, rows: Record<string, Row>, texts
     if (!layout && list.type !== TABS) continue;
     const key = named ? known?.name ?? `Row_${(places.get(one.id) ?? one.id ?? 0) + 1}` : String(places.get(one.id) ?? one.id ?? 0);
     setEntry(rows, key, {
-      cells: layout ? cellsOf(one, layout, texts, reader) : readTabs(one, reader.names.isOld ? 2 : 4),
+      cells: layout ? cellsOf(one, layout, texts, reader, section) : readTabs(one, reader.names.isOld ? 2 : 4),
       ...(!named && known && { name: known.name }), ...(known && known.local !== known.name && { localName: known.local }),
     });
   }

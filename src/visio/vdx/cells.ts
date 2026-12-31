@@ -35,7 +35,7 @@ function readCell(element: XmlElement, name: string, { fonts }: SheetReader, sec
   const isOpen = text === '' && other === undefined && (formula === undefined
     ? section === 'Field' && name === 'Value' && unit === undefined
     : formula !== NO_FORMULA && (formula === INHERITED || unit !== 'STR'));
-  const value = readValue(text, unit), named = typeof value !== 'number' ? undefined : FONT_CELLS.has(name) ? fonts.get(String(value)) : LANGUAGE_CELLS.has(name) ? languageTag(value) : undefined;
+  const value = readValue(text, unit), named = typeof value !== 'number' ? undefined : FONT_CELLS.has(name) ? fonts.get(String(value)) : LANGUAGE_CELLS.has(name) ? languageTag(value, section) : undefined;
   return { ...(!isOpen && { value: named ?? value }), ...(unit !== undefined && { unit }), ...(formula !== undefined && { formula }), ...(error !== undefined && { error }) };
 }
 

@@ -5,6 +5,7 @@ import { languageId as regionalId, languageTag as regionalTag } from '../core/te
 import type { VisioDocument } from './model.ts';
 
 const NEUTRAL: Readonly<Record<number, string>> = {
+  0x0000: 'x-none',
   0x0004: 'zh-Hans', 0x0014: 'no', 0x003c: 'ga', 0x641a: 'bs-Cyrl', 0x681a: 'bs-Latn', 0x6c1a: 'sr-Cyrl',
   0x701a: 'sr-Latn', 0x703b: 'smn', 0x742c: 'az-Cyrl', 0x743b: 'sms', 0x7804: 'zh', 0x7814: 'nn', 0x781a: 'bs',
   0x782c: 'az-Latn', 0x783b: 'sma', 0x7843: 'uz-Cyrl', 0x7850: 'mn-Cyrl', 0x785d: 'iu-Cans', 0x7c04: 'zh-Hant',
@@ -13,8 +14,11 @@ const NEUTRAL: Readonly<Record<number, string>> = {
 };
 const ids = new Map(Object.entries(NEUTRAL).map(([id, tag]) => [tag.toLowerCase(), Number(id)]));
 
-export function languageTag(id: number): string | undefined {
-  if (!Number.isInteger(id) || id <= 0 || id > 0xffff) return undefined;
+export function languageTag(id: number, section?: string): string | undefined {
+  // Visio saves a property with no language as 0 in VSD and x-none in VSDX.
+  // Other cells, including the document and default style, can have a numeric zero of their own.
+  if (id === 0 && section !== 'Property') return undefined;
+  if (!Number.isInteger(id) || id < 0 || id > 0xffff) return undefined;
   const special = NEUTRAL[id];
   if (special) return special;
   const tag = regionalTag(id);
