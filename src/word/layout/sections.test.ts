@@ -197,6 +197,20 @@ test('boxes that share a text: what does not fit into the first is in the second
   expect(shown).toEqual([['10,30 l0', '10,40 l1'], ['10,60 l2']]);
 });
 
+test('the last Writer frame can grow past its minimum height to show the remaining lines', () => {
+  const box = (part: number, y: number) => embedded({
+    type: 'drawing', anchor: { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'page', offset: y }, wrap: 'none' },
+    drawing: { type: 'shape', id: String(part), frame: { x: 0, y: 0, width: 50, height: part ? 1 : 20 },
+      body: { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0, ...(part && { fit: { type: 'shape' } }) }, textFlow: { id: 'f', part },
+      ...(!part && { text: richText(lines(5)) }) },
+  } as never);
+  const layout = lay(wordDocument([paragraph([box(0, 20), box(1_000_000_000, 50)])], { settings: { textRules: 'writer' } }));
+  const floats = layout.pages[0]!.bands[0]!.columns[0]!.floats;
+  const shapes = [...areasOf(layout.context, layout.pages[0]!)].filter(({ kind }) => kind === 'shape');
+  expect(shapes.map(({ fragment }) => linesOf(fragment).length)).toEqual([2, 3]);
+  expect(floats.map(({ height }) => height)).toEqual([20, shapes[1]!.fragment.height]);
+});
+
 test('a paragraph whose mark is hidden goes on in the next', () => {
   expect(textsOf(lay(wordDocument([paragraph('one ', {}, { hidden: true }), paragraph('two'),
     paragraph('three')])))).toEqual([['one two', 'three']]);

@@ -31,6 +31,7 @@ export interface OdfInput {
   readonly plays?: (drawing: string, how: PlayedAs) => void; // told how a film or sound is played. Slides have that in their animations
   readonly bareShapes?: boolean;           // those that name no common style have no room around their text, as in sheets
   readonly framesText?: boolean;           // frames are those of a text document: they have borders, not strokes, and nothing from the default style of drawings
+  readonly frameFlows?: ReadonlyMap<XmlElement, NonNullable<Shape['textFlow']>>; // linked text frames, including those in groups
   readonly asksForNumbers?: boolean;       // OpenOffice 2: paragraphs in lists only have bullets and numbers if text:enable-numbering is true
   readonly anchor?: (name: string) => string; // what a link to a name in the document leads to
 }
@@ -68,6 +69,7 @@ export interface OdfTarget {
   readonly inSheets?: boolean;             // charts find their data in the cells of the workbook
   readonly inText?: boolean;               // shapes stand in a text document
   readonly boxesAreShapes?: boolean;       // there: text boxes are shapes too, whose borders are around them, and not frames with it inside
+  readonly frameNames?: ReadonlyMap<NonNullable<Shape['textFlow']>, { readonly name: string; readonly next?: string }>;
   readonly holdsText?: (shape: Shape) => boolean; // there: its text is a text frame's, as Word's are, with styles, tables and pictures
 }
 

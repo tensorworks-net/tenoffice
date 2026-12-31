@@ -18,6 +18,7 @@ import { isParagraph, type Block, type Embed, type Paragraph } from '../../core/
 import { parseInstruction, updateFields } from '../fields/index.ts';
 import type { Comment, FieldStart, SectionProps, Settings, Table, WordDocument } from '../model.ts';
 import { readChanges } from './changes.ts';
+import { frameFlows, type FrameFlows } from './chains.ts';
 import type { OdtInput, OdtShared } from './context.ts';
 import { readFonts } from '../../core/odf/fonts.ts';
 import { sequenceMark } from './fields.ts';
@@ -56,16 +57,16 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
     return defined({ anchor: own?.['text:citation-body-style-name'], symbol: styleNamed(own?.['text:citation-style-name']) });
   };
   const fields = new Set([...declarations(root, 'text:user-field-decls')].map(({ attributes }) => attributes['text:name'] ?? ''));
-  const shared: OdtShared = {
-    repeats: { left: Math.min(MOST_REPEATED, limit('repeated')) }, lists, comments, count, marksNumbers: configuration.get('ApplyParagraphMarkFormatToNumbering') === true, gapAfterNotes: configuration.get('NoGapAfterNoteNumber') !== true, countsFrom: configuration.size && configuration.get('UseFormerObjectPositioning') !== false ? 'gap' : 'space', room: () => pages.room, runsLeft: () => pages.runsLeft, changes: readChanges([...inHeaders, ...(changes ? [changes] : [])]), ...referencesIn(root), noteStyles: { footnote: noteStyles('footnote'), endnote: noteStyles('endnote') }, onPages: [],
+  const { frames, ...references } = referencesIn(root, count), shared: OdtShared = {
+    repeats: { left: Math.min(MOST_REPEATED, limit('repeated')) }, lists, comments, count, marksNumbers: configuration.get('ApplyParagraphMarkFormatToNumbering') === true, gapAfterNotes: configuration.get('NoGapAfterNoteNumber') !== true, countsFrom: configuration.size && configuration.get('UseFormerObjectPositioning') !== false ? 'gap' : 'space', room: () => pages.room, runsLeft: () => pages.runsLeft, changes: readChanges([...inHeaders, ...(changes ? [changes] : [])]), ...references, noteStyles: { footnote: noteStyles('footnote'), endnote: noteStyles('endnote') }, onPages: [],
     fields: { format: (style) => formatCode(style, content), isUserField: (name) => fields.has(name), chapter: (level) => lists.level(OUTLINE, level - 1) }, empty: new Set(),
   };
   const id = drawingIds(), controls = controlsIn(root), input = (part: 'content' | 'master'): OdtInput => ({
-    file, controls, media, warn, shared, part: part === 'content' ? 'content.xml' : 'styles.xml', framesText: true, styles: part === 'content' ? content : master, look: looks[part], id, text: (element, style, own, width) => new TextReader(input(part)).shapeText(element, style, own, width),
+    file, controls, media, warn, shared, frameFlows: frames, part: part === 'content' ? 'content.xml' : 'styles.xml', framesText: true, styles: part === 'content' ? content : master, look: looks[part], id, text: (element, style, own, width) => new TextReader(input(part)).shapeText(element, style, own, width),
   });
 
   const theme = readTheme(content.default('loext:theme')), only = { styles, defaults, listDefinitions: {}, lists: {}, settings: { compatibility: { compatibilityMode: '15' } }, theme } as unknown as WordDocument;
-  const pages = new PageBook(input('master'), only, (element, area) => new TextReader(input('master'), { area }).read(element), configuration.get('GutterAtTop') === true);
+  const pages = new PageBook(input('master'), only, (element, area) => new TextReader({ ...input('master'), frameFlows: referencesIn(element, count).frames }, { area }).read(element), configuration.get('GutterAtTop') === true);
   let flow: PageFlow | undefined;
   const text = new TextReader(input('content'), { flow: (blocks) => (flow = new PageFlow(pages, blocks, configuration.get('TreatSingleColumnBreakAsPageBreak') === true)) }).read(root);
   const last = flow!.finish(), { sections } = flow!, even: readonly Variant[] = pages.hasLeft(sections) ? ['even'] : [], before = { header: new Set(even), footer: new Set(even) }, lineNumbers = readLineNumbers(file);
@@ -166,11 +167,12 @@ function readHyphenation(file: OdfFile): Partial<Pick<Settings, 'hyphenation' | 
   };
 }
 
-// What references in the text name: the notes, and the parts of captions.
-function referencesIn(root: XmlElement): Pick<OdtShared, 'referred' | 'notes'> {
-  const referred = new Map<string, Set<string>>(), notes = new Set<string>(), stack: XmlElement[] = [root];
+// What references in the text name: the notes, the parts of captions and the next frames.
+function referencesIn(root: XmlElement, count: OdtShared['count']): Pick<OdtShared, 'referred' | 'notes'> & { frames: FrameFlows } {
+  const referred = new Map<string, Set<string>>(), notes = new Set<string>(), stack: XmlElement[] = [root], frames: XmlElement[] = [];
   for (let element = stack.pop(); element; element = stack.pop()) {
     const { name, attributes } = element, to = attributes['text:ref-name'];
+    if (name === 'draw:frame') frames.push(element);
     if (name === 'text:note-ref' && to) notes.add(to);
     if (name === 'text:sequence-ref' && to) {
       const format = attributes['text:reference-format'] ?? 'text', kind = sequenceMark('', format) === '' ? '' : format === 'chapter' ? 'text' : format, kinds = referred.get(to);
@@ -179,7 +181,7 @@ function referencesIn(root: XmlElement): Pick<OdtShared, 'referred' | 'notes'> {
     }
     for (const node of element.children) if (isElement(node)) stack.push(node);
   }
-  return { referred, notes };
+  return { referred, notes, frames: frameFlows(frames.reverse(), count) };
 }
 
 // Drawings that are anchored to a page go to a paragraph on it, as far as the breaks tell which that is.

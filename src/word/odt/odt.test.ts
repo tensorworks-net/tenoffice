@@ -44,6 +44,29 @@ test('formatting of letters and paragraphs', async () => {
   expect(one!.content).toMatchObject([{ text: 'plain ' }, { text: 'loud', props: letters }]);
 });
 
+test('Writer frames carry a single text in link order across pages, including backwards links in the OpenOffice trifold brochure', async () => {
+  const frame = (n: number, next?: number): string => `<draw:frame draw:name="Frame${n}" text:anchor-type="page" text:anchor-page-number="${n < 4 ? 1 : 2}" svg:width="90pt" svg:height="40pt"><draw:text-box${next ? ` draw:chain-next-name="Frame${next}"` : ''}><text:p>${n === 1 ? 'First' : ''}</text:p></draw:text-box></draw:frame>`;
+  const document = await flat([4, 3, undefined, 5, 6, 2].map((next, i) => frame(i + 1, next)).join('') + '<text:p/><text:p text:style-name="second"/>',
+    { automatic: '<style:style style:name="second" style:family="paragraph"><style:paragraph-properties fo:break-before="page"/></style:style>' });
+  for (const current of [document, await again(document), await fodt.read!(await fodt.write!(document))]) {
+    const boxes = paragraphs(current).flatMap(embedsIn).map((own) => (own as InlineDrawing).drawing as Shape);
+    expect(boxes.map(({ textFlow }) => textFlow?.part)).toEqual([0, 4, 5, 1, 2, 3]);
+    expect(new Set(boxes.map(({ textFlow }) => textFlow?.id)).size).toBe(1);
+    expect(boxes.map(({ text: content }) => content && plainText(content))).toEqual(['First', undefined, undefined, undefined, undefined, undefined]);
+  }
+});
+
+test('dangling links, cycles, duplicate targets and occupied frames never hide a text', async () => {
+  const frame = (name: string, next = '', content = ''): string => `<draw:frame draw:name="${name}" svg:width="50pt" svg:height="20pt"><draw:text-box draw:chain-next-name="${next}"><text:p>${content}</text:p></draw:text-box></draw:frame>`;
+  const document = await flat('<text:p>' + frame('one', 'two', 'one') + frame('two', 'missing', 'two') + frame('a', 'b') + frame('b', 'a')
+    + frame('three', 'dup', 'three') + frame('dup') + frame('dup') + '</text:p>');
+  for (const current of [document, await again(document)]) {
+    const boxes = paragraphs(current).flatMap(embedsIn).map((own) => (own as InlineDrawing).drawing as Shape);
+    expect(boxes.every((box) => !box.textFlow)).toBe(true);
+    expect(boxes.map(({ text: content }) => content && plainText(content)).filter(Boolean)).toEqual(['one', 'two', 'three']);
+  }
+});
+
 test('spaces, tabs and line breaks', async () => {
   const letters = '  two   three\tafter a tab\vnext line ', [one] = paragraphs(await again(withBody([paragraph(letters)])));
   expect(one!.content.map((inline) => inline.text).join('')).toBe(letters);

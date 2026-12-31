@@ -19,21 +19,23 @@ export function linkedBoxes({ body, headers }: WordDocument): LinkedBoxes {
   const texts: readonly (readonly [Path, RichText])[] = [[['body'], body], ...inHeaders];
   for (const [root, text] of texts) {
     // Copies of boxes have the same names. They come in the order of the text, so those of one copy are found together.
-    const found = new Map<string, LinkedBox[][]>();
+    const found = new Map<string, { copies: LinkedBox[][]; counts: Map<number, number> }>();
     for (const { embed, path } of withPaths(text, root)) {
       if (embed.type !== 'drawing') continue;
       for (const box of shapesIn((embed as InlineDrawing).drawing, [...path, 'drawing'])) {
         const { id, part } = box.shape.textFlow ?? {};
         if (id === undefined || part === undefined) continue;
-        const copies = found.get(id) ?? [];
-        let boxes = copies.find((some) => !some[part]);
-        if (!boxes) copies.push((boxes = []));
-        boxes[part] = box;
-        found.set(id, copies);
+        let group = found.get(id);
+        if (!group) found.set(id, (group = { copies: [], counts: new Map() }));
+        // A large or missing sequence number must not make a sparse array of that length. The nth occurrence
+        // of a part belongs to the nth copy of the chain.
+        const index = group.counts.get(part) ?? 0;
+        group.counts.set(part, index + 1);
+        (group.copies[index] ??= []).push(box);
       }
     }
-    for (const copy of [...found.values()].flat()) {
-      const boxes = copy.filter(Boolean);
+    for (const { copies } of found.values()) for (const boxes of copies) {
+      boxes.sort((a, b) => a.shape.textFlow!.part - b.shape.textFlow!.part);
       for (const { shape } of boxes) result.set(shape.textFlow!, boxes);
     }
   }

@@ -166,6 +166,9 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
     look, body, lineHeight: lineHeightOf(shape, target), more: { ...(shape.backgroundFill && { 'loext:fill-use-slide-background': 'true', 'draw:fill': 'none' }), ...depth?.graphic },
   };
   const paragraphs = (inFrame = false): readonly XmlElement[] => (text ? target.text(text, target, { drawing: shape, defaults, ...(inFrame && { inFrame }) }) : []);
+  const chain = shape.textFlow && target.frameNames?.get(shape.textFlow);
+  if (chain) return textBox({ ...shape, name: chain.name }, frame, styled, paragraphs(place.inFlow), target,
+    { ...place, ...(chain.next && { box: { ...place.box, 'draw:chain-next-name': chain.next } }) });
   const around = (name: string, more: Attributes, last?: XmlElement, holds = false): XmlElement =>
     xml(name, { ...styleOf(shape, target, holds ? { ...place, parent: frameStyle('Frame', target.out) } : place, styled), ...commonAttributes(shape, target, place), ...more }, about(shape), eventsOf(shape, target),
       holds ? paragraphs(true).map((element) => renameTables(element, 'loext')) : paragraphs(), last);

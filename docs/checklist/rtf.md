@@ -124,6 +124,7 @@ as many in 121, LibreOffice in 118.
 - [x] Shapes in the line: the result of a `SHAPE` field with a picture after it that keeps the room, as Word writes them (7 of 2074 files); the field and the picture are not
   in the document
 - [x] Shapes, groups, connectors, text boxes, WordArt by their Office Art properties, see [office-art.md](office-art.md); old drawing objects (`\do`) `[r]`
+- [x] Text boxes connected by `hspNext`, including a final box with no `\shptxt`, with separate chains in headers and the body
 - [x] What Office Art cannot say (theme styles, effects, charts, diagrams) is written as DrawingML beside it, as Word does, and read again. Older programs see a shape or
   picture that looks alike
 - [x] Objects with their data and picture, in the line or floating, linked ones, controls

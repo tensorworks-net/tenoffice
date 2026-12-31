@@ -220,7 +220,7 @@ function readDrawings(element: XmlElement, props: CharacterProps, reader: Inline
   const holder = element.name === 'draw:a' ? [...elements(element)].find(({ name }) => DRAWINGS.has(name)) ?? element : element, isShape = holder.name !== 'draw:frame';
   const { x = 0, y = 0 } = drawing.frame ?? {}, look = graphicOf(styleOf(holder, input), input).attributes, placed = readAnchor(holder.attributes, look, { x, y }, isShape, { above: text.countsFrom, area: text.area, height: drawing.frame?.height });
   const embed: InlineDrawing = { type: 'drawing', drawing: { ...drawing, ...(drawing.frame && { frame: { ...drawing.frame, x: 0, y: 0 } }) } as Drawing, ...placed };
-  if (placed.anchor && holder.attributes['loext:may-break-between-pages'] === 'true' && text.float(embed)) return;
+  if (placed.anchor && !(drawing.type === 'shape' && drawing.textFlow) && holder.attributes['loext:may-break-between-pages'] === 'true' && text.float(embed)) return;
   if (placed.anchor) reader.mark(embed, props);
   else {
     const raise = readRaise(look, y, { height: drawing.frame?.height ?? 0, size: props.size ?? 12 }), { raise: _, ...others } = props;

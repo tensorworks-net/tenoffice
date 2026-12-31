@@ -1,7 +1,7 @@
 // Writes pictures, shapes and embedded documents.
 import type { Color } from '../../core/color.ts';
 import type { Media } from '../../core/document/document.ts';
-import type { Drawing, Fill, Frame, ImageFill, ObjectFrame } from '../../core/drawing/model.ts';
+import type { Drawing, Fill, Frame, ImageFill, ObjectFrame, Shape } from '../../core/drawing/model.ts';
 import { forOffice } from '../../core/drawing/object-charts.ts';
 import { entryOf, setEntries } from '../../core/entries.ts';
 import { isBmp } from '../../core/image/dib-header.ts';
@@ -12,7 +12,7 @@ import type { Hyperlink } from '../../core/text/properties.ts';
 import type { Anchor, AnchorPosition, InlineDrawing, SectionProps, WordDocument } from '../model.ts';
 import { shortName } from '../bookmark-names.ts';
 import { writeRule } from '../rule.ts';
-import { drawingsIn, embedsIn } from '../walk.ts';
+import { linkedBoxes } from '../layout/linked.ts';
 import { themeWord } from './header.ts';
 import type { Numbers } from './numbers.ts';
 import { escapeRtf, type Output } from './output.ts';
@@ -53,7 +53,7 @@ export class DrawingWriter {
   readonly #looks: OldLooks;
   readonly #host;
   #next = FIRST_ID;
-  #chains: Map<string, { id: number; count: number }> | undefined; // boxes that share a text
+  #chains: Map<NonNullable<Shape['textFlow']>, { id: number; props: { hspNext?: number } }> | undefined;
 
   constructor(numbers: Numbers) {
     this.#numbers = numbers;
@@ -189,25 +189,15 @@ export class DrawingWriter {
     if (drawing.type !== 'shape' || !drawing.textFlow) return undefined;
     if (!this.#chains) {
       this.#chains = new Map();
-      const { body, headers } = this.#numbers.document;
-      for (const text of [body, ...Object.values(headers)]) {
-        for (const { embed } of embedsIn(text)) {
-          if (embed.type !== 'drawing') continue;
-          for (const inner of drawingsIn((embed as InlineDrawing).drawing)) {
-            if (inner.type !== 'shape' || !inner.textFlow) continue;
-            const { id, part } = inner.textFlow, known = this.#chains.get(id);
-            if (known) known.count = Math.max(known.count, part + 1);
-            else this.#chains.set(id, { id: 0, count: part + 1 });
-          }
+      for (const boxes of new Set(linkedBoxes(this.#numbers.document).values())) {
+        if (boxes.length < 2 || boxes[0]!.shape.textFlow!.part) continue;
+        for (const [i, { shape }] of boxes.entries()) {
+          const id = this.#next++;
+          this.#chains.set(shape.textFlow!, { id, props: i + 1 < boxes.length ? { hspNext: id + 1 } : {} });
         }
       }
-      for (const chain of this.#chains.values()) {
-        chain.id = this.#next;
-        this.#next += chain.count;
-      }
     }
-    const { id, part } = drawing.textFlow, chain = this.#chains.get(id);
-    return chain && { id: chain.id + part, props: part + 1 < chain.count ? { hspNext: chain.id + part + 1 } : {} };
+    return this.#chains.get(drawing.textFlow);
   }
 
   // Only a color of its own may be one of the theme's, and not those in the list of a gradient.

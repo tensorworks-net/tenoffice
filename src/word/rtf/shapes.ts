@@ -202,7 +202,8 @@ function drawingsOf(raw: RawShape, reader: Reader): { readonly drawing: Drawing 
     box: () => ({ x: Math.min(left, right) / 20, y: Math.min(top, bottom) / 20, width: Math.abs(right - left) / 20, height: Math.abs(bottom - top) / 20 }),
     finish(made, shape) {
       const { text, props, id } = known.get(shape)!, link = linkOn(props), next = Number(props['hspNext'] ?? 0);
-      if (id && (text || next)) reader.chains.push({ drawing: made.id, id, next });
+      // The final box may have neither a shptxt nor an hspNext. It is still the target of the preceding shape.
+      if (id && made.type === 'shape') reader.chains.push({ drawing: made.id, id, next });
       const object = made.type === 'picture' && text ? objectIn(text) : undefined;
       if (object) return { ...object, id: made.id, ...(made.frame && { frame: made.frame }), ...(made.type === 'picture' && { image: made.image }), ...(link && { link }) };
       if (made.type !== 'shape') return { ...made, ...(link && { link }) };
@@ -234,7 +235,7 @@ function placeShape(raw: RawShape, reader: Reader): InlineDrawing | undefined {
 export function textFlows(chains: readonly { readonly drawing: string; readonly id: number; readonly next: number }[]): ReadonlyMap<string, { readonly id: string; readonly part: number }> {
   const byId = new Map(chains.map((one) => [one.id, one])), continued = new Set(chains.map(({ next }) => next)), result = new Map<string, { readonly id: string; readonly part: number }>();
   for (const first of chains) {
-    if (!first.next || continued.has(first.id)) continue;
+    if (!first.next || !byId.has(first.next) || continued.has(first.id)) continue;
     for (let one: typeof first | undefined = first, part = 0; one && !result.has(one.drawing); one = byId.get(one.next), part++) result.set(one.drawing, { id: String(first.id), part });
   }
   return result;

@@ -295,9 +295,9 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
     const shown = textOf(element, box, style, input, frame.width), grows = !attributes['svg:height'] || box.attributes['fo:min-height'] !== undefined;
     // Its lines go on past its width only if that follows them: what fo:wrap-option says is for shapes.
     const { wrap: _, ...said } = shown.body ?? {}, isWide = graphic.attributes['draw:auto-grow-width'] === 'true' || (!attributes['svg:width'] && (box.attributes['fo:min-width'] ?? attributes['fo:min-width']) !== undefined);
-    const geometry = rounded(box.attributes, frame);
+    const geometry = rounded(box.attributes, frame), textFlow = input.frameFlows?.get(element);
     return {
-      type: 'shape', ...base, textBox: true, geometry, ...look, text: shown.text,
+      type: 'shape', ...base, textBox: true, geometry, ...look, ...(!textFlow?.part && { text: shown.text }), ...(textFlow && { textFlow }),
       body: inCorners(bodyIn(element, { ...(grows && { fit: { type: 'shape' } as const }), ...said, ...(isWide && { wrap: false }) }, style, input), geometry, frame), ...(shown.listStyle && { listStyle: shown.listStyle }),
     };
   }

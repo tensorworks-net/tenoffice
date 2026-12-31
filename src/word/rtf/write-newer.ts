@@ -40,7 +40,8 @@ export class Newer {
 
   // Undefined where the old properties say all there is.
   beside(drawing: Drawing, looks: OldLooks): Uint8Array | undefined {
-    return isAllSaid(drawing, looks) ? undefined : besideShape(drawing, this.#document.media, (shape) => (shape.text && !isWordArt(shape) ? 1 : undefined));
+    // The text itself is in shptxt. Its DrawingML placeholder is for part zero of the first text (lTxid).
+    return isAllSaid(drawing, looks) ? undefined : besideShape(drawing, this.#document.media, (shape) => (shape.text && !isWordArt(shape) ? 0x10000 : undefined));
   }
 }
 

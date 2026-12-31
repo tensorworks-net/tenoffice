@@ -20,6 +20,7 @@ import { besideLines } from '../sections.ts';
 import { plainLinksOf, styleSheet, themeFont, withoutStyle, type Place } from '../resolve/index.ts';
 import { describeFonts } from '../../core/odf/fonts.ts';
 import { tellLosses } from './losses.ts';
+import { frameNames } from './chains.ts';
 import { writeNotesConfiguration } from './notes.ts';
 import { ChangeWriter } from './write-changes.ts';
 import { StyleNames, type NoteId, type OdtTarget, type SharedOutput } from './write-context.ts';
@@ -40,7 +41,7 @@ export async function write(given: WordDocument, { kind, flat }: OdtKind, { pass
   describeFonts(document.fonts, out);
   tellLosses(document, fromOdf, (message) => { out.warn(message); });
 
-  const shared = share(document, fromOdf), idOf = joinedIds(drawingsOf(document)), diagram = await findDiagrams(document);
+  const shared = share(document, fromOdf), drawings = drawingsOf(document), idOf = joinedIds(drawings), chains = frameNames(document, drawings), diagram = await findDiagrams(document);
   const target = (book: StyleBook, inText: boolean): OdtTarget => {
     const text = (content: RichText, around: OdfTarget, { defaults, drawing, inFrame }: TextOwner): XmlElement[] => {
       if (around.out !== out) return writeShapeText(content, around, { styles: [{ base: { character: defaults }, levels: [] }] }); // in a chart, which does not know the styles here
@@ -50,7 +51,7 @@ export async function write(given: WordDocument, { kind, flat }: OdtKind, { pass
     };
     return {
       out, book, text, theme, inText: true, boxesAreShapes: !fromOdf, holdsText: (shape) => !fromOdf || shape.textBox === true, idOf, diagram, shared, look: new StyleWriter(shared, out, book), changes: new ChangeWriter(() => `ct${shared.count('change')}`),
-      numbering: new Numbering(shared.lists, inText), marks: { open: 0 }, room: 0,
+      numbering: new Numbering(shared.lists, inText), marks: { open: 0 }, room: 0, frameNames: chains,
     };
   };
   const content = target(out.content, true), master = target(out.master, false), { body, masters, grid } = writePages(document, content, master);

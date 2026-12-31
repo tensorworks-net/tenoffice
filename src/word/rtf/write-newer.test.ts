@@ -36,6 +36,16 @@ test('what the properties of RTF say is not repeated', () => {
   expect(fileOf({ type: 'shape', id: '1', frame, geometry: { preset: 'rect' }, effects: { glow: { radius: 5, color: accent } }, text })).toContain('metroBlob');
 });
 
+test('a linked box without text still ends its chain, even after an intermediate box was deleted', () => {
+  const box = (id: string, part: number) => ({ embed: { type: 'drawing', drawing: {
+    type: 'shape', id, frame, geometry: { preset: 'rect' }, textFlow: { id: 'boxes', part }, ...(!part && { text }),
+  } } as Embed, props: {} });
+  const document = createDocument([{ type: 'paragraph', props: {}, content: [box('last', 170_000), box('first', 0), box('middle', 2)] }]);
+  const readBack = read(write(document)).body.blocks.filter(isParagraph).flatMap(({ content }) => content.map(({ embed }) => (embed as InlineDrawing).drawing as Shape));
+  expect(readBack.map((shape) => [shape.textFlow?.part, letters(shape.text)])).toEqual([[2, ''], [0, 'in it'], [1, '']]);
+  expect(new Set(readBack.map(({ textFlow }) => textFlow?.id)).size).toBe(1);
+});
+
 test('a chart stays one, and older programs see it drawn', () => {
   const chart = createChart('column', { series: [{ name: { values: ['Sold'] }, values: { values: [1, 2, 3] } }], categories: { values: ['a', 'b', 'c'] } }), file = fileOf({ type: 'chart', id: '1', frame, chart });
   expect(drawingIn(file)).toMatchObject({ type: 'chart', frame, chart: { series: [{}] } });

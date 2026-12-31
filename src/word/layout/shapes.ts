@@ -41,6 +41,14 @@ const turnOf = ({ direction }: TextBody): Turn => TURNS[direction ?? ''] ?? 'acr
 // with its text and does not wrap it gets wider too.
 export function shapeSize(context: Context, drawing: Drawing, facts: PageFacts, most = Infinity): Size {
   const { width: own = 0, height = 0 } = drawing.frame ?? {}, width = Math.min(own, most);
+  // The last frame in a Writer chain can grow to fit the text that remains. Only the first has the text itself.
+  if (drawing.type === 'shape' && drawing.textFlow && drawing.body?.fit?.type === 'shape' && context.document.settings.textRules === 'writer' && turnOf(drawing.body) === 'across') {
+    const boxes = context.source.linked(drawing), text = boxes[0]?.shape.text;
+    if (text && boxes.at(-1)?.shape.textFlow === drawing.textFlow) {
+      const part = linkedParts(context, boxes, text, facts).get(drawing.textFlow), { top, bottom } = insets(context, drawing);
+      return { width, height: Math.max(height, (part?.fragment.height ?? 0) + top + bottom) };
+    }
+  }
   if (drawing.type !== 'shape' || !drawing.text) return { width, height: width < own ? (height * width) / own : height };
   const fits = drawing.body?.fit?.type === 'shape';
   if (drawing.textFlow || !(fits || width < own) || turnOf(drawing.body ?? {}) !== 'across') return { width, height };
@@ -75,7 +83,7 @@ export function shapeText(context: Context, shape: Shape, size: Size, facts: Pag
   const { width, height } = size, { turn, along, across, vertical, fromLeft, margins: { left, top, right, bottom } } = roomFor(context, shape, size);
   const story = context.source.textOf(boxes[0]?.shape ?? shape, text);
   const flowed = textFlow
-    ? linkedParts(context, boxes, text, facts)[boxes.findIndex((box) => box.shape.textFlow === textFlow)]
+    ? linkedParts(context, boxes, text, facts).get(textFlow)
     : context.cell(story, lineWidth(context, body, story, along, facts), facts, vertical);
   if (!flowed) return undefined;
   const { fragment } = flowed, free = across - fragment.height;
@@ -123,13 +131,14 @@ const WIDE = 10_000; // more than letters that stand on each other need
 
 // ---- linked boxes ----
 
-const known = new WeakMap<readonly LinkedBox[], readonly (Flowed | undefined)[]>();
+type Parts = ReadonlyMap<NonNullable<Shape['textFlow']>, Flowed>;
+const known = new WeakMap<readonly LinkedBox[], Parts>();
 
 // What is in each of them.
-function linkedParts(context: Context, boxes: readonly LinkedBox[], text: RichText, facts: PageFacts): readonly (Flowed | undefined)[] {
+function linkedParts(context: Context, boxes: readonly LinkedBox[], text: RichText, facts: PageFacts): Parts {
   let parts = known.get(boxes);
   if (!parts) {
-    const story = context.source.textOf(boxes[0]!.shape, text), found: Flowed[] = [];
+    const story = context.source.textOf(boxes[0]!.shape, text), found = new Map<NonNullable<Shape['textFlow']>, Flowed>();
     let from: Cursor | undefined = { block: 0 };
     for (const [i, { shape }] of boxes.entries()) {
       if (!from) break;
@@ -137,7 +146,7 @@ function linkedParts(context: Context, boxes: readonly LinkedBox[], text: RichTe
       const { along, across, vertical } = roomFor(context, shape, roomIn(context, shape, { width, height }));
       const flowed = layStory({ context, facts, x: 0, y: 0, width: Math.max(along, 1), height: i === boxes.length - 1 ? Infinity : Math.max(across, 1),
         spaceAbove: !i, ...(vertical && { vertical }) }, story, from);
-      found.push(flowed);
+      found.set(shape.textFlow!, flowed);
       from = flowed.next;
     }
     known.set(boxes, (parts = found));

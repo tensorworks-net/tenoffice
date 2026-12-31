@@ -21,6 +21,19 @@ const styleOf = (root: XmlElement, name: string | undefined, part: string): XmlE
 const drawn = (drawing: Drawing): Paragraph => paragraph([embed({ type: 'drawing', drawing, anchor: { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'paragraph', offset: 0 }, wrap: 'none' } })]);
 const grid = (props: Table['props'] = {}): Table => ({ type: 'table', block: true, props, columns: [20, 20], rows: [{ props: {}, cells: ['a', 'b'].map((said) => ({ props: {}, content: { blocks: [paragraph(said)] } })) }] });
 
+test('linked Word boxes get distinct names in a group even if they shared one (tdf#73499)', async () => {
+  const frame = { x: 0, y: 0, width: 60, height: 40 }, inner = { ...frame, width: 120 };
+  const box = (part: number): Shape => ({ type: 'shape', id: String(part), frame: { ...frame, x: part ? 60 : 0 }, name: 'Box', geometry: { preset: 'rect' },
+    textBox: true, body: { warp: { preset: 'textNoShape' } }, textFlow: { id: 'f', part }, ...(!part && { text: richText('together') }) });
+  const group: Drawing = { type: 'group', id: 'g', frame: inner, inner, children: [box(0), box(1)] };
+  const document = createDocument([drawn(group)]), root = await written(document), frames = [...all(root, 'draw:frame')];
+  expect(frames).toHaveLength(2);
+  expect(frames[0]!.attributes['draw:name']).not.toBe(frames[1]!.attributes['draw:name']);
+  expect(child(frames[0]!, 'draw:text-box')!.attributes['draw:chain-next-name']).toBe(frames[1]!.attributes['draw:name']);
+  const back = await odt.read!(await odt.write!(document));
+  expect((back.body.blocks[0] as Paragraph).content[0]!.embed).toMatchObject({ drawing: { type: 'group', children: [{ textFlow: { part: 0 } }, { textFlow: { part: 1 } }] } });
+});
+
 test('a field whose text is not what its property says keeps the text', async () => {
   const field = (instruction: string, shown: string): Paragraph => paragraph([embed({ type: 'fieldStart', instruction }), { text: shown, props: {} }, embed({ type: 'fieldEnd' })]);
   const fields = [field('AUTHOR', 'Ada'), field('TITLE', 'Old'), field('DOCPROPERTY Company', 'Works'), field('TITLE', 'New')];
