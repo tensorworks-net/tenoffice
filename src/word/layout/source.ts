@@ -65,8 +65,11 @@ export class Source {
   // What each section gives its text.
   #givens(): readonly Given[] {
     const usual = resolveParagraph(this.document, NONE).text.props.size ?? 10;
-    return this.sections.list.map(({ props }) => givenOf(gridOf(props, usual), verticalOf(props.direction) !== undefined, turnOf(props.direction)));
+    const { textRules, plainEastAsianLines } = this.document.settings;
+    const writerCells = textRules === 'writer' ? (plainEastAsianLines === 'inGrid' ? 'eastAsian' : 'all') : undefined;
+    return this.sections.list.map(({ props }) => givenOf(gridOf(props, usual, writerCells), verticalOf(props.direction) !== undefined, turnOf(props.direction)));
   }
+  gridWidth(section: number): number | undefined { return this.#given[section]?.grid?.unit; }
   #givenAt(): (index: number) => Given {
     const { list, starts } = this.sections, all = this.#given;
     if (all.every((given) => given === NOTHING_GIVEN)) return givesNothing;

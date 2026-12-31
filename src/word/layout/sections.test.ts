@@ -180,6 +180,22 @@ test('the lines of a grid of OpenDocument stand in the middle of the page, with 
   expect(pages({ lines: 2 }, { plainEastAsianLines: 'inGrid' })).toEqual(whole);
 });
 
+test('Writer centers the whole cells on the page and only snaps letters on request', () => {
+  const positions = (type: 'linesAndCharacters' | 'snapToCharacters', metrics: true | 'inGrid') => {
+    const document = wordDocument([paragraph('中a文')], {
+      section: { grid: { type, characterSpace: 6, linePitch: 20 } }, settings: { textRules: 'writer', plainEastAsianLines: metrics },
+    });
+    const page = lay(document).pages[0]!, block = page.bands[0]!.columns[0]!.blocks[0]!;
+    const x = block.type === 'paragraph' ? block.layout.lines[0]!.fragments.map((part) => part.x) : [];
+    return [page.body.x, page.body.width, ...x];
+  };
+  expect(positions('linesAndCharacters', true)).toEqual([12, 96, 0, 16, 32]);
+  expect(positions('snapToCharacters', true)).toEqual([12, 96, 3, 21.5, 35]);
+  // Word metrics allow the Latin text to follow the preceding cell with ordinary script gaps.
+  expect(positions('linesAndCharacters', 'inGrid')).toEqual([10, 100, 0, 18, 25]);
+  expect(positions('snapToCharacters', 'inGrid')).toEqual([10, 100, 3, 18, 28]);
+});
+
 test('a grid of lines and characters adds to every character, unless the text does not want it', () => {
   const section = { grid: { type: 'linesAndCharacters', characterSpace: 5 } } as const;
   expect(piecesOf('abcd efghi jk', section)).toEqual(['0 abcd efghi +5', '0 jk +5']);

@@ -23,7 +23,8 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Page borders made of pictures (apples, hearts…), of motifs of our own (`core/drawing/border-art`), for Word's are Microsoft's and not in the file
 - [x] Page color and other backgrounds. Word itself shows them on the screen and prints them only if told to
 - [x] Line numbers: every so many, start, distance, anew by page or section or never, suppressed by paragraph. Without a distance or with 0 they stand 18 pt from the text, or 9 pt where there are columns, and an empty paragraph that only ends a section has none (asked of Word 2021)
-- [x] Document grid (`docGrid`): the height of lines; room added to every character (`linesAndChars`), and characters of East Asia in the middle of units as wide as the text in Normal (`snapToChars`). In cells only the characters go by it. LibreOffice makes its units another way
+- [x] Word's document grid (`docGrid`) sets the height of lines, adds space to every character (`linesAndChars`) or centers East Asian letters in cells based on the Normal font size (`snapToChars`). In tables only the characters follow the grid.
+- [x] Writer's page grids preserve cell width, snapping and space for phonetic guides. Square cells use the base line height. Word compatibility settings let Latin and complex scripts keep their natural advances. Checked against LibreOffice 26.8 with 12 grid variants and the [Writer regressions](../../test/interop/word-cjk.ts).
 - [~] Sections whose text runs down or up the page (`textDirection` of a section), with headers and footers as ever. What floats in such text is turned with it, where Word places it by the page
 - [-] Book fold, two pages on one sheet: a matter of printing
 

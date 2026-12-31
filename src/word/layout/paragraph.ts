@@ -37,7 +37,7 @@ const EAST_ASIAN_CHARSETS = /^(80|81|82|86|88)$/;
 
 export function baseOf(
   props: ParagraphProps, document: WordDocument, mark: TextStyle, label: LayoutLabel | undefined,
-  { pitch = 0, line = pitch, above, unit, fills }: Grid = {}, hyphenate: LayoutParagraph['hyphenate'],
+  { pitch = 0, line = pitch, above, unit, fills, snap, onlyEastAsian }: Grid = {}, hyphenate: LayoutParagraph['hyphenate'],
 ): Omit<LayoutParagraph, 'inlines'> {
   const { settings, defaults } = document, { compatibility, hyphenation, lineBreakRules } = settings, balanceSpaces = balanceOf(document), modern = !isOlder(settings), plain = isPlain(settings);
   // Up to Word 2010 text is compressed in documents whose own font for East Asian text is one, whatever their language is, and in RTF that names none:
@@ -55,7 +55,7 @@ export function baseOf(
     ...(!plain && { ...EAST_ASIAN, ...pick(props, ['hangingPunctuation', 'autoSpaceLatin', 'autoSpaceNumbers']) }),
     ...(closesUp && { compressPunctuation: true }),
     ...(label && { label }),
-    ...((pitch || unit) && { grid: { pitch, ...(above && { above }), ...(unit && { characters: unit, ...(fills && { fills }) }) } }),
+    ...((pitch || unit) && { grid: { pitch, ...(above && { above }), ...(unit && { characters: unit, ...(fills && { fills }), ...(snap === false && { snap }), ...(onlyEastAsian && { onlyEastAsian }) }) } }),
     ...(hyphenate && hyphenation?.auto && !props.suppressHyphens && {
       hyphenate: hyphenation.caps === false ? butCapitals(hyphenate) : hyphenate,
       hyphenation: hyphensOf(hyphenation, settings.textRules === 'writer' ? hyphenation.zone ?? 0 : modern ? 0 : hyphenation.zone ?? ZONE, settings.textRules === 'writer'),

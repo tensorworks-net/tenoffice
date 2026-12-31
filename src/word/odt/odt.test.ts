@@ -607,6 +607,34 @@ test('a grid with room for ruby, and fewer lines than fit', async () => {
   }
 });
 
+test('Word character grids use a width relative to the default font and may snap to whole cells', async () => {
+  const start = withBody([paragraph('中')]), usual = resolveParagraph(start, {}).text.props.size ?? 10;
+  const convert = (grid: SectionProps['grid']) => again({ ...start, section: { ...start.section, grid } });
+  const pitch = { linePitch: 18 };
+  expect((await convert({ ...pitch, type: 'linesAndCharacters' })).section.grid).toEqual({ ...pitch, type: 'lines' });
+  for (const type of ['linesAndCharacters', 'snapToCharacters'] as const) {
+    for (const width of [8, 24]) {
+      const grid = { ...pitch, type, characterSpace: width - usual };
+      const back = await convert(grid);
+      expect(back.section.grid).toEqual(grid);
+      expect((await again(back)).section.grid).toEqual(grid);
+      const xml = new TextDecoder().decode(await fodt.write!(back));
+      expect(xml).toContain(`style:layout-grid-base-width="${width}pt"`);
+      expect(xml).toContain(`style:layout-grid-snap-to="${type === 'snapToCharacters'}"`);
+    }
+  }
+});
+
+test('square Writer cells take the base height without the space reserved for ruby', async () => {
+  const automatic = '<style:page-layout style:name="p1"><style:page-layout-properties style:layout-grid-mode="both" style:layout-grid-base-height="20pt" style:layout-grid-ruby-height="10pt"/></style:page-layout>';
+  const doc = await flat('<text:p>中</text:p>', { automatic, masters: '<style:master-page style:name="Standard" style:page-layout-name="p1"/>' });
+  const usual = resolveParagraph(doc, {}).text.props.size ?? 10;
+  expect(doc.section.grid).toEqual({ type: 'snapToCharacters', characterSpace: 20 - usual, linePitch: 30, ruby: 10 });
+  expect((await again(doc)).section.grid).toEqual(doc.section.grid);
+  const xml = new TextDecoder().decode(await fodt.write!(doc));
+  expect(xml.match(/style:layout-grid-standard-mode=/g)).toHaveLength(1);
+});
+
 test('grids are of the kind that Word has, unless the file has the other', async () => {
   const standard = async (document: WordDocument): Promise<unknown> => /<style:default-page-layout><style:page-layout-properties style:layout-grid-standard-mode="(\w+)"/.exec(new TextDecoder().decode(await fodt.write!(document)))?.[1];
   const start = withBody([paragraph('a')]), grid = { type: 'lines', linePitch: 18 } as const;

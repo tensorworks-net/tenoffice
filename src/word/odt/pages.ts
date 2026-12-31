@@ -14,6 +14,7 @@ import { boolean, defined, integer, length, round, type Attributes, type Mutable
 import { child, elements, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isParagraph, paragraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
 import type { HeaderRoom, PageBackground, PageMargins, PageVariants, SectionProps, WordDocument } from '../model.ts';
+import { resolveParagraph } from '../resolve/index.ts';
 import type { Area } from './anchors.ts';
 import { heightOf, readRoom, roomWith, type Kind } from './areas.ts';
 import { fitColumns, readColumns } from './columns.ts';
@@ -43,14 +44,14 @@ export interface MasterPage {
 const A4 = { width: 595.3, height: 841.9 }, INCH = 72;
 
 // What stays in `extra`: the names say which of them the writer has from the section itself.
-const READ = /^(draw:.*|fo_?:(page-(width|height)|margin(-\w+)?|border.*|padding.*)|style:(print-orientation|num-format|writing-mode|footnote-max-height|layout-grid-(mode|base-height|base-width|lines|ruby-(height|below)|snap-to-characters)|border-line-width.*)|loext:margin-gutter)$/;
+const READ = /^(draw:.*|fo_?:(page-(width|height)|margin(-\w+)?|border.*|padding.*)|style:(print-orientation|num-format|writing-mode|footnote-max-height|layout-grid-(mode|base-height|lines|ruby-(height|below))|border-line-width.*)|loext:margin-gutter)$/;
 
 export const STANDARD_GRID = 'style:layout-grid-standard-mode';
 const GRIDS: Readonly<Record<string, NonNullable<SectionProps['grid']>['type']>> = { line: 'lines', both: 'linesAndCharacters' };
 
 const USUAL_MARGIN = 56.7;                 // where a page does not say, as LibreOffice has it: 2 cm
 
-function readLayout(element: XmlElement | undefined, gutterAtTop: boolean, input: OdfInput): Layout {
+function readLayout(element: XmlElement | undefined, gutterAtTop: boolean, input: OdfInput, document: WordDocument): Layout {
   const properties = child(element, LAYOUT), attributes: Attributes = Object.fromEntries(Object.entries(properties?.attributes ?? {}).map(([name, value]) => [name.replace(/^fo_:/, 'fo:'), value]));
   const width = length(attributes['fo:page-width']) ?? A4.width, height = length(attributes['fo:page-height']) ?? A4.height, borders = readBorders(attributes);
   // Word counts margins up to the text, so the borders and the room inside them are part of these.
@@ -68,8 +69,12 @@ function readLayout(element: XmlElement | undefined, gutterAtTop: boolean, input
     return own && { attributes: own.attributes, ...(fill && { fill }) };
   };
   const fill = properties && readGround({ ...properties, attributes }, input, { width, height });
-  // In LibreOffice's own kind of grid paragraphs begin at its lines, which is not so here. What a file is, is said for all pages.
+  // Writer's square cells have the width of the base text line. Standard grids can give the width
+  // independently. Writer rounds to twips before subtracting the default font size for Word.
   const isSquared = grid && child(input.styles.default('style:default-page-layout'), LAYOUT)?.attributes[STANDARD_GRID] !== 'true';
+  const cells = grid === 'linesAndCharacters', unit = cells ? (isSquared ? pitch : length(attributes['style:layout-grid-base-width'])) : undefined;
+  const snaps = cells && boolean(attributes['style:layout-grid-snap-to']) !== false;
+  const characterSpace = unit && unit > 0 ? Math.round(unit * 20) / 20 - (resolveParagraph(document, {}).text.props.size ?? 10) : undefined;
   const kept = { ...Object.fromEntries(Object.entries(attributes).filter(([name]) => !READ.test(name) && !isGround(name))), ...(isSquared && { [STANDARD_GRID]: 'false' }) }, children = [...elements(properties)].filter(({ name }) => name !== 'style:columns' && !isGround(name));
   const looks = (['header', 'footer'] as const).flatMap((kind) => {
     const rest = Object.fromEntries(Object.entries(area(kind)?.attributes ?? {}).filter(([name]) => !isGround(name)));
@@ -80,7 +85,7 @@ function readLayout(element: XmlElement | undefined, gutterAtTop: boolean, input
     page: defined<Layout['page']>({
       width, height, landscape: attributes['style:print-orientation'] === 'landscape' || undefined, marginTop: edge('top'), marginBottom: edge('bottom'), marginLeft: edge('left'), marginRight: edge('right'),
       gutter: gutter || undefined, columns: readColumns(child(properties, 'style:columns')), borders: Object.keys(lines).length ? { ...lines, offsetFrom: 'text' } : undefined,
-      grid: grid && defined({ type: grid, linePitch: pitch === undefined ? undefined : round(pitch + ruby),
+      grid: grid && defined({ type: snaps ? 'snapToCharacters' : grid, characterSpace, linePitch: pitch === undefined ? undefined : round(pitch + ruby),
         lines: pitch && count && count > 0 ? count : undefined, ruby: pitch && ruby ? (attributes['style:layout-grid-ruby-below'] === 'true' ? -ruby : ruby) : undefined }), rtl: writing === 'rl-tb' || writing === 'rl' || undefined, direction: writing?.startsWith('tb') ? 'down' : undefined,
       verticalAlign: undefined,
     }),
@@ -140,7 +145,7 @@ export class PageBook {
   get room(): number {
     return roomOn(this.#layoutOf(this.#elements.get(this.first)).page);
   }
-  #layoutOf = (element: XmlElement | undefined): Layout => readLayout(this.#styles.named('style:page-layout', element?.attributes['style:page-layout-name']), this.#gutterAtTop, this.#input);
+  #layoutOf = (element: XmlElement | undefined): Layout => readLayout(this.#styles.named('style:page-layout', element?.attributes['style:page-layout-name']), this.#gutterAtTop, this.#input, this.#looks);
   has = (name: string): boolean => this.#elements.has(name);
 
   master(name: string): MasterPage {

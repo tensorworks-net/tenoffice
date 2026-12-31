@@ -246,7 +246,17 @@ class MasterWriter {
     const own = kept.find((element) => element.name === LAYOUT), attributes: Record<string, string | undefined> = { ...own?.attributes }, children: XmlElement[] = own?.children.filter(isElement) ?? [];
     const edges = { top: Object.keys({ ...stories.header, ...usual.header }).length ? headerDistance : Math.abs(marginTop), bottom: Object.keys({ ...stories.footer, ...usual.footer }).length ? footerDistance : Math.abs(marginBottom), left: marginLeft, right: marginRight };
     edges[settings.gutterAtTop && !settings.mirrorMargins ? 'top' : gutterSide === 'right' || (rtl && !settings.mirrorMargins) ? 'right' : 'left'] += gutter ?? 0; // part of a margin here
-    if (grid?.type) this.#grids.add(attributes[STANDARD_GRID] ?? 'true');
+    const standard = attributes[STANDARD_GRID] ?? 'true';
+    delete attributes[STANDARD_GRID]; // §20.314 belongs only on the default layout
+    if (grid?.type) this.#grids.add(standard);
+    // Word can name a character grid without adding any spacing. In Writer this is just a line grid.
+    const cells = grid?.type === 'snapToCharacters' || (grid?.type === 'linesAndCharacters'
+      && (Boolean(grid.characterSpace) || kept.some((element) => element.name === 'style:master-page')));
+    if (cells && standard === 'true') {
+      const usual = resolveParagraph(this.#document, {}).text.props.size ?? 10;
+      attributes['style:layout-grid-base-width'] = toLength(Math.max(1, usual + (grid.characterSpace ?? 0)));
+      attributes['style:layout-grid-snap-to'] = String(grid.type === 'snapToCharacters');
+    }
     const lines: Partial<Record<Side, BorderLine>> = {};
     for (const side of SIDES) {
       const line = borders?.[side], edge = edges[side];
@@ -262,7 +272,7 @@ class MasterWriter {
     if (!own && !kept.length && !children.some((node) => node.name === 'style:footnote-sep')) children.push(FOOTNOTE_LINE);
     const properties = xml(LAYOUT, {
       ...attributes, 'fo:page-width': toLength(width), 'fo:page-height': toLength(height), 'style:print-orientation': landscape ? 'landscape' : 'portrait', 'style:num-format': writeNumberFormat(pageNumbers?.format), 'loext:margin-gutter': gutter ? toLength(gutter) : undefined,
-      'style:writing-mode': direction === 'down' ? 'tb-rl' : rtl ? 'rl-tb' : attributes['style:writing-mode'], ...(grid?.type && { 'style:layout-grid-mode': grid.type === 'lines' ? 'line' : 'both', 'style:layout-grid-lines': grid.lines === undefined ? undefined : `${grid.lines}`,
+      'style:writing-mode': direction === 'down' ? 'tb-rl' : rtl ? 'rl-tb' : attributes['style:writing-mode'], ...(grid?.type && { 'style:layout-grid-mode': cells ? 'both' : 'line', 'style:layout-grid-lines': grid.lines === undefined ? undefined : `${grid.lines}`,
         'style:layout-grid-base-height': grid.linePitch ? toLength(grid.linePitch - Math.abs(grid.ruby ?? 0)) : undefined, 'style:layout-grid-ruby-height': toLength(Math.abs(grid.ruby ?? 0)),
         'style:layout-grid-ruby-below': grid.ruby && grid.ruby < 0 ? 'true' : undefined }),
     }, children.filter((node) => node.name === 'style:background-image'), writeColumns(props.columns, roomOf(props)), children.filter((node) => node.name !== 'style:background-image'));

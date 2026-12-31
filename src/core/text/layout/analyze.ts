@@ -476,7 +476,7 @@ class Analyzer {
   private gapBefore(item: Item, at: number, last: Item | undefined): number {
     if (item.part) return item.part.gap ?? 0;
     const { autoSpaceLatin, autoSpaceNumbers, grid, compatibility } = this.paragraph;
-    if (grid?.characters) return 0;
+    if (grid?.characters && !grid.onlyEastAsian) return 0;
     if (at !== item.start || !at || item.kind !== 'text' || (!autoSpaceLatin && !autoSpaceNumbers)) return 0;
     const inline = this.inlineAt[at - 1]!;
     if (!('text' in inline) || inline.hidden || item.shows !== undefined) return 0;

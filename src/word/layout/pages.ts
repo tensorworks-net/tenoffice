@@ -59,7 +59,7 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
   const lowest = props.footerRoom ? height - props.footerDistance - roomOf(props.footerRoom, footer?.height ?? 0) : footer && props.marginBottom >= 0 ? Math.min(margins.y + margins.height, footer.content.y) : margins.y + margins.height;
   const turn = turnOf(props.direction) && turnMatrix(turnOf(props.direction), width, height), asText = (rect: Rect): Rect =>
     (turn ? turnedRect(invertMatrix(turn), rect) : rect);
-  const body = inGrid(asText({ x: margins.x, y: top, width: margins.width, height: Math.max(lowest - top, 1) }), props, context);
+  const body = inGrid(asText({ x: margins.x, y: top, width: margins.width, height: Math.max(lowest - top, 1) }), props, context, start.section);
 
   const around = [header, footer].flatMap((laid) => laid?.around ?? []);
   const obstacles = new Obstacles(turn ? around.map(({ owner, box }) => ({ owner, box: asText(box), wrap: 'square' })) : around);
@@ -87,10 +87,12 @@ export function layPage(context: Context, sections: Sections, start: PageStart, 
 // Pages of OpenDocument have as many lines as their grid says, 20 if it does not, in the middle of the room for them unless
 // there are footnotes, which need that below them.
 const USUAL_LINES = 20;
-function inGrid(body: Rect, { grid: { type, linePitch: pitch, lines = USUAL_LINES } = {} }: SectionProps, { document, source }: Context): Rect {
-  if (!type || !pitch || document.settings.plainEastAsianLines !== true || body.height < pitch || source.hasFootnotes) return body;
-  const height = Math.min(lines, Math.floor(body.height / pitch + 0.001)) * pitch;
-  return { ...body, y: body.y + (body.height - height) / 2, height };
+function inGrid(body: Rect, { grid: { type, linePitch: pitch, lines = USUAL_LINES } = {} }: SectionProps, { document, source }: Context, section: number): Rect {
+  if (!type || document.settings.plainEastAsianLines !== true) return body;
+  const unit = source.gridWidth(section);
+  const width = unit && unit <= body.width ? Math.floor(body.width / unit + 0.001) * unit : body.width;
+  const height = pitch && pitch <= body.height && !source.hasFootnotes ? Math.min(lines, Math.floor(body.height / pitch + 0.001)) * pitch : body.height;
+  return { x: body.x + (body.width - width) / 2, width, y: body.y + (body.height - height) / 2, height };
 }
 
 const roomOf = ({ least, gap, exact }: HeaderRoom, content: number): number => (exact ? least : Math.max(least, content + gap));

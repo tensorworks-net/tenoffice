@@ -20,6 +20,8 @@ export interface Grid {
   readonly add?: number;
   readonly unit?: number;
   readonly fills?: boolean;                // the units are as much wider as it takes for whole ones to fill a line
+  readonly snap?: boolean;
+  readonly onlyEastAsian?: boolean;
 }
 export const NOTHING_GIVEN: Given = { key: '' };
 export const givesNothing = (): Given => NOTHING_GIVEN;
@@ -27,14 +29,20 @@ export const givenOf = (grid: Grid | undefined, upright: boolean, turn: Turn | u
   ? { key: JSON.stringify([grid, upright, turn]), ...(grid && { grid }), ...(upright && { upright }), ...(turn && { turn }) } : NOTHING_GIVEN);
 
 // `usual`: the size of text in the default style, which the grid's characters are counted in.
-export function gridOf({ grid: { type, linePitch: pitch, characterSpace = 0, ruby = 0 } = {} }: SectionProps, usual: number): Grid | undefined {
+export function gridOf({ grid = {} }: SectionProps, usual: number, writer?: 'all' | 'eastAsian'): Grid | undefined {
+  const { type, linePitch: pitch, characterSpace = 0, ruby = 0 } = grid;
   if (!type) return undefined;
-  return { ...(pitch && { pitch }), ...(pitch && ruby && { above: ruby }), ...(type === 'linesAndCharacters' && characterSpace && { add: characterSpace }),
-    ...(type === 'snapToCharacters' && { unit: Math.max(usual + characterSpace, 1), fills: true }) };
+  const lines = { ...(pitch && { pitch }), ...(pitch && ruby && { above: ruby }) };
+  // Writer reserves whole cells even in an unsnapped grid. Its Word compatibility mode exempts
+  // Latin and complex scripts from this, as in tdf#149089.
+  if (writer && type !== 'lines' && grid.characterSpace !== undefined) return {
+    ...lines, unit: Math.max(usual + characterSpace, 1), ...(type === 'linesAndCharacters' && { snap: false }), ...(writer === 'eastAsian' && { onlyEastAsian: true }),
+  };
+  return { ...lines, ...(type === 'linesAndCharacters' && characterSpace && { add: characterSpace }), ...(type === 'snapToCharacters' && { unit: Math.max(usual + characterSpace, 1), fills: true }) };
 }
 // In tables lines keep their height, characters do not.
-export const gridInCells = ({ pitch, line = pitch, add, unit }: Grid = {}): Grid | undefined =>
-  (line || add || unit ? { ...(line && { line }), ...(add && { add }), ...(unit && { unit }) } : undefined);
+export const gridInCells = ({ pitch, line = pitch, add, unit, snap, onlyEastAsian }: Grid = {}): Grid | undefined =>
+  (line || add || unit ? { ...(line && { line }), ...(add && { add }), ...(unit && { unit, ...(snap === false && { snap }), ...(onlyEastAsian && { onlyEastAsian }) }) } : undefined);
 
 const spaced = new WeakMap<TextStyle, TextStyle>();
 export function inGrid(style: TextStyle, { add }: Grid = {}): TextStyle {

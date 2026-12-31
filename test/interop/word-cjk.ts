@@ -87,7 +87,8 @@ export const wordCjk: readonly Example<WordDocument>[] = [
   sample('ooxmlexport17', 1190, 'tdf139128.odt', 'Carry the soft line break in the text box into DOCX', (doc) => {
     assert.equal(textBox(doc), 'First line with Shift-Enter:\vSecond line');
   }),
-  sample('ooxmlexport17', 1179, 'tdf149089.docx', 'Use the line pitch alone when the Word grid adds no character spacing', (doc) => {
+  sample('ooxmlexport17', 1179, 'tdf149089.docx', 'Use the line pitch alone when the Word grid adds no character spacing', async (doc, stage) => {
     assert.deepEqual(gridOf(doc.section, 12), { pitch: 15.6 });
+    if (stage === 'read') assert.equal((await converted(doc, 'odt')).section.grid?.type, 'lines');
   }),
 ];
