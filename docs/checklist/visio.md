@@ -9,6 +9,11 @@ interface in three browsers, as somebody would with the mouse, the keys and fing
 Run `./dev node tools/bench/visio.ts 3000` to time repainting, moving the pointer, finding glue targets, selecting
 shapes and checking parallel connectors for jumps on large drawings.
 
+Run `./dev node test/visio.corpus.ts --fetch` to cache and check 44 public attachments from LibreOffice's issue tracker.
+The hashes and attachment numbers are in `test/interop/visio.tsv`. Subsequent runs work offline without `--fetch`.
+Use `--only tdf165700` to check one report or `--root directory` for a different cache. Each file is drawn and
+saved as both VSDX and VDX. Reopening checks the shapes, connections, pictures, text, placement and drawing commands.
+
 ## Files (`visio/vsdx`)
 
 - [x] vsdx vstx vssx, and with macros vsdm vstm vssm, read and written, with a password too
@@ -30,7 +35,7 @@ shapes and checking parallel connectors for jumps on large drawings.
 - [x] A part that breaks off or leads nowhere is left out with a warning
 - [x] A small file that stands for many thousands of shapes by copies of large masters is refused
 - [~] A few cells of vsd files are not found: `Copyright` and `HelpTopic` of some shapes, dates of timelines, some connections
-- [ ] Visio 4 and before
+- [~] Visio 2 and 3, including files outside a compound container and Traditional Chinese labels. Visio 1 and 4 still need samples
 - [-] Writing vsd: vdx and vsdx can say the same
 
 ## Drawings of Excalidraw (`visio/excalidraw`, `visio/board.ts`)
@@ -53,6 +58,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 
 - [x] Numbers with units, cells of the shape, of others, of pages, the document, masters and styles, by name or by number
 - [x] Saved values and text fields update across pages and through other formulas. Page numbers and names on backgrounds follow the foreground, including number formats and universal names
+- [x] `THEMEPROP` reads Embellishment and MultiFormat from the current variant. Control formulas can use the name of their own row without a prefix
 - [x] Functions for numbers, texts, dates, colors, points and angles, conditions, and those about shapes, pages, the document and themes
 - [x] Format pictures for numbers, units, fractions, dates and texts
 - [x] Errors as values, `ISERR` and its like; formulas that go round in circles come to an end
