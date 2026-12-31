@@ -17,6 +17,23 @@ function worth(formula: string): Value | undefined {
 const near = (formula: string, value: number): void => expect(worth(formula), formula).toBeCloseTo(value, 9);
 
 describe('formulas', () => {
+  test('coordinate functions accept a single number as well as a point', () => {
+    expect(worth('PNTX(0)')).toBe(0);
+    expect(worth('PNTY(-1.5)')).toBe(-1.5);
+    expect(worth('FORMAT(PNTX(3mm),"0 u")')).toBe('3 mm');
+    expect(worth('PNTY(PNT(2,4))')).toBe(4);
+    expect(worth('ISERRVALUE(PNTX("3"))')).toBe(true);
+    expect(worth('ISERRVALUE(PNTY(TRUE))')).toBe(true);
+  });
+
+  test('a theme restore marker ignores its argument and keeps the resolved font name', () => {
+    expect(worth('THEMERESTORE(REF())')).toBe(0);
+    expect(worth('7+THEMERESTORE(1/0)')).toBe(7);
+    const font = worth('THEME("LatinFont")');
+    expect(font).toEqual(expect.any(String));
+    expect(worth('THEME("LatinFont")+THEMERESTORE(4)')).toBe(font);
+  });
+
   test('data graphics compare color values with a palette entry or a fractional sentinel', () => {
     expect(worth('IF(RGB(253,0,0)<>1.5,"present","absent")')).toBe('present');
     expect(worth('RGB(255,0,0)=2')).toBe(true);

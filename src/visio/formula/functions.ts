@@ -26,6 +26,11 @@ const finite = (value: number): number => { if (!Number.isFinite(value)) throw e
 
 const maths = (compute: (value: number) => number): PlainFunction => (given) => finite(compute(number(given, 0)));
 const first: PlainFunction = ([value = 0]) => value;
+const component = (axis: 'x' | 'y'): PlainFunction => ([value]) => {
+  if (typeof value === 'number') return value;
+  if (value === undefined || !isPoint(value)) throw errorOf('#VALUE!');
+  return value[axis];
+};
 
 const same = (a: string, b: string, anyCase: boolean): boolean => (anyCase ? a.toLowerCase() === b.toLowerCase() : a === b);
 const TURN = 2 * Math.PI;
@@ -166,7 +171,7 @@ function shifted(given: Given, scope: Pick<Scope, 'color'>, sign: 1 | -1): Value
 
 export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
   // what only says how a cell is to be treated
-  GUARD: first, THEMEGUARD: first, SETATREFEVAL: first, SETATREFEXPR: first, CELLISTHEMED: (given) => truth(given, 0), THEMERESTORE: () => 0, USE: () => 254,
+  GUARD: first, THEMEGUARD: first, SETATREFEVAL: first, SETATREFEXPR: first, CELLISTHEMED: (given) => truth(given, 0), USE: () => 254,
 
   // numbers
   CY: (given) => {
@@ -204,8 +209,7 @@ export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
 
   // points and curves
   PNT: (given) => ({ x: number(given, 0), y: number(given, 1) }),
-  PNTX: ([point]) => { if (point === undefined || !isPoint(point)) throw errorOf('#VALUE!'); return point.x; },
-  PNTY: ([point]) => { if (point === undefined || !isPoint(point)) throw errorOf('#VALUE!'); return point.y; },
+  PNTX: component('x'), PNTY: component('y'),
   POLYLINE: curve('POLYLINE'), NURBS: curve('NURBS'),
   _ELLIPSE_THETA: (given) => stretched(given).angle, _ELLIPSE_ECC: (given) => stretched(given).ratio,
 

@@ -104,6 +104,9 @@ export function evaluate(node: Node, scope: Scope, result?: ResultUnit): Value {
     }
     case 'operation': {
       const { operator } = node;
+      // Binary Visio stores the theme's font ID as a number plus the
+      // restore marker. Here that ID has already become the typeface name.
+      if (operator === '+' && node.left.kind === 'call' && node.left.name === 'THEME' && node.right.kind === 'call' && node.right.name === 'THEMERESTORE') return evaluate(node.left, scope, result);
       if (node.left.kind === 'operation' && node.left.left.kind === 'operation') return series(node, scope, result);
       if (!result || !measured(operator)) return operation(operator, evaluate(node.left, scope), evaluate(node.right, scope), scope);
       const a: ResultUnit = {};
@@ -214,6 +217,7 @@ function call(node: CallNode, scope: Scope, result?: ResultUnit): Value {
     // These arguments identify cells that trigger a recalculation. They are not
     // operands. A SHEETREF or a deleted reference is common in Relationships.
     case 'DEPENDSON': return false;
+    case 'THEMERESTORE': return 0; // its argument records the old choice and is never evaluated
     case 'IF': {
       if (!first) throw errorOf('#VALUE!');
       const chosen = condition(evaluate(first, scope), scope) ? second : third;
@@ -241,7 +245,7 @@ function call(node: CallNode, scope: Scope, result?: ResultUnit): Value {
   const plain = node.sheet ? undefined : entryOf(FUNCTIONS, name);
   if (!plain) throw unknown();
   const format: ResultUnit | undefined = name === 'FORMAT' || name === 'FORMATEX' ? {} : undefined;
-  const keep = format ?? (result && /^(GUARD|THEMEGUARD|SETATREFEVAL|SETATREFEXPR|ABS|INT|ROUND|TRUNC|CEILING|FLOOR|MOD)$/.test(name) ? result : undefined);
+  const keep = format ?? (result && /^(GUARD|THEMEGUARD|SETATREFEVAL|SETATREFEXPR|ABS|INT|ROUND|TRUNC|CEILING|FLOOR|MOD|PNTX|PNTY)$/.test(name) ? result : undefined);
   const values = given.map((argument, index) => argument && evaluate(argument, scope, index === 0 ? keep : undefined));
   if (name === 'NOT' || name === 'AND' || name === 'OR') {
     for (const [index, value] of values.entries()) if (typeof value === 'string') values[index] = condition(value, scope);
