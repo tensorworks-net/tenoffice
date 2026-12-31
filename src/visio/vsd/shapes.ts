@@ -129,7 +129,7 @@ function readImage(chunk: Chunk, { pictures, warn }: ShapeReader): ShapeImage | 
   const ForeignType = type === ENHANCED ? 'EnhMetaFile' : type === PLAIN ? 'MetaFile' : 'Bitmap';
   return { media, attributes: { ForeignType, ...fields, ...(compression && { CompressionType: compression }) } };
 }
-const COMPRESSIONS: Readonly<Record<string, string>> = { 'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/gif': 'GIF', 'image/tiff': 'TIFF', 'image/bmp': 'DIB' };
+const COMPRESSIONS: Readonly<Record<string, string>> = { 'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/gif': 'GIF', 'image/tiff': 'TIFF' };
 
 // ---- what holds on to what ----
 

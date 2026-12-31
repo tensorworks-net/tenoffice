@@ -100,7 +100,7 @@ function writeProperties(properties: DocumentProperties, more: XmlElement | unde
 
 // ---- pictures ----
 
-const COMPRESSIONS: Readonly<Record<string, string>> = { 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/gif': 'GIF', 'image/tiff': 'TIFF', 'image/bmp': 'DIB' };
+const COMPRESSIONS: Readonly<Record<string, string>> = { 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/gif': 'GIF', 'image/tiff': 'TIFF' };
 
 // VDX repeats the data on every shape. An object can have different pictures and show either its contents or its icon.
 interface Encoded {
@@ -127,7 +127,9 @@ function pictureOf({ image = {} }: VisioShape, media: Readonly<Record<string, Me
     const { data } = picture, type = sniff(data)?.type ?? picture.type, compression = entryOf(COMPRESSIONS, type);
     if (type === 'image/x-emf') saved = { attributes: { ForeignType: 'EnhMetaFile' }, text: toBase64(data) };
     else if (type === 'image/x-wmf') saved = { attributes: { ForeignType: 'MetaFile' }, text: toBase64(metafileData(data)) };
-    else if (compression) saved = { attributes: { ForeignType: 'Bitmap', CompressionType: compression }, text: toBase64(compression === 'DIB' && isBmp(data) ? withoutFileHeader(data) : data) };
+    // A bitmap without a compression type is an uncompressed DIB. DIB itself is not a compression type.
+    else if (type === 'image/bmp') saved = { attributes: { ForeignType: 'Bitmap' }, text: toBase64(isBmp(data) ? withoutFileHeader(data) : data) };
+    else if (compression) saved = { attributes: { ForeignType: 'Bitmap', CompressionType: compression }, text: toBase64(data) };
     else { warn(`Visio had no pictures of the type ${type} before 2013: one is left out`); return undefined; }
     encoded.pictures.set(picture, saved);
   }

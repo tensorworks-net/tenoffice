@@ -113,7 +113,7 @@ describe('pictures', () => {
     expect([media[first!.image!.media!]!.type, media[second!.image!.media!]!.type, third!.image!.media]).toEqual(['image/bmp', 'image/png', first!.image!.media]);
     expect(media[first!.image!.media!]!.data).toEqual(asFile(dib));
     const written = text(await write(drawing));
-    expect(written).toContain(`CompressionType="DIB">${toBase64(dib)}<`);
+    expect(written).toContain(`<ForeignData ForeignType="Bitmap">${toBase64(dib)}<`);
     expect(written).toContain(`CompressionType="PNG">${toBase64(PNG)}<`);
   });
 
@@ -121,7 +121,7 @@ describe('pictures', () => {
     const drawing = drawingOf([shapeOf('1', PLACED, { type: 'picture', image: { media: 'image.bmp' } })], {
       media: { 'image.bmp': { type: 'image/bmp', data: dib } },
     });
-    expect(text(await write(drawing))).toContain(`CompressionType="DIB">${toBase64(dib)}<`);
+    expect(text(await write(drawing))).toContain(`<ForeignData ForeignType="Bitmap">${toBase64(dib)}<`);
   });
 
   test('sharing picture data on save keeps the attributes of each shape', async () => {

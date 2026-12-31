@@ -119,7 +119,7 @@ describe('pages and shapes', () => {
     for (const doc of [drawing, await openDrawing(await write(drawing)), await openDrawing(await write(drawing, 'vdx'))]) {
       expect(doc.pages[0]!.shapes.map(({ image }) => image?.attributes)).toEqual([
         { ForeignType: 'EnhMetaFile', MappingMode: '8', ExtentX: '166', ExtentY: '67' },
-        { ForeignType: 'Bitmap', CompressionType: 'DIB', CompressionLevel: '0.05' },
+        { ForeignType: 'Bitmap', CompressionLevel: '0.05' },
       ]);
     }
   });
