@@ -460,6 +460,15 @@ test('header rows are repeated in tables that float too', () => {
   expect(second!.filter((line) => line.startsWith('70,'))).toEqual(['70,10 head', '70,20 r1', '70,30 r2', '70,40 r3']);
 });
 
+test('a long floating table repeats its header and places the final paragraph after its last row', () => {
+  const header = { cells: ['head'], props: { header: true } };
+  const pages = places([table([100], [header, ...rowsOf(310)], { floating: { ...IN_TEXT, y: { relativeTo: 'paragraph', offset: 0 } } }), end]);
+  expect(pages).toHaveLength(35);
+  expect(pages.every((page) => page.includes('10,10 head'))).toBe(true);
+  expect(pages.flat().filter((line) => line.includes(' r')).map((line) => line.split(' ')[1])).toEqual(rowsOf(310).flat());
+  expect(pages.at(-1)).toContain('10,60 end');
+});
+
 test('text goes on beside a floating table that is broken, if the document wants it so', () => {
   const settings = { compatibility: { compatibilityMode: '15', allowTextAfterFloatingTableBreak: '1' } };
   const at = (rows: number, text: string) => places([paragraph(lines(7)), table([40], rowsOf(rows), { floating: IN_TEXT }), paragraph(text)],

@@ -794,12 +794,16 @@ class Flow {
     // Before Word 2013 it is the text in a table that is placed, at either side and in the middle, and what stands out of its place does not count.
     // Since then its borders stand within (floating-table-caption.docx).
     const { left, right } = overhang(context, format), { margin } = floating;
-    const whole = lay(Infinity)!, placed = placeBeside(floating, { width: measured.width - left - right, height: inText ? 0 : whole.height },
+    // A continuation starts at the top, and a paragraph anchor with nothing in its way is already placed.
+    // Measuring all remaining rows again on every page would make long floating tables quadratic.
+    const needHeight = !context.breaksFloatingTables || (!begun && (!inText || !obstacles.empty));
+    const fullHeight = needHeight ? lay(Infinity)!.height : 0;
+    const placed = placeBeside(floating, { width: measured.width - left - right, height: inText ? 0 : fullHeight },
       surroundings, { left: (margin?.start ?? 0) + left, right: (margin?.end ?? 0) + right }), inside = { ...placed, x: placed.x - left, width: measured.width };
     // Measured widths end halfway through the outer borders. Keep text clear of the other half too.
     const around = { top: margin?.top ?? 0, bottom: margin?.bottom ?? 0,
       left: (margin?.start ?? 0) - Math.min(0, left), right: (margin?.end ?? 0) - Math.min(0, right) };
-    let box = { ...inside, height: whole.height };
+    let box = { ...inside, height: fullHeight };
     if (begun) box.y = y;
     else if (floating.overlap === false) {
       // If possible a second table stands beside the first, at the height it asked for. Allow the full
@@ -811,7 +815,7 @@ class Flow {
     } else box = obstacles.clearOf(box, format.table);
     const end = !Number.isFinite(height) ? Infinity : !inText && context.tablesFillMargin
       ? Math.max(page.y + page.height, y + height) : y + height;
-    const fits = box.y + whole.height <= end + TOLERANCE;
+    const fits = box.y + fullHeight <= end + TOLERANCE;
     if (!fits && !context.breaksFloatingTables && inText && this.#occupied) return 'over';
     const laid = lay(fits || context.breaksFloatingTables ? end - box.y : ENDLESS, box.y - y);
     if (!laid) return 'over';

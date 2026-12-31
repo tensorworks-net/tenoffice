@@ -91,6 +91,7 @@ export class Obstacles {
   }
 
   get count(): number { return this.#found.length; }
+  get empty(): boolean { return !this.#fixed.length && !this.#known.size && !this.#found.length; }
   get found(): readonly Obstacle[] { return this.#found; }
   back(count: number): void { this.#found.length = count; }
   settle(area: Rect): void { this.#text.push(area); }
