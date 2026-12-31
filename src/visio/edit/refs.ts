@@ -8,9 +8,31 @@ import type { Cell, Cells, Connect, DrawingComment, Section, Sheet, VisioDocumen
 import { relationsFormula, relationsIn, type Relations } from '../resolve/relations.ts';
 import { contentsAt, placeIn, putCell } from './context.ts';
 
-export const SHEET = /\bSheet\.(\d+)!/gi;
+// Leave strings, bracketed names and references qualified by another page, master or style alone.
+// Only local Sheet.5! and 'Sheet.5'! tokens capture a number. A quote after a number can be an inch or a foot.
+const REFERENCES = /(?<!\d)"(?:[^"]|"")*"|\[[^\]]*\]|!\s*(?:Sheet\.\d+!|'Sheet\.\d+'!)|(?<![\p{L}\p{M}\p{N}_.])Sheet\.(\d+)!|'Sheet\.(\d+)'!|(?<!\d)'(?:[^']|'')*'/giu;
 
-export const mentions = (formula: string): string[] => [...formula.matchAll(SHEET)].map(([, id]) => id!);
+export function mentions(formula: string): string[] {
+  const ids: string[] = [];
+  if (/sheet\./i.test(formula)) for (const [, plain, quoted] of formula.matchAll(REFERENCES)) {
+    const id = plain ?? quoted;
+    if (id !== undefined) ids.push(id);
+  }
+  return ids;
+}
+
+export function renumberFormula(formula: string, numberOf: (id: string) => string | undefined): string | undefined {
+  if (!/sheet\./i.test(formula)) return formula;
+  let lost = false;
+  const rewritten = formula.replace(REFERENCES, (all: string, plain?: string, quoted?: string) => {
+    const id = plain ?? quoted;
+    if (id === undefined) return all;
+    const next = numberOf(id);
+    if (next === undefined) lost = true;
+    return next === undefined || next === id ? all : 'Sheet.' + next + '!';
+  });
+  return lost ? undefined : rewritten;
+}
 
 // Who is in a container is a formula as well, but not one that is worth nothing when one of them is gone: the others stay in it.
 const RELATES = /^\s*SUM\s*\(\s*DEPENDSON\s*\(/i;
@@ -34,11 +56,12 @@ export function mapSheetCells<S extends Sheet>(sheet: S, change: (cell: Cell) =>
 // unless `keep`: then it goes on asking.
 export function renumbered(shape: VisioShape, ids: ReadonlyMap<string, string>, keep = false): VisioShape {
   const next = mapSheetCells(shape, (cell) => {
-    const { formula, ...rest } = cell, asked = formula === undefined ? [] : mentions(formula);
-    if (!asked.length) return cell;
-    if (RELATES.test(formula!)) return among(cell, (id) => ids.get(id) ?? (keep ? id : undefined));
-    if (!keep && asked.some((id) => !ids.has(id))) return rest;
-    return { ...cell, formula: formula!.replace(SHEET, (all, id: string) => (ids.has(id) ? `Sheet.${ids.get(id)}!` : all)) };
+    const { formula, ...rest } = cell;
+    if (formula === undefined) return cell;
+    const numberOf = (id: string) => ids.get(id) ?? (keep ? id : undefined);
+    if (RELATES.test(formula) && mentions(formula).length) return among(cell, numberOf);
+    const next = renumberFormula(formula, numberOf);
+    return next === formula ? cell : next === undefined ? rest : { ...cell, formula: next };
   });
   return { ...next, id: ids.get(shape.id) ?? shape.id, ...(shape.shapes && { shapes: shape.shapes.map((one) => renumbered(one, ids, keep)) }) };
 }

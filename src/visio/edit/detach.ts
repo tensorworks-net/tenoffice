@@ -5,7 +5,7 @@ import { cellValue } from '../formula/value.ts';
 import { INHERITED, type Cell, type Row, type Section, type VisioField, type VisioShape } from '../model.ts';
 import { fieldText } from '../resolve/pages.ts';
 import type { SheetView } from '../resolve/sheets.ts';
-import { mentions, SHEET } from './refs.ts';
+import { renumberFormula } from './refs.ts';
 
 // Its fields show what they show in the copy.
 const shown = (view: SheetView, text: RichText): RichText => changeEmbeds(text, [...embeds(text)].flatMap(({ offset, embed }) => (embed.type === 'field' ? [[offset, () => ({ ...embed, text: fieldText(view, embed as VisioField) } as Embed)] as const] : [])));
@@ -18,7 +18,8 @@ export function standalone(view: SheetView, idOf: (view: SheetView) => string): 
     if (!found) return undefined;
     const { formula: _, ...rest } = found.cell, { formula, level } = found;
     // In the master, formulas are about the shapes there. One that has no copy here leaves its value: its number is another shape's
-    const isMasters = formula !== undefined && level > 0, here = isMasters && mentions(formula).some((id) => !view.copyOf(id)) ? undefined : isMasters ? formula.replace(SHEET, (_, id: string) => `Sheet.${idOf(view.copyOf(id)!)}!`) : formula;
+    const isMasters = formula !== undefined && level > 0;
+    const here = isMasters ? renumberFormula(formula, (id) => { const copy = view.copyOf(id); return copy && idOf(copy); }) : formula;
     // What the master's cell came to there may be something else here, where the shape is larger
     const value = isMasters ? view.value(place) : undefined;
     return { ...rest, ...(value !== undefined && { value: cellValue(value, rest.unit) }), ...(here !== undefined && here !== INHERITED && { formula: here }) };
