@@ -4,6 +4,7 @@ import { evaluate } from '../formula/evaluate.ts';
 import type { CallNode, Node } from '../formula/parse.ts';
 import { errorOf, integerOf, isPoint, numberOf, textOf, unknown, type Point, type Value } from '../formula/value.ts';
 import type { VisioField, VisioPage } from '../model.ts';
+import { pageCount } from './preview.ts';
 import { hasCategory, RELATION, relationsOf } from './relations.ts';
 import type { Place, SheetView } from './sheets.ts';
 import { fromPage, toPage } from './transform.ts';
@@ -80,7 +81,14 @@ const named = (node: CallNode, place: Place, one: { readonly name?: string; read
   return (universal ? one?.universalName ?? one?.name : one?.name ?? one?.universalName) ?? none;
 };
 
-const front = (place: Place): readonly VisioPage[] => place.view.page.common.drawing.pages.filter(({ background }) => !background);
+const numbers = new WeakMap<readonly VisioPage[], ReadonlyMap<VisioPage, number>>();
+function pageNumbers(place: Place): ReadonlyMap<VisioPage, number> {
+  const { pages } = place.view.page.common.drawing;
+  let known = numbers.get(pages);
+  if (!known) numbers.set(pages, known = new Map(pages.filter(({ background }) => !background).map((page, i) => [page, i + 1])));
+  return known;
+}
+const pageOf = (node: CallNode, place: Place): VisioPage => (!node.sheet && place.front) || sheetOf(node, place).page.contents as VisioPage;
 const property = (key: 'title' | 'subject' | 'author' | 'manager' | 'company' | 'category' | 'keywords' | 'description'): About => (_, place) => place.view.page.common.drawing.properties[key] ?? '';
 
 // What a container says of who is in it, and a shape of what it is in.
@@ -140,11 +148,11 @@ const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
   ['LISTORDER', (node, place) => { const view = sheetOf(node, place), [list] = related(view, place, RELATION.list); return list ? related(list, place, RELATION.items).indexOf(view) + 1 : 0; }],
   ['HASCATEGORY', (node, place) => hasCategory(place.view.uses(sheetOf(node, place)), textOf(given(node, 0, place) ?? ''))],
 
-  ['PAGENAME', (node, place) => named(node, place, place.view.page.contents, '')],
-  ['PAGENUMBER', (_, place) => front(place).indexOf(place.view.page.contents as VisioPage) + 1],
-  ['PAGECOUNT', (_, place) => front(place).length],
+  ['PAGENAME', (node, place) => named(node, place, pageOf(node, place), '')],
+  ['PAGENUMBER', (node, place) => pageNumbers(place).get(pageOf(node, place)) ?? 0],
+  ['PAGECOUNT', (_, place) => pageCount(place.view.page.common.drawing, pageNumbers(place).size)],
   ['BKGPAGENAME', (node, place) => {
-    const { behind } = place.view.page.contents as VisioPage;
+    const { behind } = pageOf(node, place);
     return named(node, place, place.view.page.common.drawing.pages.find(({ id }) => id === behind), '<no background>');
   }],
   ['TITLE', property('title')], ['SUBJECT', property('subject')], ['CREATOR', property('author')], ['MANAGER', property('manager')], ['COMPANY', property('company')], ['CATEGORY', property('category')],

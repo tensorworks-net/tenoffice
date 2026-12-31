@@ -16,16 +16,16 @@ import { shapeText } from './paint.ts';
 
 export interface AccessPageOptions { readonly words?: AccessWords }
 
-const pages = new WeakMap<VisioPage, { readonly key: readonly unknown[]; readonly node: AccessNode }>();
+const pages = new WeakMap<PageSheets, { readonly key: readonly unknown[]; readonly node: AccessNode }>();
 const shapes = new WeakMap<object, { readonly key: readonly unknown[]; readonly node: AccessNode | undefined }>();
 const isSame = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((one, i) => one === b[i]);
 
 // The same tree again as long as nothing on the page has changed. The environment is the one it is painted with.
 export function accessPage(drawing: VisioDocument, page: VisioPage, environment: VisioEnvironment, { words = ENGLISH }: AccessPageOptions = {}): AccessNode {
-  const index = drawing.pages.indexOf(page), key = [environment, words, index, drawing.masters, drawing.styles, drawing.themeParts, drawing.colors, drawing.media], known = pages.get(page);
+  const sheets = pageSheets(drawing, page), index = drawing.pages.indexOf(page), key = [environment, words], known = pages.get(sheets);
   if (known && isSame(known.key, key)) return known.node;
   const node = new Reader(drawing, page, environment, words).page(index);
-  pages.set(page, { key, node });
+  pages.set(sheets, { key, node });
   return node;
 }
 

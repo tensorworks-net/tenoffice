@@ -4,6 +4,7 @@ import type { Page } from '../../core/paint/scene.ts';
 import type { VisioDocument } from '../model.ts';
 import type { VisioEnvironment } from './environment.ts';
 import { sizeOf } from '../resolve/pages.ts';
+import { pageCount } from '../resolve/preview.ts';
 import { boardPage } from './board.ts';
 import { headerFooter } from './header-footer.ts';
 import { paintPage } from './paint.ts';
@@ -29,6 +30,6 @@ export function* pages(drawing: VisioDocument, environment: VisioEnvironment): G
   for (const [i, page] of front.entries()) {
     if (page.board) { yield boardPage(page, paintPage(drawing, page, paper)); continue; }
     const { width, height } = sizeOf(drawing, page);
-    yield { width, height, scene: [...paintPage(drawing, page, paper), ...headerFooter(drawing, page, i + 1, front.length, paper)], anchors: { [page.name]: [0, 0] } };
+    yield { width, height, scene: [...paintPage(drawing, page, paper), ...headerFooter(drawing, page, i + 1, pageCount(drawing, front.length), paper)], anchors: { [page.name]: [0, 0] } };
   }
 }

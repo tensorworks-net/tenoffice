@@ -52,6 +52,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 ## Formulas (`visio/formula`)
 
 - [x] Numbers with units, cells of the shape, of others, of pages, the document, masters and styles, by name or by number
+- [x] Saved values and text fields update across pages and through other formulas. Page numbers and names on backgrounds follow the foreground, including number formats and universal names
 - [x] Functions for numbers, texts, dates, colors, points and angles, conditions, and those about shapes, pages, the document and themes
 - [x] Format pictures for numbers, units, fractions, dates and texts
 - [x] Errors as values, `ISERR` and its like; formulas that go round in circles come to an end

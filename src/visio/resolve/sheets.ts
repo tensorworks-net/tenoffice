@@ -10,10 +10,10 @@ import { daysOf } from '../formula/dates.ts';
 import { evaluate, type Scope } from '../formula/evaluate.ts';
 import { parseFormula, placeOf, type CallNode, type CellNode, type CellPlace, type SheetReference } from '../formula/parse.ts';
 import { errorOf, FormulaError, isPoint, numberOf, textOf, unknown, type Value } from '../formula/value.ts';
-import { NO_FORMULA, THEMED, type Cell, type Contents, type Master, type ShapeImage, type Sheet, type StyleSheet, type VisioDocument, type VisioShape } from '../model.ts';
+import { NO_FORMULA, THEMED, type Cell, type Contents, type Master, type ShapeImage, type Sheet, type StyleSheet, type VisioDocument, type VisioPage, type VisioShape } from '../model.ts';
 import { findCell, hasRow, rowKeys, rowType, sectionNames, type Found, type Levels, type Styles } from './cascade.ts';
 import { drawingColor } from './colors.ts';
-import { lookAround } from './formulas.ts';
+import { lookAround, readsPages, readsPagesInStyles } from './formulas.ts';
 import { callAbout, sheetFound } from './shape-functions.ts';
 import { themeValue } from './theme.ts';
 
@@ -43,7 +43,7 @@ interface Common {
 // How sheets are asked for: by what counts, `true` by their formulas, or by these with something that measures texts. What
 // one of these ways comes to is nothing to the others.
 type Way = boolean | Measure;
-interface Known { readonly commons: WeakMap<VisioDocument, Common>; readonly pasts: WeakMap<readonly StyleSheet[], Map<string, PageSheets>> }
+interface Known { readonly commons: WeakMap<VisioDocument, Common>; readonly pasts: WeakMap<readonly StyleSheet[], Map<string, WeakRef<PageSheets>>> }
 const fresh = (): Known => ({ commons: new WeakMap(), pasts: new WeakMap() });
 const stored = fresh(), worked = fresh(), measured = new WeakMap<Measure, Known>();
 function knownFor(way: Way): Known {
@@ -127,21 +127,26 @@ export function pageSheets(drawing: VisioDocument, contents: Contents, anew: Way
   const isMaster = drawing.masters.includes(contents as Master), key = `${isMaster ? 'master' : 'page'} ${contents.id}`;
   let past = pasts.get(drawing.styles);
   if (!past) pasts.set(drawing.styles, past = new Map());
-  const before = past.get(key), sheets = new PageSheets(common, contents);
+  const before = past.get(key)?.deref(), sheets = new PageSheets(common, contents);
+  // A formula can lead back to this page while the preceding version's dependencies are being resolved.
+  common.pages.set(contents, sheets);
   if (before && isSameBehind(before.common.drawing, drawing)) {
-    if (anew) lookAround(before);          // or a sheet would keep what it had, and only later turn out to read from one that changed
+    // Stored values can still be inherited formulas. Resolve their dependencies before sharing a cache,
+    // otherwise a late read of the new version may write a different value into the old version.
+    lookAround(before);
     keepValues(before, sheets);
   }
-  common.pages.set(contents, sheets);
-  past.set(key, sheets);
+  past.set(key, new WeakRef(sheets));
   return sheets;
 }
 
 function keepValues(before: PageSheets, now: PageSheets): void {
+  const { drawing } = now.common, pagesChanged = before.common.drawing.pages !== drawing.pages;
+  const global = pagesChanged && (readsPagesInStyles(drawing) || drawing.sheet && readsPages(drawing.sheet));
   const changed = new Set<string>(), readers = new Map<string, string[]>();
   const pairs = [[before.sheet, now.sheet] as const, ...[...now.all()].map((view) => [before.get(view.id), view] as const)];
   for (const [old, view] of pairs) {
-    if (!old || !old.isSameAs(view) || old.readsElsewhere) changed.add(view.id);
+    if (!old || !old.isSameAs(view) || old.readsElsewhere || global || (pagesChanged && view.levels.some(readsPages))) changed.add(view.id);
     for (const one of old?.reads ?? []) { const list = readers.get(one); if (list) list.push(view.id); else readers.set(one, [view.id]); }
   }
   for (const old of before.all()) if (!now.get(old.id)) changed.add(old.id);
@@ -179,7 +184,7 @@ export class SheetView {
   readonly copied: Copied | undefined;     // the master that this, or the group it is in, is a copy of
   readonly shapes: readonly SheetView[];   // of a group
   reads: Set<string> | undefined;          // the ids of other sheets of the page that values came from
-  readsElsewhere = false;                  // on other pages
+  readsElsewhere = false;                  // on other pages, or a lookup that could not yet be resolved
   #values = new Map<string, Value | FormulaError | undefined>();
   readonly #busy = new Set<string>();
 
@@ -345,7 +350,8 @@ export class SheetView {
   // Whether it says the same as another of the same shape.
   isSameAs(other: SheetView): boolean {
     const a = this.shape, b = other.shape;
-    return this.sheet.cells === other.sheet.cells && this.sheet.sections === other.sheet.sections && a?.text === b?.text && a?.master === b?.master && a?.masterShape === b?.masterShape && a?.name === b?.name
+    return this.sheet.cells === other.sheet.cells && this.sheet.sections === other.sheet.sections && a?.text === b?.text && a?.master === b?.master && a?.masterShape === b?.masterShape && a?.name === b?.name && a?.universalName === b?.universalName && a?.type === b?.type
+      && this.copied?.master === other.copied?.master && this.copied?.root?.id === other.copied?.root?.id
       && this.sheet.lineStyle === other.sheet.lineStyle && this.sheet.fillStyle === other.sheet.fillStyle && this.sheet.textStyle === other.sheet.textStyle && this.parent?.id === other.parent?.id
       && (a?.shapes?.length ?? 0) === (b?.shapes?.length ?? 0);
   }
@@ -370,17 +376,23 @@ export function coordinate(value: Value, { section, cell }: CellPlace): Value {
   return cell.includes('Y') ? value.y : value.x;
 }
 
+// Names in stored formulas are normally universal. Give those priority when a local name is also in use.
+const named = <T extends { readonly name: string; readonly universalName?: string }>(all: readonly T[], name: string | undefined): T | undefined =>
+  all.find((one) => (one.universalName ?? one.name) === name) ?? all.find((one) => one.name === name);
+
 // ---- the place of a formula ----
 
 export class Place implements Scope {
   readonly view: SheetView;
   readonly place: CellPlace;
+  readonly front: VisioPage | undefined; // a field on the background of this page
   readonly #level: number;                 // the formula is of that master, so what it says about others is about shapes there
 
-  constructor(view: SheetView, place: CellPlace, level: number) {
+  constructor(view: SheetView, place: CellPlace, level: number, front?: VisioPage) {
     this.view = view;
     this.place = place;
     this.#level = level;
+    this.front = front;
   }
 
   cell(node: CellNode): Value {
@@ -402,20 +414,23 @@ export class Place implements Scope {
     const { common } = this.view.page, { drawing } = common;
     if (of === 'document') return common.document ??= new SheetView(this.view.page, drawing.sheet ?? EMPTY);
     if (of === 'style') {
-      const style = drawing.styles.find(({ name, universalName }) => (universalName ?? name) === shape);
+      const style = named(drawing.styles, shape);
       if (!style) throw errorOf('#REF!');
       return new SheetView(this.view.page, style);
     }
     let page = this.view.page;
     if (pageName !== undefined || master !== undefined) {
-      const other = pageName !== undefined ? drawing.pages.find((one) => (one.universalName ?? one.name) === pageName) : drawing.masters.find((one) => (one.universalName ?? one.name) === master);
+      const other = pageName !== undefined ? named(drawing.pages, pageName) : named(drawing.masters, master);
       if (!other) throw errorOf('#REF!');
       page = pageSheets(drawing, other, common.measure ?? common.anew);
     }
     if (of === 'page') return page.sheet;
     const id = /^sheet\.(\d+)$/i.exec(shape ?? '')?.[1];
     const view = id !== undefined && this.#level === 1 && page === this.view.page ? this.view.copyOf(id) : id !== undefined ? page.get(id) : page.named(shape ?? '');
-    if (!view) throw this.#level > 1 ? unknown() : errorOf('#REF!');
+    if (!view) {
+      this.view.readsElsewhere = true;
+      throw this.#level > 1 ? unknown() : errorOf('#REF!');
+    }
     return view;
   }
 }

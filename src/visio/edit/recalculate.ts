@@ -9,7 +9,7 @@ import { placeOf, type CellPlace } from '../formula/parse.ts';
 import { cellValue, textOf, type Value } from '../formula/value.ts';
 import { INHERITED, NO_FORMULA, type Cell, type Contents, type VisioDocument, type VisioField } from '../model.ts';
 import { fieldText } from '../resolve/pages.ts';
-import { formulasOf, lookAround } from '../resolve/formulas.ts';
+import { dependsOnPages, formulasOf, lookAround } from '../resolve/formulas.ts';
 import { isSameBehind, pageSheets, type Measure, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { cellPath, placeIn, putCell } from './context.ts';
 
@@ -24,7 +24,7 @@ export function recalculate(draft: Draft<VisioDocument>, before: VisioDocument, 
     const old = new Map((before[list] as readonly Contents[]).map((contents) => [contents.id, contents]));
     for (const [index, contents] of (after[list] as readonly Contents[]).entries()) {
       const was = old.get(contents.id) ?? copied(before[list], contents);
-      if (was === contents && isSameBehind(before, after)) continue;
+      if (was === contents && isSameBehind(before, after) && (before.pages === after.pages || !dependsOnPages(after, contents))) continue;
       const past = was && pageSheets(before, was, measure ?? true), now = pageSheets(after, contents, measure ?? true);
       if (past) lookAround(past);
       sayAnew(draft, [list, index], now, past);

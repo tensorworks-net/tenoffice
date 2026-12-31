@@ -1,13 +1,15 @@
 // What the page itself says to whoever draws its shapes or changes them: how large it is, where a point of a shape is on it, which
 // layers are seen, what lies behind it, and what fields in texts show. It takes nothing that paints.
 import { IDENTITY, multiply, type Matrix } from '../../core/paint/scene.ts';
+import { evaluate } from '../formula/evaluate.ts';
 import { formatValue } from '../formula/format.ts';
-import { placeOf } from '../formula/parse.ts';
+import { parseFormula, placeOf } from '../formula/parse.ts';
 import { unitNamed } from '../formula/units.ts';
-import type { Value } from '../formula/value.ts';
+import { FormulaError, type Value } from '../formula/value.ts';
 import type { Contents, VisioDocument, VisioField, VisioPage, VisioShape } from '../model.ts';
 import { findCell } from './cascade.ts';
-import { pageSheets, type PageSheets, type SheetView } from './sheets.ts';
+import { PAGE_FUNCTION } from './formulas.ts';
+import { pageSheets, Place, type PageSheets, type SheetView } from './sheets.ts';
 import { placement, type Placement } from './transform.ts';
 
 export const INCH = 72;
@@ -68,11 +70,15 @@ export function inPaintOrder(sheets: PageSheets, hidden: ReadonlySet<string>, pr
 
 // What a field shows: what it was saved with, or, where its value is another one now, that.
 export function fieldText(view: SheetView, field: VisioField, front?: VisioPage): string {
-  const place = placeOf('Value', 'Field', field.field), formula = view.find(place)?.formula ?? '', about = /\bPAGE(NUMBER|NAME|COUNT)\(/i.exec(formula)?.[1]?.toUpperCase();
-  if (about && formula.length < about.length + 9) { // whatever it was then. On a page behind another one it is about that
-    const { drawing } = view.page.common, pages = drawing.pages.filter(({ background }) => !background), page = front ?? pages.find(({ id }) => id === view.page.contents.id);
-    if (about === 'COUNT') return shownAs(view, field, pages.length);
-    if (page) return about === 'NAME' ? page.name : String(pages.indexOf(page) + 1);
+  const place = placeOf('Value', 'Field', field.field), found = view.find(place);
+  // A repeated background has a different page number and name on each foreground page. Evaluate the
+  // whole expression there, so concatenation, formatting and the universal name all work as in any cell.
+  if (found?.formula && PAGE_FUNCTION.test(found.formula)) {
+    try {
+      return shownAs(view, field, evaluate(parseFormula(found.formula), new Place(view, place, found.level, front)));
+    } catch (error) {
+      if (!(error instanceof FormulaError)) throw error;
+    }
   }
   // A text that is the master's shows what the value was there
   const value = view.value(place), from = (view.levels as readonly VisioShape[]).findIndex(({ text: own }) => own !== undefined), was = findCell(view.levels.slice(Math.max(0, from)), view.page.common.styles, place)?.cell.value;
