@@ -761,6 +761,37 @@ test('long text uses Excel’s cell limit and retains the complete original on r
   expect(messages).toHaveLength(2);
 });
 
+test('one oversized shared string is backed up once, even across sheets and with an identical visible prefix', async () => {
+  // POI poc-shared-strings.xlsx has nearly 12,000 cells using one megabyte of text.
+  const prefix = 'a'.repeat(32_767), first = prefix + ' first', second = prefix + ' second';
+  const book = withGrid((grid) => {
+    for (let row = 0; row < 128; row++) grid.cell(row, 0, { value: first });
+    grid.cell(0, 1, { value: second });
+    grid.cell(0, 2, { value: prefix });
+  });
+  const saved = await xlsx.write!({ ...book, sheets: [...book.sheets, { ...book.sheets[0]!, name: 'Two' }] });
+  const file = Package.read(saved);
+  const sheet = decodeXml(file.data('/xl/worksheets/sheet1.xml')!), strings = decodeXml(file.data('/xl/sharedStrings.xml')!);
+  expect(sheet.length).toBeLessThan(40_000);
+  expect(strings.match(/<original key=/g)).toHaveLength(2);
+  expect(strings).toContain('uniqueCount="1"');
+  for (const { grid } of (await xlsx.read!(saved)).sheets) {
+    expect([grid.cell(127, 0)?.value, grid.cell(0, 1)?.value, grid.cell(0, 2)?.value]).toEqual([first, second, prefix]);
+  }
+  const data = sheet.match(/<sheetData>.*?<\/sheetData>/s)![0].replace(/ ref="[^"]+"/, ' ref="missing"');
+  const { grid } = (await read({ sheet: data, strings })).sheets[0]!;
+  expect([grid.cell(0, 0)?.value, grid.cell(1, 0)?.value]).toEqual([prefix, first]);
+});
+
+test('an earlier workbook with the full original in the cell extension still opens', async () => {
+  const prefix = 'q'.repeat(32_767);
+  const sheet = '<sheetData><row r="1"><c r="A1" t="s"><v>0</v><extLst><ext uri="{BAE14C20-2380-40AF-A282-EF0471423DEE}">' +
+    '<original xmlns="urn:tenoffice:spreadsheet:text:1"><x:si xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<x:t>' + prefix + ' end</x:t></x:si></original></ext></extLst></c></row></sheetData>';
+  const strings = `<sst ${MAIN}><si><t>${prefix}</t></si></sst>`;
+  expect((await read({ sheet, strings })).sheets[0]!.grid.cell(0, 0)?.value).toBe(prefix + ' end');
+});
+
 test('a long original must never replace an edited string, formula, or unrelated cell', async () => {
   const prefix = 'a'.repeat(32_766), text = prefix + '😀 & <b> _x0041_\nend';
   const book = withGrid((grid) => {

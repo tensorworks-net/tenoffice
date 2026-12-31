@@ -29,6 +29,7 @@ import { inCapitals, IN_WORKBOOK, isNameOfCache, readSlicerCaches, slicedFields,
 import { keepCodes } from './codes.ts';
 import { readPivotCache } from './pivots.ts';
 import { readSheet, type SheetContext } from './sheet-read.ts';
+import { type Original, readOriginals } from './text-backup.ts';
 import { readPhonetics, readText } from './strings.ts';
 import { readStyles } from './styles.ts';
 import { cellFontsOf, noteCellFonts, withFonts } from '../fonts.ts';
@@ -183,10 +184,11 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
     readBags(load('boxes to tick', file.related(part, BAGS.relationship))),
   );
   const stringsPart = file.related(part, 'sharedStrings'),
-    { strings, phonetics } = (stringsPart &&
+    { strings, phonetics, originals } = (stringsPart &&
       attempt('texts', stringsPart, () => readStrings(file, stringsPart, source, styles.font))) || {
       strings: [],
       phonetics: new Map<number, string>(),
+      originals: new Map<string, Original>(),
     };
   const metadataPart = file.related(part, 'sheetMetadata'),
     metadataRoot = load('metadata', metadataPart),
@@ -240,7 +242,7 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
   const context: SheetContext = {
     source, drawing, keeper, attempt, load, externals, differentials: styles.differentials,
     sink: {
-      strings, phonetics, formats: styles.formats, fontOf: styles.font, dynamic: metadata.dynamic,
+      strings, phonetics, originals, formats: styles.formats, fontOf: styles.font, dynamic: metadata.dynamic,
       keepsMetadata: metadata.hasMore,
       ...richValues,
       date1904,
@@ -443,8 +445,9 @@ export function picturesInCells(
 function readStrings(
   file: Package, part: string, source: PartSource,
   fontOf: CellSink['fontOf'],
-): { readonly strings: readonly CellValue[]; readonly phonetics: ReadonlyMap<number, string> } {
+): Pick<CellSink, 'strings' | 'phonetics' | 'originals'> {
   const strings: CellValue[] = [],
+    originals = new Map<string, Original>(),
     phonetics = new Map<number, string>();
   const add = (item: XmlElement): void => {
     const sounds = readPhonetics(item, fontOf);
@@ -453,7 +456,7 @@ function readStrings(
   };
   if (source !== XML_SOURCE) {
     for (const item of elements(source.xml(file, part), 'x:si')) add(item);
-    return { strings, phonetics };
+    return { strings, phonetics, originals };
   }
   // One by one as the text goes by, for there may be a million; most are a single x:t
   type Building = { readonly name: string; readonly attributes: Record<string, string>; readonly children: XmlNode[] };
@@ -466,18 +469,19 @@ function readStrings(
         current.children.push(element);
         stack.push(current);
         current = element;
-      } else if (name === 'x:si') current = element;
+      } else if (name === 'x:si' || name === 'x:extLst') current = element;
     },
     close(name) {
       if (!current) return;
       const done = current;
       current = stack.pop();
       if (!current && name === 'x:si') add(done);
+      else if (!current && name === 'x:extLst') readOriginals(done, originals);
     },
     text(value) {
       current?.children.push(value);
     },
   });
-  return { strings, phonetics };
+  return { strings, phonetics, originals };
 }
 

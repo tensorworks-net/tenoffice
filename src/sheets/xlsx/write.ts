@@ -41,6 +41,7 @@ import { externalObject } from './objects.ts';
 import { slicerWriter } from './slicers-write.ts';
 import { completeText, withFontIds, writeText } from './strings.ts';
 import { StyleWriter } from './styles.ts';
+import { TextBackups } from './text-backup.ts';
 import { inDigits } from '../widths.ts';
 
 export interface PartTarget {
@@ -49,7 +50,7 @@ export interface PartTarget {
   put(file: Package, part: string, type: string, element: XmlElement): void;
   // `element` has an empty x:sheetData, where the cells go.
   sheet(file: Package, part: string, type: string, element: XmlElement, cells: CellSource): void | Promise<void>;
-  strings(file: Package, part: string, type: string, strings: readonly SharedString[], count: number): void | Promise<void>;
+  strings(file: Package, part: string, type: string, strings: readonly SharedString[], count: number, backups: TextBackups): void | Promise<void>;
 }
 export interface SharedString {
   readonly value: string | RichText;
@@ -65,9 +66,9 @@ const XML_TARGET: PartTarget = {
     if (at < 0 || (!grid.used && !grid.rowInfos.length)) return file.set(part, type, text);
     return file.setText(part, type, around(`${text.slice(0, at)}<sheetData>`, writeRows(cells), `</sheetData>${text.slice(at + 12)}`));
   },
-  strings(file, part, type, strings, count) {
+  strings(file, part, type, strings, count, backups) {
     const text = writeXml(xml('x:sst', { count, uniqueCount: strings.length }), { prefix: 'x' });
-    return file.setText(part, type, around(`${text.slice(0, -2)}>`, writeStrings(strings), '</sst>'));
+    return file.setText(part, type, around(`${text.slice(0, -2)}>`, writeStrings(strings, backups), '</sst>'));
   },
 };
 
@@ -78,9 +79,10 @@ function* around(before: string, content: Iterable<string>, after: string): Gene
   yield after;
 }
 
-function* writeStrings(strings: Parameters<PartTarget['strings']>[3]): Generator<string> {
+function* writeStrings(strings: readonly SharedString[], backups: TextBackups): Generator<string> {
   for (const { value, phonetics } of strings)
     yield serializeWithin('x', writeText(value, 'x:si', phonetics?.replace(/<(\/?)x:/g, '<$1')));
+  yield* backups.write();
 }
 
 export interface WriteOptions {
@@ -222,6 +224,7 @@ export async function writePackage(
       (id) => media.add(id),
     ));
   const cells: Omit<CellSource, 'grid' | 'tableAt'> = {
+    backups: new TextBackups(),
     fromOdf: workbook.dialect === 'opendocument',
     customCalendar: hasCustomCalendar(workbook, macros),
     date1904: workbook.calculation.date1904 === true,
@@ -246,7 +249,7 @@ export async function writePackage(
     tables: tableNames(workbook),
     onUnreadable,
     onLongText: (length, retained) => onWarning?.({ message: retained
-      ? `Excel can display only 32,767 of ${length} characters. TenOffice kept the full text in a cell extension.`
+      ? `Excel can display only 32,767 of ${length} characters. TenOffice kept the full text in the shared strings part.`
       : `A text of ${length} characters was cut: Excel has room for 32,767 in a cell` }),
   };
   const relate = (part: string, kind: string, contentType: string, element: XmlElement, uri?: string): string => {
@@ -326,7 +329,7 @@ export async function writePackage(
     file.relate(workbookPart, BAGS.relationship, BAGS.part, { uri: BAGS.uri });
   }
   if (strings.length) {
-    await target.strings(file, `/xl/sharedStrings.${extension}`, TYPES.sharedStrings, strings, count);
+    await target.strings(file, `/xl/sharedStrings.${extension}`, TYPES.sharedStrings, strings, count, cells.backups);
     file.relate(workbookPart, 'sharedStrings', `/xl/sharedStrings.${extension}`);
   }
   const picturesPart = richPart('pictures') ?? RICH_PARTS.pictures.part;

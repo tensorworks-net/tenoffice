@@ -20,12 +20,13 @@ import { backup, forecastMarker, recover, savedForecast } from './formula-backup
 import { QuickCell } from './quick-cell.ts';
 import { readPhonetics, readText } from './strings.ts';
 import { LONGEST_TEXT, visibleText } from '../text-limit.ts';
-import { backupText, recoverText } from './text-backup.ts';
+import { recoverText, type Original, type TextBackups } from './text-backup.ts';
 
 // Where the cells of a sheet go to. The numbers in cells are places in these lists.
 export interface CellSink {
   readonly grid: GridBuilder;
   readonly strings: readonly CellValue[];
+  readonly originals?: ReadonlyMap<string, Original>;
   readonly phonetics?: ReadonlyMap<number, string>;            // how some of the strings are pronounced, as XML
   readonly formats: readonly (CellFormat | undefined)[];
   readonly fontOf: (id: number) => CellFont | undefined;       // of the readings above characters
@@ -39,6 +40,7 @@ export interface CellSink {
 // And where they come from.
 export interface CellSource {
   readonly grid: Grid;
+  readonly backups: TextBackups;
   formatIndex(format: CellFormat | undefined): number;
   stringIndex(value: string | RichText, phonetics?: string, format?: CellFormat): number; // `format` is the cell's
   dynamicIndex(): number;                                      // the cell metadata for formulas that spill, from 1
@@ -251,7 +253,7 @@ class CellReader {
     const value = error ? { error } : this.rich ? readText(this.rich) : readValue(type, this.#value, strings, date1904);
     if (value !== undefined) cell.value = value;
     if (this.#formula) this.#readFormula(cell, this.#formula, this.#row, this.#column);
-    else if (this.extensions && typeof value === 'string') cell.value = recoverText(this.extensions, value);
+    else if (this.extensions && typeof value === 'string') cell.value = recoverText(this.extensions, value, this.#sink.originals);
     const picture = vm === undefined ? undefined : pictures?.get(Number(vm));
     if (picture) cell.picture = picture;
     if (isYes(this.#cell['ph'])) cell.phonetic = true;
@@ -433,9 +435,11 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
   }
   const text = typeof value === 'string' ? value : isRichText(value) ? plainText(value) : '';
   if (text.length > LONGEST_TEXT) {
-    if (formula === undefined && !table && (typeof value === 'string' || isRichText(value))) extension = backupText(value);
-    source.onLongText(text.length, formula === undefined && !table);
-    value = visibleText(text);
+    const saved = formula === undefined && !table && (typeof value === 'string' || isRichText(value))
+      ? source.backups.save(value, text) : undefined;
+    if (saved) extension = saved.extension;
+    source.onLongText(text.length, !!saved);
+    value = saved?.shown ?? visibleText(text);
   }
   const isRich = newerError(value) !== undefined && (formula !== undefined || mark.includes(' vm='));
   if (typeof value === 'number') {

@@ -55,6 +55,9 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
   the 65,534-character example from the Calc archive and an edit in Excel. Excel can retain the original even after
   editing. If the displayed text changes, TenOffice uses the new value and drops the obsolete extension when saving.
   Long formula results are shortened with a warning.
+- [x] Repeated long text has one backup in the shared strings part. The 11,997 populated cells of POI's
+  `poc-shared-strings.xlsx` keep the same megabyte of text through a 122 KB save. Excel 16.0 build 20326
+  preserved the references in generated workbooks after edits. Earlier inline backups can still be read.
 - [x] Rich text with all of its properties, phonetic text (kept with the cell, and its font instead of the number that the file has for it)
 - [x] Formulas: normal, shared (each cell gets its own), array, dynamic array (`metadata.xml`), what-if tables
 - [x] Prefixes of newer functions (`_xlfn.`, `_xlws.`, `_xlpm.`), `#` and `@` for spilled and single values, `[@Column]`, functions passed by name (`_xleta.`). Functions
