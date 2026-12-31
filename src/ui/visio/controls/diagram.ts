@@ -1,6 +1,6 @@
 // What a sketch does without, and Visio is for: lines that find their way, what holds shapes together, and what is known about them.
 import {
-  actionsOf, addCallout, containerProps, containersOf, dataOf, disbandContainers, FIELDS, fitContainers, insertContainer, insertField, insertItem, insertLanes, isContainer, itemsOf, listOf, makeContainer, mergeShapes, openText, headingAt, resetRoutes, reverseLines, routeOf, runAction, selectMembers, selectShapes, setContainer, structureOf, takeOut, tidyShapes, type Made, type Merging, type Route, type ShapeAction, type TidyOptions,
+  actionsOf, addCallout, containerProps, containersOf, dataOf, disbandContainers, FIELDS, fitContainers, insertContainer, insertField, insertItem, insertLanes, isContainer, itemsOf, lineJumpsOf, listOf, makeContainer, mergeShapes, openText, headingAt, resetRoutes, reverseLines, routeOf, runAction, selectMembers, selectShapes, setContainer, setLineJumps, structureOf, takeOut, tidyShapes, type Made, type Merging, type Route, type ShapeAction, type TidyOptions,
 } from '../../../visio/edit/index.ts';
 import type { Rect } from '../../../core/paint/scene.ts';
 import type { Control, Entries, Entry, Look } from '../../kit/control.ts';
@@ -26,12 +26,19 @@ const panel = (id: string, label: string, icon: string, words: string, show: (ui
 
 const ROUTES: readonly (readonly [Route, string, string])[] = [['corners', 'With corners', icons.corners], ['straight', 'Straight', icons.straight], ['curved', 'Curved', icons.curved]];
 const routeNow = (ui: ChartUi): Route | undefined => { const [first] = ui.lines; return first ? routeOf(first.view) : ui.fresh.route; };
+const JUMPS = [['page', 'Use page settings'], ['never', 'Never jump'], ['always', 'Always jump'], ['other', 'Other line jumps'], ['neither', 'Neither line jumps']] as const;
 
 function lineEntries(ui: ChartUi): Entries<ChartUi> {
-  const now = routeNow(ui), hasLines = ui.lines.length > 0;
+  const now = routeNow(ui), lines = ui.lines;
   return [
     ...ROUTES.map(([to, label, icon]) => ({ label, icon, one: true as const, on: now === to, run: (on: ChartUi) => { on.route(to); } })),
-    ...(hasLines ? ['-' as const, { label: 'Reverse', run: (on: ChartUi) => on.shapes(reverseLines) }, { label: 'Reroute', run: (on: ChartUi) => on.shapes((document, selection) => resetRoutes(document, selection)) }] : []),
+    !!lines.length && lines.every(({ view }) => view.number('ObjType') === 2) && {
+      label: 'Line jumps', menu: JUMPS.map(([how, label]) => ({
+        label, one: true, on: lines.every(({ view }) => lineJumpsOf(view) === how),
+        run: (on: ChartUi) => on.shapes((document, selection) => setLineJumps(document, selection, how)),
+      })),
+    },
+    ...(lines.length ? ['-' as const, { label: 'Reverse', run: (on: ChartUi) => on.shapes(reverseLines) }, { label: 'Reroute', run: (on: ChartUi) => on.shapes((document, selection) => resetRoutes(document, selection)) }] : []),
   ];
 }
 
@@ -156,7 +163,7 @@ export const DIAGRAM_CONTROLS: readonly Control<ChartUi>[] = [
   { id: 'field', label: 'Field', icon: icons.field, kind: 'menu', group: 'Insert', words: 'page number name date title', look: (ui) => ({ off: ui.picked.length !== 1, gone: ui.isSketch }), entries: fieldEntries },
   { id: 'link', label: 'Link', icon: link, group: 'Insert', keys: 'Mod+K', words: 'hyperlink address url', opens: true, look: some, run: async (ui) => (await import('../dialogs/shape.ts')).linkShape(ui) },
   { id: 'position', label: 'Size and position', icon: icons.scale, group: 'Arrange', words: 'width height angle move', opens: true, look: (ui) => ({ off: ui.picked.length === ui.lines.length }), run: async (ui) => (await import('../dialogs/shape.ts')).placeByNumber(ui) },
-  { id: 'page-setup', label: 'Page setup', icon: icons.pages, group: 'File', words: 'size paper orientation scale background', opens: true, look: forCharts(), run: async (ui) => (await import('../dialogs/page.ts')).setUpPage(ui) },
+  { id: 'page-setup', label: 'Page setup', icon: icons.pages, group: 'File', words: 'size paper orientation scale background line jumps crossings', opens: true, look: forCharts(), run: async (ui) => (await import('../dialogs/page.ts')).setUpPage(ui) },
   { id: 'header', label: 'Header and footer', icon: icons.field, group: 'File', words: 'print page number', opens: true, look: forCharts(), run: async (ui) => (await import('../dialogs/page.ts')).setUpHeader(ui) },
   panel('shapes', 'More shapes', icons.shapes, 'stencil library symbols flowchart network', async (ui) => (await import('../sides/shapes.ts')).showShapes(ui)),
   panel('data', 'Shape data', icons.data, 'properties fields', async (ui) => (await import('../sides/data.ts')).showData(ui)),

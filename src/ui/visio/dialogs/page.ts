@@ -20,7 +20,7 @@ export async function setUpPage(ui: ChartUi): Promise<void> {
   if (!sheet) return;
   const { width, height, scale } = sizeOf(document, sheet), larger = Math.round(72 / scale * 1000) / 1000, [short, long] = [Math.min(width, height), Math.max(width, height)], size = SIZES.find(([, a, b]) => near(a, short) && near(b, long))?.[0] ?? 'other';
   const behind = document.pages.filter((page) => page.background && page.id !== sheet.id), scales = SCALES.includes(larger) ? SCALES : [...SCALES, larger].sort((a, b) => a - b);
-  const jumps = pageJumpsOf(pageSheets(document, sheet)).which, grows = growsByItself(document, index);
+  const jumps = pageJumpsOf(pageSheets(document, sheet)), grows = growsByItself(document, index);
   const given = await ask(ui.kit, 'Page setup', {
     fields: {
       name: { kind: 'text', label: 'Name', value: nameOf(sheet, index) },
@@ -29,10 +29,21 @@ export async function setUpPage(ui: ChartUi): Promise<void> {
       width: { kind: 'number', label: 'Width', unit: 'length', half: true, value: width, min: 7.2, max: 200 * INCH }, height: { kind: 'number', label: 'Height', unit: 'length', half: true, value: height, min: 7.2, max: 200 * INCH },
       scale: { kind: 'choice', label: 'Scale', half: true, value: String(larger), options: scales.map((to) => [String(to), to === 1 ? 'None' : `1:${to}`] as const) },
       behind: { kind: 'choice', label: 'Background', half: true, value: sheet.behind ?? '', options: [['', 'None'], ...behind.map((page) => [page.id, page.name] as const)] },
-      jumps: { kind: 'choice', label: 'Where lines cross', value: jumps, options: [['across', 'The one across jumps'], ['upright', 'The one upright jumps'], ['none', 'Neither jumps'], ...(jumps === 'upper' || jumps === 'lower' ? [[jumps, 'As in the file'] as const] : [])] },
+      jumps: { kind: 'choice', label: 'Which line jumps', half: true, value: jumps.which, options: [['none', 'Neither'], ['across', 'Horizontal'], ['upright', 'Vertical'], ['last', 'Last routed'], ['upper', 'Front'], ['lower', 'Back']] },
+      style: { kind: 'choice', label: 'Jump style', half: true, value: jumps.style, options: [
+        ['arc', 'Arc'], ['gap', 'Gap'], ['square', 'Square'], ['corner', 'Triangle'], ['threeSides', '3 sides'], ['fourSides', '4 sides'], ['fiveSides', '5 sides'], ['sixSides', '6 sides'], ['sevenSides', '7 sides'],
+      ] },
+      horizontal: { kind: 'choice', label: 'Horizontal jumps', half: true, value: jumps.horizontal, options: [['default', 'Default'], ['up', 'Up'], ['down', 'Down']] },
+      vertical: { kind: 'choice', label: 'Vertical jumps', half: true, value: jumps.vertical, options: [['default', 'Default'], ['left', 'Left'], ['right', 'Right']] },
+      x: { kind: 'number', label: 'Horizontal size', unit: '%', half: true, min: 0, value: jumps.factorX * 100 },
+      y: { kind: 'number', label: 'Vertical size', unit: '%', half: true, min: 0, value: jumps.factorY * 100 },
       grows: { kind: 'check', label: 'Grows with what is put beside it', value: grows },
       background: { kind: 'check', label: 'A background for other pages', value: sheet.background ?? false },
-    }, check: ({ name }) => (document.pages.some((page, i) => i !== index && nameOf(page, i).toLowerCase() === name.trim().toLowerCase()) ? 'There is a page with that name' : undefined),
+    }, check: ({ name, x, y }) => {
+      if (document.pages.some((page, i) => i !== index && nameOf(page, i).toLowerCase() === name.trim().toLowerCase())) return 'There is a page with that name';
+      if (x !== undefined && x < 0 || y !== undefined && y < 0) return 'Jump sizes cannot be negative';
+      return undefined;
+    },
   });
   if (!given) return;
   const preset = SIZES.find(([name]) => name === given.size), isTurned = given.way === (width > height ? 'portrait' : 'landscape');
@@ -40,11 +51,19 @@ export async function setUpPage(ui: ChartUi): Promise<void> {
   if (preset && (given.size !== size || isTurned)) [, wide, high] = given.way === 'landscape' ? [preset[0], preset[2], preset[1]] : preset;
   else if (isTurned && near(wide, width) && near(high, height)) [wide, high] = [high, wide];
   const name = given.name.trim(), to = Number(given.scale);
+  const settings: Partial<PageJumps> = {
+    ...(given.jumps !== jumps.which && { which: given.jumps as PageJumps['which'] }),
+    ...(given.style !== jumps.style && { style: given.style as PageJumps['style'] }),
+    ...(given.horizontal !== jumps.horizontal && { horizontal: given.horizontal as typeof jumps.horizontal }),
+    ...(given.vertical !== jumps.vertical && { vertical: given.vertical as typeof jumps.vertical }),
+    ...(given.x !== undefined && given.x !== jumps.factorX * 100 && { factorX: given.x / 100 }),
+    ...(given.y !== undefined && given.y !== jumps.factorY * 100 && { factorY: given.y / 100 }),
+  };
   ui.change((before, chosen) => chain(before, chosen, ...[
     name !== '' && name !== nameOf(sheet, index) && ((now: VisioDocument, selection: ShapeSelection) => renamePage(now, selection, index, name)),
     (given.size !== 'fit' && (!near(wide, width) || !near(high, height)) || to !== larger) && ((now: VisioDocument, selection: ShapeSelection) => setPageLook(now, selection, index, { width: wide, height: high, ...(to !== larger && { scale: to }) })),
     given.grows !== grows && ((now: VisioDocument, selection: ShapeSelection) => setPageLook(now, selection, index, { grows: given.grows })),
-    given.jumps !== jumps && ((now: VisioDocument, selection: ShapeSelection) => setPageJumps(now, selection, index, { which: given.jumps as PageJumps['which'] })),
+    Object.keys(settings).length > 0 && ((now: VisioDocument, selection: ShapeSelection) => setPageJumps(now, selection, index, settings)),
     given.size === 'fit' && ((now: VisioDocument, selection: ShapeSelection) => fitPage(now, selection, index)),
     given.background !== (sheet.background ?? false) && ((now: VisioDocument, selection: ShapeSelection) => setIsBackground(now, selection, index, given.background)),
     given.behind !== (sheet.behind ?? '') && ((now: VisioDocument, selection: ShapeSelection) => setBackground(now, selection, index, given.behind || null)),

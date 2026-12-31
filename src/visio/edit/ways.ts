@@ -152,22 +152,38 @@ const standAt = (draft: Draft<VisioDocument>, path: Path, end: End): Cell | unde
 
 // ---- where they cross ----
 
-const WHICH = { none: 0, across: 1, upright: 2, upper: 4, lower: 5 } as const;
+const WHICH = { none: 0, across: 1, upright: 2, last: 3, upper: 4, lower: 5 } as const;
 const STYLES = { arc: 1, gap: 2, square: 3, corner: 4, threeSides: 5, fourSides: 6, fiveSides: 7, sixSides: 8, sevenSides: 9 } as const;
+const ACROSS = { default: 0, up: 1, down: 2 } as const, UPRIGHT = { default: 0, left: 1, right: 2 } as const;
 const OWN = { page: 0, never: 1, always: 2, other: 3, neither: 4 } as const;
 export interface PageJumps {
-  readonly which: keyof typeof WHICH;      // of two lines that cross jumps the one that goes across, the one that goes up and down, or that which lies above or below
+  readonly which: keyof typeof WHICH;
   readonly style: keyof typeof STYLES;
+  readonly horizontal?: keyof typeof ACROSS;
+  readonly vertical?: keyof typeof UPRIGHT;
+  readonly factorX?: number;                // as fractions of the spacing between lines
+  readonly factorY?: number;
 }
 const nameOf = <K extends string>(all: Readonly<Record<K, number>>, value: number, usual: K): K => (Object.keys(all) as K[]).find((name) => all[name] === value) ?? usual;
 
-export const pageJumpsOf = ({ sheet }: PageSheets): PageJumps => ({ which: nameOf(WHICH, sheet.number('LineJumpCode', WHICH.across), 'upper'), style: nameOf(STYLES, sheet.number('LineJumpStyle'), 'arc') });
-export function setPageJumps<S>(drawing: VisioDocument, selection: S, index: number, { which, style }: Partial<PageJumps>): Edit<S> {
+export const pageJumpsOf = ({ sheet }: PageSheets): Required<PageJumps> => ({
+  which: nameOf(WHICH, sheet.number('LineJumpCode', WHICH.across), 'upper'), style: nameOf(STYLES, sheet.number('LineJumpStyle'), 'arc'),
+  horizontal: nameOf(ACROSS, sheet.number('PageLineJumpDirX'), 'default'), vertical: nameOf(UPRIGHT, sheet.number('PageLineJumpDirY'), 'default'),
+  factorX: sheet.number('LineJumpFactorX', 2 / 3), factorY: sheet.number('LineJumpFactorY', 2 / 3),
+});
+export function setPageJumps<S>(drawing: VisioDocument, selection: S, index: number, { which, style, horizontal, vertical, factorX, factorY }: Partial<PageJumps>): Edit<S> {
   const page: Path = ['pages', index], contents = contentsAt(drawing, page), draft = new Draft(drawing);
   if (!contents) throw new RangeError(`There is no page ${index}`);
   const now = pageJumpsOf(pageSheets(drawing, contents));
-  if (which !== undefined && which !== now.which) putCell(draft, [...page, 'sheet'], placeOf('LineJumpCode'), cell(WHICH[which]));
-  if (style !== undefined && style !== now.style) putCell(draft, [...page, 'sheet'], placeOf('LineJumpStyle'), cell(STYLES[style]));
+  const put = (name: string, value: number) => putCell(draft, [...page, 'sheet'], placeOf(name), cell(value));
+  if (which !== undefined && which !== now.which) put('LineJumpCode', WHICH[which]);
+  if (style !== undefined && style !== now.style) put('LineJumpStyle', STYLES[style]);
+  if (horizontal !== undefined && horizontal !== now.horizontal) put('PageLineJumpDirX', ACROSS[horizontal]);
+  if (vertical !== undefined && vertical !== now.vertical) put('PageLineJumpDirY', UPRIGHT[vertical]);
+  for (const [name, size, old] of [['LineJumpFactorX', factorX, now.factorX], ['LineJumpFactorY', factorY, now.factorY]] as const) if (size !== undefined && size !== old) {
+    if (!Number.isFinite(size) || size < 0) throw new RangeError('A jump size must be a non-negative number');
+    put(name, size);
+  }
   return { ops: draft.ops, selection };
 }
 

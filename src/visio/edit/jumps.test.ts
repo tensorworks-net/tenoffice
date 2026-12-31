@@ -49,6 +49,21 @@ test('a change elsewhere leaves the stored jump alone until the peer goes away',
   expect(lines(done(pair, edit.setLineJumps(pair, edit.selectShapes(path), 'never')))).toEqual(['ML', 'ML']);
 });
 
+test('page choices and both size factors survive both saves without rounding untouched settings', async () => {
+  const first = { which: 'lower', style: 'sevenSides', horizontal: 'down', vertical: 'right', factorX: 1.5, factorY: 0 } as const;
+  const document = set(pair, first);
+  for (const doc of [document, await read(await write(document)), await read(await write(document, 'vdx'))]) {
+    expect(edit.pageJumpsOf(viewIn(doc, '1').page)).toEqual(first);
+    expect(edit.setPageJumps(doc, undefined, 0, first).ops).toHaveLength(0);
+    const last = set(doc, { which: 'last' });
+    expect(edit.pageJumpsOf(viewIn(last, '1').page)).toEqual({ ...first, which: 'last' });
+    expect(last.pages[0]!.sheet.cells['LineJumpCode']?.value).toBe(3);
+  }
+  expect(edit.pageJumpsOf(viewIn(pair, '1').page).factorX).toBeCloseTo(2 / 3);
+  expect(() => set(pair, { factorX: NaN })).toThrow(RangeError);
+  expect(() => set(pair, { factorY: -1 })).toThrow(RangeError);
+});
+
 test('leave authored arcs, cell formulas and references to numbered geometry rows intact', () => {
   const cell = [...path, 'sections', 'Geometry1', 'rows', '3', 'cells', 'A'];
   const other = ['pages', 0, 'shapes', 1, 'cells', 'Price'];

@@ -152,6 +152,25 @@ export default async (trying: Trying): Promise<void> => {
 
   // ---- pages ----
   await ask('app.open()');
+  await act('page-setup');
+  await dialog.getByLabel('Which line jumps').selectOption('lower');
+  await dialog.getByLabel('Jump style').selectOption('fiveSides');
+  await dialog.getByLabel('Horizontal jumps').selectOption('down');
+  await dialog.getByLabel('Vertical jumps').selectOption('right');
+  await dialog.getByLabel('Horizontal size').fill('150');
+  await dialog.getByLabel('Vertical size').fill('0');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  const jumps = "['LineJumpCode','LineJumpStyle','PageLineJumpDirX','PageLineJumpDirY','LineJumpFactorX','LineJumpFactorY'].map(k => ui.sheet.sheet.cells[k]?.value)";
+  await check('which line jumps, its style, directions and independent sizes', [5, 7, 2, 2, 1.5, 0], jumps);
+  await click([250, 96]);
+  await act('connectors');
+  await flyout.getByRole('menuitem', { name: 'Line jumps' }).hover();
+  await flyout.getByRole('menuitemradio', { name: 'Other line jumps' }).click();
+  await check('one connector can override the page', 3, 'app.shapes()[4].cells.ConLineJumpCode?.value');
+  await press('Control+z');
+  await check('undo the override and keep the page settings', [5, 7, 2, 2, 1.5, 0], jumps);
+  await check('the line uses the page rule again', 0, 'app.shapes()[4].cells.ConLineJumpCode?.value ?? 0');
+  await ask('app.open()');
   await page.getByRole('button', { name: 'Add a page' }).click();
   await check('a page more, which is seen', [3, 1, 0], `[ui.document.pages.length, ui.index, ${rows}]`);
   await tabs.nth(1).dblclick();
