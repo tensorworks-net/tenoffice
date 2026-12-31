@@ -85,3 +85,16 @@ test('indexed criteria tolerate shorter requests, edits and different starting r
   await bench.set({ A120: 7, B120: { error: '#N/A' }, B1: 9 }, 1);
   expect(totals()).toEqual([1, 5, 1, 4, 0, 9, '#N/A', 1]);
 });
+
+test('a whole-column database query follows edits to early and late records', async () => {
+  const rows = Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`A${i + 2}`, 'Eva']));
+  const bench = await Bench.of({ Sheet1: {
+    ...rows, A1: 'Name', B1: 'Amount', B2: 3, B3001: 8, C1: 'Name', C2: 'E*',
+    D1: '=DSUM(A:B,"Amount",C1:C2)', D2: '=DCOUNT(A:B,,C1:C2)',
+  } });
+  expect(bench.range('D1', 'D2')).toEqual([[11], [3000]]);
+  await bench.set({ A3001: 'Irene', B2: 5 });
+  expect(bench.range('D1', 'D2')).toEqual([[5], [2999]]);
+  await bench.set({ C2: 'I*' });
+  expect(bench.range('D1', 'D2')).toEqual([[8], [1]]);
+});

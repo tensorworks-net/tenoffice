@@ -34,6 +34,18 @@ const typed = (row: number, column: number, value: number): readonly Op[] => [{ 
 const rowAbove = (book: Workbook): readonly Op[] => insertLines(book, select(0, [{ top: 0, left: 0, bottom: 0, right: 0 }]), 'rows').ops;
 const HUNDRED = 100_000, MILLION = 1_000_000;
 const CASES: Readonly<Record<string, Case>> = {
+  'editing a DSUM database in whole columns': {
+    book: () => {
+      const cells: [number, number, Cell][] = [
+        [0, 0, { value: 'Name' }], [0, 1, { value: 'Amount' }], [0, 2, { value: 'Name' }], [1, 2, { value: 'E*' }],
+        [0, 3, { formula: 'DSUM(A:B,"Amount",C1:C2)' }],
+      ];
+      for (let r = 1; r <= 3000; r++) cells.push([r, 0, { value: 'Eva' }], [r, 1, { value: 1 }]);
+      const book = workbookOf({ Sheet1: {} });
+      return { ...book, sheets: [{ ...book.sheets[0]!, grid: gridOf({ cells }) }] };
+    },
+    ops: () => typed(1, 1, 5), at: [0, 3], shows: 3004,
+  },
   'editing a prime-length FOURIER series': {
     book: () => bookOf(8191, (r) => r === 1 ? ['ROUND(INDEX(FOURIER(A1:A8191,TRUE),1,1),6)'] : []),
     ops: () => typed(0, 0, 5), at: [0, 2], shows: 84 * 97 * 48 + 43 * 42 / 2 + 5,

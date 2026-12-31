@@ -193,7 +193,9 @@ const blankRange: Param<Area | Matrix> = {
 const toTruth = (value: Value): boolean => value === true || (typeof value === 'number' && value !== 0);
 
 function records(at: At, table: Matrix, field: Value, conditions: Matrix, where: Reference, data: Reference): readonly Value[] | CellError {
-  if (table.trimmed().rows < 2 || conditions.rows < 2) return VALUE;
+  // Trimming whole columns can scan all the stored values. Do it once per query.
+  const height = table.trimmed().rows;
+  if (height < 2 || conditions.rows < 2) return VALUE;
   const heads = table.row(0).map((head) => (head === null ? '' : String(toText(head)).trim()));
   const headed = (name: Value): number => (name === null || isError(name) ? -1 : heads.findIndex((head) => head !== '' && sameText(head, String(toText(name)).trim())));
   const column = field === null ? -1 : typeof field === 'string' ? headed(field) : Math.trunc(Number(field)) - 1;
@@ -227,7 +229,7 @@ function records(at: At, table: Matrix, field: Value, conditions: Matrix, where:
     tests.push((row) => parts.every((test) => test(row)));
   }
   const list: Value[] = [];
-  for (let row = 1; row < table.trimmed().rows; row++) if (tests.some((test) => test(row))) list.push(column < 0 ? 1 : table.at(row, column));
+  for (let row = 1; row < height; row++) if (tests.some((test) => test(row))) list.push(column < 0 ? 1 : table.at(row, column));
   return list;
 }
 
