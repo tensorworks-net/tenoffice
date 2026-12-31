@@ -45,3 +45,55 @@ test('literal text and semicolons in pictures are left alone', () => {
   expect(formatValue(1, '0.00;;;@')).toBe('1.00');
   expect(formatValue('i', '@+', { language: 1055 })).toBe('İ');
 });
+
+function formula(source: string): string {
+  const shape = shapeOf('1', { Caption: ['fallback', source] });
+  return viewIn(drawingOf([shape]), '1', true).string(placeOf('Caption'));
+}
+
+test('FORMAT keeps the unit of a measurement and FORMATEX converts scalar values once', () => {
+  expect(formula('FORMAT(250 cm,"0.000 u")')).toBe('250.000 cm');
+  expect(formula('FORMAT(12.43in,"# #/4 UU")')).toBe('12 2/4 INCHES');
+  expect(formula('FORMATEX(1.5,"0.0 u","ft","in")')).toBe('18.0 in.');
+  expect(formula('FORMATEX(-1.5ft,"0.0 u","ft","in")')).toBe('-18.0 in.');
+  expect(formula('FORMATEX(50%,"0.0%")')).toBe('50.0%');
+  expect(formatValue(288, '<,SQ FT>0.00 u')).toBe('2.00 ft.^2');
+  expect(formatValue(0.125, '<,%>0.00u')).toBe('12.50%');
+  expect(formatValue(0.125, '0.000"%"')).toBe('0.125%');
+});
+
+test('FORMAT keeps the unit of a referenced cell after evaluating its value in inches', () => {
+  const first = shapeOf('1', { Caption: ['', 'FORMAT(Sheet.2!Width,"0.0 u")'] });
+  const second = shapeOf('2', {}, { cells: { Width: { value: 24, unit: 'FT' } } });
+  expect(viewIn(drawingOf([first, second]), '1', true).string(placeOf('Caption'))).toBe('2.0 ft.');
+});
+
+test('Visio11PlanWithDimensions and angular fields show all the parts of a measurement', () => {
+  expect(formatValue(246, fieldPicture(10), { unit: unitNamed('FT') })).toBe('20 ft. 6.000 in.');
+  expect(formatValue(12.5, fieldPicture(13))).toBe('1 ft. 1/2 in.');
+  expect(formatValue(11.9999, '<,FEET/INCH>0.00 u')).toBe('1 ft. 0.00 in.');
+  expect(formula('FORMAT(0ft 11.25in,"#.##u")')).toBe('11.25in.');
+  expect(formula('FORMAT(2ft 11.33in,"0.## u")')).toBe('2 ft. 11.33 in.');
+  expect(formatValue(1.5, fieldPicture(1), { unit: unitNamed('IN_F') })).toBe('1 1/2 in.');
+  expect(formatValue(Math.PI / 648000, fieldPicture(1), { unit: unitNamed('AD') })).toBe('0 deg. 0 \' 1 "');
+  expect(formatValue(27 / 72, '<,PICAPOINTS>0 u')).toBe('2 p 3 pt');
+});
+
+test('Visio11TextFieldsWithCurrency labels, places, and separators follow the language', () => {
+  expect(formatValue(1, '<,$>U #,##0.00')).toBe('$ 1.00');
+  expect(formatValue(1, '<,$>#,##0.00 UU')).toBe('1.00 U.S. dollar');
+  expect(formatValue(1, '<,$>#,##0.00 UUU')).toBe('1.00 USD');
+  expect(formatValue(1, '<,$>#,##0.00 UUU', { language: 'pl-PL' })).toBe('1,00 PLN');
+  expect(formula('FORMATEX(1234.56,"<,$>#,##0.00 U",,,1031)')).toBe('1.234,56 €');
+});
+
+test('scientific notation and fractions including the five-place denominator limit', () => {
+  expect(formatValue(12345.67, '###.#E+0')).toBe('123.5E+2');
+  expect(formatValue(0.001234, '0.00e-00')).toBe('1.23e-03');
+  expect(formatValue(9.9999, '0.00E+00')).toBe('1.00E+01');
+  expect(formatValue(12.43, '# #/#')).toBe('12 3/7');
+  expect(formatValue(12.43, '# #/4')).toBe('12 2/4');
+  expect(formatValue(2.75, '#/4')).toBe('11/4');
+  expect(formatValue(3 + 1 / 65537, '# #/#####')).toBe('3 1/65537');
+  expect(() => formatValue(3, '# #/9999999999999999999')).toThrow();
+});

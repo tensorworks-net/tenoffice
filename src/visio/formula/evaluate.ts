@@ -7,6 +7,7 @@ import { booleanOf, errorOf, FormulaError, isPoint, numberOf, textOf, unknown, t
 
 export interface Scope {
   cell(node: CellNode): Value;
+  unit?(node: CellNode): string | undefined;
   color(index: number): string;            // '#RRGGBB'
   // Functions that are about shapes, pages or themes. Undefined: it is not one of them.
   call(node: CallNode): Value | undefined;
@@ -116,5 +117,12 @@ function call(node: CallNode, scope: Scope): Value {
   if (known !== undefined) return known;
   const plain = node.sheet ? undefined : entryOf(FUNCTIONS, name);
   if (!plain) throw unknown();
-  return plain(given.map((argument) => argument && evaluate(argument, scope)), scope);
+  // Measurements come to plain numbers, but FORMAT needs the unit of the number it was given.
+  let unit: string | undefined;
+  if (name === 'FORMAT' || name === 'FORMATEX') {
+    const measure = first?.kind === 'negative' ? first.of : first;
+    if (measure?.kind === 'value') unit = measure.unit;
+    else if (measure?.kind === 'cell') unit = scope.unit?.(measure);
+  }
+  return plain(given.map((argument) => argument && evaluate(argument, scope)), scope, unit);
 }

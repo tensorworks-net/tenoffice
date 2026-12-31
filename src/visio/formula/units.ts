@@ -1,7 +1,7 @@
 // The units of cells and formulas, by the names that files give them.
 import { entryOf } from '../../core/entries.ts';
 
-export type Dimension = 'length' | 'area' | 'angle' | 'time' | 'part';
+export type Dimension = 'length' | 'area' | 'angle' | 'time' | 'part' | 'currency';
 
 export interface Unit {
   readonly dimension: Dimension;
@@ -23,6 +23,7 @@ export const UNITS: Readonly<Record<string, Unit>> = {
   DP: length(1, ' in.'), DL: length(1, ' in.'), DT: length(1, ' in.'),
   DEG: angle(Math.PI / 180, ' deg.'), RAD: angle(1, ' rad.'), DA: angle(1, ' rad.'), AD: angle(Math.PI / 180, ' deg.'), AM: angle(Math.PI / 10800, "'"), AS: angle(Math.PI / 648000, '"'),
   DE: time(1, ' ed.'), ED: time(1, ' ed.'), EW: time(7, ' ew.'), EH: time(1 / 24, ' eh.'), EM: time(1 / 1440, ' em.'), ES: time(1 / 86400, ' es.'), DATE: time(1, ''),
+  CY: { dimension: 'currency', size: 1, shown: '$' },
   PER: { dimension: 'part', size: 0.01, shown: '%' },
 };
 
@@ -35,13 +36,15 @@ export const unitInFile = (name: string | undefined): string | undefined => (nam
 
 // What people and FORMATEX write for them besides.
 const OTHERS: Readonly<Record<string, string>> = {
-  '%': 'PER', '"': 'IN', '\'': 'FT', '°': 'DEG', INCH: 'IN', INCHES: 'IN', 'IN.': 'IN', FEET: 'FT', FOOT: 'FT', 'FT.': 'FT', 'FEET/INCH': 'FT', YARD: 'YD', YARDS: 'YD', MILE: 'MI', MILES: 'MI',
+  '%': 'PER', '"': 'IN', '\'': 'FT', '°': 'DEG', INCH: 'IN', INCHES: 'IN', 'IN.': 'IN', FEET: 'FT', FOOT: 'FT', 'FT.': 'FT', 'FEET/INCH': 'F_I', YARD: 'YD', YARDS: 'YD', MILE: 'MI', MILES: 'MI',
   MILLIMETER: 'MM', MILLIMETERS: 'MM', CENTIMETER: 'CM', CENTIMETERS: 'CM', METER: 'M', METERS: 'M', KILOMETER: 'KM', KILOMETERS: 'KM', POINT: 'PT', POINTS: 'PT', PICA: 'P', PICAS: 'P',
+  '$': 'CY', ACRE: 'AC', ACRES: 'AC', HECTARES: 'HA', PICAPOINTS: 'P_PT', 'CICERO/DIDOT': 'C_D', '˚': 'AD',
   DEGREE: 'DEG', DEGREES: 'DEG', 'DEG.': 'DEG', RADIAN: 'RAD', RADIANS: 'RAD', 'RAD.': 'RAD', PERCENT: 'PER',
 };
 
 export function unitOf(name: string): Unit | undefined {
   const upper = name.trim().toUpperCase();
+  if (upper.startsWith('SQ ')) return unitNamed(`${upper.slice(3)}^2`);
   return entryOf(UNITS, upper) ?? entryOf(UNITS, entryOf(OTHERS, upper) ?? '');
 }
 

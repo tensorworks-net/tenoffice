@@ -4,10 +4,11 @@ import { colorOf, colorText, fromParts, lighter, moved, toParts } from './colors
 import { dateOf, dayOf } from './dates.ts';
 import type { Scope } from './evaluate.ts';
 import { fieldPicture, formatValue } from './format.ts';
+import { unitNamed } from './units.ts';
 import { booleanOf, errorOf, isPoint, numberOf, textOf, unknown, type Curve, type Value } from './value.ts';
 
 type Given = readonly (Value | undefined)[];
-export type PlainFunction = (given: Given, scope: Scope) => Value;
+export type PlainFunction = (given: Given, scope: Scope, firstUnit?: string) => Value;
 
 const LONGEST = 32_767;                    // of a text that a formula makes, as in Excel
 
@@ -175,8 +176,8 @@ export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
   INDEX: (given) => { const at = integer(given, 0), list = text(given, 1).split(text(given, 2, ';')); return list[at] ?? given[3] ?? ''; },
   LOOKUP: (given) => { const wanted = text(given, 0).trim().toLowerCase(); return text(given, 1).split(text(given, 2, ';')).findIndex((one) => one.trim().toLowerCase() === wanted); },
   FIELDPICTURE: (given) => fieldPicture(integer(given, 0)),
-  FORMAT: (given) => formatValue(need(given[0]), text(given, 1)),
-  FORMATEX: (given) => formatValue(need(given[0]), text(given, 1), { from: text(given, 2, ''), to: text(given, 3, ''), language: text(given, 4, '') }),
+  FORMAT: (given, _scope, unit) => formatValue(need(given[0]), text(given, 1), { unit: unitNamed(unit) }),
+  FORMATEX: (given, _scope, unit) => formatValue(need(given[0]), text(given, 1), { unit: unitNamed(unit), from: text(given, 2, ''), to: text(given, 3, ''), language: text(given, 4, '') }),
 
   // dates
   DATE: (given) => dayOf(integer(given, 0), integer(given, 1), integer(given, 2)),

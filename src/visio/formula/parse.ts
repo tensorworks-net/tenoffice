@@ -181,17 +181,18 @@ class Parser {
       this.#at = from;
       return { kind: 'value', value: number };
     }
-    let value = number * unit.size;
+    let value = number * unit.size, compound: string | undefined;
     if (unit === UNITS['FT'] || unit === UNITS['P'] || unit === UNITS['C'] || name === '°') {
       for (const smaller of name === '°' ? ['AM', 'AS'] : unit === UNITS['FT'] ? ['IN'] : unit === UNITS['P'] ? ['PT'] : ['D']) {
         const before = this.#at;
         this.#take(SPACE);
         const more = this.#at > before || name === '°' ? this.#take(NUMBER)?.[0] : undefined, after = more === undefined ? undefined : this.#take(UNIT)?.[1];
         if (more === undefined || (after === undefined && smaller === 'IN')) { this.#at = before; break; }
+        compound = name === '°' ? 'AD' : unit === UNITS['FT'] ? 'F_I' : unit === UNITS['P'] ? 'P_PT' : 'C_D';
         value += Number(more) * entryOf(UNITS, smaller)!.size;
       }
     }
-    return { kind: 'value', value, unit: Object.entries(UNITS).find(([, one]) => one === unit)![0] };
+    return { kind: 'value', value, unit: compound ?? Object.entries(UNITS).find(([, one]) => one === unit)![0] };
   }
 
   // Cells, functions, and the sheets that they are of.

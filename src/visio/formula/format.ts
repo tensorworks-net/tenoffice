@@ -3,6 +3,7 @@
 import { entryOf } from '../../core/entries.ts';
 import { languageId, languageTag } from '../../core/text/languages.ts';
 import { dateOf, daysOf } from './dates.ts';
+import { formatNumber } from './numbers.ts';
 import { UNITS, unitOf, type Unit } from './units.ts';
 import { errorOf, numberOf, textOf, type Value } from './value.ts';
 
@@ -61,7 +62,7 @@ export function formatValue(value: Value, picture: string, { from = '', to = '',
   }
   const number = numberOf(value) * (unit ? 1 : source?.size ?? 1), last = shown ?? unit ?? source;
   if (/[dDMyYHhmSsTtwWcC]/.test(codes) && !/[0#]/.test(codes)) return formatDate(number, format, locale, !!office);
-  return formatNumber(number / (last?.size ?? 1), format, last?.shown ?? '');
+  return formatNumber(number / (last?.size ?? 1), sectionsOf(format), last, locale);
 }
 
 // A semicolon between quotes is part of what is shown.
@@ -81,47 +82,6 @@ function formatText(text: string, format: string, locale: string): string {
   const section = sectionsOf(format)[3] ?? format;
   return section.replace(/"([^"]*)"|'([^']*)'|\\(.)|@([+-]?)/gs, (_, quoted?: string, single?: string, escaped?: string, change?: string) =>
     quoted ?? single ?? escaped ?? (change === '+' ? text.toLocaleUpperCase(locale) : change === '-' ? text.toLocaleLowerCase(locale) : text));
-}
-
-// ---- numbers ----
-
-const TOKEN = /"([^"]*)"|'([^']*)'|\\(.)|([0#](?:[0#,]*)(?:\.[0#]*)?(?:[eE][-+]?0+)?(?:\s*[0#]+\/(?:\d+|[#0]+))?|#+\/#+)|(\s*)(uu?)\b|(.)/gsu;
-
-function formatNumber(value: number, format: string, unit: string): string {
-  const parts = sectionsOf(format), section = value < 0 && parts[1] ? parts[1] : value === 0 && parts[2] ? parts[2] : parts[0]!;
-  const sign = value < 0 && !(parts[1] && section === parts[1]) ? '-' : '';
-  let done = false;
-  const made = section.replace(TOKEN, (_, quoted?: string, single?: string, escaped?: string, digits?: string, space?: string, marks?: string, other?: string) => {
-    if (quoted !== undefined || single !== undefined) return quoted ?? single!;
-    if (escaped !== undefined) return escaped;
-    if (digits !== undefined) { if (done) return ''; done = true; return digitsOf(Math.abs(value * (section.includes('%') ? 100 : 1)), digits); }
-    if (marks !== undefined) return unit ? `${space}${unit.trim()}` : '';
-    return other ?? '';
-  });
-  return `${/[1-9]/.test(made) ? sign : ''}${made}`;
-}
-
-function digitsOf(value: number, picture: string): string {
-  const [, whole = '', by] = /^(.*?)\s*[0#]+\/(\d+|[#0]+)$/s.exec(picture) ?? [];
-  if (by !== undefined) return fraction(value, by, whole !== '');
-  const [front = '', behind = ''] = picture.replace(/[eE].*$/, '').split('.'), least = behind.replace(/#+$/, '').length;
-  let [integer = '0', decimals = ''] = (value < 1e21 ? value.toFixed(Math.min(100, behind.length)) : String(value)).split('.');
-  while (decimals.length > least && decimals.endsWith('0')) decimals = decimals.slice(0, -1);
-  integer = integer.padStart(front.replace(/[^0]/g, '').length, '0');
-  if (front.includes(',')) integer = integer.replace(/\B(?=(\d{3})+$)/g, ',');
-  if (integer === '0' && !front.includes('0')) integer = '';
-  return decimals ? `${integer}.${decimals}` : integer;
-}
-
-function fraction(value: number, by: string, hasWhole: boolean): string {
-  const fixed = /^\d+$/.test(by) && Number(by) ? Number(by) : undefined, most = fixed ?? 10 ** Math.min(by.length, 3) - 1;
-  let whole = hasWhole ? Math.floor(value) : 0, best = [0, 1] as [number, number], least = Infinity;
-  for (let below = fixed ?? 1; below <= most; below++) {
-    const above = Math.round((value - whole) * below), off = Math.abs((value - whole) - above / below);
-    if (off < least - 1e-12) { least = off; best = [above, below]; }
-  }
-  if (hasWhole && best[0] === best[1]) { whole++; best = [0, 1]; }
-  return best[0] ? `${whole ? `${whole} ` : ''}${best[0]}/${best[1]}` : String(whole);
 }
 
 // ---- dates ----
