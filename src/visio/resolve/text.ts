@@ -85,23 +85,44 @@ export function textBody(view: SheetView): TextBody {
   };
 }
 
-const capital = (text: string): string => text.replace(/(^|[\s\-(])(\p{Ll})/gu, (_, before: string, letter: string) => before + letter.toUpperCase());
+// Char.Case 2 uses Visio's word boundaries, including the soft hyphen and
+// some full-width punctuation. A change of character style can split a word.
+const BREAK = /[ \t-\r!?\u007c}\u00a0\u00ad\u2000-\u200b\u2028\u2029\u202f\u205f\u3000！－？｜｝-]/;
+const INITIAL = new RegExp(`(^|${BREAK.source})(\\p{Ll})`, 'gu');
+function capital(text: string, start: boolean): string {
+  return text.replace(INITIAL, (_, before: string, letter: string) => {
+    if (!before && !start) return letter;
+    const upper = letter.toUpperCase();
+    return before + (upper.length === letter.length ? upper : letter);
+  });
+}
 
 // The text with all that its rows say. `field` gives what a field shows.
 export function resolvedText(view: SheetView, text: RichText, field: (field: VisioField) => string = ({ text: shown }) => shown): RichText {
-  const letters = new Map<string, CharacterProps>(), lines = new Map<string, ParagraphProps>();
+  const letters = new Map<string, CharacterProps>(), lines = new Map<string, ParagraphProps>(), words = new Set<string>();
+  let start = true;
   const lookOf = ({ style = '0', ...own }: CharacterProps): CharacterProps => {
     let props = letters.get(style);
-    if (!props) letters.set(style, props = characterProps(view, style));
+    if (!props) {
+      letters.set(style, props = characterProps(view, style));
+      if (view.number(placeOf('Case', 'Character', style)) === 2) words.add(style);
+    }
     if (!Object.keys(own).length) return props;
     return { ...props, ...own, ...(own.color && 'theme' in own.color && { color: plainColor(resolveColor(own.color, { theme: namedColors(view) })) }) };
   };
   const shown = (inline: Inline): Inline => {
-    const props = lookOf(inline.props), words = view.number(placeOf('Case', 'Character', inline.props.style ?? '0')) === 2;
-    if (inline.embed?.type === 'field') return { text: field(inline.embed as VisioField), props };
-    return words && inline.text !== undefined ? { text: capital(inline.text), props } : { ...inline, props };
+    const props = lookOf(inline.props);
+    if (inline.embed?.type === 'field') {
+      start = true;
+      return { text: field(inline.embed as VisioField), props };
+    }
+    if (!inline.text) return { ...inline, props };
+    const text = words.has(inline.props.style ?? '0') ? capital(inline.text, start) : inline.text;
+    start = BREAK.test(text.at(-1)!);
+    return { text, props };
   };
   return { blocks: text.blocks.filter(isParagraph).map((block, index) => {
+    start = true;
     const { style = '0', extra: _, ...own } = block.props, tabs = tabsRow(block.props), key = `${style} ${tabs}`;
     let props = lines.get(key);
     if (!props) lines.set(key, props = paragraphProps(view, style, tabs));
