@@ -212,6 +212,9 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   near the limits of Excel's numbers, DATE arguments just below integers, text coercion, R1C1 addresses and comparisons with apostrophes and hyphens
 - [x] Excel 2021 rejects a range in a ToolPak argument where it accepts an array of values. An array of OFFSET or INDIRECT
   references gives errors as cell values but SUM can read the references. UNIQUE takes the first valid pair of flags in an array
+- [x] On import of Calc matrix formulas, supply direct ranges to ToolPak functions as arrays of values.
+  Preserve scalar arguments such as the day-count basis and the number of places in BIN2HEX.
+  Pass logical constants as 1 and 0 and distinguish a missing upper limit in ERF from an explicit zero
 - [x] Where versions of Excel differ, the current one counts: a text in `AND(1,"x")` is passed over, up to 2013 it was `#VALUE!`
 - [x] Logic, information, math, trigonometry, text, dates and times, databases, lookup, engineering
 - [x] DATE checks the normalized month before applying the day in both date systems. ADDRESS, XLOOKUP,

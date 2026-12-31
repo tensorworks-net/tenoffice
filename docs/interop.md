@@ -172,14 +172,17 @@ use B3 of the first sheet to summarize checks in the workbook. The release run c
 results in memory and recalculates all 1,169 workbooks on import and after each save. The JSON report records the
 actual B3 values at each stage and counts workbooks returning TRUE or 1 throughout. A lost B3 formula,
 failed calculation run or change from success to failure on save blocks a release.
-[318 current workbooks](../test/interop/calc-expected.txt) and [382 older versions](../test/interop/calc-release-expected.txt)
+[349 current workbooks](../test/interop/calc-expected.txt) and [414 older versions](../test/interop/calc-release-expected.txt)
 have established agreement and must pass from the first read. The aggregate count includes two versions of
 `fake_test_file.fods`, which compare blank cells. Both are outside the required set.
 
 The [array cases](../test/interop/sheets-arrays.ts) also check 814 individual Boolean results across 20 workbooks,
 including formulas with Calc's infix AND syntax. The [Excel cases](../test/interop/sheets-excel.ts) and
 [add-in cases](../test/interop/sheets-addin.ts) record results verified in generated workbooks in Excel 2021.
-For instance, Calc and Excel return different positions for FIND after a character outside the Basic Multilingual Plane.
+The add-in tests check both the converted formula and the unchanged Excel expression on the original data.
+For instance, Calc's matrix `BIN2DEC(G1:G2)` gives 7 and 5 for 111 and 101. Excel returns `#VALUE!`
+unless the range is passed as values, as in `BIN2DEC(+G1:G2)`.
+Calc and Excel return different positions for FIND after a character outside the Basic Multilingual Plane.
 The [database examples](../test/interop/sheets-database.ts) exercise 12 functions with both the original Calc
 regular expressions and an edited Excel wildcard. In the DSUM workbook, Excel finds no names for `[E,I].*`.
 Changing that criterion to `E*` selects Eva and gives 33. Both results are checked again after each save.

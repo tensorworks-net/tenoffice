@@ -934,3 +934,29 @@ test('a saved decimal factor returns to CONVERT while an edited factor stays as 
   const edited = converted.replace('9.842065E-7', '0.0000009842066');
   expect(originalMeasures(edited)).toBe(edited);
 });
+
+test('Calc add-in matrix formulas remain editable through ODS and XLSX', async () => {
+  const matrix = (formula: string) => `<table:table-cell table:number-matrix-columns-spanned="1" table:number-matrix-rows-spanned="2" table:formula="of:=${formula}"/>`;
+  const book = await read({ table: `<table:table-row>
+    <table:table-cell office:value-type="string" office:string-value="111"/>
+    ${matrix('BIN2DEC([.A1:.A2])')}${matrix('BIN2HEX([.A1:.A2])')}
+    <table:table-cell table:formula="of:=DEC2HEX(TRUE())"/>
+    <table:table-cell table:formula="of:=ERF(1;)"/>
+    <table:table-cell table:formula="of:=ERF(1;0)"/>
+    </table:table-row><table:table-row>
+    <table:table-cell office:value-type="string" office:string-value="101"/>
+    </table:table-row>` });
+  for (const copy of [book, await again(book), await xlsx.read!(await xlsx.write!(book))]) {
+    const sheet = copy.sheets[0]!;
+    expect(sheet.grid.cell(0, 1)?.formula).toBe('BIN2DEC(+A1:A2)');
+    const calc = new Calculation(copy, { all: true });
+    await calc.finish();
+    expect([calc.value(0, 0, 1), calc.value(0, 1, 1), calc.value(0, 0, 2), calc.value(0, 1, 2), calc.value(0, 0, 3)]).toEqual([7, 5, '7', '5', '1']);
+    expect(calc.value(0, 0, 4)).toBeCloseTo(0.8427007929497149, 13);
+    expect(calc.value(0, 0, 5)).toBeCloseTo(-0.8427007929497149, 13);
+    const grid = sheet.grid.edited({ cells: [[1, 0, { value: '110' }]] });
+    const edited = new Calculation({ ...copy, sheets: [{ ...sheet, grid }] }, { all: true });
+    await edited.finish();
+    expect([edited.value(0, 1, 1), edited.value(0, 1, 2)]).toEqual([6, '6']);
+  }
+});

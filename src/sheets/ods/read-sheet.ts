@@ -14,6 +14,7 @@ import { builtinCode } from '../number/builtin.ts';
 import { cellName, rangeName } from '../refs.ts';
 import { append, type Stretch } from '../stretches.ts';
 import { widthOfPoints } from '../widths.ts';
+import { addInInputs } from './addins.ts';
 import type { FormatReader } from './formats.ts';
 import type { Books } from './books.ts';
 import { linkOf } from './links.ts';
@@ -306,8 +307,8 @@ export class SheetReader {
       if (typeof result.value === 'number' && (own === 'TRUE()' || own === 'FALSE()')) result.value = own === 'TRUE()';
       // An error that was typed in: LibreOffice has them only as formulas
       const literal = typeof result.value === 'object' && 'error' in result.value && result.value.error === own;
-      if (!literal || formula.includes('[')) result.formula = own;
       const across = integer(attributes['table:number-matrix-columns-spanned']), down = integer(attributes['table:number-matrix-rows-spanned']);
+      if (!literal || formula.includes('[')) result.formula = addInInputs(own, across !== undefined || down !== undefined);
       if (across !== undefined || down !== undefined) {
         result.array = rangeName({ top: row, left: column, bottom: Math.min(row + Math.max(down ?? 1, 1), MAX_ROWS) - 1, right: Math.min(column + Math.max(across ?? 1, 1), MAX_COLUMNS) - 1 });
         // A matrix made of omitted entries compares equal to both zero and empty text in Calc.
