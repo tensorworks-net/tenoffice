@@ -123,7 +123,7 @@ function cellsOf({ data }: Chunk, { fields, mask, blocks }: Layout, texts: Texts
 
 // ---- sections ----
 
-export const GEOMETRY_LIST = 0x6c;
+export const GEOMETRY_LIST = 0x6c, EARLY_NAMES = 0x34;
 const CELL_GROUPS = 0x68, GEOMETRY_HEAD = 0x89, TABS = 0x6b, NAMED_POINTS = 0x72, NAMES = 0xc9, TEXTS = 0x2c, TEXT = 0x2d, CURVES = 0xd1;
 export const SECTIONS: Readonly<Record<number, string>> = {
   0x64: 'Scratch', 0x66: 'Field', 0x67: 'User', 0x69: 'Character', 0x6a: 'Paragraph', [TABS]: 'Tabs', 0x6d: 'Property', 0x6e: 'Actions', 0x6f: 'Layer', 0x70: 'Control', 0x71: 'Connection', [NAMED_POINTS]: 'Connection',
@@ -136,11 +136,13 @@ export interface NamedRow { readonly name: string; readonly local: string }
 
 // Names of what a list holds: which name, which one in the language of whoever made the drawing, and of what.
 export function namesIn(chunks: readonly Chunk[], names: Pick<Names, 'nameOf' | 'isOld'>): ReadonlyMap<number, NamedRow> {
-  const found = new Map<number, NamedRow>(), data = chunks.find(({ type }) => type === NAMES)?.data;
+  const found = new Map<number, NamedRow>(), list = chunks.find(({ type }) => type === NAMES) ?? (names.isOld ? chunks.find(({ type }) => type === EARLY_NAMES) : undefined), data = list?.data;
   if (!data || data.length < 4) return found;
   const view = viewOf(data), SIZE = 13;
   if (names.isOld) {
-    for (let at = 2, left = view.getUint16(0, true); left && at + 4 <= data.length; at += 4, left--) {
+    // Before the counted name list, the pairs filled the whole record.
+    const early = list?.type === EARLY_NAMES;
+    for (let at = early ? 0 : 2, left = early ? data.length >> 2 : view.getUint16(0, true); left && at + 4 <= data.length; at += 4, left--) {
       const name = names.nameOf(view.getUint16(at, true));
       if (name !== undefined) found.set(view.getUint16(at + 2, true), { name, local: name });
     }

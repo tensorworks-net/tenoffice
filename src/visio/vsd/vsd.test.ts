@@ -2,11 +2,13 @@ import { describe, expect, test } from 'vitest';
 import type { Warning } from '../../core/document/document.ts';
 import { DocumentError } from '../../core/error.ts';
 import { bytesOf, type Writer } from '../../core/ole/biff/bytes.ts';
+import { sniff } from '../../core/package/sniff.ts';
 import { plainText, type RichText } from '../../core/text/text.ts';
+import { read as openDrawing, write } from '../files.ts';
 import type { VisioDocument, VisioField, VisioShape } from '../model.ts';
 import { viewIn } from '../testing.ts';
 import { read } from './read.ts';
-import { cells, drawingWith, fileOf, holder, list, part, record, stream, type Node, type TestRecord } from './testing.ts';
+import { cells, drawingWith, fileOf, holder, list, oldRowsOf, part, record, stream, streamOf, type Node, type TestRecord } from './testing.ts';
 
 const PLACE = { PinX: [0x41, 2], PinY: [0x41, 3], Width: [0x46, 4], Height: [0x20, 1] } as const, IN = 0x41;
 const group = (version: number, type: number, given: Parameters<typeof cells>[2], formulas?: Parameters<typeof cells>[3]): TestRecord => record(type, 0, cells(version, type, given, formulas));
@@ -172,6 +174,39 @@ describe('masters', () => {
   });
 });
 
+describe('before Visio 5', () => {
+  const header = bytesOf((out) => out.zeros(6).u16(0xffff).u16(0xffff).u16(0).u16(0).u16(0));
+  const oldName = (id: number): Node => part(0x34, (out) => out.u16(0).u16(id));
+  const oldNames = part(0x32, (out) => out.u32(0xffffffff).u16(1).latin('Plan\0\0'));
+  const line = (s: string): Node => part(0x0e, (out) => out.zeros(8).latin(`${s}\0`));
+
+  test('a raw Visio 2 drawing with pointers to pages, styles, shapes and cells (tdf#50178)', async () => {
+    const pageSheet = list(0x46, [part(0x68, oldRowsOf([group(2, 0x92, { PageWidth: [IN, 11], PageHeight: [IN, 8.5] })]))], { data: header });
+    const shape = list(0x48, [part(0x68, oldRowsOf([group(2, 0x9b, PLACE)])), line('Battery')], { data: header });
+    const drawn = list(0x15, [pageSheet, shape], { data: Uint8Array.of(255, 255) });
+    const styles = list(0x1a, [list(0x4a, [part(0x68, oldRowsOf([group(2, 0x85, { LinePattern: 1 })]))], { data: header })]);
+    const data = streamOf(2, list(0x14, [styles, oldNames, list(0x27, [drawn, oldName(0)], { order: [0] })]));
+    expect([sniff(data)?.format, sniff(data, 'older.vss')?.format]).toEqual(['vsd', 'vss']);
+    const drawing = await openDrawing(data);
+    expect(drawing.pages[0]).toMatchObject({ name: 'Plan', sheet: { cells: { PageWidth: { value: 11 } } }, shapes: [{ id: '1', cells: { PinY: { value: 3 } } }] });
+    expect(drawing.styles[0]!.cells['LinePattern']?.value).toBe(1);
+    expect(shown((await openDrawing(await write(drawing))).pages[0]!.shapes[0]!.text)).toBe('Battery');
+  });
+
+  test('Visio 3 keeps its unflagged master table, Big5 font names and labels without a font run (tdf#154336)', () => {
+    const fonts = list(0x18, [part(0x19, (out) => out.zeros(4).latin('Arial\0')), part(0x19, (out) => out.u16(0).u8(136).u8(0).latin('\xbc\xd0\xb7\xa2\xc5\xe9\0'))]);
+    const master = list(0x1e, [undefined, list(0x48, [line('Circle')], { data: header })], { isPacked: true, format: 3 });
+    const chars = holder(0x69, 0, [group(3, 0x94, { Font: 1 })]);
+    const page = stream(0x15, holder(0x15, 0, [holder(0x48, 1, [text(3, '\xb6\x7d\xa4\xd5\xb2\x76 60%')], header), holder(0x48, 2, [chars, text(3, '\xb3\x5d\xb3\xc6')], header)], Uint8Array.of(255, 255)));
+    const { drawing, warnings } = opened(fileOf(3, list(0x14, [fonts, oldNames, list(0x1d, [master, oldName(0)]), list(0x27, [page], { order: [0] })])));
+    expect(warnings).toEqual([]);
+    expect(drawing.masters[0]!.name).toBe('Plan');
+    expect(shown(drawing.masters[0]!.shapes[0]!.text)).toBe('Circle');
+    expect(drawing.pages[0]!.shapes.map(({ text }) => shown(text))).toEqual(['開孔率 60%', '設備']);
+    expect(drawing.pages[0]!.shapes[1]!.sections['Character']!.rows['0']!.cells['Font']!.value).toBe('標楷體');
+  });
+});
+
 describe('version 5', () => {
   const oldHead = (out: Writer): void => { out.zeros(6).u16(0xffff).u16(0xffff).u16(3).u16(4).u16(5).zeros(4); };
   const sheet = holder(0x46, 0, [holder(0x68, 0, [group(5, 0x92, { PageWidth: [IN, 11] })]), holder(0x65, 0, [record(0x83, 0, (out) => { out.u16(6).u16(0); }), record(0x83, 0, (out) => { out.u16(2).u16(0); })])], oldHead);
@@ -193,7 +228,7 @@ describe('damaged files', () => {
   test('what is no drawing, or of a version that nobody knows, is refused', () => {
     expect(() => read(new Uint8Array(3000))).toThrow(DocumentError);
     const wrong = one(11, shape(1, [])), at = Buffer.from(wrong).indexOf('Visio (TM)');
-    for (const [version, message] of [[4, 'before version 5'], [12, 'version 12']] as const) expect(() => read(wrong.with(at + 0x1a, version))).toThrow(message);
+    for (const [version, message] of [[1, 'before version 2'], [4, 'cannot be found'], [12, 'version 12']] as const) expect(() => read(wrong.with(at + 0x1a, version))).toThrow(message);
     expect(() => read(wrong.with(at, 0))).toThrow(DocumentError);
     expect(() => read(wrong.with(at + 0x24 + 11, 0xff))).toThrow('cannot be found');
   });

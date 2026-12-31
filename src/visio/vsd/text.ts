@@ -32,7 +32,13 @@ export function readShapeText(shape: Chunk, { sections }: Sheet, { isWide, isOld
     for (let at = from, start = from; at <= to; at++) {
       const isField = at < to && letter(at) === (isWide ? WIDE_FIELD : FIELD);
       if (at < to && !isField) continue;
-      if (at > start) nodes.push(isWide ? WIDE.decode(data.subarray(start * 2, at * 2)) : decodeBytes(data.subarray(start, at), charsetOf(font)).text.replaceAll(OLD_BREAK, '\u2028'));
+      if (at > start) {
+        if (isWide) nodes.push(WIDE.decode(data.subarray(start * 2, at * 2)));
+        else {
+          const bytes = data.subarray(start, at), decoded = decodeBytes(bytes, charsetOf(font)).text;
+          nodes.push((isOld && decoded.includes('\ufffd') ? decodeBytes(bytes, 0).text : decoded).replaceAll(OLD_BREAK, '\u2028'));
+        }
+      }
       if (isField) {
         const [key, row] = fields[field] ?? [String(field)];
         nodes.push(xml('vis:fld', { IX: key }, row ? shownIn(row, language) : ''));

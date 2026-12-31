@@ -1,4 +1,4 @@
-// How the binary drawings of Visio 5 to 2010 are laid out: one stream of a compound file, `VisioDocument`, in which pointers lead
+// How the binary drawings of Visio 2 to 2010 are laid out: one stream, `VisioDocument`, in which pointers lead
 // to parts, and the parts of some kinds hold pointers to more. Nobody has published this format. What is here was found out by
 // comparing drawings with the same ones in Visio's later formats.
 import { DamagedError } from '../../core/error.ts';
@@ -24,7 +24,7 @@ const SIGNATURE = 'Visio (TM) Drawing\r\n', VERSION = 0x1a, FIRST = 0x24, NONE =
 const MOST_PARTS = 65_536;
 
 export interface Container {
-  readonly version: number;                // 5, 6 (Visio 2000 and 2002) or 11 (2003 to 2010)
+  readonly version: number;                // 2–5, 6 (Visio 2000 and 2002) or 11 (2003 to 2010)
   readonly isWide: boolean;                // texts have two bytes a letter, else one, and the font says what they mean
   readonly root: Part;
   open(pointer: Pointer | undefined): Part | undefined;
@@ -42,7 +42,8 @@ export function readContainer(data: Uint8Array, lose: () => void = () => {}): Co
     const { type, format, offset, length } = pointer, given = data.subarray(offset, offset + length);
     const unpacked = format & COMPRESSED ? unpack(given, room) : given, content = format & COMPRESSED && !(format & CHUNKS) ? unpacked.subarray(4) : unpacked;
     room.take(length + 64); // the smallest ones cost something as well
-    const list = format & LISTS && !(format & CHUNKS) ? (isOld ? oldListIn(content, type) : listIn(content)) : { parts: [], order: [] };
+    // Some Visio 3 masters omit the list flag, even for nonempty pointer tables.
+    const list = (format & LISTS || (isOld && type === 0x1e)) && !(format & CHUNKS) ? (isOld ? oldListIn(content, type) : listIn(content)) : { parts: [], order: [] };
     return { type, data: content, isStream: (format & CHUNKS) !== 0, ...list };
   };
   const root = open(read(view, FIRST));
@@ -75,10 +76,11 @@ function listIn(data: Uint8Array): List {
 }
 
 // What comes before the list is as long as it ever is in a part of that kind.
-const OLD_LISTS: Readonly<Record<number, number>> = { 0x14: 130, 0x1d: 30, 0x1e: 54, 0x4e: 30, 0x0d: 18 }, OLD_LIST = 10;
+// The page, styles and shapes in version 2 have their own pointer tables. Later versions usually pack these in records.
+const OLD_LISTS: Readonly<Record<number, number>> = { 0x0d: 18, 0x14: 130, 0x15: 66, 0x18: 46, 0x1a: 18, 0x1d: 30, 0x1e: 54 }, OLD_LIST = 10;
 
 function oldListIn(data: Uint8Array, type: number): List {
-  const view = viewOf(data), at = OLD_LISTS[type] ?? OLD_LIST;
+  const view = viewOf(data), at = type >= 0x46 && type <= 0x4f ? 30 : OLD_LISTS[type] ?? OLD_LIST;
   if (at + 2 > data.length) return { parts: [], order: [] };
   const count = view.getUint16(at, true), after = at + 2 + count * OLD_POINTER, ordered = view.getUint16(at - 2, true);
   if (after + ordered * 2 !== data.length) return { parts: [], order: [] }; // it has none

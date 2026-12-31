@@ -1,4 +1,4 @@
-// Visio's binary formats of version 5 to 2010, read only: drawings, stencils and templates, which only their names tell apart.
+// Visio's binary formats of version 2 to 2010, read only: drawings, stencils and templates, which only their names tell apart.
 import type { Format } from '../../core/document/document.ts';
 import type { VisioDocument } from '../model.ts';
 

@@ -8,7 +8,7 @@ import { GROUP_ROWS, layoutsFor } from './layouts.ts';
 
 export interface Names {
   readonly isWide: boolean;                // texts have two bytes a letter
-  readonly isOld: boolean;                 // of version 5: what refers to something has two bytes and not four
+  readonly isOld: boolean;                 // through version 5: what refers to something has two bytes and not four
   readonly sheet?: number;                 // the shape that the formula is of
   nameOf(number: number): string | undefined; // of a row
 }

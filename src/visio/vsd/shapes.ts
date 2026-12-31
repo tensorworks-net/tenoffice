@@ -64,11 +64,11 @@ export function readContents(chunks: readonly Chunk[], reader: ShapeReader): She
 // From the back to the front.
 function idsIn(list: Chunk, isOld: boolean): number[] {
   const places = placesIn(list);
-  return list.children.filter(({ type, id, data }) => type === LISTED && places.has(id) && data.length >= 4).sort((a, b) => places.get(a.id)! - places.get(b.id)!).map(({ data }) => (isOld ? viewOf(data).getUint16(0, true) : viewOf(data).getUint32(0, true)));
+  return list.children.filter(({ type, id, data }) => type === LISTED && places.has(id) && data.length >= (isOld ? 2 : 4)).sort((a, b) => places.get(a.id)! - places.get(b.id)!).map(({ data }) => (isOld ? viewOf(data).getUint16(0, true) : viewOf(data).getUint32(0, true)));
 }
 
 function idAt(data: Uint8Array, at: number, isOld: boolean): string | undefined {
-  const id = at + 4 > data.length ? NONE : isOld ? viewOf(data).getInt16(at, true) : viewOf(data).getInt32(at, true);
+  const id = at + (isOld ? 2 : 4) > data.length ? NONE : isOld ? viewOf(data).getInt16(at, true) : viewOf(data).getInt32(at, true);
   return id < 0 ? undefined : String(id);
 }
 

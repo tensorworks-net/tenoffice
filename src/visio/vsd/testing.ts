@@ -37,9 +37,9 @@ function listOf(data: Uint8Array, pointers: readonly Uint8Array[], order: readon
   });
 }
 
-// ---- version 5 ----
+// ---- versions 2 to 5 ----
 
-const HOLDS_ROWS = (type: number): boolean => type >= 0x64 && type <= 0x76, OLD_HEADS: Readonly<Record<number, number>> = { 0x14: 130, 0x1d: 30, 0x1e: 54 };
+const HOLDS_ROWS = (type: number): boolean => type >= 0x64 && type <= 0x76, OLD_HEADS: Readonly<Record<number, number>> = { 0x14: 130, 0x15: 66, 0x18: 46, 0x1a: 18, 0x1d: 30, 0x1e: 54, 0x46: 30, 0x48: 30, 0x4a: 30 };
 
 function oldRecordsOf(records: readonly TestRecord[], level = 0): Uint8Array {
   return concat(records.flatMap(({ type, id, data, children = [], order = [] }) => {
@@ -48,7 +48,7 @@ function oldRecordsOf(records: readonly TestRecord[], level = 0): Uint8Array {
   }));
 }
 
-function oldRowsOf(rows: readonly TestRecord[]): Uint8Array {
+export function oldRowsOf(rows: readonly TestRecord[]): Uint8Array {
   return bytesOf((out) => {
     const starts = rows.map(({ data }) => { out.zeros(-out.length & 3); const start = out.length; out.bytes(data); return start; }), end = out.length;
     out.zeros(-out.length & 3);

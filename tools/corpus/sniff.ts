@@ -378,6 +378,8 @@ export function sniff(data: Buffer, extension = ''): Sniffed | undefined {
   const magic = data.readUInt32BE(0);
   if (magic === 0x504b0304 || magic === 0x504b0506) return sniffZip(data, extension);
   if (magic === 0xd0cf11e0) return sniffCfb(data, extension);
+  if (magic === 0x56697369 && data.toString('latin1', 0, 20) === 'Visio (TM) Drawing\r\n' && data[0x24] === 0x14)
+    return sniffed(extension === 'vss' || extension === 'vst' ? extension : 'vsd', 'legacy');
   // Word before 6.0, and the workbooks of Excel before 5.0, which had no container.
   if ([0xdba5, 0xdca5, 0x9ba5, 0x31be].includes(magic >>> 16)) return sniffed('doc', 'legacy');
   if ([0x0900, 0x0902, 0x0904, 0x0908].includes(magic >>> 16) && data.readUInt16LE(2) >= 4 && data.readUInt16LE(2) <= 16)

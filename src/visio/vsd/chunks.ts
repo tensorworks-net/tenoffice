@@ -62,7 +62,7 @@ function orderIn(view: DataView, start: number, end: number): number[] {
   return Array.from({ length: Math.max(0, count) }, (_, i) => view.getUint32(first + i * 4, true));
 }
 
-// ---- version 5 ----
+// ---- versions 2 to 5 ----
 
 // It wrote the same more tightly. The rows of a list are not records of their own unless they have a name: they stand in the list, with a
 // table at its end, from the last one to the first, of what each is and where. Each begins at the next multiple of four.

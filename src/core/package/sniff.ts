@@ -22,7 +22,7 @@ export function sniff(data: Uint8Array, name = ''): Sniffed | undefined {
   try {
     if (isZip(data)) return sniffZip(data) ?? sniffApple(data) ?? other(otherApple(data, extension) ?? otherZip(data));
     if (isCfb(data)) return sniffCfb(readCfb(data), extension);
-    return sniffBytes(data) ?? sniffText(data, extension) ?? other(otherBytes(data));
+    return sniffBytes(data, extension) ?? sniffText(data, extension) ?? other(otherBytes(data));
   } catch (error) {
     if (error instanceof DocumentError) return undefined;
     throw error;
@@ -74,9 +74,11 @@ function isQuattro(data: Uint8Array = new Uint8Array()): boolean {
 }
 const DBASE_VERSIONS: ReadonlySet<number> = new Set([0x02, 0x03, 0x04, 0x05, 0x30, 0x31, 0x32, 0x43, 0x63, 0x83, 0x8b, 0x8e, 0xcb, 0xf5, 0xfb]);
 
-function sniffBytes(data: Uint8Array): Sniffed | undefined {
+function sniffBytes(data: Uint8Array, extension: string): Sniffed | undefined {
   if (data.length < 16) return undefined;
   const start = data[0]! | (data[1]! << 8), next = data[2]! | (data[3]! << 8);
+  // Visio 2 saved the drawing stream directly, before the compound file wrapper.
+  if (start === 0x6956 && data.length >= 52 && data[0x24] === 0x14 && String.fromCharCode(...data.subarray(0, 20)) === 'Visio (TM) Drawing\r\n') return found(extension === 'vss' || extension === 'vst' ? extension : 'vsd');
   if (WORD_STARTS.has(start)) return found('doc');
   if ((start === 0xdeed && next === 0x0bad) || (start === 0xad0b && next === 0xedde)) return found('ppt'); // PowerPoint 3, of Windows or the Macintosh
   if (isLotus(start, next, data[4]! | (data[5]! << 8))) return found('lotus');
