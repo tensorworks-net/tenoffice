@@ -274,6 +274,25 @@ export default async (trying: Trying): Promise<void> => {
   await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
   await check('a flowchart, beside what is there', [7, true], `[${rows}, app.frames().slice(4, 6).every(([left]) => left > 200)]`);
 
+  // The board's saved defaults also apply when the toolbar supplies the shape.
+  await ask(`app.file(btoa(JSON.stringify({ type: 'excalidraw', version: 2, elements: [], files: {}, appState: {
+    currentItemRoundness: 'round', currentItemArrowType: 'sharp', currentItemStrokeWidth: 3, currentItemFontSize: 32, currentItemStrokeColor: '#e03131'
+  } })))`);
+  await ask('ui.focus()');
+  await press('r');
+  await drag([-180, -100], [-60, -40]);
+  await press('l');
+  await drag([40, -100], [160, -40]);
+  await press('a');
+  await drag([-180, 10], [-60, 70]);
+  await press('t');
+  await click([40, 10]);
+  await keyboard.type('Ink');
+  await press('Escape');
+  await check('board tools preserve the saved stroke, text size and independent arrow corners', [
+    ['rectangle', '#e03131', 3, 3], ['line', '#e03131', 3, 2], ['arrow', '#e03131', 3, null], ['text', '#e03131', 32, null],
+  ], 'JSON.parse(await app.excalidraw()).elements.map(e => [e.type, e.strokeColor, e.type === "text" ? e.fontSize : e.strokeWidth, e.roundness?.type ?? null])');
+
   // ---- two people ----
   await ask('app.together()');
   await ask('ui.focus()');

@@ -48,7 +48,7 @@ import { seeOthers, type ChartSign } from './together.ts';
 import { menuAt } from './menu.ts';
 import type { Painter } from './painter.ts';
 import type { PageTabs } from './tabs.ts';
-import { byHand, DRAWN, erasing, type Fresh, type Mode, MODES, SKETCHED, textAt, TOOLS } from './tools.ts';
+import { byHand, DRAWN, erasing, type Fresh, type Mode, MODES, sketchTools, textAt, TOOLS } from './tools.ts';
 import type { ChartView, Over } from './view.ts';
 
 export type VisioOptions = OfficeOptions<ChartUi> & {
@@ -274,7 +274,7 @@ export class ChartUi implements TextUi, Zoomed, Over {
   }
   #route: Route | undefined;
   pathOf(id: string): Path | undefined { return pathTo(this.document, [...this.path], id); }
-  get fresh(): Fresh { return { ...(this.isSketch ? SKETCHED : DRAWN), ...(this.#route && !this.isSketch && { route: this.#route }), ...this.#changedLook }; }
+  get fresh(): Fresh { return { ...(this.isSketch ? sketchTools(this.document, this.sheet) : DRAWN), ...(this.#route && !this.isSketch && { route: this.#route }), ...this.#changedLook }; }
   get line(): Omit<NewLine, 'from' | 'to'> { const { line, route, head } = this.fresh; return { ...(route && { route }), look: { ...line, ends: { end: head } } }; }
   get text(): Partial<NewShape> { const { fits, letters } = textAt(this.fresh, { x: 0, y: 0, width: 0, height: 0 }, true); return { ...(fits && { fits }), ...(letters && { letters }) }; }
 

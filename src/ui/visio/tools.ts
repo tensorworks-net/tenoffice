@@ -1,4 +1,6 @@
 // What one draws with: the shapes of the toolbar, each with its letter on the keyboard, and what else the pointer can do.
+import { boardLook, boardRoute, UNIT } from '../../visio/board.ts';
+import type { VisioDocument, VisioPage } from '../../visio/model.ts';
 import type { NewLine, NewShape, ShapeLook } from '../../visio/edit/index.ts';
 import type { PathData, Rect } from '../../core/paint/scene.ts';
 import type { ChartTool } from '../../visio/input/index.ts';
@@ -17,10 +19,26 @@ const INK = { type: 'solid', color: { rgb: '1E1E1E' } } as const;
 export const SKETCHED: Fresh = { shape: { fill: { type: 'none' }, line: { fill: INK, width: 1.5 } }, line: { line: { fill: INK, width: 1.5 } }, text: 15, route: 'straight', head: 12, isSketch: true };
 export const DRAWN: Fresh = { shape: { fill: { type: 'solid', color: { rgb: 'FFFFFF' } }, line: { fill: INK, width: 1 } }, line: { line: { fill: INK, width: 1 } }, text: 12, route: 'corners', head: 4 };
 
+// Drawing tools take point sizes. Excalidraw stores both stroke widths and
+// text sizes in units of a 96 dpi board.
+export function sketchTools(drawing: VisioDocument, page: VisioPage | undefined): Fresh {
+  const { color, width, size } = boardLook(drawing), route = boardRoute(page?.board?.arrowType);
+  if (!color && width === undefined && size === undefined && !route) return SKETCHED;
+  const points = 72 * UNIT, line = {
+    ...SKETCHED.shape.line,
+    ...(color && { fill: { type: 'solid' as const, color: { rgb: color.slice(1).toUpperCase() } } }),
+    ...(width !== undefined && { width: width * points }),
+  };
+  return { ...SKETCHED, shape: { ...SKETCHED.shape, line }, line: { line }, text: size === undefined ? SKETCHED.text : size * points, route: route ?? SKETCHED.route };
+}
+
 export interface ShapeTool { readonly id: string; readonly label: string; readonly icon: string; readonly key: string; readonly tool: (fresh: Fresh) => ChartTool }
 const outlined = (outline: string, size: readonly [number, number]) => ({ shape, text }: Fresh): ChartTool => ({ make: (at: Rect): NewShape => ({ ...at, outline, look: shape, letters: { size: text } }), size });
 // On a sketch only arrows connect, as Excalidraw's do.
-const lined = (isArrow = false) => ({ line, route, head, isSketch }: Fresh): ChartTool => ({ line: { ...(route && (isArrow || !isSketch) && { route }), look: { ...(isArrow && { ends: { end: head } }), ...line } } });
+const lined = (isArrow = false) => ({ line, route, head, isSketch }: Fresh): ChartTool => {
+  const style = isArrow && isSketch && line.rounding !== undefined ? (line.rounding ? 'curved' : 'straight') : route;
+  return { line: { ...(style && (isArrow || !isSketch) && { route: style }), look: { ...(isArrow && { ends: { end: head } }), ...line } } };
+};
 
 export const textAt = ({ text }: Fresh, at: Rect, isClick: boolean): NewShape => ({ ...at, outline: 'text', fits: isClick ? 'text' : 'height', letters: { size: text } });
 export const TOOLS: readonly ShapeTool[] = [

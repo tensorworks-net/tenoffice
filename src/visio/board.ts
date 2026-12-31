@@ -42,9 +42,17 @@ function boardStyles(look: BoardLook = {}): readonly StyleSheet[] {
 const BOARD_STYLES = boardStyles();
 
 // What the styles of a board say, where that is not the usual.
-export function boardLook({ styles }: VisioDocument): Pick<BoardLook, 'roughness' | 'font'> {
-  const style = styles.find(({ id }) => id === NORMAL_STYLE), font = style?.sections['Character']?.rows['0']?.cells['Font']?.value, amount = Number(style?.cells['SketchAmount']?.value ?? STEADY), roughness = Number(style?.cells['SketchEnabled']?.value ?? 0) ? amount / STEADY : 0;
-  return { ...(roughness !== USUAL.roughness && { roughness }), ...(typeof font === 'string' && font !== USUAL.font && { font }) };
+export function boardLook({ styles }: VisioDocument): BoardLook {
+  const style = styles.find(({ id }) => id === NORMAL_STYLE), letters = style?.sections['Character']?.rows['0']?.cells;
+  const font = letters?.['Font']?.value, ink = style?.cells['LineColor']?.value;
+  const amount = Number(style?.cells['SketchAmount']?.value ?? STEADY), roughness = Number(style?.cells['SketchEnabled']?.value ?? 0) ? amount / STEADY : 0;
+  const width = Number(style?.cells['LineWeight']?.value) / UNIT, size = Number(letters?.['Size']?.value) / UNIT;
+  const color = typeof ink === 'string' && /^#[a-f\d]{6}$/i.test(ink) ? ink.toLowerCase() : undefined;
+  return {
+    ...(roughness !== USUAL.roughness && { roughness }), ...(typeof font === 'string' && font !== USUAL.font && { font }),
+    ...(color && color !== USUAL.color && { color }), ...(width >= 0.1 && width <= 100 && width !== USUAL.width && { width }),
+    ...(size >= 1 && size <= 1000 && size !== USUAL.size && { size }),
+  };
 }
 
 // A diamond rounds a quarter of a sloping edge. For an adaptive corner the

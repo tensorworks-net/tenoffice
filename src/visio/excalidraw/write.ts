@@ -320,8 +320,9 @@ const SOURCE = 'tenoffice', GRID = 20;
 export function writeDrawing(drawing: VisioDocument, { onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
   const { file, color } = ownFileOf(drawing), { entries, files } = drawn(drawing, onWarning), defaults = drawing.pages.find(isBoard)?.board, board = defaults?.color ?? WHITE, isNew = Object.keys(file).length === 0;
   const elements = entries.map(({ element }) => element), appState = isRecord(file['appState']) ? file['appState'] : {}, isSameColor = !isNew && (color ?? WHITE).toLowerCase() === board.toLowerCase();
-  const { roughness, font } = defaults ? boardLook(drawing) : {}, next = {
+  const { roughness, font, width, size, color: ink } = defaults ? boardLook(drawing) : {}, next = {
     ...(roughness !== undefined && { currentItemRoughness: roughness }), ...(font !== undefined && { currentItemFontFamily: fontId(font) }),
+    ...(ink && { currentItemStrokeColor: ink }), ...(width !== undefined && { currentItemStrokeWidth: width }), ...(size !== undefined && { currentItemFontSize: size }),
     ...(defaults?.roundness && { currentItemRoundness: defaults.roundness }), ...(defaults?.arrowType && { currentItemArrowType: defaults.arrowType }),
   };
   const all: Written = isNew ? { type: TYPE, version: 2, source: SOURCE, elements, appState: { gridSize: GRID, viewBackgroundColor: `#${board.toLowerCase()}`, ...next }, files } : {

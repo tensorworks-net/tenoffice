@@ -33,7 +33,15 @@ export function colorsOf(ui: ChartUi, close: () => void, { none, current, isPape
 
 // ---- what applies ----
 
-const isRound = (ui: ChartUi): boolean => (now(ui)?.rounding ?? 0) > 0 || (ui.isSketch && ui.lines[0] !== undefined && routeOf(ui.lines[0].view) === 'curved');
+function roundingOf(ui: ChartUi): number {
+  if (ui.isSketch && !ui.picked.length) {
+    const { line, route, shape } = ui.fresh;
+    if (ui.using?.id === 'shape-arrow') return line.rounding ?? Number(route === 'curved');
+    return shape.rounding ?? Number(ui.sheet?.board?.roundness === 'round');
+  }
+  if (ui.isSketch && ui.lines.length && ui.lines.length === ui.picked.length) return Number(routeOf(ui.lines[0]!.view) === 'curved');
+  return now(ui)?.rounding ?? 0;
+}
 const isStyling = (ui: ChartUi): Look => (ui.canStyle ? {} : { off: true });
 const hasBody = (ui: ChartUi): boolean => (ui.picked.length ? ui.picked.some(({ view }) => !isLine(view)) : ui.using !== undefined && !/line|arrow/.test(ui.using.id));
 const hasLines = (ui: ChartUi): boolean => (ui.picked.length ? ui.lines.length > 0 : ui.using !== undefined && /line|arrow/.test(ui.using.id));
@@ -129,9 +137,9 @@ export const STYLE_CONTROLS: readonly Control<ChartUi>[] = [
     entries(ui) { const dash = now(ui)?.line?.dash ?? 'solid', is = (one: string): boolean => one === dash || (one === 'dot' && dash === 'sysDot') || (one === 'dash' && dash === 'sysDash'); return DASHES.slice(0, ui.isSketch ? 3 : undefined).map(([to, label, icon]) => row(label, is(to), (on) => { on.style({ line: { dash: to as never } }); }, icon)); },
   },
   {
-    id: 'edges', label: 'Edges', icon: icons.sharp, kind: 'menu', group: 'Style', words: 'corners round sharp', look: (ui) => ({ ...isStyling(ui), icon: isRound(ui) ? icons.round : icons.sharp }),
+    id: 'edges', label: 'Edges', icon: icons.sharp, kind: 'menu', group: 'Style', words: 'corners round sharp', look: (ui) => ({ ...isStyling(ui), icon: roundingOf(ui) > 0 ? icons.round : icons.sharp }),
     entries(ui) {
-      const { lines, isSketch } = ui, isLines = isSketch && lines.length > 0 && lines.length === ui.picked.length, rounding = isLines ? Number(routeOf(lines[0]!.view) === 'curved') : now(ui)?.rounding ?? 0, few = isSketch ? [9] : [4.5, 9, 18];
+      const { lines, isSketch } = ui, isLines = isSketch && lines.length > 0 && lines.length === ui.picked.length, rounding = roundingOf(ui), few = isSketch ? [9] : [4.5, 9, 18];
       // The lines of a sketch are round as a whole
       const put = (to: number) => (on: ChartUi) => { if (isSketch && lines.length) on.route(to ? 'curved' : 'straight'); if (!isLines) on.style({ rounding: to }); };
       return [row('Sharp', !rounding, put(0), icons.sharp), ...few.map((to, i) => row(few.length > 1 ? `Round, ${['small', 'medium', 'large'][i]}` : 'Round', few.length > 1 ? same(rounding, to) : rounding > 0, put(to), icons.round))];
