@@ -85,6 +85,34 @@ test('the end of the scroll bar is the end of the document', () => {
   expect(pages.shown.layout.before).toBeGreaterThan(20);
   expect([...linesOf(pages).keys()]).toContain('Text 399');
   expect(pages.shown.scrolled).toBeLessThanOrEqual(pages.shown.height - HEIGHT);
+  pages.scroll(0, HEIGHT);
+  expect([pages.shown.scrolled, pages.shown.layout.before]).toEqual([0, 0]);
+  expect([...linesOf(pages).keys()]).toContain('Text 0');
+});
+
+test('a stack too high for a browser keeps the pages at full size and reaches either end', () => {
+  const document = wordDocument(Array.from({ length: 1000 }, (_, i) => paragraph('Page ' + i, { pageBreakBefore: true })), { section: { height: 2000 } });
+  const pages = opened(document, { scale: 10 });
+  vi.runAllTimers();
+  expect(pages.shown.layout.pages).toHaveLength(1000);
+  const end = pages.shown.height - HEIGHT;
+  expect(end).toBeLessThan(17_000_000);
+  for (const [scroll, index] of [[end, 999], [end / 2, 500], [0, 0]] as const) {
+    pages.scroll(scroll, HEIGHT);
+    const { seen, scrolled, place, at } = pages.shown;
+    expect(seen.map((page) => page.index)).toContain(index);
+    expect(scrolled).toBeCloseTo(scroll);
+    const [x, y] = place({ page: index, x: 10, y: 20 });
+    expect(place({ page: index, x: 10, y: 30 })[1] - y).toBeCloseTo(100);
+    expect(at(x, y)).toMatchObject({ page: index, x: 10, y: expect.closeTo(20) });
+  }
+  pages.goToPage(742);
+  expect(pages.shown.seen[0]!.index).toBe(742);
+  pages.update(document, positionOf(pages, 341));
+  expect(pages.shown.seen.map(({ index }) => index)).toContain(341);
+  pages.withOptions({ scale: 1 });
+  expect(pages.shown.height).toBe(2_010_010);
+  expect(pages.shown.seen.map(({ index }) => index)).toContain(341);
 });
 
 test('going back from there line by line leaves nothing out', () => {

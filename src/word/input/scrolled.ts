@@ -12,7 +12,7 @@ import type { TextPosition } from '../../core/document/op.ts';
 import { stackPages, type PagePoint, type PageStack, type StackOptions } from '../../core/paint/stack.ts';
 import { blockStarts, isParagraph, locate } from '../../core/text/text.ts';
 import { layoutDocument, type WordLayout, type WordLayoutOptions } from '../layout/layout.ts';
-import { caret } from '../layout/positions.ts';
+import { caret as caretOf } from '../layout/positions.ts';
 import type { LaidPage } from '../layout/types.ts';
 import type { WordDocument } from '../model.ts';
 
@@ -30,7 +30,7 @@ export interface ShownPages {
   readonly layout: WordLayout;             // for input and painting. It may begin far ahead, and the numbers of pages are its own
   readonly seen: readonly LaidPage[];
   readonly width: number;
-  readonly height: number;                 // of all pages: a guess as long as they are not there
+  readonly height: number;                 // for the scroll bar. Estimated while laying out, capped at the browser's limit
   readonly scrolled: number;               // how far the window is to be scrolled, if it is not already
   at(x: number, y: number): PagePoint | undefined; // as those of a PageStack
   place(point: PagePoint): readonly [x: number, y: number];
@@ -40,6 +40,22 @@ const FEW = 5;                             // so many pages can be waited for
 const BEFORE = 2;                          // so many are made before a place far ahead, for whoever goes back a little from there
 const SLICE = 8, PAUSE = 100;              // milliseconds: of work at a time, and until a longer document is shown as one
 const WAIT = 300;                          // milliseconds that somebody waits who asks for a page by its number
+
+// Firefox gives an element about 18 million pixels high *zero* height. Keep a window around the visible pages at full
+// scale, compressing only the space before and after it. The window follows the thumb, including at either end.
+const TALLEST = 16_000_000, MARGIN = 32_768;
+function compressed(height: number, room: number, scrolled: number) {
+  const window = room + 2 * MARGIN;
+  if (height <= TALLEST || window >= TALLEST) return undefined;
+  const scale = (TALLEST - window) / (height - window);
+  const first = Math.max(0, Math.min(scrolled - MARGIN, height - window)), top = first * scale;
+  return {
+    display: (y: number): number => y < first ? y * scale : y > first + window ? TALLEST - (height - y) * scale : y - first + top,
+    original: (y: number): number => y < top ? y / scale : y > top + window ? height - (TALLEST - y) / scale : y - top + first,
+    // Moving the scroll bar also moves the full-scale window.
+    scroll: (y: number): number => y + Math.max(0, Math.min(y - MARGIN, TALLEST - window)) * (1 / scale - 1),
+  };
+}
 
 export class ScrolledPages {
   #look: StackOptions;
@@ -65,24 +81,29 @@ export class ScrolledPages {
 
   get shown(): ShownPages {
     if (this.#shown) return this.#shown;
-    const stack = this.#stack, top = this.#top, layout = this.#layout, height = top + stack.height + this.#missing * this.#each;
+    const stack = this.#stack, top = this.#top, layout = this.#layout, height = this.#extent;
+    const scrolled = Math.max(0, Math.min(this.#scrolled, height - this.#height)), axis = compressed(height, this.#height, scrolled);
     return this.#shown = {
-      layout, height, width: stack.width, seen: this.#seen(), scrolled: Math.max(0, Math.min(this.#scrolled, height - this.#height)),
-      at: (x, y) => stack.at(x, y - top),
+      layout, height: axis ? TALLEST : height, width: stack.width, seen: this.#seen(), scrolled: axis ? axis.display(scrolled) : scrolled,
+      at: (x, y) => stack.at(x, (axis ? axis.original(y) : y) - top),
       place(point) {
         const [x, y] = stack.place(point);
-        return [x, y + top];
+        return [x, axis ? axis.display(y + top) : y + top];
       },
     };
   }
 
   // Where the window has been scrolled to, and how high it is.
   scroll(scrolled: number, height: number): void {
-    if (scrolled === this.#scrolled && height === this.#height) return;
+    const at = compressed(this.#extent, height, this.#scrolled)?.scroll(scrolled) ?? scrolled;
+    if (Math.abs(at - this.#scrolled) < 1e-6 && height === this.#height) return;
     const isEnd = this.#pages.length > 0 && scrolled > 0 && scrolled + height >= this.shown.height - 1;
-    this.#scrolled = scrolled;
+    this.#scrolled = at;
     this.#height = height;
-    if (isEnd && !this.#layout.complete) this.#goToEnd();
+    if (scrolled === 0 && this.#far) {
+      this.#far = undefined;
+      this.#restack();
+    } else if (isEnd && !this.#layout.complete) this.#goToEnd();
     this.#makeSeen();
     this.#work();
     this.#tell();
@@ -104,6 +125,14 @@ export class ScrolledPages {
     } else {
       const index = body.blocks.indexOf(block!);
       this.#goTo(index < 0 ? { ...kept.place, block: Math.min(kept.place.block, body.blocks.length - 1) } : { ...kept.place, block: index }, kept.y);
+    }
+    // A caret far away is outside the full-scale window. Bring it there before the browser scrolls the input into view.
+    if (own && caret && this.#extent > TALLEST && (this.#layout.complete || caret.path.length === 1 && this.#layout.reaches(own))) {
+      const at = caretOf(this.#layout, caret);
+      if (at) {
+        const y = this.#top + this.#stack.place(at)[1];
+        if (Math.abs(y - this.#scrolled) > MARGIN) this.#scrolled = Math.max(0, Math.min(y - this.#height / 3, this.#extent - this.#height));
+      }
     }
     this.#makeSeen();
     this.#work();
@@ -170,6 +199,7 @@ export class ScrolledPages {
   // How many pages come after those that are there, and about how high each is.
   get #missing(): number { return Math.max(0, this.#layout.count - this.#layout.before - this.#pages.length); }
   get #each(): number { return this.#stack.height / Math.max(1, this.#pages.length); }
+  get #extent(): number { return this.#top + this.#stack.height + this.#missing * this.#each; }
 
   #tell(): void {
     this.#shown = undefined;
@@ -261,7 +291,7 @@ export class ScrolledPages {
   }
 
   #caretAt(block: number, pages: readonly LaidPage[]): number | undefined {
-    const { body } = this.#layout.document, at = isParagraph(body.blocks[block]) ? caret(this.#layout, { path: ['body'], offset: blockStarts(body)[block]! }, 1, undefined, pages) : undefined;
+    const { body } = this.#layout.document, at = isParagraph(body.blocks[block]) ? caretOf(this.#layout, { path: ['body'], offset: blockStarts(body)[block]! }, 1, undefined, pages) : undefined;
     return at && this.#stack.place(at)[1];
   }
 

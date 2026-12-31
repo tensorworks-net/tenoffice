@@ -30,7 +30,9 @@ they should be against what Word 365 wrote after opening them, 372 pairs of whic
 - [x] GemBox LargeDocument.docx (12,566,833 words) yielded all 18,473 pages in Node with Windows line measures. On server2, reading and
   painting the first page took 1.8 CPU seconds, jumping near the end 11 ms and laying out the whole document 33 seconds including the read.
   Looking up 4,000 page numbers took 14 ms after indexing the laid pages by block.
-- [ ] Whether a browser can scroll that far is not checked: elements have a greatest height, in Firefox probably near 15,700 pages
+- [x] Scrolling to both ends of GemBox's file and a generated 18,473-page book, going by page, moving the caret and hitting page
+  coordinates in Chromium, Firefox and WebKit. Firefox gave the full stack zero height. `ScrolledPages` now keeps the pages
+  around the window at full scale and compresses distant space when the stack exceeds 16 million CSS pixels.
 
 ## Files
 
