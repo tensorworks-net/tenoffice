@@ -13,6 +13,7 @@ export const isTrue = (text: string | undefined): boolean => text === '1' || tex
 export function readValue(text: string, unit: string | undefined): number | string {
   if (unit === 'STR' || text === '' || text.length > 24) return text;
   const code = text.charCodeAt(0);
+  if (text.length === 1) return code >= 48 && code <= 57 ? code - 48 : text;
   if (code !== 45 && (code < 48 || code > 57)) return text;
   const number = Number(text);
   return String(number) === text ? number : text;

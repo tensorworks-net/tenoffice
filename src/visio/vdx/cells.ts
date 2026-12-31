@@ -11,7 +11,8 @@ import { sectionKey } from '../vsdx/names.ts';
 import { FONT_CELLS, GEOMETRY_CELLS, GEOMETRY_ROWS, GROUP_NAMES, GROUPS, isShared, LANGUAGE_CELLS, LATER_ROW_CELLS, PLAIN_POINT, ROWS, ROWS_BY_NAME, type Prefix, type RowKind } from './names.ts';
 
 // The name without the prefix of either version. Those of anybody else keep theirs.
-export const localName = (name: string): string => /^(?:vdx|vx|v14):(.+)$/.exec(name)?.[1] ?? name;
+export const localName = (name: string): string => name.length > 4 && (name.startsWith('vdx:') || name.startsWith('v14:')) ? name.slice(4)
+  : name.length > 3 && name.startsWith('vx:') ? name.slice(3) : name;
 
 // ---- reading ----
 
@@ -35,8 +36,15 @@ function readCell(element: XmlElement, name: string, { fonts }: SheetReader, sec
   const isOpen = text === '' && other === undefined && (formula === undefined
     ? section === 'Field' && name === 'Value' && unit === undefined
     : formula !== NO_FORMULA && (formula === INHERITED || unit !== 'STR'));
-  const value = readValue(text, unit), named = typeof value !== 'number' ? undefined : FONT_CELLS.has(name) ? fonts.get(String(value)) : LANGUAGE_CELLS.has(name) ? languageTag(value, section) : undefined;
-  return { ...(!isOpen && { value: named ?? value }), ...(unit !== undefined && { unit }), ...(formula !== undefined && { formula }), ...(error !== undefined && { error }) };
+  const cell: { value?: number | string; unit?: string; formula?: string; error?: string } = {};
+  if (!isOpen) {
+    const value = readValue(text, unit), named = typeof value !== 'number' ? undefined : FONT_CELLS.has(name) ? fonts.get(String(value)) : LANGUAGE_CELLS.has(name) ? languageTag(value, section) : undefined;
+    cell.value = named ?? value;
+  }
+  if (unit !== undefined) cell.unit = unit;
+  if (formula !== undefined) cell.formula = formula;
+  if (error !== undefined) cell.error = error;
+  return cell;
 }
 
 const readCells = (elements: readonly XmlElement[], reader: SheetReader, into: Record<string, Cell>, section?: string): void => {
@@ -45,8 +53,6 @@ const readCells = (elements: readonly XmlElement[], reader: SheetReader, into: R
     setEntry(into, name, readCell(element, name, reader, section));
   }
 };
-
-const isPoint = (name: string): boolean => Object.hasOwn(GEOMETRY_ROWS, localName(name));
 
 // The rows of a sheet while it is read: a later version adds cells to a row that is there.
 interface Open { rows: Record<string, Row>; cells?: Cells; deleted?: true }
@@ -84,14 +90,19 @@ class Sections {
   #cells(list: readonly XmlElement[]): Record<string, Cell> { const cells: Record<string, Cell> = {}; readCells(list, this.#reader, cells); return cells; }
 
   geometry(element: XmlElement): void {
-    const { IX: index, Del: deleted } = element.attributes, rows = elements(element), own = rows.filter(({ name }) => !isPoint(name));
+    const { IX: index, Del: deleted } = element.attributes;
     const name = sectionKey('Geometry', Number(index ?? this.#outlines)), isNew = entryOf(this.all, name) === undefined, section = this.#section(name);
     if (isNew) this.#outlines++;
-    if (own.length) section.cells = { ...section.cells, ...this.#cells(own) };
-    if (isTrue(deleted)) section.deleted = true;
-    for (const [i, row] of rows.filter(({ name: type }) => isPoint(type)).entries()) {
-      this.#put(name, row.attributes['IX'] ?? String(i + 1), { type: localName(row.name), cells: this.#cells(elements(row)), ...(isTrue(row.attributes['Del']) && { deleted: true }) });
+    let point = 0, own: Record<string, Cell> | undefined;
+    for (const row of elements(element)) {
+      const type = localName(row.name);
+      if (Object.hasOwn(GEOMETRY_ROWS, type)) {
+        point++;
+        this.#put(name, row.attributes['IX'] ?? String(point), { type, cells: this.#cells(elements(row)), ...(isTrue(row.attributes['Del']) && { deleted: true }) });
+      } else setEntry(own ??= { ...section.cells }, type, readCell(row, type, this.#reader));
     }
+    if (own) section.cells = own;
+    if (isTrue(deleted)) section.deleted = true;
   }
 }
 

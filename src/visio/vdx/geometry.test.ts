@@ -33,3 +33,23 @@ it('scales only the relative references in a formula, once per axis', async () =
   expect(back.number(placeOf('Y', 'Geometry1', '3'))).toBe(1);
   expect(back.find(placeOf('Y', 'Geometry1', '3'))?.formula).toContain('"Geometry1.Y2"');
 });
+
+it('numbers just the points when geometry cells and extensions occur between them', async () => {
+  const data = new TextEncoder().encode(`<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core"
+    xmlns:more="http://schemas.microsoft.com/office/visio/2010/extension">
+    <Pages><Page ID="0"><Shapes><Shape ID="1">
+      <Geom IX="0"><NoFill>1</NoFill><MoveTo><X>0</X><Y>1</Y></MoveTo>
+        <NoLine>0</NoLine><LineTo><X>3</X><Y Unit="STR">5</Y></LineTo></Geom>
+      <more:Geom IX="0"><more:NoQuickDrag>1</more:NoQuickDrag></more:Geom>
+    </Shape></Shapes></Page></Pages></VisioDocument>`);
+  const drawing = await read(data, { name: 'path.vdx' });
+  for (const file of [drawing, await read(await write(drawing, 'vdx'))]) {
+    expect(file.pages[0]!.shapes[0]!.sections['Geometry1']).toEqual({
+      cells: { NoFill: { value: 1 }, NoLine: { value: 0 }, NoQuickDrag: { value: 1 } },
+      rows: {
+        1: { type: 'MoveTo', cells: { X: { value: 0 }, Y: { value: 1 } } },
+        2: { type: 'LineTo', cells: { X: { value: 3 }, Y: { value: '5', unit: 'STR' } } },
+      },
+    });
+  }
+});
