@@ -75,6 +75,18 @@ test('the old connector and color formulas keep their arguments', () => {
   expect(said((out) => number(out, 44280.5).u8(0x81).u32(1).u32(0x4000008e))).toBe('DATETIME(44280.5)');
 });
 
+test('the three handles of an old connector keep their positions and constraints', () => {
+  const call = (out: Writer, id: number) => out.u8(0x80).u32(0x40000000 + id);
+  const scratch = (out: Writer, column: number) => out.u8(0x72).u32(0).u8(6).u8(column).u8(0xc0);
+  expect(said((out) => call(scratch(scratch(out, 3), 5), 0x75))).toBe('_UCON_D3(Scratch.B1,Scratch.D1)');
+  expect(said((out) => {
+    const point = scratch(scratch(out.u8(0x62).u16(0), 2), 3);
+    for (const cell of [0x0a, 0x0c, 0x03, 0x66, 0x67]) point.u8(0x75).u32(0x60000000 + cell);
+    const automatic = call(point.u8(0x62).u16(0), 0x6a);
+    return call(width(automatic).u8(0x62).u16(2).u8(0x06), 0x64);
+  })).toBe('USERUI(0,_UCON_X2(Scratch.A1,Scratch.B1,BeginX,EndX,Height,BegTrigger,EndTrigger,0),Width/2)');
+});
+
 test('timeline coordinates, old angles and editable rack heights retain their formulas', () => {
   expect(said((out) => number(number(out.u8(0xe1), 4.5, 0x41), 0.1875, 0x40))).toBe('PNT(4.5IN,0.1875)');
   expect(said((out) => out.u8(0xe1).u8(0x41).f64(2))).toBeUndefined();
