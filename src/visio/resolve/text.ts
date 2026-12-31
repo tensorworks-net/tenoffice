@@ -35,7 +35,7 @@ export function characterProps(view: SheetView, row = '0'): CharacterProps {
     ...(view.is(at('DoubleStrikethrough')) ? { strike: 'double' as const } : view.is(at('Strikethru')) ? { strike: 'single' as const } : {}),
     ...(flag(style, SMALL_CAPS) ? { caps: 'small' as const } : view.number(at('Case')) === 1 ? { caps: 'all' as const } : {}),
     ...(position === 1 ? { script: 'super' as const } : position === 2 ? { script: 'sub' as const } : {}),
-    ...(color && { color }), ...(spacing && { spacing }), ...(scale !== 1 && scale > 0 && { scale }), ...(/^[a-z]{2,3}(?:-|$)/i.test(language) && { language }),
+    ...(color && { color }), ...(spacing && { spacing }), ...(scale !== 1 && scale >= 0 && scale <= 6.5535 && { scale }), ...(/^[a-z]{2,3}(?:-|$)/i.test(language) && { language }),
   };
 }
 

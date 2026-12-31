@@ -2,7 +2,7 @@
 import { equal } from '../../equal.ts';
 import type { FontMetrics } from '../../fonts/fonts.ts';
 import { rectPath, translation, type Item, type Paint, type PathCommand, type Rect, type Scene,
-  type Stroke } from '../../paint/scene.ts';
+  type Stroke, type TextItem } from '../../paint/scene.ts';
 import type { Fragment, FragmentPart, Line, ParagraphLayout, TextStyle } from '../layout.ts';
 import type { UnderlineStyle } from '../properties.ts';
 import { isVisible, roomOfBorder, strokeBeside } from '../strokes.ts';
@@ -93,7 +93,7 @@ const tagged = (fragment: Fragment, items: Item[]): Item[] => (fragment.kind !==
 // Spaces, tabs and the ends of lines are not seen, but whoever copies the text or has it read to them needs them.
 const isBlank = ({ kind, text = '', image, scene, leader }: Fragment): boolean =>
   !/\S/.test(text) && kind !== 'object' && !image && !scene && !leader;
-const blank = ({ x: left, baseline, width, style, font = { family: familyFor(style, 'latin'), size: style.size } }: Fragment, x: number, y: number): Item =>
+const blank = ({ x: left, baseline, width, style, font = { family: familyFor(style, 'latin'), size: style.size } }: Fragment, x: number, y: number): TextItem =>
   ({ type: 'text', x: x + left, y: y + baseline, text: ' ', font, width, ...(style.language && { language: style.language }) });
 
 function content(fragment: Fragment, line: Line, x: number, y: number, fill = fragment.style.fill): Item[] {
@@ -105,6 +105,9 @@ function content(fragment: Fragment, line: Line, x: number, y: number, fill = fr
     return [{ type: 'image', image: fragment.image, bounds: { x: left, y: y + fragment.y, width, height: fragment.height } }];
   if (isBlank(fragment)) return [blank(fragment, x, y)];
   if (!text || !font || (kind !== 'text' && kind !== 'label')) return [];
+  // Keep the letters available to readers, but there is no ink and no
+  // horizontal scale by which a PDF or SVG writer could divide the spacing.
+  if (style.scale === 0) return [{ ...blank(fragment, x, y), text }];
   const common = {
     type: 'text', font, fill, ...(style.stroke && { stroke: style.stroke }),
     ...(fragment.features?.length && { features: fragment.features }),

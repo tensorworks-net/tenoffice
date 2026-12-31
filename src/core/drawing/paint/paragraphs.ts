@@ -87,6 +87,7 @@ export function textStyle(props: CharacterProps, box: Rect | undefined, environm
     ...(props.caps && props.caps !== 'none' && { caps: props.caps }),
     ...(raised && { shift: { raise: raised * size, scale: RAISED_SCALE } }),
     ...(props.spacing && { spacing: props.spacing }),
+    ...(props.scale !== undefined && props.scale !== 1 && { scale: props.scale }),
     ...(props.kerning !== undefined && { kerning: props.kerning > 0 && size >= props.kerning }),
     ...(props.rtl !== undefined && { rtl: props.rtl }),
     ...(props.language && { language: props.language }),

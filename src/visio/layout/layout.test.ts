@@ -178,3 +178,22 @@ test('measuring uses the paragraph mark and line advances before alignment, alon
   expect(vertical.width * 72).toBeCloseTo(24.0036, 4);
   expect(vertical.height * 72).toBeCloseTo(28.8036, 4);
 });
+
+test('character width scales the ink and paragraph mark while letter spacing and line height stay fixed', () => {
+  const scaled = (FontScale: number) => {
+    const drawing = drawingOf([shapeOf('1', PLACED, {
+      text: richText('abcd'), sections: { Character: { rows: { 0: { cells: cellsOf({ FontScale, Size: 12 / 72, Letterspace: 1 / 72 }) } } } },
+    })]);
+    const item = itemsOf(drawing).find((one) => one.type === 'text' && one.text === 'abcd');
+    if (item?.type !== 'text') throw new Error('Label missing');
+    const { width, height } = measuring(environment)(viewIn(drawing, '1'));
+    return { scale: item.scale, visible: !!item.fill, advance: item.width, width: width * 72, height: height * 72 };
+  };
+  expect(scaled(0.5)).toMatchObject({ scale: 0.5, visible: true, advance: 16 });
+  expect(scaled(0.5).width).toBeCloseTo(28.0036, 4);
+  expect(scaled(2).advance).toBe(52);
+  expect(scaled(2).height).toBe(scaled(0.5).height);
+  expect(scaled(0)).toMatchObject({ visible: false, advance: 4, scale: undefined });
+  expect(scaled(-1)).toEqual(scaled(1));
+  expect(scaled(7)).toEqual(scaled(1));
+});

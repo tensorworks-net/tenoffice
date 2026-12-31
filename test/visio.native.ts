@@ -12,9 +12,11 @@ import { drawingColor } from '../src/visio/resolve/colors.ts';
 import { pageSheets, type SheetView } from '../src/visio/resolve/sheets.ts';
 import { rgbaIn, themeOf } from '../src/visio/resolve/theme-part.ts';
 import { LAB } from '../tools/corpus/source.ts';
+import { hasLabFonts } from '../tools/lab-fonts.ts';
 import { checkGraphics } from './interop/visio-graphics.ts';
 import { checkJumps } from './interop/visio-jumps.ts';
 import { input, type Source } from './interop/visio-source.ts';
+import { checkScales } from './interop/visio-text.ts';
 
 const { values: { root = join(LAB, 'cache/visio-native'), fetch: download } } = parseArgs({ options: {
   root: { type: 'string' }, fetch: { type: 'boolean' },
@@ -122,3 +124,5 @@ assert.ok(rounded <= 32, `${rounded} colors differ by one level`);
 console.log({ shapes: themes.cases.length, values: 5676, reopens: 4, colors: compared, rounded });
 await checkJumps(readings, await bytes('native-cached-line-jumps.vsdx'));
 await checkGraphics(await bytes('data-graphic-owners-resaved.vsdx'), await readings('data-graphic-owners-native'));
+if (hasLabFonts) await checkScales(await bytes('character-scale-native.vsdx'), await readings('character-scale-native'));
+else console.log('Text controls need the lab fonts');
