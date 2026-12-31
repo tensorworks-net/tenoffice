@@ -63,6 +63,19 @@ test('without HTML spacing both spaces count', () => {
   expect(places([paragraph('a', { spaceAfter: 6 }), paragraph('b', { spaceBefore: 4 })], { settings })[0]).toEqual(['10,10 a', '10,30 b']);
 });
 
+test('suppressTopSpacing takes back only the excess over the first baseline or minimum on a page', () => {
+  const parts = { settings: { compatibility: { compatibilityMode: '15', suppressTopSpacing: true } } };
+  const exact = { lineSpacing: { exactly: 30 } };
+  const blocks = [paragraph('a\vb', exact), paragraph('c', exact), paragraph('d', { pageBreakBefore: true, lineSpacing: { atLeast: 18 } }), paragraph('e')];
+  expect(places(blocks, parts)).toEqual([['10,-4.4 a', '10,25.6 b', '10,55.6 c'], ['10,1.6 d', '10,19.6 e']]);
+  expect(places(blocks)).toEqual([['10,10 a', '10,40 b', '10,70 c'], ['10,10 d', '10,28 e']]);
+  expect(places([paragraph(lines(5), { ...exact, ...free })], parts)).toEqual([
+    ['10,-4.4 l1', '10,25.6 l2', '10,55.6 l3'], ['10,-4.4 l4', '10,25.6 l5']]);
+  const ordinary = [paragraph(lines(5), { ...exact, borderTop: { style: 'single', width: 1 } }),
+    paragraph('b', { pageBreakBefore: true, lineSpacing: { multiple: 2 } })];
+  expect(places(ordinary, parts)).toEqual(places(ordinary));
+});
+
 test('in older documents of OpenOffice what multiples of the line height add is a space between paragraphs', () => {
   const double = (text: string, props: ParagraphProps = {}) => paragraph(text, { lineSpacing: { multiple: 2 }, ...props });
   const blocks = [paragraph('a'), double('b', { spaceAfter: 4 }), paragraph('c', { spaceBefore: 16 }), double('d')];

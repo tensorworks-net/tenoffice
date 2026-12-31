@@ -380,7 +380,8 @@ class Flow {
     const gap = this.#gapAt(index, format, offset, opening, () => context.lines(text, width, 0).lines[0]!), top = this.#y + gap;
     const shade = shadowOf(format.props), above = !begins ? 0 : joinsAbove ? roomBetween(this.#above.paragraph?.borders?.between, borders?.between) : roomOfBorder(borders?.top) + shade.top;
     const below = joinsBelow ? 0 : roomOfBorder(borders?.bottom) + shade.bottom;
-    const textTop = top + above;
+    const suppress = breaks && !this.#occupied && context.document.settings.compatibility.suppressTopSpacing === true && !isVisible(borders?.top);
+    const textTop = top + above - (suppress ? suppressedSpacing(text.lineSpacing) : 0);
 
     const space = context.document.settings.textRules === 'writer' ? 0 : this.#ownSpace(gap);
     let laid = this.#lines(format, text, offset, textTop, space), count = 0, stop: Stop | undefined;
@@ -842,6 +843,15 @@ class Flow {
 }
 
 const ENDLESS = 1e6; // higher than any page, for what is not to be broken
+
+// With suppressTopSpacing Word takes back the part over 9.6 points of the requested minimum,
+// or of the baseline (80% of an exact height). It keeps the rest of the line and any space
+// above its paragraph. The same limit applies to 11 and 24 point text (word-stops-top-spacing 1 to 4).
+function suppressedSpacing(spacing: ParagraphFormat['props']['lineSpacing']): number {
+  if (!spacing || 'multiple' in spacing) return 0;
+  const requested = 'exactly' in spacing ? 0.8 * spacing.exactly : spacing.atLeast;
+  return Math.max(0, requested - 9.6);
+}
 
 // What a multiple of the line height adds to a line.
 const addedTo = ({ added = 0 }: Line, { props: { lineSpacing } }: ParagraphFormat): number => (lineSpacing && 'multiple' in lineSpacing ? added : 0);
