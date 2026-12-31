@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
-import { multiply, transformPoint, type Item, type Scene } from '../../core/paint/scene.ts';
+import { IDENTITY, multiply, transformPoint, type Item, type Scene } from '../../core/paint/scene.ts';
 import { toSvg } from '../../core/paint/svg.ts';
 import { newPage } from '../blank.ts';
 import { read, write } from '../files.ts';
@@ -113,5 +113,63 @@ describe('line ends from a master', () => {
   test('a closed outline has no line ends', () => {
     const line = shapeOf('2', { ...stroke, BeginArrow: use, EndArrow: use }, { sections: { Geometry1: box } });
     expect(contentsOf(painted(drawingOf([line], { masters: [master(2)] })))).toMatchObject([{ type: 'path' }]);
+  });
+});
+
+describe('a master along a line', () => {
+  const elbow = rowsOf(['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: 1, Y: 0 }], ['LineTo', { X: 1, Y: 1 }]);
+  const line = (flags: number, way = straight, weight = stroke.LineWeight) => drawingOf([
+    shapeOf('2', { ...stroke, LinePattern: use, LineWeight: weight }, { sections: { Geometry1: way } }),
+  ], { masters: [master(flags)] });
+  function copies(drawing: VisioDocument): Scene {
+    const item = contentsOf(painted(drawing)).at(-1);
+    if (item?.type !== 'group') throw new Error('Expected repeated artwork');
+    return item.items;
+  }
+
+  test('line weight sets the number of copies unless the pattern uses drawing scale', () => {
+    const normal = copies(line(1));
+    expect(normal).toHaveLength(16);
+    expect(normal[0]).toMatchObject({ transform: [0.25, 0, expect.closeTo(0), 0.25, 0, 31.5] });
+    expect(normal[15]).toMatchObject({ transform: [0.25, 0, expect.closeTo(0), 0.25, 135, 31.5] });
+    expect(fills([normal[0]!])).toEqual([{ type: 'solid', color: [0, 0, 255, 1] }]);
+    expect(copies(line(1, straight, 0.25))).toHaveLength(8);
+    expect(copies(line(65))).toHaveLength(4);
+    expect(copies(line(65, straight, 0.25))).toHaveLength(4);
+  });
+
+  test('straight tiles turn at the elbow, and beads also keep the stroke', () => {
+    const rigid = copies(line(17, elbow)), first = rigid[0], last = rigid.at(-1);
+    expect(rigid).toHaveLength(16);
+    expect(first?.type === 'group' && last?.type === 'group' && first.items === last.items).toBe(true);
+    expect(last).toMatchObject({ transform: [expect.closeTo(0), -0.25, 0.25, expect.closeTo(0), 67.5, 9] });
+    expect(contentsOf(painted(line(49, elbow)))).toMatchObject([{ type: 'path', stroke: { width: 9 } }, { type: 'group' }]);
+  });
+
+  test('a stretched pattern bends even when no point of the artwork lies on the corner', () => {
+    const tiles = copies(line(33, elbow));
+    expect(tiles).toHaveLength(1);
+    let matrix = IDENTITY, ink = tiles[0]!;
+    while (ink.type === 'group') {
+      if (ink.transform) matrix = multiply(matrix, ink.transform);
+      ink = ink.items[0]!;
+    }
+    if (ink.type !== 'path') throw new Error('Expected a bent path');
+    const points = ink.path.flatMap((part) => part[0] === 'Z' ? [] : [transformPoint(matrix, part[1], part[2])]);
+    expect(points).toEqual([[0, 76.5], [76.5, 76.5], [76.5, 0], [67.5, 0], [67.5, 67.5], [0, 67.5], [0, 76.5]]);
+  });
+
+  test('both the body and tips survive saving, each with its own master', async () => {
+    const body = shapeOf('2', { ...stroke, LinePattern: use, BeginArrow: [254, 'USE("Tip")'], EndArrow: 4 }, { sections: { Geometry1: elbow } });
+    const drawing = drawingOf([body], { masters: [master(33), master(2, { id: '9', name: 'Tip', universalName: 'Tip', uniqueId: '{51B36C42-0000-0000-8E40-00608CF305B2}' })] });
+    for (const format of ['vsdx', 'vdx'] as const) {
+      const scene = painted(await read(await write(drawing, format)));
+      expect(contentsOf(scene)).toMatchObject([{ type: 'group', items: [{ type: 'group' }] }, { type: 'group' }, { type: 'path' }]);
+      expect(toSvg({ width: 300, height: 400, scene })).not.toMatch(/NaN|Infinity/);
+    }
+  });
+
+  test('a repeat distance too small to draw leaves a single stroke', () => {
+    expect(contentsOf(painted(line(1, straight, 1e-12)))).toMatchObject([{ type: 'path', stroke: { width: expect.any(Number) } }]);
   });
 });

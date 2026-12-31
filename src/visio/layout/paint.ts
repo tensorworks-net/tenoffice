@@ -25,6 +25,7 @@ import { cutToFrame, handOf, hasFrames, hatchingOf, insideOf, isOnBoard, linesOn
 import { environmentFor, type VisioEnvironment } from './environment.ts';
 import { fillOf, gradientOf, lineColorOf } from './fills.ts';
 import { jumpsOn, withJumps, type Jumps } from './jumps.ts';
+import { patternedLine } from './line-patterns.ts';
 import { dashOf, lineWithEnds } from './lines.ts';
 import { inked, motifOf, patternedEnd, patternedFill, type Motif } from './patterns.ts';
 
@@ -147,6 +148,7 @@ function body(view: SheetView, around: Around, linear: Matrix): Item[] {
   else if (stroke) {
     const begin = view.number('BeginArrow'), end = view.number('EndArrow'), compound = COMPOUNDS[view.number('CompoundType')], over = jumps.get(view.id);
     const beginSize = view.number('BeginArrowSize', 2), endSize = view.number('EndArrowSize', 2);
+    const pattern = view.number('LinePattern') === CUSTOM && patternFor(view, 'LinePattern', around, lineColorOf(view));
     const first = begin === CUSTOM && patternFor(view, 'BeginArrow', around, lineColorOf(view));
     const last = end === CUSTOM && patternFor(view, 'EndArrow', around, lineColorOf(view));
     const ends = {
@@ -156,8 +158,12 @@ function body(view: SheetView, around: Around, linear: Matrix): Item[] {
     };
     for (const { path, lined } of outlines) {
       if (!lined) continue;
-      if (compound && !ends.begin && !ends.end) items.push(...lineItems([path], { fill: { type: 'solid', color: colorAt(view, 'LineColor', 'LineColorTrans') ?? { rgb: '000000' } }, width: stroke.width, compound }, environment, box));
-      else { const drawn = lineWithEnds(path, stroke, ends), jumped = over ? withJumps(drawn, stroke, over) : drawn; items.push(...(hand ? sketched(jumped, hand) : jumped)); }
+      if (compound && !pattern && !ends.begin && !ends.end) items.push(...lineItems([path], { fill: { type: 'solid', color: colorAt(view, 'LineColor', 'LineColorTrans') ?? { rgb: '000000' } }, width: stroke.width, compound }, environment, box));
+      else {
+        const drawn = lineWithEnds(path, stroke, ends), jumped = over ? withJumps(drawn, stroke, over) : drawn;
+        const line = pattern ? patternedLine(jumped, stroke, page, pattern) : jumped;
+        items.push(...(hand ? sketched(line, hand) : line));
+      }
     }
   }
   const effects = items.length ? effectsOf(view, page, linear, box) : [];

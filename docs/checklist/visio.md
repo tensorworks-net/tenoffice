@@ -86,7 +86,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Header and footer in the margins of every page of a PDF and in print, with their codes for pages, names and dates
 - [x] Custom fills from a master (`USE("…")`), tiled, centered or stretched to the outline, with the drawing scale and pattern color
 - [x] Line ends made from masters, at the pin, in line or upright, fixed to scale or sized with the line
-- [ ] Custom line patterns made from masters
+- [x] Master line patterns that bend, tile rigidly, stretch along the path, or leave the line behind the copies. Text and pictures inside a bent tile stay on its tangent. Very small patterns fall back to a regular line above 20,000 copies or one million drawing commands per outline
 - [ ] Data graphics are shown as the shapes that they are, and do not follow the data
 
 ## Editing (`visio/edit`)
