@@ -216,7 +216,7 @@ The release suite checks that result against generated Excel 2021 examples.
    (`tools/fonts/stand-ins.ts`).
 4. The missing conversions, then pivot tables of OpenDocument, advanced filter, consolidation, scenarios, forecast sheet, solver.
 5. The interface (`ui`): several sheets selected at once, custom shows, a pane that lists what is on a slide,
-   and buttons for what the library does already: a formula step by step (`stepsOf`), error checking (`findProblems`), goal seek and data tables.
+   and buttons for what the library does already: a formula step by step (`stepsOf`), error checking (`findProblems`) and data tables.
 
 ## The servers
 
