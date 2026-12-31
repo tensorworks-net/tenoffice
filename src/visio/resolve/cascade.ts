@@ -132,24 +132,38 @@ function cellIn(sheet: Sheet, { section: name, row: key, cell }: CellPlace, orFi
 // cells; but files also name those that the master has anyway.
 function ownStyle(levels: Levels, kind: Kind): string | undefined {
   const own = levels[0]?.[kind];
-  return own !== undefined && levels.length > 1 && styleOf(levels.slice(1), kind) !== own ? own : undefined;
+  return own !== undefined && levels.length > 1 && styleOf(levels, kind, 1) !== own ? own : undefined;
 }
-function styleOf(levels: Levels, kind: Kind): string | undefined {
-  for (const sheet of levels) if (sheet[kind] !== undefined) return sheet[kind];
+function styleOf(levels: Levels, kind: Kind, from = 0): string | undefined {
+  for (let i = from; i < levels.length; i++) {
+    const style = levels[i]![kind];
+    if (style !== undefined) return style;
+  }
   return undefined;
 }
 
 const DEEPEST = 100;                       // styles that are based on one another
 
 export function findCell(levels: Levels, styles: Styles, place: CellPlace): Found | undefined {
-  let cell: Cell | undefined, own = false;
+  const first = levels[0] && cellIn(levels[0], place, false);
+  if (first === 'gone') return undefined;
+  if (first && first.formula !== INHERITED) {
+    return first.formula === undefined ? { cell: first, level: 0, own: true } : { cell: first, level: 0, own: true, formula: first.formula };
+  }
+  return inheritedCell(levels, styles, place, first);
+}
+
+function inheritedCell(levels: Levels, styles: Styles, place: CellPlace, first: Cell | undefined): Found | undefined {
+  let cell = first;
+  const own = first !== undefined;
   const kind = styleKind(place), letters = place.section !== undefined && LETTERS.has(place.section);
   // Returns what was found once it is all: a value of its own, or a formula.
   const take = (one: Looked, level: number): Found | 'gone' | undefined => {
     if (one === undefined) return undefined;
     if (one === 'gone') return cell ? { cell, level, own } : 'gone';
-    if (!cell) [cell, own] = [one, level === 0];
-    return one.formula === INHERITED ? undefined : { cell, level, own, ...(one.formula !== undefined && { formula: one.formula }) };
+    cell ??= one;
+    if (one.formula === INHERITED) return undefined;
+    return one.formula === undefined ? { cell, level, own } : { cell, level, own, formula: one.formula };
   };
   const inStyles = (first: string | undefined): Found | 'gone' | undefined => {
     if (!kind) return undefined;
@@ -163,8 +177,7 @@ export function findCell(levels: Levels, styles: Styles, place: CellPlace): Foun
   };
 
   const chosen = kind && ownStyle(levels, kind);
-  let result = levels[0] && take(cellIn(levels[0], place, false), 0);
-  if (!result && chosen !== undefined) result = inStyles(chosen);
+  let result = chosen === undefined ? undefined : inStyles(chosen);
   for (let level = 1; !result && level < levels.length; level++) result = take(cellIn(levels[level]!, place, letters), level);
   if (!result && kind) result = inStyles(styleOf(levels, kind));
   if (result === 'gone') return undefined;

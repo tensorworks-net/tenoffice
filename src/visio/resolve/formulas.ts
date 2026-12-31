@@ -51,11 +51,19 @@ function ofSheet(sheet: Sheet): readonly Formulas[] {
   return known;
 }
 
-// All places where a shape has a formula, of its own or from its master.
-export function formulasOf({ levels }: SheetView): CellPlace[] {
+// All places where a shape has a formula, of its own or from its master. A change
+// elsewhere on the page often leaves both the shape and its master chain intact.
+const combined = new WeakMap<Sheet, { levels: readonly Sheet[]; cells: readonly CellPlace[] }>();
+export function formulasOf({ levels }: SheetView): readonly CellPlace[] {
+  const first = levels[0];
+  if (!first) return [];
+  const known = combined.get(first);
+  if (known && known.levels.length === levels.length && levels.every((one, i) => one === known.levels[i])) return known.cells;
   const all = new Map<string, CellPlace>();
   for (const level of levels) for (const places of ofSheet(level)) for (const place of places.all) if (!all.has(place.key)) all.set(place.key, place);
-  return [...all.values()];
+  const cells = [...all.values()];
+  combined.set(first, { levels, cells });
+  return cells;
 }
 
 // A page that was not edited can still change. Inspect each immutable sheet once, including formulas that

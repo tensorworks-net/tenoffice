@@ -224,7 +224,8 @@ function viewsOf(page: PageSheets, shapes: readonly VisioShape[], parent: SheetV
 }
 
 // Both caches have the same lifetime, including when two unchanged sheets share them.
-class CellValues extends Map<string, Value | FormulaError | undefined> {
+const BUSY = Symbol('evaluating');
+class CellValues extends Map<string, Value | FormulaError | undefined | typeof BUSY> {
   units?: Map<string, string | undefined>;
 }
 
@@ -246,7 +247,6 @@ export class SheetView {
   // The previous version usually supplies the values. Avoid allocating two empty collections per
   // shape for every pointer move, including shapes whose cells are never evaluated.
   #values: CellValues | undefined;
-  #busy: Set<string> | undefined;
 
   constructor(page: PageSheets, sheet: Sheet, levels?: Levels, shape?: VisioShape, parent?: SheetView, index?: number) {
     this.page = page;
@@ -356,6 +356,7 @@ export class SheetView {
 
   #value(place: CellPlace): Value | FormulaError | undefined {
     const { key } = place, values = this.#values ??= new CellValues(), known = values.get(key);
+    if (known === BUSY) return this.#lastValue(place);
     if (known !== undefined || values.has(key)) return known;
     const found = this.find(place), plain = found && this.#isLiteral(found) ? found.cell.value : undefined;
     if (!found && 'kind' in place) {
@@ -371,15 +372,17 @@ export class SheetView {
       values.set(key, plain);
       return plain;
     }
-    if (this.#busy?.has(key) || depth > DEEPEST_FORMULA) return this.#lastValue(place); // it leads to itself
-    (this.#busy ??= new Set()).add(key);
+    if (depth > DEEPEST_FORMULA) return this.#lastValue(place);
+    values.set(key, BUSY);
     depth++;
     let value: Value | FormulaError | undefined;
     try {
       value = this.#evaluate(place, found);
+    } catch (error) {
+      values.delete(key);
+      throw error;
     } finally {
       depth--;
-      this.#busy.delete(key);
     }
     values.set(key, value);
     return value;
