@@ -12,7 +12,11 @@ shapes and checking parallel connectors for jumps on large drawings.
 Run `./dev node test/visio.corpus.ts --fetch` to cache and check 44 public attachments from LibreOffice's issue tracker.
 The hashes and attachment numbers are in `test/interop/visio.tsv`. Subsequent runs work offline without `--fetch`.
 Use `--only tdf165700` to check one report or `--root directory` for a different cache. Each file is drawn and
-saved as both VSDX and VDX. Reopening checks the shapes, connections, pictures, text, placement and drawing commands.
+saved as both VSDX and VDX. Reopening checks the shapes, connections, pictures, text, placement and drawing commands,
+including clipping, colors, pattern tiles, effects and links. It checks the expected VDX shading and shadow adjustments separately.
+Add `--patterns` for the five public pattern examples from [Vislog](https://visualsignals.co.uk/blogs/vislog/2008/03/creating-random-custom-line-patterns-part-2/)
+and [John Marshall](https://johnvisiomvp.ca/wp-content/uploads/2020/05/christmaslights.zip), including a copy of each page
+into a new document and the 149 references to pattern masters after each save.
 
 ## Files (`visio/vsdx`)
 

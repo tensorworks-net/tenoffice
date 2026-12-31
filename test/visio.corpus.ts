@@ -1,46 +1,77 @@
 // LibreOffice's public Visio bug attachments, pinned in interop/visio.tsv. Downloads are opt-in.
-// node test/visio.corpus.ts [--fetch] [--root directory] [--only tdf165700]
+// node test/visio.corpus.ts [--fetch] [--root directory] [--only tdf165700] [--patterns]
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { applyAll } from '../src/core/document/op.ts';
+import { fillPaint } from '../src/core/drawing/paint/fill.ts';
+import { entryOf } from '../src/core/entries.ts';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import { readBmp } from '../src/core/image/dib.ts';
-import type { Scene } from '../src/core/paint/scene.ts';
-import { holdOf, moveShapes, selectShapes, settled } from '../src/visio/edit/index.ts';
+import { readZip } from '../src/core/package/zip.ts';
+import type { GradientStop } from '../src/core/paint/scene.ts';
+import { blankDrawing } from '../src/visio/blank.ts';
+import { copyShapes, holdOf, moveShapes, pasteShapes, selectShapes, settled } from '../src/visio/edit/index.ts';
 import { read, write } from '../src/visio/files.ts';
+import { placeOf } from '../src/visio/formula/parse.ts';
 import { fillOf } from '../src/visio/layout/fills.ts';
-import { pages } from '../src/visio/layout/index.ts';
+import { loadPainters, pages } from '../src/visio/layout/index.ts';
 import type { VisioDocument } from '../src/visio/model.ts';
+import { plainColor } from '../src/visio/resolve/colors.ts';
 import { sizeOf } from '../src/visio/resolve/pages.ts';
+import { CUSTOM, PATTERN_CELLS, patternIn } from '../src/visio/resolve/patterns.ts';
 import { textIn } from '../src/visio/resolve/shape-functions.ts';
 import { pageSheets } from '../src/visio/resolve/sheets.ts';
 import { paragraphProps } from '../src/visio/resolve/text.ts';
 import { placement } from '../src/visio/resolve/transform.ts';
 import { LAB } from '../tools/corpus/source.ts';
 
-const { values: { root = join(LAB, 'cache/visio'), only, fetch: download } } = parseArgs({ options: {
-  root: { type: 'string' }, only: { type: 'string' }, fetch: { type: 'boolean' },
+const { values: { root = join(LAB, 'cache/visio'), only, fetch: download, patterns } } = parseArgs({ options: {
+  root: { type: 'string' }, only: { type: 'string' }, fetch: { type: 'boolean' }, patterns: { type: 'boolean' },
 } });
-const sources = readFileSync(new URL('./interop/visio.tsv', import.meta.url), 'utf8').trimEnd().split(/\r?\n/).map((line) => {
+interface Source {
+  readonly file: string;
+  readonly hash: string;
+  readonly url: string;
+  readonly issue: number;
+  readonly attachment: number;
+  readonly counts?: readonly number[];
+  readonly archive?: string;
+}
+const sources: Source[] = readFileSync(new URL('./interop/visio.tsv', import.meta.url), 'utf8').trimEnd().split(/\r?\n/).map((line) => {
   const parsed = /^([a-f0-9]{64})\t(tdf(\d+)-(\d+)\.v[a-z]+)$/.exec(line);
   assert.ok(parsed, line);
-  return { hash: parsed[1]!, file: parsed[2]!, issue: Number(parsed[3]), attachment: Number(parsed[4]) };
+  return { hash: parsed[1]!, file: parsed[2]!, issue: Number(parsed[3]), attachment: Number(parsed[4]), url: 'https://bugs.documentfoundation.org/attachment.cgi?id=' + parsed[4] };
 });
 assert.equal(new Set(sources.map(({ attachment }) => attachment)).size, 44);
+// Vislog's custom-pattern examples and John Marshall's Christmas lights.
+if (patterns) {
+  const base = 'https://visualsignals.co.uk/blogs/vislog/2008/03/assets_00008/';
+  for (const [file, hash, counts] of [
+    ['FunkyLinePatterns.vsd', '6e5173b6614f8e3fff56a563d91838de77c4d8112bc37885463237a613fdf9f2', [6, 7, 7, 8, 20]],
+    ['GolfCustomPatterns.vsd', '0e382d4151fed8928aee08157262db28ceacdf38d1035f151a8f24f1b2e30bb7', [4]],
+    ['LineWeightAndCustomLinePatterns.vsd', '87848742ceeadd09a2ce95766ce2688bb16e795902049a1a357b2090e7cb3eb3', [4]],
+    ['SampleCustomPatterns.vsd', '34b126cd74498651ec521500a74970eb73b1a74d7442513b2bf29ffbb7f278a8', [10, 21, 54]],
+  ] as const) sources.push({ file, url: base + file, hash, counts, issue: 0, attachment: 0 });
+  sources.push({ file: 'ChristmasLights.vsd', hash: 'bbdefa3520b04bc791079dacf67931c81f3dddb8f7d5e40c281af5b21997367e', counts: [8], issue: 0, attachment: 0,
+    url: 'https://johnvisiomvp.ca/wp-content/uploads/2020/05/christmaslights.zip', archive: '65b43a9bc8cea116a7b2d4f7df3a3c8693bada416f00828d6571021c4b69b02b' });
+}
 const selected = sources.filter(({ file }) => !only || file.includes(only));
 assert.ok(selected.length, 'No matching Visio files');
 const digest = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');
 
-async function input({ hash, file, attachment }: typeof sources[number]): Promise<Uint8Array> {
+async function input({ hash, file, url, archive }: Source): Promise<Uint8Array> {
   const path = join(root, file);
   if (!existsSync(path) && download) {
-    const url = 'https://bugs.documentfoundation.org/attachment.cgi?id=' + attachment;
     const response = await fetch(url, { signal: AbortSignal.timeout(90_000) });
     assert.ok(response.ok, url + ' ' + response.status);
-    const bytes = new Uint8Array(await response.arrayBuffer());
+    let bytes = new Uint8Array(await response.arrayBuffer());
+    if (archive) {
+      assert.equal(digest(bytes), archive, 'Changed archive ' + url);
+      bytes = readZip(bytes).get(file)!.read();
+    }
     assert.equal(digest(bytes), hash, 'Changed attachment ' + url);
     mkdirSync(root, { recursive: true });
     writeFileSync(path, bytes, { flag: 'wx' });
@@ -51,17 +82,31 @@ async function input({ hash, file, attachment }: typeof sources[number]): Promis
   return bytes;
 }
 
-const environment = { fonts: fixedFonts() };
-function checkScene(items: Scene): void {
-  for (const item of items) {
-    if (item.type === 'group') {
-      assert.ok(!item.transform || item.transform.every(Number.isFinite), 'Invalid transform');
-      checkScene(item.items);
-    } else if (item.type === 'path') {
-      for (const segment of item.path) for (let i = 1; i < segment.length; i++) assert.ok(Number.isFinite(segment[i]), 'Invalid ' + segment[0] + ' coordinate');
-    } else if (item.type === 'text') {
-      assert.ok([item.x, item.y, item.width].every(Number.isFinite), 'Invalid text placement');
-    }
+const fonts = fixedFonts();
+
+// Check all custom masters a sheet uses, even when they are needed only by
+// something pasted from another document.
+function patternsOn(doc: VisioDocument, page: number): string[] {
+  const uses: string[] = [];
+  for (const view of pageSheets(doc, doc.pages[page]!).all()) for (const name of PATTERN_CELLS) {
+    if (view.number(name) !== CUSTOM) continue;
+    const formula = view.find(placeOf(name))?.formula, master = formula && patternIn(doc.masters, name, formula);
+    assert.ok(master, 'Missing pattern ' + name + ' of ' + view.id);
+    uses.push([name, master.name, master.attributes?.['PatternFlags']].join(':'));
+  }
+  return uses.sort();
+}
+
+async function checkPaste(drawing: VisioDocument, counts: readonly number[]): Promise<void> {
+  assert.equal(drawing.pages.length, counts.length);
+  for (const [i, page] of drawing.pages.entries()) {
+    const uses = patternsOn(drawing, i);
+    assert.equal(uses.length, counts[i]);
+    const selection = selectShapes(...page.shapes.map((_, j) => ['pages', i, 'shapes', j]));
+    const clip = copyShapes(drawing, selection), target = blankDrawing();
+    assert.ok(clip, 'Empty clipboard for ' + page.name);
+    const copy = applyAll(target, settled(target, pasteShapes(target, ['pages', 0], clip)).ops);
+    for (const doc of [clip, copy, await read(await write(copy)), await read(await write(copy, 'vdx'))]) assert.deepEqual(patternsOn(doc, 0), uses);
   }
 }
 
@@ -123,7 +168,7 @@ function checkIssue(issue: number, attachment: number, drawing: VisioDocument): 
 const pictures = new WeakMap<Uint8Array, string>();
 function picture(drawing: VisioDocument, id?: string): string | undefined {
   if (!id) return;
-  const media = drawing.media[id];
+  const media = entryOf(drawing.media, id);
   assert.ok(media, 'Missing picture ' + id);
   let key = pictures.get(media.data);
   if (key) return key;
@@ -136,10 +181,9 @@ function picture(drawing: VisioDocument, id?: string): string | undefined {
   return key;
 }
 
-function inspect(drawing: VisioDocument) {
-  const visible = [...pages(drawing, environment)];
+async function inspect(drawing: VisioDocument) {
+  const visible = [...pages(drawing, { fonts, ...await loadPainters(drawing) })];
   assert.equal(visible.length, drawing.pages.filter(({ background }) => !background).length);
-  for (const page of visible) checkScene(page.scene);
   const places = [...drawing.pages, ...drawing.masters].map((page) => {
     const { width, height, scale } = sizeOf(drawing, page);
     return {
@@ -152,13 +196,69 @@ function inspect(drawing: VisioDocument) {
       })),
     };
   });
-  return { visible: visible.length, pages: drawing.pages.length, places };
+  return { drawing, scenes: visible.map(({ scene }) => scene), pages: drawing.pages.length, places };
+}
+
+type State = Awaited<ReturnType<typeof inspect>>;
+
+// Compare what is painted in order, including clip paths, nested pattern tiles,
+// effects, text runs and picture placement. Sources point back into the model.
+function compareScenes(before: State, after: State, legacy: boolean, source: Source, warnings: string[]): void {
+  const tags = new Map<string, string>(), reverse = new Map<string, string>();
+  const visit = (left: unknown, right: unknown, path: string): void => {
+    if (typeof left === 'number' && typeof right === 'number') {
+      if (!Number.isFinite(left) || !Number.isFinite(right) || Math.abs(left - right) > 1e-6 * Math.max(1, Math.abs(left), Math.abs(right))) assert.fail(`${path}: ${left} became ${right}`);
+      return;
+    }
+    if (Array.isArray(left) && Array.isArray(right)) {
+      assert.equal(left.length, right.length, path + ' length');
+      for (let i = 0; i < left.length; i++) visit(left[i], right[i], path + '[' + i + ']');
+      return;
+    }
+    if (!left || !right || typeof left !== 'object' || typeof right !== 'object') {
+      assert.equal(left, right, path);
+      return;
+    }
+    let a = left as Readonly<Record<string, unknown>>;
+    const b = right as Readonly<Record<string, unknown>>;
+    if (legacy && a['type'] === 'shadow' && a['blur']) {
+      assert.ok(warnings.some((w) => w.includes('shadow blurs')));
+      a = { ...a, blur: 0 };
+    }
+    // tdf#76988's mirrored horizontal shading runs right to left with a
+    // stop at 1%. The VDX preset runs left to right with stops at 0/50/100%.
+    if (legacy && source.issue === 76988 && a['type'] === 'linear') {
+      const stops = a['stops'] as readonly GradientStop[];
+      if (stops.length === 3 && stops[0]!.at === 0.01 && stops[1]!.at === 0.5 && stops[2]!.at === 1) {
+        assert.deepEqual(stops[0]!.color, stops[2]!.color);
+        assert.ok(warnings.some((w) => w.includes('gradient fills')));
+        // With stops at both endpoints the renderer also inserts the
+        // intermediate colors that Office uses for two-color shadings.
+        const preset = fillPaint({ type: 'gradient', stops: stops.map(({ color }, i) => ({ color: plainColor(color), at: i / 2 })) },
+          { x: 0, y: 0, width: 1, height: 1 }, {});
+        assert.ok(preset?.type === 'linear');
+        a = { ...a, from: a['to'], to: a['from'], stops: preset.stops };
+      }
+    }
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (key === 'source') continue;
+      const x = entryOf(a, key), y = entryOf(b, key);
+      // Tag ids are allocated during layout. Check that repeated tags stay together.
+      if (key === 'id' && path.endsWith('.tag') && typeof x === 'string' && typeof y === 'string') {
+        assert.equal(tags.get(x) ?? y, y, path);
+        assert.equal(reverse.get(y) ?? x, x, path);
+        tags.set(x, y);
+        reverse.set(y, x);
+      } else if (key === 'image' && typeof x === 'string' && typeof y === 'string') assert.equal(picture(before.drawing, x), picture(after.drawing, y), path);
+      else visit(x, y, path + '.' + key);
+    }
+  };
+  visit(before.scenes, after.scenes, 'page');
 }
 
 const close = (after: readonly number[], before: readonly number[]) => after.every((n, i) => Math.abs(n - before[i]!) <= 1e-7 * Math.max(1, Math.abs(n)));
-function compare(before: ReturnType<typeof inspect>, after: ReturnType<typeof inspect>): void {
+function compare(before: State, after: State): void {
   assert.equal(after.pages, before.pages);
-  assert.equal(after.visible, before.visible);
   assert.equal(after.places.length, before.places.length);
   for (const [i, { size, shapes, ...page }] of before.places.entries()) {
     const { size: now, shapes: next, ...saved } = after.places[i]!;
@@ -179,13 +279,18 @@ for (const source of selected) {
   try {
     const drawing = await read(await input(source));
     checkIssue(source.issue, source.attachment, drawing);
-    const before = inspect(drawing);
+    const before = await inspect(drawing);
+    if (source.counts) await checkPaste(drawing, source.counts);
     opened++;
     for (const format of ['vsdx', 'vdx'] as const) {
       stage = format;
-      const back = await read(await write(drawing, format));
+      const warnings: string[] = [];
+      const back = await read(await write(drawing, format, { onWarning: ({ message }) => warnings.push(message) }));
       checkIssue(source.issue, source.attachment, back);
-      compare(before, inspect(back));
+      const after = await inspect(back);
+      compare(before, after);
+      compareScenes(before, after, format === 'vdx', source, warnings);
+      if (source.counts) for (const i of source.counts.keys()) assert.deepEqual(patternsOn(back, i), patternsOn(drawing, i));
       reopened++;
     }
   } catch (error) {
