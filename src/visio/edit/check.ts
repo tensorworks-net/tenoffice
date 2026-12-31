@@ -2,16 +2,56 @@
 // add up to it, nor do all files.
 import type { Op, Path } from '../../core/document/op.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
-import { edited, textProblems, textsIn } from '../../core/text/edit/index.ts';
+import { edited, textProblems } from '../../core/text/edit/index.ts';
 import { newPage } from '../blank.ts';
-import type { Contents, DrawingComment, VisioDocument, VisioShape } from '../model.ts';
-import { pagesBehind } from '../resolve/pages.ts';
+import type { Contents, DrawingComment, VisioDocument, VisioPage, VisioShape } from '../model.ts';
 import { freeName } from './carry.ts';
 import { placeIn } from './context.ts';
 import { dropComments, everyShape, letGo, renumbered } from './refs.ts';
 
-const twice = (ids: readonly string[]): string[] => ids.filter((id, i) => ids.indexOf(id) !== i);
-const isRound = (drawing: VisioDocument, index: number): boolean => { const page = drawing.pages[index]!; return pagesBehind(drawing, page).some(({ behind }) => behind === page.id) || page.behind === page.id; };
+function twice(ids: readonly string[]): string[] {
+  const seen = new Set<string>(), duplicates: string[] = [];
+  for (const id of ids) { if (seen.has(id)) duplicates.push(id); else seen.add(id); }
+  return duplicates;
+}
+
+function byId<T extends { readonly id: string }>(items: readonly T[]): Map<string, T> {
+  const map = new Map<string, T>();
+  for (const item of items) if (!map.has(item.id)) map.set(item.id, item);
+  return map;
+}
+
+// The limit used when drawing backgrounds cannot tell whether a long chain eventually loops.
+// Follow each chain once and break just one link in each cycle.
+function* backgrounds(pages: readonly VisioPage[], fixing = false): Generator<[number, string]> {
+  if (!pages.some(({ behind }) => behind !== undefined)) return;
+  const all = byId(pages), checked = new Set<VisioPage>(), circular = new Set<VisioPage>();
+  for (const first of pages) {
+    if (checked.has(first)) continue;
+    const path = new Set<VisioPage>();
+    let page: VisioPage | undefined = first;
+    while (page && !checked.has(page)) {
+      checked.add(page);
+      path.add(page);
+      page = page.behind === undefined ? undefined : all.get(page.behind);
+      if (!page?.background) break;
+    }
+    if (page?.background && path.has(page)) {
+      let at = page;
+      do { circular.add(at); at = all.get(at.behind!)!; } while (at !== page);
+    }
+  }
+  for (const [i, page] of pages.entries()) {
+    const { name, behind } = page;
+    if (behind === undefined) continue;
+    if (!all.get(behind)?.background) yield [i, `${name} has the page ${behind} behind it, which is no background`];
+    else if (circular.has(page)) yield [i, `${name} lies behind itself`];
+    if (fixing && circular.has(page)) {
+      let at = page;
+      do { circular.delete(at); at = all.get(at.behind!)!; } while (at !== page);
+    }
+  }
+}
 
 function* contentsOf({ pages, masters }: VisioDocument): Generator<{ readonly path: Path; readonly contents: Contents }> {
   for (const [i, contents] of pages.entries()) yield { path: ['pages', i], contents };
@@ -27,20 +67,33 @@ export function* validate(drawing: VisioDocument, start?: VisioDocument): Genera
   const { pages, masters, styles, comments = [] } = drawing;
   if (needsPage(drawing, start)) yield pages.length ? 'there is no foreground page' : 'there is no page';
   for (const [what, list] of [['pages', pages], ['masters', masters], ['styles', styles]] as const) for (const id of twice(list.map((one) => one.id))) yield `two ${what} have the id ${id}`;
-  for (const [i, { name, behind }] of pages.entries()) {
-    if (behind !== undefined && !pages.some(({ id, background }) => id === behind && background)) yield `${name} has the page ${behind} behind it, which is no background`;
-    if (isRound(drawing, i)) yield `${name} lies behind itself`;
-  }
+  for (const [, fault] of backgrounds(pages)) yield fault;
   for (const { path, contents } of contentsOf(drawing)) for (const fault of faultsIn(contents)) yield `${path.join('/')}: ${fault}`;
   for (const id of twice(comments.map((one) => one.id))) yield `two comments have the id ${id}`;
-  for (const one of comments) { const fault = faultOf(drawing, one); if (fault) yield `the comment ${one.id} ${fault}`; }
-  for (const { path, text } of textsIn({ pages, masters })) for (const { message } of textProblems(text)) yield `${path.join('/')}: ${message}`;
+  if (comments.length) {
+    const places = byId(pages), threads = byId(comments);
+    for (const one of comments) {
+      if (!present(places, one)) yield `the comment ${one.id} is about something that is not there`;
+      else if (!answered(threads, one)) yield `the comment ${one.id} answers none`;
+    }
+  }
+  // Only shapes have rich text. Walking the entire ShapeSheet of each master dwarfs the cost of checking it.
+  for (const { path, contents } of contentsOf(drawing)) {
+    for (const { text, id } of everyShape(contents.shapes)) if (text) {
+      for (const { message } of textProblems(text)) yield `${[...path, ...placeIn(contents, id)!, 'text'].join('/')}: ${message}`;
+    }
+  }
 }
 
-function faultOf({ pages, comments = [] }: VisioDocument, { page, shape, parent }: DrawingComment): string | undefined {
-  const contents = pages.find(({ id }) => id === page);
-  if (!contents || (shape !== undefined && !placeIn(contents, shape))) return 'is about something that is not there';
-  return parent !== undefined && comments.find(({ id }) => id === parent)?.parent !== undefined || (parent !== undefined && !comments.some(({ id }) => id === parent)) ? 'answers none' : undefined;
+function present(pages: ReadonlyMap<string, VisioPage>, { page, shape }: DrawingComment): boolean {
+  const contents = pages.get(page);
+  return !!contents && (shape === undefined || !!placeIn(contents, shape));
+}
+
+function answered(threads: ReadonlyMap<string, DrawingComment>, { parent }: DrawingComment): boolean {
+  if (parent === undefined) return true;
+  const first = threads.get(parent);
+  return !!first && first.parent === undefined;
 }
 
 const known = new WeakMap<Contents, readonly string[]>();
@@ -61,53 +114,103 @@ function faultsIn(contents: Contents): readonly string[] {
 export function repair(drawing: VisioDocument, start?: VisioDocument): readonly Op[] {
   if (validate(drawing, start).next().done) return [];
   const draft = new Draft(drawing);
-  for (const list of ['pages', 'masters', 'styles'] as const) {
-    const ids = draft.document[list].map(({ id }) => id);
-    for (const [i, id] of ids.entries()) if (ids.indexOf(id) !== i) draft.set([list, i, 'id'], String(Math.max(...draft.document[list].map((one) => Number(one.id) || 0)) + 1));
-  }
+  for (const list of ['pages', 'masters', 'styles'] as const) repairNumbers(draft, list);
   if (needsPage(drawing, start)) {
-    const { pages, comments } = draft.document, used = new Set([...pages, ...start?.pages ?? []].map(({ id }) => id));
+    const { pages, comments } = draft.document, used = new Set([...pages, ...(start?.pages ?? [])].map(({ id }) => id));
     for (const comment of comments ?? []) used.add(comment.page);
     let id = 0;
     while (used.has(String(id))) id++;
     draft.insert(['pages'], 0, [newPage(String(id), freeName(pages, 'Page-1'))]);
   }
-  for (const [i, { behind }] of draft.document.pages.entries()) if (behind !== undefined && (!draft.document.pages.some(({ id, background }) => id === behind && background) || isRound(draft.document, i))) draft.set(['pages', i, 'behind'], undefined);
-  for (const { path } of [...contentsOf(draft.document)]) repairContents(draft, path);
-  for (const { path, text } of textsIn({ pages: draft.document.pages, masters: draft.document.masters })) for (const op of edited(path, [...textProblems(text)].flatMap(({ fix }) => fix))) draft.add(op);
+  for (const [i] of backgrounds(draft.document.pages, true)) draft.set(['pages', i, 'behind'], undefined);
+  for (const { path } of contentsOf(draft.document)) {
+    repairContents(draft, path);
+    const contents = draft.get<Contents>(path)!;
+    for (const { text, id } of everyShape(contents.shapes)) if (text) {
+      const fixes = [...textProblems(text)].flatMap(({ fix }) => fix);
+      if (fixes.length) draft.add(edited([...path, ...placeIn(contents, id)!, 'text'], fixes));
+    }
+  }
   repairComments(draft);
   return draft.ops;
 }
 
+function numbersFor(items: Iterable<{ readonly id: string }>): () => string {
+  const used = new Set<string>();
+  let last = 0;
+  for (const { id } of items) {
+    const n = Number(id);
+    if (Number.isSafeInteger(n) && n > last) last = n;
+    used.add(id);
+  }
+  return () => {
+    do { last = last === Number.MAX_SAFE_INTEGER ? 1 : last + 1; } while (used.has(String(last)));
+    return String(last);
+  };
+}
+
+function repairNumbers(draft: Draft<VisioDocument>, list: 'pages' | 'masters' | 'styles' | 'comments'): void {
+  const items = draft.document[list] ?? [], seen = new Set<string>();
+  let next: (() => string) | undefined;
+  for (const [i, { id }] of items.entries()) {
+    if (seen.has(id)) draft.set([list, i, 'id'], (next ??= numbersFor(items))());
+    else seen.add(id);
+  }
+}
+
 // Those about what is gone go as well. An answer to one that is gone stands by itself.
 function repairComments(draft: Draft<VisioDocument>): void {
-  const about = ({ page, shape }: DrawingComment): boolean => faultOf(draft.document, { id: '', page, author: '', text: '', ...(shape !== undefined && { shape }) }) !== undefined;
-  dropComments(draft, about);
-  const ids = (draft.document.comments ?? []).map(({ id }) => id);
-  for (const [i, id] of ids.entries()) if (ids.indexOf(id) !== i) draft.set(['comments', i, 'id'], String(Math.max(...(draft.document.comments ?? []).map((one) => Number(one.id) || 0)) + 1));
-  for (const [i, one] of (draft.document.comments ?? []).entries()) if (faultOf(draft.document, one)) draft.set(['comments', i, 'parent'], undefined);
+  if (!draft.document.comments?.length) return;
+  const places = byId(draft.document.pages);
+  dropComments(draft, (one) => !present(places, one));
+  repairNumbers(draft, 'comments');
+  const comments = draft.document.comments ?? [], threads = byId(comments);
+  for (const [i, one] of comments.entries()) if (!answered(threads, one)) {
+    draft.set(['comments', i, 'parent'], undefined);
+    threads.set(one.id, draft.get<DrawingComment>(['comments', i])!);
+  }
 }
 
 function repairContents(draft: Draft<VisioDocument>, path: Path): void {
   const read = (): Contents => draft.get<Contents>(path)!;
   if (!faultsIn(read()).length) return;
   // The first keeps its number, for it is that one that is found by it
-  const seen = new Set<string>();
-  let last = Math.max(0, ...Array.from(everyShape(read().shapes), ({ id }) => Number(id) || 0));
+  const seen = new Set<string>(), next = numbersFor(everyShape(read().shapes));
   const number = (shapes: readonly VisioShape[], list: Path): void => {
-    for (const [i, shape] of shapes.entries()) {
-      if (seen.has(shape.id) || !/^\d+$/.test(shape.id)) { const ids = new Map(Array.from(everyShape([shape]), ({ id }) => [id, String(++last)])); draft.remove(list, i); draft.insert(list, i, [renumbered(shape, ids, true)]); for (const id of ids.values()) seen.add(id); continue; }
+    for (const [i, original] of shapes.entries()) {
+      let shape = original;
+      if (seen.has(shape.id) || !/^\d+$/.test(shape.id)) {
+        const ids = new Map<string, string>();
+        for (const { id } of everyShape([shape])) if (!ids.has(id)) ids.set(id, next());
+        shape = renumbered(shape, ids, true);
+        draft.remove(list, i);
+        draft.insert(list, i, [shape]);
+      }
       seen.add(shape.id);
       if (shape.shapes) number(shape.shapes, [...list, i, 'shapes']);
     }
   };
   number(read().shapes, [...path, 'shapes']);
-  for (;;) {
-    const empty = [...everyShape(read().shapes)].find(({ type, shapes, master, masterShape, text }) => type === 'group' && !shapes?.length && master === undefined && masterShape === undefined && !text), place = empty && placeIn(read(), empty.id);
-    if (!place) break;
-    draft.remove([...path, ...place.slice(0, -1)], place.at(-1) as number);
+  // Work from the inside out. Losing the last member can make the enclosing group empty too.
+  const gone = new Set<string>();
+  function prune(shapes: readonly VisioShape[], list: Path): number {
+    let left = shapes.length, empty = 0;
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const shape = shapes[i]!, count = shape.shapes?.length ? prune(shape.shapes, [...list, i, 'shapes']) : 0;
+      if (shape.type === 'group' && !count && shape.master === undefined && shape.masterShape === undefined) {
+        if (!shape.text) { gone.add(shape.id); left--; empty++; continue; }
+        draft.set([...list, i, 'type'], 'shape');
+      }
+      if (empty) { draft.remove(list, i + 1, empty); empty = 0; }
+    }
+    if (empty) draft.remove(list, 0, empty);
+    return left;
   }
-  for (const { id, type, shapes, master, masterShape } of [...everyShape(read().shapes)]) if (type === 'group' && !shapes?.length && master === undefined && masterShape === undefined) draft.set([...path, ...placeIn(read(), id)!, 'type'], 'shape');
-  const there = new Set(Array.from(everyShape(read().shapes), ({ id }) => id)), gone = (read().connects ?? []).flatMap(({ from, to }) => [from, to]).filter((id) => !there.has(id));
-  if (gone.length) letGo(draft, path, new Set(gone));
+  prune(read().shapes, [...path, 'shapes']);
+  const there = new Set(Array.from(everyShape(read().shapes), ({ id }) => id));
+  for (const { from, to } of read().connects ?? []) {
+    if (!there.has(from)) gone.add(from);
+    if (!there.has(to)) gone.add(to);
+  }
+  if (gone.size) letGo(draft, path, gone);
 }
