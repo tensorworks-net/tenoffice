@@ -5,7 +5,7 @@ import { Draft } from '../../core/drawing/edit/draft.ts';
 import { child, elements, isElement, textContent, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { VisioDocument } from '../model.ts';
 import { DOCUMENT_PART, relationshipOf, typeOf } from '../vsdx/names.ts';
-import { nothing } from './context.ts';
+import { nothing, placeIn } from './context.ts';
 import { indexesOf, setIndex, targetId, withoutIssues } from './parts.ts';
 
 export interface ValidationRule {
@@ -181,37 +181,82 @@ export function updateValidation<S>(drawing: VisioDocument, selection: S, change
   return save(drawing, selection, source, next);
 }
 
-// A copied set brings its rule definitions. Ignored flags and existing issues belong
-// to the document being checked. Restrict copied XML to the Visio rule vocabulary.
-function copied(set: ValidationRuleSet, id: string, name?: string): XmlElement {
-  const universal = name ?? set.universalName, local = name ?? set.name;
-  return xml('vis:RuleSet', {
-    ID: id, NameU: universal, Name: local === universal ? undefined : local, Description: set.description || undefined, Enabled: set.enabled ? undefined : false,
-  }, xml('vis:RuleSetFlags', { Hidden: set.hidden || undefined }), set.rules.map((rule) => xml('vis:Rule', {
-    ID: rule.id, NameU: rule.name, Category: rule.category || undefined, Description: rule.description || undefined,
-    RuleTarget: rule.target === 'document' ? 2 : rule.target === 'page' ? 1 : undefined,
-  }, xml('vis:RuleFilter', null, rule.filter), xml('vis:RuleTest', null, rule.test))));
+export type NewValidationRule = Pick<ValidationRule, 'name'> & Partial<Omit<ValidationRule, 'id' | 'name'>>;
+export type NewValidationRuleSet = Pick<ValidationRuleSet, 'universalName'> & Partial<Omit<ValidationRuleSet, 'id' | 'universalName' | 'rules'>> & {
+  readonly rules?: readonly NewValidationRule[];
+};
+export interface NewValidationIssue {
+  readonly ruleSet: string;
+  readonly rule: string;
+  readonly page?: string;
+  readonly shape?: string;
+  readonly ignored?: boolean;
+}
+
+type Added<S> = Edit<S> & { readonly id: string };
+
+// The three collections have separate ID spaces, and rules are numbered within their set.
+export function validationIds(items: readonly XmlElement[]): () => string {
+  const used = new Set<string>();
+  let last = 0;
+  for (const item of items) {
+    const id = item.attributes['ID'];
+    if (!id) continue;
+    if (used.has(id)) throw new RangeError(`Duplicate validation ID ${id}`);
+    used.add(id);
+    if (Number.isSafeInteger(Number(id)) && Number(id) < 0xffffffff) last = Math.max(last, Number(id));
+  }
+  return () => {
+    do last = last >= 0xfffffffe ? 1 : last + 1; while (used.has(String(last)));
+    used.add(String(last));
+    return String(last);
+  };
+}
+
+function ruleOf(rule: NewValidationRule, id: string): XmlElement {
+  if (!rule.name.trim()) throw new RangeError('A validation rule needs a name');
+  return xml('vis:Rule', {
+    ID: id, NameU: rule.name, Category: rule.category || undefined, Description: rule.description === undefined ? 'Unknown' : rule.description || undefined,
+    Ignored: rule.ignored || undefined, RuleTarget: rule.target === 'document' ? 2 : rule.target === 'page' ? 1 : undefined,
+  }, xml('vis:RuleFilter', null, rule.filter ?? ''), xml('vis:RuleTest', null, rule.test ?? ''));
+}
+
+export function issueOf(issue: NewValidationIssue, id: string): XmlElement {
+  const none = '4294967295';
+  return xml('vis:Issue', { ID: id, Ignored: issue.ignored || undefined },
+    xml('vis:IssueTarget', { PageID: issue.page ?? none, ShapeID: issue.shape ?? none }),
+    xml('vis:RuleInfo', { RuleSetID: issue.ruleSet, RuleID: issue.rule }));
 }
 
 /** Visio's AddCopy. A matching universal name replaces the destination set and retires its old issues. */
-export function copyValidationRuleSet<S>(drawing: VisioDocument, selection: S, from: VisioDocument, id: string, name?: string): Edit<S> & { readonly id: string } {
+export function copyValidationRuleSet<S>(drawing: VisioDocument, selection: S, from: VisioDocument, id: string, name?: string): Added<S> {
   const original = lookup()(child(validationSource(from)?.root, 'vis:RuleSets'), 'vis:RuleSet', id), set = ruleSetOf(original);
-  const universal = name ?? set.universalName;
+  // A copy carries the definitions. Ignore flags and saved issues belong to the source.
+  const rules = set.rules.map((rule) => ruleOf({ ...rule, ignored: false }, rule.id));
+  return insertSet(drawing, selection, name === undefined ? set : { ...set, name, universalName: name }, rules, true);
+}
+
+/** Append a new set and all its initial rules as one edit, without evaluating them. */
+export function addValidationRuleSet<S>(drawing: VisioDocument, selection: S, set: NewValidationRuleSet): Added<S> {
+  return insertSet(drawing, selection, set, (set.rules ?? []).map((rule, i) => ruleOf(rule, String(i + 1))), false);
+}
+
+function insertSet<S>(drawing: VisioDocument, selection: S, set: NewValidationRuleSet, rules: readonly XmlElement[], replace: boolean): Added<S> {
+  const universal = set.universalName;
   if (!universal.trim()) throw new RangeError('A validation rule set needs a name');
   const source = validationSource(drawing), root = source?.root ?? empty(), sets = child(root, 'vis:RuleSets');
-  const removed = new Set<string>(), used = new Set<string>();
-  let last = 0;
-  for (const { attributes } of elements(sets, 'vis:RuleSet')) {
+  const removed = new Set<string>(), existing = elements(sets, 'vis:RuleSet');
+  for (const { attributes } of existing) {
     const { ID, Name, NameU } = attributes;
-    if (!ID) continue;
-    if (used.has(ID)) throw new RangeError(`Duplicate validation rule set ${ID}`);
-    used.add(ID);
-    if (Number.isSafeInteger(Number(ID)) && Number(ID) < 0xffffffff) last = Math.max(last, Number(ID));
-    if ((NameU ?? Name)?.toUpperCase() === universal.toUpperCase()) removed.add(ID);
+    if ((NameU ?? Name)?.toUpperCase() !== universal.toUpperCase()) continue;
+    if (!replace || !ID) throw new RangeError(`Duplicate validation rule set ${universal}`);
+    removed.add(ID);
   }
   // Issue records refer to sets by number, so never recycle the replaced set's ID.
-  do last = last >= 0xfffffffe ? 1 : last + 1; while (used.has(String(last)));
-  const number = String(last), copy = copied(set, number, name);
+  const number = validationIds(existing)(), copy = xml('vis:RuleSet', {
+    ID: number, NameU: universal, Name: set.name === universal ? undefined : set.name, Description: set.description || undefined,
+    Enabled: set.enabled === false ? false : undefined,
+  }, xml('vis:RuleSetFlags', { Hidden: set.hidden || undefined }), rules);
   const children = sets?.children.filter((one) => !isElement(one) || one.name !== 'vis:RuleSet' || !removed.has(one.attributes['ID'] ?? '')) ?? [];
   const list = sets ? { ...sets, children: [...children, copy] } : xml('vis:RuleSets', null, copy);
   const nodes = root.children.slice(), issues = child(root, 'vis:Issues');
@@ -220,4 +265,61 @@ export function copyValidationRuleSet<S>(drawing: VisioDocument, selection: S, f
   const next = { ...root, children: nodes };
   const result = removed.size ? withoutIssues(next, (issue) => removed.has(child(issue, 'vis:RuleInfo')?.attributes['RuleSetID'] ?? '')) : next;
   return { ...save(drawing, selection, source, result), id: number };
+}
+
+function replaceChild(parent: XmlElement, before: XmlElement, after?: XmlElement): XmlElement {
+  return { ...parent, children: after ? parent.children.map((node) => node === before ? after : node) : parent.children.filter((node) => node !== before) };
+}
+
+function collection(drawing: VisioDocument, name: 'vis:RuleSets' | 'vis:Issues') {
+  const source = validationSource(drawing), list = child(source?.root, name);
+  if (!source || !list) throw new RangeError(`Missing validation collection ${name.slice(4)}`);
+  return { source, list, root: source.root };
+}
+
+/** Append a rule to an existing set. An empty test allows manual issues only. */
+export function addValidationRule<S>(drawing: VisioDocument, selection: S, ruleSet: string, rule: NewValidationRule): Added<S> {
+  const { source, list, root } = collection(drawing, 'vis:RuleSets'), set = lookup()(list, 'vis:RuleSet', ruleSet);
+  const id = validationIds(elements(set, 'vis:Rule'))(), next = { ...set, children: [...set.children, ruleOf(rule, id)] };
+  return { ...save(drawing, selection, source, replaceChild(root, list, replaceChild(list, set, next))), id };
+}
+
+function removeRule<S>(drawing: VisioDocument, selection: S, ruleSet: string, rule?: string): Edit<S> {
+  const { source, list, root } = collection(drawing, 'vis:RuleSets'), find = lookup(), set = find(list, 'vis:RuleSet', ruleSet);
+  const next = rule === undefined ? undefined : replaceChild(set, find(set, 'vis:Rule', rule));
+  const kept = withoutIssues(replaceChild(root, list, replaceChild(list, set, next)), (issue) => {
+    const info = child(issue, 'vis:RuleInfo')?.attributes;
+    return info?.['RuleSetID'] === ruleSet && (rule === undefined || info['RuleID'] === rule);
+  });
+  return save(drawing, selection, source, kept);
+}
+
+/** Delete a set and its issues. */
+export function deleteValidationRuleSet<S>(drawing: VisioDocument, selection: S, ruleSet: string): Edit<S> {
+  return removeRule(drawing, selection, ruleSet);
+}
+
+/** Delete a rule and only the issues belonging to that rule in this set. */
+export function deleteValidationRule<S>(drawing: VisioDocument, selection: S, ruleSet: string, rule: string): Edit<S> {
+  return removeRule(drawing, selection, ruleSet, rule);
+}
+
+/** Record an issue on its rule's target, independently of a formula check. */
+export function addValidationIssue<S>(drawing: VisioDocument, selection: S, issue: NewValidationIssue): Added<S> {
+  const { source, list, root } = collection(drawing, 'vis:RuleSets'), find = lookup();
+  const rule = find(find(list, 'vis:RuleSet', issue.ruleSet), 'vis:Rule', issue.rule);
+  const page = drawing.pages.find(({ id }) => id === issue.page), shape = issue.shape;
+  const target = shape !== undefined ? '0' : page ? '1' : '2';
+  if ((rule.attributes['RuleTarget'] ?? '0') !== target || issue.page !== undefined && !page || shape !== undefined && (!page || !placeIn(page, shape)))
+    throw new RangeError('The validation issue needs a valid target matching its rule');
+  const issues = child(root, 'vis:Issues'), id = validationIds(elements(issues, 'vis:Issue'))(), added = issueOf(issue, id);
+  const next = issues ? replaceChild(root, issues, { ...issues, children: [...issues.children, added] })
+    : { ...root, children: [...root.children, xml('vis:Issues', null, added)] };
+  return { ...save(drawing, selection, source, next), id };
+}
+
+/** Remove one saved issue, retaining its rule and any other findings. */
+export function deleteValidationIssue<S>(drawing: VisioDocument, selection: S, id: string): Edit<S> {
+  const { source, list, root } = collection(drawing, 'vis:Issues'), issue = lookup()(list, 'vis:Issue', id);
+  return save(drawing, selection, source, replaceChild(root, list, replaceChild(list, issue)));
 }

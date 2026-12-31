@@ -4,7 +4,7 @@
 // predicate in FILTERSET that is evaluated in the context of each member.
 import type { Edit } from '../../core/document/op.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
-import { child, isElement, xml, type XmlElement } from '../../core/package/xml.ts';
+import { child, elements, isElement, xml } from '../../core/package/xml.ts';
 import { evaluate } from '../formula/evaluate.ts';
 import { FUNCTIONS } from '../formula/functions.ts';
 import { parseFormula, placeOf, type CallNode, type CellNode, type Node } from '../formula/parse.ts';
@@ -16,7 +16,7 @@ import { categoriesIn } from '../resolve/relations.ts';
 import { pageSheets, Place, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { isLine } from './frames.ts';
 import { setIndex, targetId } from './parts.ts';
-import { validationIn, validationSource, type ValidationRule } from './validation.ts';
+import { issueOf, validationIds, validationIn, validationSource, type ValidationRule } from './validation.ts';
 import { onLayer, related, role, targetsOn } from './validation-shapes.ts';
 
 export interface RuleFinding {
@@ -304,13 +304,6 @@ function check(drawing: VisioDocument): RuleCheck {
   return { issues: unavailable.size ? issues.filter(({ ruleSet, rule }) => !unavailable.has(ruleKey(ruleSet, rule))) : issues, skipped, checked };
 }
 
-const NO_TARGET = '4294967295';
-function issueOf(finding: RuleFinding, id: string): XmlElement {
-  return xml('vis:Issue', { ID: id, Ignored: finding.ignored || undefined },
-    xml('vis:IssueTarget', { PageID: finding.page ?? NO_TARGET, ShapeID: finding.shape ?? NO_TARGET }),
-    xml('vis:RuleInfo', { RuleSetID: finding.ruleSet, RuleID: finding.rule }));
-}
-
 /**
  * Explicitly refresh the saved issues as one undoable edit. Inactive rules, rules
  * without tests and rules the library cannot check keep their saved results.
@@ -329,26 +322,16 @@ export function recheckValidation<S>(drawing: VisioDocument, selection: S, check
     if (set.enabled) for (const rule of set.rules) if (rule.test) active.add(ruleKey(set.id, rule.id));
   }
   for (const skipped of result.skipped) active.delete(ruleKey(skipped.ruleSet, skipped.rule));
-  const used = new Set<string>();
-  let last = 0;
+  const nextId = validationIds(elements(list, 'vis:Issue'));
   const kept = (list?.children ?? []).filter((item) => {
     if (!isElement(item) || item.name !== 'vis:Issue') return true;
-    const id = item.attributes['ID'];
-    if (id) {
-      used.add(id);
-      if (Number.isSafeInteger(Number(id)) && Number(id) < 0xffffffff) last = Math.max(last, Number(id));
-    }
     const info = child(item, 'vis:RuleInfo')?.attributes, ruleSet = info?.['RuleSetID'], rule = info?.['RuleID'];
     if (!ruleSet || !rule || !active.has(ruleKey(ruleSet, rule))) return true;
     // Keep the identity, ignored state and extension elements of unchanged issues.
     const target = child(item, 'vis:IssueTarget')?.attributes, page = targetId(target?.['PageID']), shape = page && targetId(target?.['ShapeID']);
     return pending.delete(issueKey({ ruleSet, rule, ...(page && { page }), ...(shape && { shape }) }));
   });
-  for (const item of pending.values()) {
-    do last = last >= 0xfffffffe ? 1 : last + 1; while (used.has(String(last)));
-    used.add(String(last));
-    kept.push(issueOf(item, String(last)));
-  }
+  for (const item of pending.values()) kept.push(issueOf(item, nextId()));
   const children = root.children.slice(), properties = child(root, 'vis:ValidationProperties');
   const changed = kept.length !== (list?.children.length ?? 0) || kept.some((node, i) => node !== list?.children[i]);
   if (!changed && (result.skipped.length || checkedAt === properties?.attributes['LastValidated'])) return { ...result, ops: [], selection };

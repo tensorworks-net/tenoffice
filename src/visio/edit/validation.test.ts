@@ -4,7 +4,10 @@ import { Package } from '../../core/package/opc.ts';
 import { read, write } from '../files.ts';
 import type { VisioDocument } from '../model.ts';
 import { DOCUMENT_PART, relationshipOf, typeOf } from '../vsdx/names.ts';
-import { copyValidationRuleSet, editDrawing, updateValidation, validationIn } from './index.ts';
+import {
+  addValidationIssue, addValidationRule, addValidationRuleSet, copyValidationRuleSet,
+  deleteValidationIssue, deleteValidationRule, deleteValidationRuleSet, editDrawing, recheckValidation, updateValidation, validationIn,
+} from './index.ts';
 
 const fixture = async (include = true) => read(new TextEncoder().encode(`<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core"
   xmlns:v14="http://schemas.microsoft.com/office/visio/2010/extension" xmlns:other="urn:other">
@@ -96,4 +99,69 @@ test('copy rules by universal name, without carrying issue flags or replacing un
   }
   expect(() => copyValidationRuleSet(doc, undefined, source, '3')).toThrow(RangeError);
   expect(() => copyValidationRuleSet(doc, undefined, source, '2', ' ')).toThrow(RangeError);
+});
+
+test('create rule sets with localized names and manual issues at all three scopes', async () => {
+  const before = await fixture(false), editor = editDrawing(before);
+  const added = addValidationRuleSet(before, 'here', {
+    universalName: 'Checks & "Rules"', name: 'Prüfung', description: 'Rules <for> tests',
+    rules: [{ name: 'Text', category: 'Text', description: 'Shape has no text' }, { name: 'Page', target: 'page' }],
+  });
+  expect(added.selection).toBe('here');
+  expect(added.id).toBe('1');
+  editor.apply(added.ops);
+  const apply = (edit: ReturnType<typeof addValidationRuleSet>) => { editor.apply(edit.ops); return edit.id; };
+  const other = apply(addValidationRuleSet(editor.document, undefined, { universalName: 'Other', hidden: true, enabled: false }));
+  expect(apply(addValidationRule(editor.document, undefined, other, { name: 'Doc', target: 'document' }))).toBe('1');
+  const onShape = apply(addValidationIssue(editor.document, undefined, { ruleSet: added.id, rule: '1', page: '0', shape: '5', ignored: true }));
+  const onPage = apply(addValidationIssue(editor.document, undefined, { ruleSet: added.id, rule: '2', page: '0' }));
+  const onFile = apply(addValidationIssue(editor.document, undefined, { ruleSet: other, rule: '1' }));
+  expect(recheckValidation(editor.document, undefined, '2025-03-03T01:01:01').ops).toEqual([]);
+  for (const drawing of await copies(editor.document)) {
+    const data = validationIn(drawing)!;
+    expect(data.lastValidated).toBeUndefined();
+    expect(data.ruleSets[0]).toMatchObject({ name: 'Prüfung', universalName: 'Checks & "Rules"', description: 'Rules <for> tests' });
+    expect(data.ruleSets[0]?.rules[1]).toMatchObject({ description: 'Unknown', filter: '', test: '', ignored: false, target: 'page' });
+    expect(data.ruleSets[1]).toMatchObject({ id: '2', name: 'Other', hidden: true, enabled: false });
+    expect(data.issues).toEqual([
+      { id: onShape, ruleSet: '1', rule: '1', page: '0', shape: '5', ignored: true, visible: false },
+      { id: onPage, ruleSet: '1', rule: '2', page: '0', ignored: false, visible: true },
+      { id: onFile, ruleSet: '2', rule: '1', ignored: false, visible: true },
+    ]);
+  }
+  editor.undo();
+  expect(validationIn(editor.document)?.issues).toHaveLength(2);
+});
+
+test('author a working local rule and reject missing, duplicate and incorrectly scoped targets', async () => {
+  let drawing = await fixture(false);
+  drawing = applyAll(drawing, addValidationRuleSet(drawing, undefined, { universalName: 'Review', rules: [
+    { name: 'Label', filter: 'ID()=5', test: 'LEN(SHAPETEXT(TheText))>0' }, { name: 'Page', target: 'page' }, { name: 'Document', target: 'document' },
+  ] }).ops);
+  expect(() => addValidationRuleSet(drawing, undefined, { universalName: 'REVIEW' })).toThrow(RangeError);
+  expect(() => addValidationRule(drawing, undefined, '1', { name: ' ' })).toThrow(RangeError);
+  for (const issue of [{ rule: '1' }, { rule: '1', page: '0' }, { rule: '1', shape: '5' }, { rule: '1', page: '0', shape: '6' },
+    { rule: '2', page: '1' }, { rule: '2', page: '0', shape: '5' }, { rule: '3', page: '0' }, { rule: '4' }])
+    expect(() => addValidationIssue(drawing, undefined, { ruleSet: '1', ...issue })).toThrow(RangeError);
+  const report = recheckValidation(drawing, undefined, '2025-03-03T01:01:01');
+  expect(report.issues).toMatchObject([{ ruleSet: '1', rule: '1', page: '0', shape: '5' }]);
+});
+
+test('deleting issues, rules and sets removes just their own findings and is undoable', async () => {
+  const doc = await fixture(), editor = editDrawing(doc);
+  editor.apply(deleteValidationIssue(editor.document, undefined, '9').ops);
+  expect(validationIn(editor.document)?.ruleSets[0]?.rules).toHaveLength(2);
+  editor.undo();
+  editor.apply(deleteValidationRule(editor.document, undefined, '1', '1').ops);
+  expect(validationIn(editor.document)?.issues.map(({ id }) => id)).toEqual(['10', '11']);
+  editor.apply(deleteValidationRuleSet(editor.document, undefined, '1').ops);
+  for (const drawing of await copies(editor.document)) {
+    const current = validationIn(drawing)!;
+    expect(current.ruleSets.map(({ id }) => id)).toEqual(['2']);
+    expect(current.issues.map(({ id }) => id)).toEqual(['11']);
+    expect(current.lastValidated).toBe('2026-09-27T08:21:41');
+  }
+  editor.undo();
+  editor.undo();
+  expect(editor.document.kept).toEqual(doc.kept);
 });

@@ -11,7 +11,12 @@ export {
   type CellChange, type CellShown, type DatumChange, type Layer, type LayerChange, type Lock, type ShapeDatum, type ShapeLink,
 } from './cells.ts';
 export { recordsetsIn, updateRecordset, type Recordset, type RecordsetChange, type RecordsetColumn, type RecordsetRow } from './recordsets.ts';
-export { copyValidationRuleSet, updateValidation, validationIn, type SavedValidation, type ValidationChange, type ValidationIssue, type ValidationRule, type ValidationRuleSet } from './validation.ts';
+export {
+  addValidationIssue, addValidationRule, addValidationRuleSet, copyValidationRuleSet,
+  deleteValidationIssue, deleteValidationRule, deleteValidationRuleSet, updateValidation, validationIn,
+  type NewValidationIssue, type NewValidationRule, type NewValidationRuleSet,
+  type SavedValidation, type ValidationChange, type ValidationIssue, type ValidationRule, type ValidationRuleSet,
+} from './validation.ts';
 export { checkDiagram, recheckValidation, type RuleCheck, type RuleFinding } from './validation-check.ts';
 export { actionsOf, runAction, type ShapeAction } from './actions.ts';
 export { addCallout, attachCallout, type NewCallout } from './callouts.ts';

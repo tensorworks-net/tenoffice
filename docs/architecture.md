@@ -338,6 +338,17 @@ expressions or change the saved validation time.
 It copies rule definitions without bringing in source issues or ignored flags. A matching universal name replaces the
 destination set and clears only the results of its old rules. Supply a new name to keep both.
 
+`addValidationRuleSet(drawing, selection, { universalName, rules })` creates a set with an optional list of rules.
+Each rule has a `name`, an optional `target` (`'shape'`, `'page'` or `'document'`), and optional `filter` and `test` expressions.
+For example, `{ name: 'Label', filter: 'ROLE()=0', test: 'LEN(SHAPETEXT(TheText))>0' }` flags ordinary shapes
+without text. `addValidationRule(drawing, selection, ruleSet, rule)` appends a rule. Both edits return the new `id`.
+
+`addValidationIssue(drawing, selection, { ruleSet, rule, page, shape })` records a manual issue and returns its `id`.
+These arguments use IDs. Omit `shape` for a page issue and omit both `page` and `shape` for a document issue.
+A rule without a test keeps manual issues across rechecks. `deleteValidationIssue(drawing, selection, id)` removes
+one issue. `deleteValidationRule(drawing, selection, ruleSet, rule)` and `deleteValidationRuleSet(drawing, selection, ruleSet)`
+remove their associated issues too.
+
 `checkDiagram(drawing)` evaluates enabled rules locally. It returns the number of rule and target pairs checked,
 the current `issues` and a `skipped` list with rule IDs and reasons. Check `skipped` before declaring a drawing clean.
 The checker follows connector direction, layers, containers and lists, and includes the selectable members of groups.
