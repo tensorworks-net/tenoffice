@@ -39,8 +39,7 @@ function textAt(which: number, texts: Texts): Value {
 
 const hexAt = (view: DataView, at: number): string => [0, 1, 2].map((i) => view.getUint8(at + i).toString(16).padStart(2, '0')).join('');
 
-function valueAt(field: Field, view: DataView, texts: Texts, isOld: boolean, formula?: string): Value {
-  const { kind, at, bit } = field;
+function valueAt({ kind, at, bit }: Field, view: DataView, texts: Texts, isOld: boolean, formula?: string): Value {
   if (kind === 'd') {
     const unit = view.getUint8(at);
     if (unit === CURRENCY) {
@@ -59,11 +58,7 @@ function valueAt(field: Field, view: DataView, texts: Texts, isOld: boolean, for
     return Number.isFinite(value) ? withUnit(value, name) : NOTHING;
   }
   if (kind === 'n') return number(view.getFloat64(at, true));
-  if (kind === 'b') {
-    const value = view.getUint8(at);
-    // The last two codes stand for -1 and -2. The other codes include positive date formats above 127.
-    return { value: value >= 254 && (field.cell === 'UICod' || field.cell === 'UIFmt') ? value - 256 : value };
-  }
+  if (kind === 'b') return { value: view.getUint8(at) };
   if (kind === 'w') return { value: view.getUint16(at, true) };
   if (kind === 'p') return { value: view.getInt16(at, true) / SHARE };
   if (kind === 'i') return { value: view.getInt32(at, true) };

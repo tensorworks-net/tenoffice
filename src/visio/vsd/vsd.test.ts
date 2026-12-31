@@ -193,12 +193,15 @@ describe('text', () => {
     expect(shown(found)).toBe('as wide as 1.0 cm of 2 ft.^2');
   });
 
-  test('last saved dates and negative field codes are distinct from the newer date formats (tdf#76829)', () => {
+  test('last saved dates and the unsigned custom field codes of Visio XML (tdf#76829, tdf#165700)', async () => {
     const date = cells(11, 0xa1, { Value: [0x28, 45353], UICod: 4, UIFmt: 201 }, { Value: formula((out) => out.u8(0x7a).u32(0x400000a9)) });
     const custom = cells(11, 0xa1, { UICod: 255, UIFmt: 254 });
-    const result = shapesOf(one(11, shape(1, [holder(0x66, 0, [record(0xa1, 1, date), record(0xa1, 2, custom)])])))[0]!.sections['Field']!.rows;
-    expect(result['0']!.cells).toMatchObject({ Value: { value: '2024-03-02T00:00:00', formula: 'DOCLASTSAVE()' }, UICod: { value: 4 }, UIFmt: { value: 201 } });
-    expect(result['1']!.cells).toMatchObject({ UICod: { value: -1 }, UIFmt: { value: -2 } });
+    const file = read(one(11, shape(1, [holder(0x66, 0, [record(0xa1, 1, date), record(0xa1, 2, custom)])])));
+    for (const doc of [file, await openDrawing(await write(file)), await openDrawing(await write(file, 'vdx'))]) {
+      const result = doc.pages[0]!.shapes[0]!.sections['Field']!.rows;
+      expect(result['0']!.cells).toMatchObject({ Value: { value: '2024-03-02T00:00:00', formula: 'DOCLASTSAVE()' }, UICod: { value: 4 }, UIFmt: { value: 201 } });
+      expect(result['1']!.cells).toMatchObject({ UICod: { value: 255 }, UIFmt: { value: 254 } });
+    }
   });
 
   test('document locale and script-specific font selections use their own fields', async () => {
