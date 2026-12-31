@@ -128,8 +128,8 @@ Further checks on 2026-12-26
 - Two editors reconnected after network loss and server restarts in Chromium, Firefox and WebKit. All three recovered the
   Word document, spreadsheet and presentation in `test/together.browser.ts`.
 
-On 2026-12-31 all 10,304 tests in 800 files passed on server2, and type checking. The browser tests passed 422 checks in Chromium
-and 414 each in Firefox and WebKit.
+On 2026-12-31 all 10,325 tests in 803 files passed on server2, and type checking. The browser tests passed 425 checks in Chromium
+and 417 each in Firefox and WebKit.
 
 The [historical compatibility suite](interop.md) includes 10,665 paths and tests 20 specific error responses.
 The 10,645 readable inputs completed 17,336 save-and-reopen cycles.
@@ -160,8 +160,9 @@ The release suite checks that result against generated Excel 2021 examples.
   See [OfficeArt](checklist/office-art.md).
 - **PowerPoint, East Asian text**. With 20 more font families 88 of 9,600 line breaks differ, all of them in DFKai-SB. That font
   was missing where PowerPoint was measured, so its own widths are not known. The other 19 families agree.
-- **Visio**. Saved as VDX, 34 of 284 drawings differed in fills and effects at the last count; as VSDX none did. The text of one master in
-  an old VSD is 1.8 pt off. See [Visio](checklist/visio.md).
+- **Visio**. Of 527 drawings and stencils none is drawn differently after saving as VSDX. As VDX 108 are, only in what Visio
+  did not have before 2013, and each time with a warning. Offsets of intricate curves and ellipses crossed right beside
+  a touching point can differ from Visio. See [Visio](checklist/visio.md).
 - **Formula results**. Of 60,000 additional generated formulas, 56,983 matched Excel 2021, 3,719 fell into
   the comparison tool's known categories and 298 still differed outside those categories. Of those 298,
   291 are nested expressions. The seven direct calls involve OFFSET, MATCH, YIELD, SORTBY, GAMMA.INV,

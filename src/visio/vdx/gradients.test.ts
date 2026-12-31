@@ -73,7 +73,9 @@ it('uses both colors for a mirrored gradient, including a different opacity in t
   const doc = drawingOf([0, 1, 2, 3].map((turn) => shapeOf(String(turn + 1), { ...PLACED, FillPattern: 1, FillGradientEnabled: 1, FillGradientAngle: turn * Math.PI / 2 }, {
     sections: { FillGradient: { rows: { 0: start, 1: stop(0.5, '#884422', 0.5), 2: stop(1, '#112233', 0.25) } } },
   })));
-  const back = await read(await write(doc, 'vdx'));
+  const warnings: string[] = [], back = await read(await write(doc, 'vdx', { onWarning: ({ message }) => warnings.push(message) }));
+  // The stops are the same, but Visio mixes the colors between them another way.
+  expect(warnings).toEqual(['VDX approximates gradient fills with two-color shadings']);
   for (const id of ['1', '2', '3', '4']) {
     const view = viewIn(back, id), fill = fillOf(view), before = fillOf(viewIn(doc, id));
     expect(view.number('FillPattern')).toBe(Number(id) % 2 ? 26 : 29);

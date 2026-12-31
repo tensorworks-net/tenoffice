@@ -178,9 +178,11 @@ function shading(view: SheetView, approximated?: Set<string>): Cells | undefined
       number = turn & 1 ? 29 : 26;
     }
   }
-  const returning = number === 26 || number === 29;
+  // The returning shadings mix color values where a gradient mixes light, so
+  // their tints between the colors differ even with the same three stops.
+  const returning = number === 26 || number === 29, plain = front.value === back.value && front.clear === back.clear;
   if (fill.stops.length > 1 && (rounded || fill.stops[0]!.at !== 0 || fill.stops.at(-1)!.at !== 1 ||
-    (returning ? fill.stops.length !== 3 || fill.stops[1]!.at !== 0.5 : fill.stops.length !== 2))) approximated?.add('gradient fills with two-color shadings');
+    (returning ? !plain || fill.stops.length !== 3 : fill.stops.length !== 2))) approximated?.add('gradient fills with two-color shadings');
   return {
     FillPattern: { value: number }, FillForegnd: { value: front.value }, FillBkgnd: { value: back.value },
     FillForegndTrans: { value: front.clear }, FillBkgndTrans: { value: back.clear },
