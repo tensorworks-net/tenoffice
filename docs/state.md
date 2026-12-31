@@ -1,6 +1,6 @@
 # Where it stands
 
-Updated 2026-12-28. This says what works, what is open and what to do next. The details are in
+Updated 2026-12-31. This says what works, what is open and what to do next. The details are in
 `docs/checklist/*.md` (`[ ]` open, `[~]` partly), the rules for working with several agents in `docs/agents.md`, the tools in
 `docs/development.md`.
 
@@ -19,6 +19,9 @@ Word documents, spreadsheets, presentations and drawings are read, laid out, dra
 **Drawings** (`visio`, `ui/visio`; what there is and what is open is in `checklist/visio.md`). Of 351 real files of Visio in the lab 349 open, and come back from vsdx and vdx with
 as many pages, shapes and masters; 698 public drawings of Excalidraw come back unchanged. Nothing has been opened in Visio itself, for there is none here: whether it takes our themes and
 our stencils is not known. Visio's own stencils are not in here and may not be: the libraries are ours.
+What Visio saved in its own drawings is compared with ours by `test/visio.native.ts`: formulas, connectors and their jumps, data graphics, the place of letters and lines in turned,
+mixed and vertical text, and 25 drawings for each of Union, Combine, Intersect, Subtract and Join. All that it compares agrees but five connector angles of exactly 45 degrees, where Visio's
+own answer goes either way.
 
 **Against Office 2021 itself**, whose PDFs of real documents are on server1 (`tools/compare/run.ts <word|sheets|slides> --office`, 0 to 100, 2026-12-27)
 
@@ -125,19 +128,19 @@ Further checks on 2026-12-26
 - Two editors reconnected after network loss and server restarts in Chromium, Firefox and WebKit. All three recovered the
   Word document, spreadsheet and presentation in `test/together.browser.ts`.
 
-On 2026-12-27 all 8,886 tests in 678 files passed on server2 with two workers and a 6 GB job limit.
-Type checking and building declarations also passed.
+On 2026-12-31 all 10,304 tests in 800 files passed on server2, and type checking. The browser tests passed 422 checks in Chromium
+and 414 each in Firefox and WebKit.
 
 The [historical compatibility suite](interop.md) includes 10,665 paths and tests 20 specific error responses.
 The 10,645 readable inputs completed 17,336 save-and-reopen cycles.
-Its 854 specific cases passed 2,143 checks across import, saving and conversion. All 79 historical documents with
+On 2026-12-31 its 898 specific cases passed 2,268 checks across import, saving and conversion. All 79 historical documents with
 Office 2021 PDF measurements matched the page count and size. The 33 runner tests and ten validator tests passed separately.
 The full run applied 17,638 independent checks to 5,811 Word, 3,652 Excel and 1,182 PowerPoint packages. The report
 lists three findings that also occurred in the original packages and one empty stock chart verified against Excel 2021.
 There were no other findings.
 
-On the Calc-only diagnostic, 644 of 1,169 workbooks returned a successful B3 aggregate at every stage.
-The remaining 525 include differences in Excel and Calc behavior, unsupported formulas and calculation errors.
+On the Calc-only diagnostic, 817 of 1,169 workbooks returned a successful B3 aggregate at every stage.
+The remaining 352 include differences in Excel and Calc behavior, unsupported formulas and calculation errors.
 For example, Excel rejected multi-cell arguments to BIN2DEC in an array formula where Calc returned numbers.
 The release suite checks that result against generated Excel 2021 examples.
 
@@ -155,6 +158,11 @@ The release suite checks that result against generated Excel 2021 examples.
   In 29 controls with ordinary text, the maximum position error fell from 25.7 pt to 0.1 pt.
   PowerPoint 2021 opened, saved and reopened all 118 [generated decks](../tools/office/slides.ts).
   See [OfficeArt](checklist/office-art.md).
+- **PowerPoint, East Asian text**. With 20 more font families 810 of 9,600 line breaks differ, half of them in Yu Gothic UI and
+  Meiryo UI. The widths that PowerPoint gives their letters have to be put in.
+- **Visio**. Trim and Offset are missing, and Fragment differs in 6 of 25 recorded drawings, those with holes, unfilled outlines
+  and open lines. Saved as VDX, 34 of 284 drawings differed in fills and effects at the last count; as VSDX none did. The text of one master in
+  an old VSD is 1.8 pt off. See [Visio](checklist/visio.md).
 - **Formula results**. Of 60,000 additional generated formulas, 56,983 matched Excel 2021, 3,719 fell into
   the comparison tool's known categories and 298 still differed outside those categories. Of those 298,
   291 are nested expressions. The seven direct calls involve OFFSET, MATCH, YIELD, SORTBY, GAMMA.INV,
