@@ -41,6 +41,7 @@ test('slide kerning keeps signed adjustments across gaps and rounds each pair on
   const data = writeSlideKerning({ ...font, kerning: () => (a, b) => String.fromCharCode(a, b) === 'AV' ? -80 : String.fromCharCode(a, b) === 'zo' ? 49 : 0 });
   const adjust = readSlideKerning(data);
   expect(adjust('AVzoAV', 2048)).toBe(-82 + 50 - 82);
+  expect(adjust('AV', 144)).toBe(-144 / 25);
   expect(adjust('AVzoAV', 144)).toBe(-6 + 4 - 6);
   expect(adjust('A日Vz🌳o', 144)).toBe(0);
   expect(readSlideKerning(writeSlideKerning({ ...font, kerning: () => undefined }))('AV', 2048)).toBe(0);
@@ -51,6 +52,8 @@ test('PowerPoint uses each style’s Windows kern table, including a synthesized
   expect(slideKerning('segoe ui', 3)('AV', 2048)).toBe(-135);
   expect(slideKerning('calibri light', 3)('AV', 2048)).toBe(-135);
   expect(slideKerning('tahoma', 3)('To', 2048)).toBe(0);
+  // At 18 pt the pair narrows the word by 0.705 pt. Only the nominal advances are rounded to eighths.
+  expect(slideKerning('calibri light', 0)('AV', 144) / 8).toBe(-0.705);
   const { width } = officeFont({ family: 'Aptos', italic: true })!;
   expect(width('AV', [], 2048)).toBe(width('AV', ['-kern'], 2048)! - 133 / 2048);
   expect(width('aa', [], 144)).toBe(width('aa', ['-kern'], 144));

@@ -1,7 +1,7 @@
 // PowerPoint uses the Windows kern table even in faces with other GPOS adjustments, such as Aptos and Segoe UI.
 // The first digit of each number has the lowest five bits. Bit 5 tells whether there is another digit.
 import { entryOf } from '../entries.ts';
-import { DIGITS } from './office-characters.ts';
+import { DIGITS, KERN_STEPS } from './office-characters.ts';
 import { PAIRED } from './office-pairs.ts';
 import { SLIDE_KERNING } from './slide-kerning-data.ts';
 
@@ -36,10 +36,10 @@ export function readSlideKerning(data: string): SlideAdjustment {
     let sum = 0, row = 0;
     for (let i = 0; i < text.length; i++) {
       const col = place[text.charCodeAt(i)] ?? 0, delta = pairs[row + col]!;
-      if (delta) sum += Math.round(delta * steps / 2048);
+      if (delta) sum += Math.round(delta * steps * KERN_STEPS / 2048);
       row = col * stride;
     }
-    return sum;
+    return sum / KERN_STEPS;
   };
 }
 

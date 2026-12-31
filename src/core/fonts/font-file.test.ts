@@ -167,7 +167,7 @@ describe('fonts from files', () => {
   test('PowerPoint rounds advances and the adjustment between letters separately', () => {
     const fonts = fileFonts([font()]), face = { family: 'Tiny', size: 12 }, advanceSteps = 12 * 8;
     expect(fonts.width('AV', face)).toBeCloseTo(15.84);
-    expect(fonts.width('AV', face, { advanceSteps })).toBe((67 * 2 - 8) / 8);
+    expect(fonts.width('AV', face, { advanceSteps })).toBeCloseTo(67 * 2 / 8 - 0.96, 8);
     expect(fonts.width('AV', face, { advanceSteps, features: ['-kern'] })).toBe((67 * 2) / 8);
     expect(fonts.width('AV', face)).toBeCloseTo(15.84);
   });

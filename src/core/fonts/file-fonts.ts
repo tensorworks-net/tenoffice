@@ -9,6 +9,7 @@ import type { FontFace, FontMetrics, Fonts, GlyphRun, TextOptions } from './font
 import { KnownWidths, type WordWidths } from './known-widths.ts';
 import type { LineMeasure } from './tables.ts';
 import { averageOfOffice, officeFont } from './office-fonts.ts';
+import { KERN_STEPS } from './office-characters.ts';
 import { extra } from './extras.ts';
 import { hasLetters, partialTahoma, widthWith } from './letterings.ts';
 import type { Letters } from './office-letters.ts';
@@ -162,8 +163,9 @@ class FontFiles implements FileFonts {
         const scale = steps / face.measures.unitsPerEm;
         for (const { advance, glyph } of glyphs) {
           const nominal = face.advance(glyph);
-          units += Math.round(nominal * scale) + Math.round((advance - nominal) * scale);
+          units += Math.round(nominal * scale) * KERN_STEPS + Math.round((advance - nominal) * scale * KERN_STEPS);
         }
+        units /= KERN_STEPS;
       } else for (const { advance } of glyphs) units += advance;
       width += units / (steps || face.measures.unitsPerEm);
     }

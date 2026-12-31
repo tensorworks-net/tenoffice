@@ -7,6 +7,9 @@ export const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234
 // PowerPoint uses the original kern table in these faces. Some of the newer GPOS pairs differ.
 export const SLIDE_FAMILIES = ['aptos', 'aptos display', 'aptos narrow', 'calibri light', 'segoe ui', 'tahoma', 'trebuchet ms', 'verdana'];
 
+// PowerPoint positions glyphs on eighths of a point, with 25 smaller divisions (1/200 pt) for each kern adjustment.
+export const KERN_STEPS = 25;
+
 const range = (first: number, last: number): string => Array.from({ length: last - first + 1 }, (_, i) => String.fromCharCode(first + i)).join('');
 
 // MS PMincho has proportional punctuation, kana and East Asian forms of Western letters.
