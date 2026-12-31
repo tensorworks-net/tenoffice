@@ -5,6 +5,7 @@ import type { Warning } from '../../core/document/document.ts';
 import { restore, separateKeptParts, writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import { MediaWriter } from '../../core/drawing/ooxml/context.ts';
+import { isCfb } from '../../core/package/cfb.ts';
 import { Package } from '../../core/package/opc.ts';
 import { elements, parseXml, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Contents, DrawingSettings, Sheet, VisioDocument, VisioPage, VisioShape } from '../model.ts';
@@ -57,8 +58,11 @@ export function write(drawing: VisioDocument, { type, macros, onWarning }: Write
   const relateImage = ({ image = {} }: VisioShape, part: string): string | undefined => {
     const id = image.object ?? image.media, target = id === undefined ? undefined : media.add(id);
     if (target === undefined) return undefined;
-    const kind = image.object === undefined ? 'image' : /oleObject|octet-stream/.test(entryOf(drawing.media, image.object)?.type ?? '') ? 'oleObject' : 'package';
-    return file.relate(part, kind, target);
+    const object = image.object === undefined ? undefined : entryOf(drawing.media, image.object);
+    if (!object) return file.relate(part, 'image', target);
+    if (object.type === 'application/vnd.ms-office.activeX') return file.relate(part, 'activeXControlBinary', target, { uri: 'http://schemas.microsoft.com/office/2006/relationships/activeXControlBinary' });
+    // Binary Word and Excel objects can have their original media type instead of the generic oleObject type.
+    return file.relate(part, isCfb(object.data) || /oleObject|octet-stream/.test(object.type) ? 'oleObject' : 'package', target);
   };
 
   const writeList = (list: readonly Contents[], one: 'page' | 'master', part: string, own: (contents: Contents) => Record<string, string | boolean | undefined>, more: XmlElement[] = []): void => {

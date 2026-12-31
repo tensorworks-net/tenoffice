@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
+import { writeCfb } from '../../core/package/cfb.ts';
+import { Package } from '../../core/package/opc.ts';
 import { readZip, writeZip } from '../../core/package/zip.ts';
 import { select } from '../../core/text/edit/index.ts';
 import { paragraph, richText, run } from '../../core/text/text.ts';
@@ -26,6 +28,23 @@ describe('files', () => {
     const masterOf = (shapes: typeof many) => [{ id: '2', name: 'Large', sheet: { cells: {}, sections: {} }, shapes: [shapeOf('1', {}, { type: 'group', shapes })] }];
     await expect(again({ ...drawing, masters: masterOf(many) })).rejects.toThrow('too many copies');
     expect((await again({ ...drawing, masters: masterOf(many.slice(0, 20)) })).pages[0]!.shapes).toHaveLength(300);
+  });
+
+  test('embedded controls and older Word objects keep their own relationships and preview images', async () => {
+    const object = writeCfb({ entries: [['Data', Uint8Array.of(1, 2)]] }), image = Uint8Array.of(2, 3, 5);
+    for (const [type, relation] of [['application/vnd.ms-office.activeX', 'activeXControlBinary'], ['application/msword', 'oleObject']] as const) {
+      const drawing = drawingOf([shapeOf('1', PLACED, { type: 'picture', image: { object: 'object.bin', media: 'image1.emf', attributes: { ForeignType: 'Object' } } })], {
+        media: {
+          'object.bin': { type, data: object, relationships: [{ id: 'rId1', type: 'image', target: 'image1.emf' }] },
+          'image1.emf': { type: 'image/x-emf', data: image },
+        },
+      });
+      const data = await write(drawing), archive = Package.read(data), after = await read(data);
+      expect(archive.related('/visio/pages/page1.xml', relation)).toMatch(/\/object\.bin$/);
+      expect(after.pages[0]!.shapes[0]!.image).toEqual(drawing.pages[0]!.shapes[0]!.image);
+      expect(after.media['object.bin']!.data).toEqual(object);
+      expect(after.media['image1.emf']!.data).toEqual(image);
+    }
   });
 
   test('a preview only brings along its own background chain and comments', async () => {

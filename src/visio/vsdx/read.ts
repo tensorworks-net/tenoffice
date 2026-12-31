@@ -24,7 +24,7 @@ const OWN_PARTS = /^application\/vnd\.ms-visio\.(pages?|masters?)\+xml$/;
 const SHAPE = new Set(['ID', 'Type', 'Name', 'NameU', 'UniqueID', 'Master', 'MasterShape', 'Del', 'vis:Text', 'vis:ForeignData', 'vis:Shapes']);
 const NAMED = new Set(['ID', 'Name', 'NameU']);
 const PAGE = new Set(['ID', 'Name', 'NameU', 'Background', 'BackPage']), MASTER = new Set(['ID', 'Name', 'NameU', 'UniqueID', 'BaseID']);
-const PICTURE = new Set(['image', 'oleObject', 'package']);
+const PICTURE = new Set(['image', 'oleObject', 'package', 'activeXControlBinary']);
 
 type Keep = (element: XmlElement) => string;
 
@@ -230,7 +230,7 @@ function readImage(element: XmlElement, { file, part, media }: ShapeContext): Sh
   const relationship = file.relationship(part, child(element, 'vis:Rel')?.attributes['r:id']);
   const id = relationship && !relationship.external && PICTURE.has(relationship.type) ? media.add(relationship.target) : undefined;
   // An embedded object leads to the picture of it
-  const isObject = element.attributes['ForeignType'] === 'Object';
-  const picture = isObject ? id && entryOf(media.media, id)?.relationships?.find(({ type }) => type === 'image')?.target : id;
+  const isObject = relationship ? relationship.type !== 'image' : element.attributes['ForeignType'] === 'Object';
+  const picture = isObject ? id && entryOf(media.media, id)?.relationships?.find(({ type, external }) => type === 'image' && !external)?.target : id;
   return { ...(picture && { media: picture }), ...(isObject && id && { object: id }), ...(Object.keys(element.attributes).length > 0 && { attributes: element.attributes }) };
 }
