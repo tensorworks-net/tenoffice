@@ -72,6 +72,7 @@ export interface FontMetrics {
   readonly xHeight: number;
   readonly capHeight: number;
   readonly wordGap?: number;            // the gap in Word, where that is not `lineGap`: it gives the fonts of East Asia more room
+  readonly wordLine?: { readonly ascent: number; readonly descent: number }; // when Word uses the horizontal measures instead
   readonly size?: number;               // the font's: lines on slides go by it
 }
 

@@ -167,7 +167,8 @@ class FontFiles implements FileFonts {
     if (!chosen) return scaled([0.8, 0.2, 0, 0.1, 0.05, 0.25, 0.5, 0.7], size);
     const { file, office } = chosen, own = office ? office.heights : this.heightsOf(file),
       gap = !(office ?? file.measures).eastAsian ? 0 : this.options.lineMeasures === 'hhea' ? 0.27 : EAST_ASIAN_GAP;
-    if (!text || this.options.lineMeasures === 'hhea') return scaled(own, size, gap);
+    const across = gap && this.options.lineMeasures !== 'hhea' ? (office ? office.across : acrossOf(file)) : undefined;
+    if (!text || this.options.lineMeasures === 'hhea') return scaled(own, size, gap, across);
     let ascent = 0, descent = 0, some = false;
     for (const { source, face, from, to } of this.split(text, font, chosen)) {
       const part = text.slice(from, to), letters = hasLetters(part) ? chosen.letters?.() : undefined, other = letters?.borrowedFrom(part);
@@ -179,7 +180,8 @@ class FontFiles implements FileFonts {
       descent = Math.max(descent, down);
       some = true;
     }
-    return scaled(some ? [ascent, descent, ...own.slice(2)] : own, size, gap);
+    return scaled(some ? [ascent, descent, ...own.slice(2)] : own, size, gap,
+      !some || (ascent === own[0] && descent === own[1]) ? across : undefined);
   }
 
   averageWidth(font: Font): number | undefined {
@@ -397,18 +399,23 @@ export const heightsOf = ({ measures: m }: Pick<FontFile, 'measures'>, { ascent,
   [ascent, descent, lineGap, m.underlinePosition, m.underlineThickness, m.strikePosition, m.xHeight,
     m.capHeight].map((value) => value / m.unitsPerEm);
 
-// Word makes lines in fonts for East Asia higher by this part of their height. That it is so much shows in Yu Gothic: a
-// line of it fits into 18 points up to size 10.5 and not at 11. (LibreOffice has 0.27.)
+// East Asian fonts have their own line height in Word (word-unicode2.docx G1 to G21). A line of MS Mincho at
+// 12 points takes 15.6. Sometimes the horizontal metrics and the Windows metrics differ, as they do for Yu Gothic.
 export const EAST_ASIAN_GAP = 0.3;
+export function acrossOf({ measures: m }: Pick<FontFile, 'measures'>): readonly [number, number] | undefined {
+  const { ascent, descent } = m.across;
+  return m.eastAsian && (ascent !== m.ascent || descent !== m.descent) ? [ascent / m.unitsPerEm, descent / m.unitsPerEm] : undefined;
+}
 // Letters of East Asia that a font has not are asked of one that is made for them, and it is the usual ones there that say how
 // high they are, MS Mincho and SimSun, not the one that we have (the ruby in word-stops-text2.docx, by Word's PDF).
 const SQUARE = 0.86;                       // of the size, above the baseline
 
 // From parts of the size to points.
-export function scaled(heights: readonly number[], size: number, eastAsianGap = 0): FontMetrics {
+export function scaled(heights: readonly number[], size: number, eastAsianGap = 0, across?: readonly [number, number]): FontMetrics {
   const [ascent, descent, lineGap, underlinePosition, underlineThickness, strikePosition, xHeight,
     capHeight] = heights.map((value) => value * size);
   return { ascent: ascent!, descent: descent!, lineGap: lineGap!, underlinePosition: underlinePosition!,
     underlineThickness: underlineThickness!, strikePosition: strikePosition!, xHeight: xHeight!, capHeight: capHeight!, size,
-    ...(eastAsianGap && { wordGap: eastAsianGap * (ascent! + descent!) }) };
+    ...(across && { wordLine: { ascent: across[0] * size, descent: across[1] * size } }),
+    ...(eastAsianGap && { wordGap: eastAsianGap * (across ? (across[0] + across[1]) * size : ascent! + descent!) }) };
 }

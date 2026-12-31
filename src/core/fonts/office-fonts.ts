@@ -14,6 +14,7 @@ export interface OfficeFont {
   // ascent, descent, line gap, underline position and thickness, strike position, x-height, capital height
   readonly heights: readonly number[];
   readonly eastAsian: boolean;
+  readonly across?: readonly [ascent: number, descent: number];
   // undefined: not known, for fonts that have a replacement with the same widths, or for other scripts. Kerned but for '-kern'
   width(text: string, features?: readonly string[]): number | undefined;
   readonly average: number | undefined;    // of the small letters
@@ -28,13 +29,21 @@ const SQUARE = /^[\p{Script=Han}\u3000-\u303f\u3041-\u3096\u30a0-\u30ff\uff01-\u
 const BOXES = /^[\u2610-\u2612]+$/, WITH_BOXES = new Set(['ms gothic', 'ms mincho']);
 
 // Fonts that were not there to be measured, drawn on the same square as one that was: East Asian fonts of one time are
-// alike in this. The Chinese ones also have letters half as wide as they are high, as that has. Of DengXian, which Word
-// has used for Chinese since 2016, only this much is known: at 10.5 points a line of it fits into one of 15.6 on its grid.
+// alike in this. The Chinese ones also have letters half as wide as they are high, as that has.
 const SAME_SQUARE: Readonly<Record<string, string>> = {
   simhei: 'simsun', fangsong: 'simsun', kaiti: 'simsun', 'ms pmincho': 'ms mincho', batang: 'simsun', gulim: 'simsun',
-  dotum: 'simsun', gungsuh: 'simsun', dengxian: 'simsun', mingliu: 'simsun', pmingliu: 'simsun', 'dfkai-sb': 'simsun',
+  dotum: 'simsun', gungsuh: 'simsun', pmingliu: 'mingliu', 'dfkai-sb': 'simsun',
 };
-const OWN_WIDTHS = new Set(['ms pmincho', 'batang', 'gulim', 'dotum', 'gungsuh', 'dengxian', 'mingliu', 'pmingliu', 'dfkai-sb']);
+const OWN_WIDTHS = new Set(['ms pmincho', 'batang', 'gulim', 'dotum', 'gungsuh', 'pmingliu', 'dfkai-sb']);
+
+// Horizontal measures and letter heights from the font descriptors in Word's PDF of word-mixed-heights.docx.
+// Its line heights agree with word-unicode2.docx G5, G7, G12, G15 and G16. Use the full tables when available.
+const HEIGHTS: Readonly<Record<string, string>> = {
+  'yu mincho': '8799 2222 5000 1250 500 2500 4700 7420 E|',
+  meiryo: '10601 4399 0 1250 500 2500 5520 7360 E|',
+  dengxian: '8101 2319 0 1250 500 2500 4970 6880 E|',
+  mingliu: '8008 1992 1992 1250 500 2500 4300 6590 E|',
+};
 
 // The width of each of WIDTH_CHARACTERS, written as two digits, or once if they are all the same.
 export function readWidths(text: string, unit: number): Map<string, number> {
@@ -71,7 +80,7 @@ export function officeFont({ family, bold = false, italic = false }: OfficeStyle
 
 const dataOf = (name: string): string | undefined => {
   const like = entryOf(SAME_SQUARE, name) ?? name;
-  return entryOf(OFFICE_DATA, like) ?? entryOf(extra('office') ?? {}, like);
+  return entryOf(OFFICE_DATA, like) ?? entryOf(extra('office') ?? {}, like) ?? entryOf(HEIGHTS, like);
 };
 
 function read(name: string, style: number): OfficeFont | undefined {
@@ -98,6 +107,8 @@ function read(name: string, style: number): OfficeFont | undefined {
     return text.length < 2 || features?.includes('-kern') ? sum : sum - (kerningOf({ family: name, bold: (style & 1) > 0, italic: style > 1 })?.(text) ?? 0);
   };
   const sample = width(SAMPLE, ['-kern']);
-  return { heights: values.slice(0, 8).map((value) => Number(value) / 10000), eastAsian, width, average: sample
+  // Yu Gothic and Yu Mincho have the same horizontal measures, despite their different Windows metrics (G5 and G6).
+  return { heights: values.slice(0, 8).map((value) => Number(value) / 10000), eastAsian, width,
+    ...(name === 'yu gothic' && { across: [0.8799, 0.2222] as const }), average: sample
     && sample / SAMPLE.length };
 }

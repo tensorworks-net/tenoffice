@@ -38,15 +38,18 @@ const onSlide = (height: number, { ascent, descent }: Extent): LineBox => {
 };
 
 // The room a font asks for above and below the baseline.
-export function fontExtent({ ascent, descent, lineGap, wordGap = lineGap, size }: FontMetrics,
+export function fontExtent({ ascent, descent, lineGap, wordGap, wordLine, size }: FontMetrics,
   mode: Mode = 'word'): Extent {
   if (isOnSlide(mode) && size !== undefined && ascent + descent > 0) {
     const share = (LINE_OF_SIZE[mode] * size) / (ascent + descent);
     return { ascent: ascent * share, descent: descent * share };
   }
   if (mode === 'cells' || mode === 'solid') return { ascent, descent };
-  const more = mode === 'word' ? (wordGap - lineGap) / 2 : 0; // half of it above and half below, as Word's own PDFs have it
-  return { ascent: ascent + lineGap + more, descent: descent + more };
+  // Word puts half its own leading above East Asian text and half below, replacing the font's gap entirely
+  // (word-grid.docx G1e and the pictures on the baseline in word-mixed-heights.docx MH5).
+  if (mode === 'word' && wordGap !== undefined)
+    return { ascent: (wordLine?.ascent ?? ascent) + wordGap / 2, descent: (wordLine?.descent ?? descent) + wordGap / 2 };
+  return { ascent: ascent + lineGap, descent };
 }
 
 // `text` is what multiples of the line height are of, for they do not enlarge the objects in a line: the text alone, and in

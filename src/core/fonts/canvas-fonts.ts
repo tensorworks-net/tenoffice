@@ -7,7 +7,7 @@ import { cssName } from './css.ts';
 import type { DocumentFonts, EmbeddedFace } from './document-fonts.ts';
 import type { FontFile } from './font-file.ts';
 import type { FontMetrics, Fonts } from './fonts.ts';
-import { EAST_ASIAN_GAP, heightsOf, MAY_JOIN, scaled } from './file-fonts.ts';
+import { acrossOf, EAST_ASIAN_GAP, heightsOf, MAY_JOIN, scaled } from './file-fonts.ts';
 import { KnownWidths, type WordWidths } from './known-widths.ts';
 import { provide } from './extras.ts';
 import { OFFICE_DATA_MORE } from './office-data-more.ts';
@@ -90,7 +90,7 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
     context.textRendering = 'geometricPrecision';
   };
 
-  type Heights = Pick<OfficeFont, 'heights' | 'eastAsian'>;
+  type Heights = Pick<OfficeFont, 'heights' | 'eastAsian' | 'across'>;
   interface Face {
     readonly css: string;
     readonly office: ReturnType<typeof officeFont>;
@@ -137,7 +137,7 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
   // What a canvas knows of a font: how high it is, not how far apart its lines are, which for most is the same.
   const measuresOf = (font: Font, face: Face, resolved: string, file: Pick<FontFile, 'measures'> | undefined): Heights => {
     if (face.office) return face.office;
-    if (file) return { heights: heightsOf(file), eastAsian: file.measures.eastAsian };
+    if (file) return { heights: heightsOf(file), eastAsian: file.measures.eastAsian, across: acrossOf(file) };
     const known = officeFont({ ...font, family: canonicalName(resolved) });
     if (known) return known;
     setMode([], false);
@@ -203,7 +203,7 @@ export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getCont
       metrics(font: Font): FontMetrics {
         const face = faceOf(font);
         face.measures ??= measuresOf(font, face, resolve(font.family), fileOf(font));
-        return scaled(face.measures.heights, font.size, face.measures.eastAsian ? EAST_ASIAN_GAP : 0);
+        return scaled(face.measures.heights, font.size, face.measures.eastAsian ? EAST_ASIAN_GAP : 0, face.measures.across);
       },
       averageWidth(font) {
         const measures = fileOf(font)?.measures, width = averageOfOffice({ ...font, family: names.measuredAs(font.family) }) ?? (measures && measures.averageWidth / measures.unitsPerEm);

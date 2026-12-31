@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { provideAll } from './all-extras.ts';
 import { fallbackFamilies } from './fallbacks.ts';
+import { EAST_ASIAN_GAP, scaled } from './file-fonts.ts';
+import { fontExtent } from '../text/layout/height.ts';
 import { officeFont } from './office-fonts.ts';
 import { candidates, canonicalName, type FontHint, kindByName, kindByPanose, Substitutes } from './substitutes.ts';
 
@@ -121,5 +123,26 @@ describe('measures of the fonts of Office', () => {
     expect(officeFont({ family: 'MS Gothic' })!.width('\u2612')).toBe(1); // Word's box to check, for which no other font has to make room
     expect(officeFont({ family: 'Verdana' })!.width('中')).toBeUndefined();
     expect(height('DengXian') * 1.3 * 10.5).toBeLessThan(15.6); // the grid of Word's Chinese pages of 44 lines
+  });
+  test('Word gives East Asian fonts their horizontal ascent and descent with equal leading on each side', () => {
+    // word-unicode2 G5 to G16, and the room below the pictures of word-mixed-heights MH5.
+    const at = (family: string) => {
+      const face = officeFont({ family })!;
+      return scaled(face.heights, 12, face.eastAsian ? EAST_ASIAN_GAP : 0, face.across);
+    };
+    const line = (family: string) => {
+      const { ascent, descent } = fontExtent(at(family));
+      return [ascent + descent, descent].map((points) => Math.round(points * 10) / 10);
+    };
+    expect(line('Yu Gothic')).toEqual([17.2, 4.7]);
+    expect(line('Yu Mincho')).toEqual(line('Yu Gothic'));
+    expect(line('Meiryo')).toEqual([23.4, 8]);
+    expect(line('SimSun')).toEqual([15.6, 3.5]);
+    expect(line('DengXian')).toEqual([16.3, 4.7]);
+    expect(line('PMingLiU')).toEqual([15.6, 4.2]);
+    const gothic = at('Yu Gothic');
+    expect(fontExtent(gothic, 'cells')).toEqual({ ascent: gothic.ascent, descent: gothic.descent });
+    expect(fontExtent(gothic, 'writer').ascent).toBe(gothic.ascent + gothic.lineGap);
+    expect(fontExtent(gothic, 'slides').descent).toBeCloseTo(14.4 * gothic.descent / (gothic.ascent + gothic.descent), 5);
   });
 });
