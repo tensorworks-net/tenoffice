@@ -157,4 +157,8 @@ test('inherited short date preferences and modern pictures before the date epoch
   expect(formatField(when, '{<212>}', 'DATE', 'en-US', '2026-01-01 1:02:03 AM')).toBe('2024-03-02 6:05:04 PM');
   expect(formatField(when, '{<212>}', 'DATE', 'en-US', '1/1/2026 1:02:03 AM')).toBe('3/2/2024 6:05:04 PM');
   expect(formatField(-1, '{<204>}', 'DATE', 'en-US')).toBe('');
+  const beforeEpoch = '30177-04-13T00:00:00';
+  expect(formatField(beforeEpoch, 'ddddd', 'DATE', 'en-US', '2026-01-01')).toBe('30177-04-13');
+  expect(formatField(beforeEpoch, 'dddddd', 'DATE', 'en-US', '', -1)).toBe('Friday, April 13, 30177');
+  expect(formatField(beforeEpoch, '{<201>}', 'DATE', 'en-US')).toBe('');
 });

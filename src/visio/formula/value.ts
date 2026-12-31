@@ -1,6 +1,7 @@
 // What a formula comes to. Lengths are inches, angles radians, times days, all of them plain numbers: what they are shown
 // in is said by the cell. Colors are texts, '#RRGGBB', as cells have them.
 import { currencyText, type Currency } from './currency.ts';
+import { dateText } from './dates.ts';
 import { toNumber } from './units.ts';
 
 export type Value = number | string | boolean | Point | Curve | Currency;
@@ -63,7 +64,7 @@ export const rounded = (value: number): number => (Number.isInteger(value) && Ma
 
 // A value the way that a file has it.
 export function cellValue(value: Value, unit?: string): number | string {
-  if (typeof value === 'number') return unit === 'DATE' ? new Date(Date.UTC(1899, 11, 30) + Math.round(value * 86_400) * 1000).toISOString().slice(0, 19) : rounded(value);
+  if (typeof value === 'number') return unit === 'DATE' ? dateText(value) ?? rounded(value) : rounded(value);
   if (typeof value === 'boolean') return value ? 1 : 0;
   return typeof value === 'string' ? value : textOf(value);
 }

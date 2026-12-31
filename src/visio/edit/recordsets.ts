@@ -6,9 +6,8 @@ import { Draft } from '../../core/drawing/edit/draft.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { child, elements, isElement, writeXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { currencyOf, currencyText, storedCurrency } from '../formula/currency.ts';
-import { daysOf } from '../formula/dates.ts';
+import { dateText, daysOf } from '../formula/dates.ts';
 import { placeOf } from '../formula/parse.ts';
-import { cellValue } from '../formula/value.ts';
 import type { Cell, VisioDocument } from '../model.ts';
 import type { SheetView } from '../resolve/sheets.ts';
 import { ROW_ID, rowsIn } from '../vsdx/ado.ts';
@@ -173,10 +172,8 @@ function propertyValue(value: string | null, field: Field, type: number, old: Ce
     if (/^(true|false|-?1|0)$/i.test(value)) return plain(/^(true|-?1)$/i.test(value) ? 1 : 0, 'BOOL');
   } else if (type === 5) {
     const days = numeric ? Number(value) : daysOf(value);
-    if (days !== undefined && Math.abs(days) < 3e6) {
-      const stamp = String(cellValue(days, 'DATE'));
-      if (numeric || (value.length === 10 || value.length === 16 || value.length === 19) && stamp.startsWith(value)) return { value: stamp, unit: 'DATE' };
-    }
+    const stamp = days === undefined ? undefined : dateText(days);
+    if (stamp) return { value: stamp, unit: 'DATE' };
   } else {
     const before = old?.unit === 'CY' && old.value !== undefined ? storedCurrency(old.value) : undefined;
     const currency = currencyOf(value, before?.currency ?? field.currency);

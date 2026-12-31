@@ -102,8 +102,19 @@ export function fieldText(view: SheetView, field: VisioField, front?: VisioPage,
 
 function shownAs(view: SheetView, field: VisioField, value: Value): string {
   try {
-    const picture = view.string(placeOf('Format', 'Field', field.field)), unit = view.unit(placeOf('Value', 'Field', field.field));
-    return formatField(value, picture, unit, view.string(placeOf('LangID', 'Character', '0')), field.text);
+    const picture = view.string(placeOf('Format', 'Field', field.field)), place = placeOf('Value', 'Field', field.field), unit = view.unit(place);
+    let weekday: number | undefined;
+    if (unit === 'DATE' && (typeof value === 'string' || typeof value === 'number' && value < 0)) {
+      const stored = view.find(place)?.cell.value;
+      if (typeof stored === 'string' && /^\d{5}-/.test(stored)) {
+        if (picture === 'dddddd') {
+          const signed = typeof value === 'number' ? value : pageSheets(view.page.common.drawing, view.page.contents, true).get(view.id)?.value(place);
+          if (typeof signed === 'number' && signed < 0) weekday = signed;
+        }
+        value = stored;
+      }
+    }
+    return formatField(value, picture, unit, view.string(placeOf('LangID', 'Character', '0')), field.text, weekday);
   } catch {
     return field.text;
   }

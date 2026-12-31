@@ -2,7 +2,7 @@
 // `Scope.call` and resolve/.
 import { colorOf, colorText, fromParts, lighter, moved, toParts } from './colors.ts';
 import { currencyOf } from './currency.ts';
-import { dateOf, dayOf } from './dates.ts';
+import { dateOf, dayOf, daysOf } from './dates.ts';
 import type { Scope } from './evaluate.ts';
 import { fieldPicture, formatValue } from './format.ts';
 import { unitNamed } from './units.ts';
@@ -11,6 +11,7 @@ import { booleanOf, errorOf, isPoint, numberOf, textOf, unknown, type Curve, typ
 type Given = readonly (Value | undefined)[];
 export type PlainFunction = (given: Given, scope: Scope, firstUnit?: string) => Value;
 
+const FIRST_DAY = dayOf(1899, 1, 1), AFTER_LAST_DAY = dayOf(10000, 1, 1);
 const LONGEST = 32_767;                    // of a text that a formula makes, as in Excel
 
 const need = (value: Value | undefined): Value => { if (value === undefined) throw errorOf('#VALUE!'); return value; };
@@ -222,7 +223,15 @@ export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
   FORMATEX: (given, _scope, unit) => formatValue(need(given[0]), text(given, 1), { unit: unitNamed(unit), from: text(given, 2, ''), to: text(given, 3, ''), language: text(given, 4, '') }),
 
   // dates
-  DATE: (given) => dayOf(integer(given, 0), integer(given, 1), integer(given, 2)),
+  DATE: (given) => {
+    // DATE takes abbreviated years and offsets, unlike an ISO timestamp.
+    const year = integer(given, 0), month = integer(given, 1), day = integer(given, 2);
+    if (year < 0 || year > 9999) throw errorOf('#NUM!');
+    if (month < -32768 || month > 32767 || day < -32768 || day > 32767) throw errorOf('#VALUE!');
+    const result = dayOf(year <= 29 ? year + 2000 : year <= 100 ? year + 1900 : year, month, day);
+    if (result < FIRST_DAY || result >= AFTER_LAST_DAY) throw errorOf('#NUM!');
+    return result;
+  },
   TIME: (given) => (integer(given, 0) * 3600 + integer(given, 1) * 60 + number(given, 2)) / 86400,
   DATETIME: (given) => (typeof given[0] === 'number' ? given[0] : dateValue(text(given, 0))), DATEVALUE: (given) => Math.floor(typeof given[0] === 'number' ? given[0] : dateValue(text(given, 0))),
   YEAR: (given) => dateOf(number(given, 0)).getUTCFullYear(), MONTH: (given) => dateOf(number(given, 0)).getUTCMonth() + 1, DAY: (given) => dateOf(number(given, 0)).getUTCDate(),
@@ -250,7 +259,7 @@ export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
 
 // Dates in words are in the language of whoever wrote them; only those that all read the same are read here.
 function dateValue(written: string): number {
-  const [, year, month, day, hour = 0, minute = 0, second = 0] = /^\s*(\d{4})-(\d\d?)-(\d\d?)(?:[T ](\d\d?):(\d\d)(?::(\d\d(?:\.\d+)?))?)?Z?\s*$/.exec(written) ?? [];
-  if (!year) throw unknown();
-  return dayOf(Number(year), Number(month), Number(day)) + (Number(hour) * 3600 + Number(minute) * 60 + Number(second)) / 86400;
+  const days = daysOf(written.trim());
+  if (days === undefined) throw unknown();
+  return days;
 }

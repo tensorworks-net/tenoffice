@@ -46,8 +46,18 @@ function pictureOf(index: number, escape: boolean, value: Value, unit?: Unit): s
 
 // Text fields can inherit a system short-date picture from a master. Its
 // example can record an ISO preference even when Char.LangID is en-US.
-export function formatField(value: Value, picture: string, unit: string | undefined, language: string | number, example = ''): string {
+export function formatField(value: Value, picture: string, unit: string | undefined, language: string | number, example = '', weekday?: number): string {
   if (unit === 'STR' && typeof value === 'string' && /^(?:esc\(0\)|\{<0>\})$/i.test(picture)) return value;
+  // Old system pictures can display a five-digit year cached by Visio
+  // when a DATE formula underflows. Office date pictures leave it blank.
+  if (unit === 'DATE' && typeof value === 'string' && /^\d{5}-/.test(value)) {
+    const stored = daysOf(value, true);
+    if (stored === undefined || /^\{<2\d\d>\}$/.test(picture)) return '';
+    // The weekday still comes from the signed serial, while the remaining
+    // date components come from the saved extended date.
+    if (picture === 'dddddd' && weekday !== undefined) return formatDate(stored, picture, localeOf(language), false, dateOf(weekday));
+    value = stored;
+  }
   const system = /^\{<(200|211|212)>\}$/.exec(picture)?.[1];
   if ((system || picture === 'ddddd') && /^\d{4}-\d\d-\d\d(?:$| )/.test(example)) {
     if (system && typeof value === 'number' && value < 0) return '';
@@ -120,7 +130,7 @@ const DATE_FORMATS = {
 } satisfies Record<string, Intl.DateTimeFormatOptions>;
 const dates = new Map<string, Intl.DateTimeFormat>();
 
-function formatDate(days: number, format: string, locale: string, office: boolean): string {
+function formatDate(days: number, format: string, locale: string, office: boolean, weekday?: Date): string {
   const date = dateOf(days);
   if (Number.isNaN(date.getTime())) return '';
   const day = date.getUTCDate(), month = date.getUTCMonth() + 1, year = date.getUTCFullYear(), hour = date.getUTCHours(), half = hour % 12 || 12, period = hour < 12 ? 'AM' : 'PM';
@@ -132,7 +142,9 @@ function formatDate(days: number, format: string, locale: string, office: boolea
       formatter = new Intl.DateTimeFormat(locale, { timeZone: 'UTC', ...DATE_FORMATS[part] });
       dates.set(key, formatter);
     }
-    return formatter.format(date);
+    if (part === 'long' && weekday)
+      return formatter.formatToParts(date).map(({ type, value }) => type === 'weekday' ? named('dddd') : value).join('');
+    return formatter.format(part === 'dddd' && weekday ? weekday : date);
   };
   const short = (): string => locale === DEFAULT ? `${month}/${day}/${year}` : named('short');
   const long = (): string => named('long');

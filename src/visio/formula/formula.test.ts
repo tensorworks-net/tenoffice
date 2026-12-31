@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { richText } from '../../core/text/text.ts';
 import { drawingOf, PLACED, shapeOf, viewIn } from '../testing.ts';
+import { dateText, daysOf, dayOf } from './dates.ts';
 import { evaluate } from './evaluate.ts';
 import { formatValue } from './format.ts';
 import { isFormula, parseFormula, placeOf } from './parse.ts';
@@ -173,6 +174,31 @@ describe('formulas', () => {
     near('WEEKDAY(DATE(2026,12,27))', 1);
     near('HOUR(DATETIME("2024-02-29T18:30:00"))', 18);
     near('DAYOFYEAR(DATE(2024,12,31))', 366);
+  });
+
+  test('DATE expands two-digit years but XML dates have literal years', () => {
+    for (const [year, full] of [[0, 2000], [4, 2004], [29, 2029], [30, 1930], [99, 1999], [100, 2000]] as const)
+      near(`YEAR(DATE(${year},1,1))`, full);
+    near('DAY(DATE(0,3,0))', 29);
+    near('YEAR(DATE(29,13,1))', 2030);
+    expect(worth('ISERROR(DATE(10000,1,1))')).toBe(true);
+    expect(worth('ISERROR(DATE(9999,13,1))')).toBe(true);
+    expect(worth('ISERROR(DATE(2024,999999,1))')).toBe(true);
+    expect(daysOf('0000-02-29')).toBe(dayOf(0, 2, 29));
+    expect(dateText(dayOf(99, 12, 31))).toBe('0099-12-31T00:00:00');
+    expect(dateText(Infinity)).toBeUndefined();
+    expect(dateText(dayOf(10000, 1, 1))).toBeUndefined();
+    for (const invalid of ['1900-02-29', '2024-04-31', '2024-05-02 garbage', '2024-02-02T01:60:00', '2024-01-01T00:00:00+14:01'])
+      expect(daysOf(invalid)).toBeUndefined();
+  });
+
+  test('subsecond fields keep the calendar date when saving and displaying', () => {
+    const instant = '2026-10-13T23:59:59.999', days = daysOf(instant)!;
+    expect(cellValue(days, 'DATE')).toBe(instant);
+    expect(dateText(daysOf('2026-10-14T01:59:59.999+02:00')!)).toBe(instant);
+    expect(formatValue(days, '{<204>}')).toBe('2026-10-13');
+    near('SECOND(DATE(2026,10,13)+TIME(23,59,59.999))', 59);
+    near('DAY(DATETIME("2026-10-13T23:59:59.999"))', 13);
   });
 
   test('colors', () => {

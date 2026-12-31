@@ -4,6 +4,7 @@ import type { Edit, Path } from '../../core/document/op.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
 import { entryOf } from '../../core/entries.ts';
 import { safeLink } from '../../core/links.ts';
+import { dateText } from '../formula/dates.ts';
 import { isFormula, parseFormula, placeOf, type CellPlace } from '../formula/parse.ts';
 import { layersOf } from '../resolve/pages.ts';
 import type { Cell, VisioDocument } from '../model.ts';
@@ -91,7 +92,13 @@ export const setDatum: Command<[key: string, change: DatumChange]> = (drawing, s
     if (format !== undefined) put('Format', { value: format });
     if (prompt !== undefined) put('Prompt', { value: prompt });
     if (hidden !== undefined) put('Invisible', plain(hidden ? 1 : 0));
-    if (value !== undefined || isNew) setByHand(draft, path, view, placeOf('Value', 'Property', key), typeof value === 'number' ? { ...plain(value), ...(now === 5 && { unit: 'DATE', value: new Date(Date.UTC(1899, 11, 30) + Math.round(value * 86_400) * 1000).toISOString().slice(0, 19) }) } : { value: value ?? '', unit: 'STR' });
+    if (value !== undefined || isNew) {
+      const date = now === 5 && typeof value === 'number';
+      const stamp = date ? dateText(value) : undefined;
+      if (date && stamp === undefined) throw new RangeError('The shape date is out of range');
+      const data = stamp ? { value: stamp, unit: 'DATE' } : typeof value === 'number' ? plain(value) : { value: value ?? '', unit: 'STR' };
+      setByHand(draft, path, view, placeOf('Value', 'Property', key), data);
+    }
   }
   return { ops: draft.ops, selection };
 };

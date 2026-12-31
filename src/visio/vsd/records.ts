@@ -4,6 +4,7 @@ import { readGuid } from '../../core/package/cfb.ts';
 import { languageTag } from '../languages.ts';
 import { INHERITED, type Cell, type Cells, type Row, type Section, type Sheet } from '../model.ts';
 import { currencyOf, currencyText } from '../formula/currency.ts';
+import { dateText } from '../formula/dates.ts';
 import { fieldPicture } from '../formula/format.ts';
 import { cellValue } from '../formula/value.ts';
 import { FONT_CELLS, LANGUAGE_CELLS } from '../vdx/names.ts';
@@ -73,9 +74,12 @@ function valueAt({ kind, at, bit, cell }: Field, view: DataView, texts: Texts, i
   return { value: index === OWN_COLOR ? `#${hexAt(view, at + 1)}` : index };
 }
 
-const FARTHEST_DAY = 3e6;                  // about the year 10000
-const withUnit = (value: number, unit: string | undefined): Value =>
-  (unit === undefined ? { value } : unit === 'DATE' ? (Math.abs(value) < FARTHEST_DAY ? { value: cellValue(value, unit), unit } : NOTHING) : { value, unit });
+function withUnit(value: number, unit: string | undefined): Value {
+  if (unit === undefined) return { value };
+  if (unit !== 'DATE') return { value, unit };
+  const stamp = dateText(value);
+  return stamp === undefined ? NOTHING : { value: stamp, unit };
+}
 
 // Fonts and languages have numbers here, and names in the model.
 function named(cell: string, stored: Value, reader: SheetReader, section?: string): Value {

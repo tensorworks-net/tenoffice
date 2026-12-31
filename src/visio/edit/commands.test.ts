@@ -22,6 +22,12 @@ describe('cells', () => {
     expect(view(wider, 1).number('LocPinY')).toBe(1);
   });
 
+  test('shape data dates retain milliseconds and reject an impossible year', () => {
+    const made = done(start, edit.setDatum(start, pick(0), 'Due', { type: 'date', value: 46308 + 86399.999 / 86400 }));
+    expect(made.pages[0]!.shapes[0]!.sections['Property']!.rows['Due']!.cells['Value']?.value).toBe('2026-10-13T23:59:59.999');
+    expect(() => edit.setDatum(start, pick(0), 'Due', { type: 'date', value: 1e99 })).toThrow(RangeError);
+  });
+
   test('one that a file has without its value is left so, until what it reads changes', () => {
     const bare = applyAll(start, [{ path: [...at(1), 'cells', 'TxtWidth'], set: { formula: 'Height*2' } }]), cell = (drawing: VisioDocument) => drawing.pages[0]!.shapes[1]!.cells['TxtWidth'];
     expect(cell(done(bare, edit.setLook(bare, pick(1), { line: { width: 3 } })))).toEqual({ formula: 'Height*2' });
