@@ -5,7 +5,7 @@ import type { CellMargins, CellProps, RowProps, TableBorders, TableProps } from 
 import {
   flag, ignored, optionalOn, property, readProps, text, value, word, words, writeProps, type Codec, type Codecs, type Mutable,
 } from './codec.ts';
-import type { ReadContext, WriteContext } from './context.ts';
+import { keepRaw, type ReadContext, type WriteContext } from './context.ts';
 import { FRAME_ALIGN_X, FRAME_ALIGN_Y, FRAME_ANCHORS_X, FRAME_ANCHORS_Y, HEIGHT_RULES, frameDistance, frameOffset, readConditional, readFramePosition, writeConditional } from './paragraph.ts';
 import { TEXT_DIRECTIONS, VERTICAL_ALIGNMENTS } from './section.ts';
 import {
@@ -135,7 +135,18 @@ const TABLE: Codecs<TableProps> = {
 
 // In notes, comments and text boxes the position is kept in the file but has
 // no bearing on the table ([MS-OI29500] 2.1.162).
-const INLINE_TABLE: Codecs<TableProps> = { ...TABLE, 'w:tblpPr': null, 'w:tblOverlap': null };
+const INLINE_TABLE: Codecs<TableProps> = {
+  ...TABLE,
+  'w:tblpPr': {
+    read({ name, attributes: a }, props, context) {
+      // Some exporters leave empty alignment attributes beside numeric offsets (tblppr-shape.docx).
+      const position = xml(name, { ...a, 'w:tblpXSpec': a['w:tblpXSpec'] || undefined, 'w:tblpYSpec': a['w:tblpYSpec'] || undefined });
+      props.extra = (props.extra ?? '') + keepRaw(position, context);
+    },
+    write: () => undefined,
+  },
+  'w:tblOverlap': null,
+};
 export const readTableProps = (element: XmlElement | undefined, context: ReadContext, inline = false): TableProps =>
   readProps(element, inline ? INLINE_TABLE : TABLE, context);
 export const writeTableProps = (props: TableProps, context: WriteContext, name = 'w:tblPr'): XmlElement | undefined => writeProps(name, props, TABLE, context);

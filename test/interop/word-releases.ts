@@ -113,7 +113,8 @@ export const wordReleases: readonly Example<WordDocument>[] = [
     title: 'A floating table is centered between the margins at a fixed page offset with equal side gaps',
     check(doc) {
       assert.deepEqual(tables(doc)[0]!.props.floating, {
-        x: { relativeTo: 'margin', align: 'center' }, y: { relativeTo: 'page', offset: 2266 / 20 }, margin: { start: 141 / 20, end: 141 / 20 },
+        // Word stores one more twip than the actual offset ([MS-OI29500] 2.1.162).
+        x: { relativeTo: 'margin', align: 'center' }, y: { relativeTo: 'page', offset: (2266 - 1) / 20 }, margin: { start: 141 / 20, end: 141 / 20 },
       });
     },
   },

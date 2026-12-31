@@ -322,7 +322,7 @@ test('markers between rows and cells go on into the next cell', () => {
 
 test('floating table positions are inactive in text boxes and notes but retained for writing', () => {
   const position = '<w:tblpPr w:vertAnchor="text" w:tblpX="301"/><w:tblOverlap w:val="never"/>';
-  const table = `<w:tbl><w:tblPr>${position}</w:tblPr><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>`;
+  const table = `<w:tbl><w:tblPr>${position.replace('<w:tblpPr ', '<w:tblpPr w:tblpXSpec="" w:tblpYSpec="" ')}</w:tblPr><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>`;
   const box = `<w:pict><v:rect id="r" style="width:100pt;height:50pt"><v:textbox><w:txbxContent>${table}<w:p/></w:txbxContent></v:textbox></v:rect></w:pict>`;
   const reference = '<w:r><w:footnoteReference w:id="5"/></w:r>';
   const document = documentOf(p(`<w:r>${box}</w:r>${reference}`) + table, {
