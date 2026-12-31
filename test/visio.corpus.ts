@@ -11,6 +11,7 @@ import { readBmp } from '../src/core/image/dib.ts';
 import type { Scene } from '../src/core/paint/scene.ts';
 import { holdOf, moveShapes, selectShapes, settled } from '../src/visio/edit/index.ts';
 import { read, write } from '../src/visio/files.ts';
+import { fillOf } from '../src/visio/layout/fills.ts';
 import { pages } from '../src/visio/layout/index.ts';
 import type { VisioDocument } from '../src/visio/model.ts';
 import { sizeOf } from '../src/visio/resolve/pages.ts';
@@ -92,10 +93,26 @@ function checkIssue(issue: number, attachment: number, drawing: VisioDocument): 
       assert.equal(page.connects?.length, 10);
       for (const { from, fromCell, to } of page.connects!) assert.equal(holdOf(sheets.get(from)!, fromCell === 'BeginX' ? 'Begin' : 'End')?.shape, to);
       break;
+    case 76988: {
+      const gradient = fillOf(sheets.get('185')!);
+      assert.ok(gradient?.type === 'gradient');
+      assert.deepEqual(gradient.stops.map(({ color }) => 'rgb' in color && color.rgb), ['FF6600', 'E7E4CD', 'FF6600']);
+      const corner = fillOf(sheets.get('217')!);
+      assert.ok(corner?.type === 'gradient' && corner.path === 'circle');
+      assert.deepEqual(corner.focus, { left: 1, top: 1, right: 0, bottom: 0 });
+      break;
+    }
     case 146684: assert.equal([...sheets.all()].filter((shape) => shape.image?.media).length, 20); break;
     case 154336:
       assert.equal(drawing.pages.length, 5);
       assert.ok(drawing.pages.some((p) => [...pageSheets(drawing, p).all()].some((view) => textIn(view).includes('開孔率'))), 'Lost Traditional Chinese text');
+      break;
+    case 165700:
+      if (attachment === 199783) {
+        const fill = fillOf(pageSheets(drawing, drawing.pages[1]!).get('221')!);
+        assert.ok(fill?.type === 'gradient' && fill.path === 'circle');
+        assert.deepEqual(fill.focus, { left: 0, top: 0, right: 1, bottom: 1 });
+      }
       break;
     case 163170: assert.equal(drawing.pages.filter((p) => !p.background).length, attachment === 196730 ? 1 : 2); break;
   }

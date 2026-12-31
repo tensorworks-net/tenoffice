@@ -1,8 +1,10 @@
 // A drawing as versions before 2013 know it: with the colors, lines and fonts that a theme gives said in every shape, with outlines
 // whose places are lengths and not parts of the shape, and with shadings of two colors for gradients.
+import { resolveColor, toHex, type Color } from '../../core/color.ts';
 import { entryOf, setEntries, setEntry } from '../../core/entries.ts';
 import { placeOf } from '../formula/parse.ts';
 import { cellValue } from '../formula/value.ts';
+import { gradientOf } from '../layout/fills.ts';
 import { INHERITED, NO_FORMULA, THEMED, type Cell, type Cells, type Contents, type Row, type Section, type Sheet, type VisioDocument, type VisioShape } from '../model.ts';
 import { pageSheets, SheetView } from '../resolve/sheets.ts';
 import { GROUPS, ROWS } from './names.ts';
@@ -35,7 +37,7 @@ function explicit(sheet: Sheet, view: SheetView): Pick<Sheet, 'cells' | 'section
     const { cell, formula } = found;
     // A style can rely on THEMEVAL() with no V attribute. Resolve it on the actual shape, where
     // connector arrowheads, colors and line weights depend on that shape's quick style.
-    if (cell.value !== THEMED && !(cell.value === undefined && formula && /\bTHEME\w*\s*\(/i.test(formula))) return undefined;
+    if (cell.value !== THEMED && !((cell.value === undefined || !found.own) && formula && /\bTHEME(?:VAL|PROP)?\s*\(/i.test(formula))) return undefined;
     const value = view.value(place);
     return value === undefined ? undefined : { value: value === THEMED ? 0 : cellValue(value, cell.unit), ...(cell.unit !== undefined && { unit: cell.unit }) };
   };
@@ -53,21 +55,37 @@ function explicit(sheet: Sheet, view: SheetView): Pick<Sheet, 'cells' | 'section
   return { cells, sections };
 }
 
-// A gradient has any number of stops; these have the first and the last. The number says which way it goes, see layout/fills.ts.
-const RECTANGLE = 35, CIRCLE = 40, WAYS = [25, 30, 27, 28] as const; // to the right, up, to the left, down
+// VDX has sixteen shadings. Keep the corner or centre of a path gradient and use a
+// returning shading (26 or 29) when a linear gradient has the same color at both ends.
+const WAYS = [25, 28, 27, 30] as const; // right, down, left, up
 function shading(view: SheetView): Cells | undefined {
-  if (!view.is('FillGradientEnabled') || !view.number('FillPattern')) return undefined;
-  const stops = view.rows('FillGradient').map((row) => {
-    const at = (cell: string) => placeOf(cell, 'FillGradient', row);
-    return { at: view.number(at('GradientStopPosition')), color: view.string(at('GradientStopColor')), clear: view.number(at('GradientStopColorTrans')) };
-  }).sort((a, b) => a.at - b.at), first = stops[0], last = stops.at(-1), direction = view.number('FillGradientDir');
-  if (!first?.color || !last?.color || first === last) return undefined;
+  const pattern = view.number('FillPattern');
+  if (!pattern || (!view.shape && pattern >= 25)) return undefined;
+  const fill = gradientOf(view, 'Fill');
+  if (!fill?.stops.length) return undefined;
+  const color = (one: Color) => { const rgba = resolveColor(one); return { value: '#' + toHex(rgba).toLowerCase(), clear: 1 - rgba[3] }; };
+  const first = color(fill.stops[0]!.color), last = color(fill.stops.at(-1)!.color);
+  let front = first, back = last, number: number;
+  if (fill.stops.length === 1) number = 1;
+  else if (fill.path) {
+    const { left = 0.5, top = 0.5 } = fill.focus ?? {};
+    const corner = left === 0.5 || top === 0.5 ? 4 : (left > 0.5 ? 1 : 0) + (top > 0.5 ? 2 : 0);
+    number = (fill.path === 'circle' ? 36 : 31) + corner;
+  } else {
+    const turn = Math.round((fill.angle ?? 0) / 90) & 3;
+    number = WAYS[turn]!;
+    if (first.value === last.value && first.clear === last.clear && fill.stops.length > 2) {
+      const middle = fill.stops.reduce((near, stop) => Math.abs(stop.at - 0.5) < Math.abs(near.at - 0.5) ? stop : near);
+      front = color(middle.color);
+      back = first;
+      number = turn & 1 ? 29 : 26;
+    }
+  }
   return {
-    FillPattern: { value: direction ? (direction > 7 ? RECTANGLE : CIRCLE) : WAYS[Math.round(view.number('FillGradientAngle') / (Math.PI / 2)) & 3]! },
-    FillForegnd: colorCell(first.color), FillBkgnd: colorCell(last.color), FillForegndTrans: { value: first.clear }, FillBkgndTrans: { value: last.clear },
+    FillPattern: { value: number }, FillForegnd: { value: front.value }, FillBkgnd: { value: back.value },
+    FillForegndTrans: { value: front.clear }, FillBkgndTrans: { value: back.clear },
   };
 }
-const colorCell = (color: string): Cell => ({ value: /^\d+$/.test(color) ? Number(color) : color });
 
 // ---- outlines ----
 

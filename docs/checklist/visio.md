@@ -30,6 +30,7 @@ saved as both VSDX and VDX. Reopening checks the shapes, connections, pictures, 
 - [x] vdx vsx vtx, one XML file of Visio 2003 to 2010, read and written. What was written of real files is valid by the schema `visio.xsd`
 - [x] What only those files have (`SolutionXML`, windows, event lists) is kept and written again; what both have, such as `GlueSettings`, goes along to vsdx and back
 - [x] Writing vdx: themes become the colors they come to, gradients the shading that is nearest. Glows, soft edges and what else Visio did not have then is left out, and `onWarning` says so
+- [x] VDX keeps theme-based connector heads, closed paths that use other relative points, inherited field labels, gradient corners and the middle color of mirrored gradients. The older shadings have fixed stop positions and two colors
 - [x] vsd vss vst, binary, read: Visio 2000 to 2010, and Visio 5. There is no specification: how they are built was found by comparing files with what they are as vdx and vsdx
 - [x] Of those: pages, backgrounds, masters and copies, groups, all rows of geometries, lines, fills, shadows, texts with their fields, styles, layers, pictures, connections, shape data, hyperlinks, comments, formulas
 - [x] A part that breaks off or leads nowhere is left out with a warning
