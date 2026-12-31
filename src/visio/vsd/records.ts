@@ -3,7 +3,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import { readGuid } from '../../core/package/cfb.ts';
 import { languageTag } from '../languages.ts';
 import { INHERITED, type Cell, type Cells, type Row, type Section, type Sheet } from '../model.ts';
-import { currencyOf, currencyText } from '../formula/currency.ts';
+import { currencyText, scaledCurrency } from '../formula/currency.ts';
 import { dateText } from '../formula/dates.ts';
 import { fieldPicture } from '../formula/format.ts';
 import { cellValue } from '../formula/value.ts';
@@ -44,11 +44,11 @@ function valueAt({ kind, at, bit, cell }: Field, view: DataView, texts: Texts, i
   if (kind === 'd') {
     const unit = view.getUint8(at);
     if (unit === CURRENCY) {
-      // In a cached cost the last byte is the currency ID, not part of a double. Use a literal CY amount
-      // when present. So far the only confirmed encoding of the amount itself is seven zero bytes.
-      const literal = /^CY\((-?[\d.]+(?:e[+-]?\d+)?),/i.exec(formula ?? '')?.[1];
-      const amount = literal ?? ((view.getBigUint64(at + 1, true) & 0x00ff_ffff_ffff_ffffn) === 0n ? 0 : undefined);
-      const cached = amount !== undefined && currencyOf(amount, view.getUint8(at + 8));
+      // Casino Floor.vsd has both positive and negative linked balances.
+      // The low 55 bits are signed ten-thousandths and the last byte is
+      // the currency ID. A linked formula need not contain a CY literal.
+      const amount = BigInt.asIntN(55, view.getBigUint64(at + 1, true));
+      const cached = scaledCurrency(amount, view.getUint8(at + 8));
       return cached ? { value: currencyText(cached), unit: 'CY' } : { unit: 'CY' };
     }
     if (unit === TEXT_UNIT) return textAt(isOld ? view.getInt16(at + 1, true) : view.getInt32(at + 1, true), texts);

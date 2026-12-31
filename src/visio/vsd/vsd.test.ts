@@ -231,6 +231,26 @@ describe('cells', () => {
     }
   });
 
+  test('linked amounts read the signed currency cache, including cents and digits beyond a double', async () => {
+    const amount = (id: number, bytes: number[]): TestRecord => {
+      const ref = formula((out) => out.u8(0x74).u32(0x60000002).u32(5));
+      const row = cells(11, 0xb6, { Value: [0x6e, 0], Type: 7 }, { Value: ref });
+      row.set(bytes, 1);
+      return record(0xb6, id, row);
+    };
+    const rows = holder(0x6d, 0, [
+      amount(1, [0xb0, 0xcb, 0xfc, 0xff, 0xff, 0xff, 0x7f, 11]),
+      amount(2, [0x20, 0xe5, 0x3b, 0x2d, 0, 0, 0, 11]),
+      amount(3, [1, 0, 0, 0, 0, 0, 0x20, 10]),
+      amount(4, [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f, 15]),
+    ]);
+    const file = read(one(11, shape(1, [rows])));
+    for (const doc of [file, await openDrawing(await write(file)), await openDrawing(await write(file, 'vdx'))]) {
+      const actual = Object.values(doc.pages[0]!.shapes[0]!.sections['Property']!.rows).map(({ cells }) => cells['Value']);
+      expect(actual).toEqual(['-21.0000USD', '75890.0000USD', '900719925474.0993EUR', '-0.0001CAD'].map((value) => ({ value, formula: 'Sheet.5!Width', unit: 'CY' })));
+    }
+  });
+
   test('Visio 2010 submenus keep child flags separate from group separators after either XML conversion', async () => {
     const action = (id: number, flags: number, mask: number): TestRecord => {
       const data = new Uint8Array(57);

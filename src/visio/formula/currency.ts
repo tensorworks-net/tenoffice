@@ -48,6 +48,13 @@ export function currencyOf(value: string | number, id: string | number = -1): Cu
   return currency && parts ? rounded(parts[0], parts[1], currency) : undefined;
 }
 
+// Binary ShapeSheet cells already count ten-thousandths. Keep the signed
+// amount exact instead of dividing through a floating-point number.
+export function scaledCurrency(amount: bigint, id: number): Currency | undefined {
+  const currency = codeOf(id);
+  return currency && amount >= -LIMIT && amount < LIMIT ? { amount, currency } : undefined;
+}
+
 export function storedCurrency(value: string | number): Currency | undefined {
   if (typeof value === 'number') return currencyOf(value);
   const code = /[A-Za-z]{3}$/.exec(value)?.[0];
