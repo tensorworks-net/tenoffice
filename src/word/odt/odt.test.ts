@@ -67,6 +67,19 @@ test('dangling links, cycles, duplicate targets and occupied frames never hide a
   }
 });
 
+test('a drawing-only document makes the pages named by its anchors, even with one empty paragraph (tdf#161990)', async () => {
+  const frame = (name: string, page: number): string => `<draw:frame draw:name="${name}" text:anchor-type="page" text:anchor-page-number="${page}" svg:width="80pt" svg:height="24pt"><draw:text-box><text:p>${name}</text:p></draw:text-box></draw:frame>`;
+  const document = await flat(frame('last', 6) + frame('first', 1) + frame('other', 6) + '<text:p/>');
+  for (const current of [document, await again(document)]) {
+    const blocks = paragraphs(current);
+    expect(blocks.map((block) => embedsIn(block).map((box) => (box as InlineDrawing).drawing.name))).toEqual([['first'], [], [], [], [], ['last', 'other']]);
+    expect(blocks.slice(1).every(({ props }) => props.pageBreakBefore)).toBe(true);
+  }
+  const huge = await flat(frame('outside', 2_147_483_647) + '<text:p/>');
+  expect(paragraphs(huge)).toHaveLength(1);
+  expect(embedsIn(paragraphs(huge)[0])).toHaveLength(1);
+});
+
 test('spaces, tabs and line breaks', async () => {
   const letters = '  two   three\tafter a tab\vnext line ', [one] = paragraphs(await again(withBody([paragraph(letters)])));
   expect(one!.content.map((inline) => inline.text).join('')).toBe(letters);

@@ -14,9 +14,9 @@ import { defined, integer, length } from '../../core/odf/values.ts';
 import { child, elements, isElement, xml, type XmlElement } from '../../core/package/xml.ts';
 import { equal } from '../../core/equal.ts';
 import { LEAST_WORD } from '../../core/text/hyphenation.ts';
-import { isParagraph, type Block, type Embed, type Paragraph } from '../../core/text/text.ts';
+import { isParagraph, paragraph, type Block, type Embed, type Paragraph } from '../../core/text/text.ts';
 import { parseInstruction, updateFields } from '../fields/index.ts';
-import type { Comment, FieldStart, SectionProps, Settings, Table, WordDocument } from '../model.ts';
+import type { Comment, FieldStart, InlineDrawing, SectionProps, Settings, Table, WordDocument } from '../model.ts';
 import { readChanges } from './changes.ts';
 import { frameFlows, type FrameFlows } from './chains.ts';
 import type { OdtInput, OdtShared } from './context.ts';
@@ -73,7 +73,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   // Word has one background for all pages, so that of the first ones is the document's.
   const ground = sections[0]?.background, backgroundOf = ({ background = NOTHING }: SectionProps): Pick<SectionProps, 'background'> => (equal(background, ground ? { fill: ground.fill } : NOTHING) ? {} : { background });
   const complete = new Map(sections.map(({ background: _, ...section }, i) => [sections[i]!, { ...separateHeaders(pages, section, before), ...backgroundOf(sections[i]!), ...(lineNumbers && { lineNumbers }) }]));
-  const blocks = placeOnPages(text.blocks, shared.onPages).map((block) => {
+  const blocks = placeOnPages(text.blocks, shared.onPages, sections, shared.repeats.left, warn).map((block) => {
     const section = isParagraph(block) ? complete.get(block.props.section as SectionProps) : undefined;
     return section && isParagraph(block) ? { ...block, props: { ...block.props, section } } : block;
   });
@@ -185,32 +185,50 @@ function referencesIn(root: XmlElement, count: OdtShared['count']): Pick<OdtShar
 }
 
 // Drawings that are anchored to a page go to a paragraph on it, as far as the breaks tell which that is.
-function placeOnPages(blocks: readonly Block[], drawings: readonly { readonly page: number; readonly embed: Embed }[]): readonly Block[] {
+function placeOnPages(blocks: readonly Block[], drawings: readonly { readonly page: number; readonly embed: Embed }[], sections: readonly SectionProps[],
+  remaining: number, warn: OdtInput['warn']): readonly Block[] {
   if (!drawings.length) return blocks;
-  const result = [...blocks], left = [...drawings].sort((a, b) => a.page - b.page);
-  let page = 1, next = false, table: number | undefined, last = -1;
-  const place = (at: number, count: number): void => {
-    if (count > 0) result[at] = atStart(result[at]!, (first) => ({ ...first, content: [...left.splice(0, count).map(({ embed }) => ({ embed, props: {} })), ...first.content] }));
+  const result = [...blocks], ordered = [...drawings].sort((a, b) => a.page - b.page);
+  // A left or right master page can add a blank page before it. The number printed on the page has no bearing on this.
+  const startsAt = (number: number, start: SectionProps['start']): number =>
+    (start === 'evenPage' && number % 2 === 1) || (start === 'oddPage' && number % 2 === 0) ? number + 1 : number;
+  let section = 0, page = startsAt(1, sections[0]?.start), cursor = 0, next = false, table: number | undefined, last = -1;
+  const place = (at: number, through = page): void => {
+    const start = cursor;
+    while (cursor < ordered.length && ordered[cursor]!.page <= through) cursor++;
+    if (cursor > start) result[at] = atStart(result[at]!, (first) => ({ ...first, content: [...ordered.slice(start, cursor).map(({ embed }) => ({ embed, props: {} })), ...first.content] }));
   };
-  for (let i = 0; i < blocks.length && left.length; i++) {
+  for (let i = 0; i < blocks.length && cursor < ordered.length; i++) {
     let first: Paragraph | undefined;
     atStart(blocks[i]!, (found) => (first = found));
     if (!first) continue;
     if (next || (last >= 0 && first.props.pageBreakBefore)) {
       // Nothing but a table was on that page.
-      if (table !== undefined) place(table, left.filter((drawing) => drawing.page <= page).length);
+      if (table !== undefined) place(table);
       table = undefined;
-      page++;
+      const start = next ? sections[++section]?.start : undefined;
+      if (first.props.pageBreakBefore || (start !== 'continuous' && start !== 'nextColumn')) page = startsAt(page + 1, start);
     }
     next = first.props.section !== undefined;
     last = i;
     if (!isParagraph(blocks[i])) table ??= i;
     else {
-      place(i, left.filter((drawing) => drawing.page <= page).length);
+      place(i);
       table = undefined;
     }
   }
-  if (last >= 0) place(table ?? last, left.length);
+  // Drawing-only documents often have just one empty paragraph. Writer makes pages for their anchored shapes,
+  // including empty pages in between. Ordinary body text may itself run on for any number of pages.
+  if (cursor < ordered.length && blocks.every((block) => isParagraph(block) && block.content.every(({ embed }) => embed?.type === 'drawing' && (embed as InlineDrawing).anchor))) {
+    const limit = page + remaining;
+    while (cursor < ordered.length && ordered[cursor]!.page <= limit) {
+      page++;
+      last = result.push(paragraph('', { pageBreakBefore: true })) - 1;
+      place(last);
+    }
+    if (cursor < ordered.length) warn({ message: 'Too many pages requested by anchored drawings. The remaining drawings were placed on the last page.' });
+  }
+  if (last >= 0 && cursor < ordered.length) place(table ?? last, Infinity);
   return result;
 }
 

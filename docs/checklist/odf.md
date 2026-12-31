@@ -130,7 +130,8 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [~] Whether a drawing is anchored to a paragraph or to a character in it is not known afterwards. Columns in frames are one. Rotated and nonrectangular Word shapes keep their outlines instead of becoming linked frames.
 - [~] Image maps are kept, but a click does not follow them. Contours (`draw:contour-polygon`, 3 files of 2,578) are kept: text goes around the outline of the shape itself, not around that of the file
 - [x] Pictures in several forms (a PDF and a PNG of it): the first that can be drawn is shown, all are kept
-- [~] Frames that are anchored to a page stand on the page that the file's own breaks give
+- [x] Documents of just anchored drawings make the pages named by the anchors, including empty pages between them (`tdf161990`, `tdf135056` and OpenOffice's duplex sales contract).
+- [~] Where body text can run over a page, frames anchored to a page are placed by the file's own breaks and the left or right master page.
 - [-] Applets and frames with web pages: a box, with the element kept
 
 ## Spreadsheets (`sheets/ods`)
