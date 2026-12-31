@@ -30,8 +30,14 @@ export function plainer(drawing: VisioDocument, warn: (message: string) => void)
 // Every cell that goes by the theme, in the sheet itself or in what it comes from, with what that says.
 function explicit(sheet: Sheet, view: SheetView): Pick<Sheet, 'cells' | 'sections'> {
   const said = (name: string, section?: string, row?: string): Cell | undefined => {
-    const place = placeOf(name, section, row), found = view.find(place)?.cell, value = found?.value === THEMED ? view.value(place) : undefined;
-    return value === undefined ? undefined : { value: value === THEMED ? 0 : cellValue(value, found?.unit), ...(found?.unit !== undefined && { unit: found.unit }) };
+    const place = placeOf(name, section, row), found = view.find(place);
+    if (!found) return undefined;
+    const { cell, formula } = found;
+    // A style can rely on THEMEVAL() with no V attribute. Resolve it on the actual shape, where
+    // connector arrowheads, colors and line weights depend on that shape's quick style.
+    if (cell.value !== THEMED && !(cell.value === undefined && formula && /\bTHEME\w*\s*\(/i.test(formula))) return undefined;
+    const value = view.value(place);
+    return value === undefined ? undefined : { value: value === THEMED ? 0 : cellValue(value, cell.unit), ...(cell.unit !== undefined && { unit: cell.unit }) };
   };
   const cells: Record<string, Cell> = { ...sheet.cells }, sections: Record<string, Section> = { ...sheet.sections };
   for (const name of CELLS) { const cell = said(name); if (cell) setEntry(cells, name, cell); }

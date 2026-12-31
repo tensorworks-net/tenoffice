@@ -161,3 +161,15 @@ describe('the color of a page', () => {
     expect([said.comments?.length, gone.comments ?? []]).toEqual([1, []]);
   });
 });
+
+it('saves the actual connector ends in VDX when the style has only a theme formula', async () => {
+  const before = two(), doc = done(before, applyTheme(before, undefined, theme('Citrus'))), page = doc.pages[0]!;
+  const wire = shapeOf('1', { ConnectorSchemeIndex: 65534, ColorSchemeIndex: 65534, QuickStyleType: 3, QuickStyleLineMatrix: 2, QuickStyleLineColor: 2 }, { lineStyle: '7' });
+  const plain = shapeOf('2', { ConnectorSchemeIndex: 65534, ColorSchemeIndex: 65534, QuickStyleType: 3, QuickStyleLineMatrix: 1, QuickStyleLineColor: 2 }, { lineStyle: '7' });
+  const styles = doc.styles.map((style) => style.id === '7' ? { ...style, cells: { ...style.cells, EndArrow: { formula: 'THEMEVAL()' }, EndArrowSize: { formula: 'THEMEVAL()' } } } : style);
+  const made = { ...doc, styles, pages: [{ ...page, shapes: [wire, plain] }] };
+  for (const one of [made, await read(await write(made, 'vdx'))]) {
+    const sheets = pageSheets(one, one.pages[0]!);
+    expect(sheets.shapes.map((view) => [view.number('EndArrow'), view.number('EndArrowSize')])).toEqual([[4, 2], [0, 2]]);
+  }
+});
