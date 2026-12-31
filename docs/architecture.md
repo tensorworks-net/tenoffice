@@ -311,6 +311,33 @@ This changes the embedded rows and linked shapes together in one undo step. `set
 Guarded properties stay as they are. `SETATREF` can send a change to another cell. Visio's `RefreshOverwriteAll` controls
 whether to update detached properties. These operations leave connection strings and queries alone and never contact a data source.
 
+**Visio validation.** `validationIn(drawing)` reads the saved Check Diagram results. It returns `undefined` if no validation
+data is present. An issue's `ruleSet` and `rule` identify its rule. Rule numbers are local to their set. An issue without
+`page` applies to the document, and one with `page` alone applies to the page. `ignored` records the issue's own flag.
+`visible` also accounts for ignored rules and the Show Ignored setting.
+
+```ts
+import { updateValidation, validationIn } from '@tensorworks-net/tenoffice/visio/edit';
+
+const results = validationIn(editor.document);
+const first = results?.issues.find(issue => issue.visible);
+if (first) {
+  const edit = updateValidation(editor.document, undefined, [
+    { issue: first.id, ignored: true },
+    { showIgnored: false },
+  ]);
+  editor.apply(edit.ops);
+}
+```
+
+A batch also accepts `{ ruleSet: '3', rule: '2', ignored: true }` and `{ ruleSet: '4', enabled: false }`. Ignoring a rule
+keeps its saved issues and their individual flags. Enabling a set controls the next check. These edits do not run rule
+expressions or change the saved validation time.
+
+`copyValidationRuleSet(drawing, selection, sourceDrawing, setId, newName?)` returns an edit and the new set's `id`.
+It copies rule definitions without bringing in source issues or ignored flags. A matching universal name replaces the
+destination set and clears only the results of its old rules. Supply a new name to keep both.
+
 **Animations** are a list to whoever edits them (`animationsOf`), though files have a tree. What there is to choose from is data in an
 entry point of its own, `slides/edit/effects`: `EFFECTS.entrance.fly` goes into `addAnimation(…, { effect, direction, pieces, letters })`,
 and `effectOf(animation.node)` finds the name for one that is there. `pieces` takes a text apart by its paragraphs, a chart by its
