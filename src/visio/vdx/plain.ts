@@ -9,7 +9,7 @@ import { emptyGradient, gradientOf } from '../layout/fills.ts';
 import { INHERITED, NO_FORMULA, THEMED, type Cell, type Cells, type Contents, type Row, type Section, type Sheet, type VisioDocument, type VisioShape } from '../model.ts';
 import { pictureClip } from '../resolve/geometry.ts';
 import { matrixOnPage, sizeOf } from '../resolve/pages.ts';
-import { sharedShadow, showsShadow } from '../resolve/shadows.ts';
+import { castsMembers, showsShadow } from '../resolve/shadows.ts';
 import { pageSheets, SheetView } from '../resolve/sheets.ts';
 import { GROUPS, ROWS } from './names.ts';
 
@@ -22,23 +22,24 @@ export function plainer(drawing: VisioDocument, warn: (message: string) => void)
   const lost = new Set<string>(), approximated = new Set<string>();
   const contentsOf = <C extends Contents>(contents: C): C => {
     const views = pageSheets(drawing, contents);
-    const shapeOf = (shape: VisioShape, suppressed: boolean): VisioShape => {
+    const shapeOf = (shape: VisioShape): VisioShape => {
       const view = views.get(shape.id);
       if (!view) return shape;
-      const said = explicit(shape, view, approximated), visible = !suppressed && showsShadow(view), inner = visible && view.number('ShapeShdwType') === 3;
+      const said = explicit(shape, view, approximated), visible = showsShadow(view) && (view.type !== 'group' || !!view.number('DisplayMode', 2)), inner = visible && view.number('ShapeShdwType') === 3;
       // VDX has only offset and oblique shadows and no ShapeShdwShow. Preserve
       // the visible state explicitly, including on members of a shadowed group.
       let { cells } = said;
       if (view.is('ShdwPattern') && (!visible || inner)) cells = { ...cells, ShdwPattern: { value: 0 } };
       if (inner) lost.add('inner shadows');
-      else if (visible && view.is('ShapeShdwBlur')) lost.add('shadow blurs');
+      else if (visible && view.is('ShapeShdwType') && view.is('ShapeShdwBlur')) lost.add('shadow blurs');
       if (view.image && pictureClip(view, 72)) lost.add('custom picture clips');
       if (view.is('CompoundType') && view.number('LinePattern', 1)) approximated.add('compound lines with a single stroke');
       for (const [cell, name] of Object.entries(LATER)) if (view.number(cell) > 0) lost.add(name);
-      const children = shape.shapes?.map((child) => shapeOf(child, suppressed || sharedShadow(view, visible)));
+      if (visible && !inner && view.shapes.length && !castsMembers(view)) approximated.add('group-only shadows with a shadow of the whole group');
+      const children = shape.shapes?.map(shapeOf);
       return { ...shape, cells, sections: outlines(view, said.sections), ...(children && { shapes: children }) };
     };
-    return { ...contents, shapes: contents.shapes.map((shape) => shapeOf(shape, false)) };
+    return { ...contents, shapes: contents.shapes.map(shapeOf) };
   };
   const pages = drawing.pages.map(contentsOf), masters = drawing.masters.map(contentsOf), first = drawing.pages[0] && pageSheets(drawing, drawing.pages[0]);
   if (lost.size) warn(`Visio had no ${[...lost].join(', ')} before 2013: they are left out`);

@@ -15,7 +15,7 @@ const environment = { fonts: fixedFonts() };
 const sections = { Geometry1: rowsOf(['MoveTo', { X: 0, Y: 0 }], ['LineTo', { X: 1, Y: 1 }], ['LineTo', { X: 2, Y: 0 }], ['LineTo', { X: 0, Y: 0 }]) };
 const settings = { ...PLACED, ShdwPattern: 1, ShapeShdwType: 1, ShapeShdwOffsetX: 0.125, ShapeShdwOffsetY: -0.25, ShapeShdwBlur: 0 };
 const member = (mode: number) => shapeOf('2', { ...settings, ShapeShdwShow: mode, ShapeShdwOffsetX: 0.25 }, { sections });
-const group = (mode: number, child: VisioShape, outline = true) => shapeOf('1', { ...settings, ShapeShdwShow: mode, DisplayMode: 0 }, {
+const group = (mode: number, child: VisioShape, outline = true) => shapeOf('1', { ...settings, ShapeShdwShow: mode, DisplayMode: 1 }, {
   type: 'group', shapes: [child], ...(outline && { sections }),
 });
 const effects = (scene: Scene): Effect[] => scene.flatMap((item) => item.type === 'group' ? [...(item.effects ?? []), ...effects(item.items)] : []);
@@ -53,10 +53,10 @@ test('a top-level group can cast its members together without geometry of its ow
   }
 });
 
-test('sharing one shadow, hiding a member shadow and showing both survive a save', async () => {
+test('member shadows are independent of the group mode, including after a save', async () => {
   const child = member(0);
   for (const [shape, expected] of [
-    [group(0, child), [9]], [group(2, child), [9, 18]], [group(2, member(1)), [9]],
+    [group(0, child), [9, 18]], [group(2, child), [9, 18]], [group(2, member(1)), [9]],
     [group(0, child, false), [18]], [group(2, child, false), [9, 18]],
   ] as const) {
     const drawing = drawingOf([shape]);
@@ -66,12 +66,44 @@ test('sharing one shadow, hiding a member shadow and showing both survive a save
   }
 });
 
-test('changing only the group shadow invalidates the affected child painting', () => {
+test('changing only the group shadow switches between its geometry and the combined silhouette', () => {
   const child = member(0), drawing = drawingOf([group(0, child)]), page = drawing.pages[0]!;
-  expect(shadows(drawing)).toHaveLength(1);
-  const separate = { ...drawing, pages: [{ ...page, shapes: [group(2, child)] }] };
-  expect(shadows(separate)).toHaveLength(2);
-  expect(shadows(drawing)).toHaveLength(1);
+  const combined = { ...drawing, pages: [{ ...page, shapes: [group(2, child)] }] };
+  const first = (doc: VisioDocument) => paintPage(doc, doc.pages[0]!, environment)[0];
+  expect(first(drawing)).toMatchObject({ items: [{ effects: [{ dx: 9 }] }, { items: [{ effects: [{ dx: 18 }] }] }] });
+  expect(first(combined)).toMatchObject({ effects: [{ dx: 9 }] });
+  expect(shadows(combined)).toHaveLength(2);
+  expect(first(drawing)).not.toHaveProperty('effects');
+});
+
+test('a page shadow takes its offsets from the page and ignores the shape blur', async () => {
+  const doc = drawingOf([shapeOf('1', { ...settings, ShapeShdwType: 0, ShapeShdwBlur: 0.5 }, { sections })]);
+  const warnings: string[] = [];
+  const copy = await read(await write(doc, 'vdx', { onWarning: ({ message }) => warnings.push(message) }));
+  for (const drawing of [doc, copy]) expect(shadows(drawing)).toMatchObject([{ dx: 9, dy: 9, blur: 0 }]);
+  expect(warnings).toEqual([]);
+});
+
+test('reflection uses the page bottom of the outline, even for a hidden pen and an oversized label', () => {
+  const values = { ...PLACED, LineWeight: 0.2, LinePattern: 0, ReflectionSize: 0.5, ReflectionDist: 0.25, ReflectionTrans: 0.75, ReflectionBlur: 0.125 };
+  const reflection = (angle: number, visible: boolean) => {
+    const label = richText('A long label on a narrow shape');
+    const doc = drawingOf([shapeOf('1', { ...values, Angle: angle }, { text: label, ...(visible && { sections }) })]);
+    return effects(paintPage(doc, doc.pages[0]!, environment)).find((effect) => effect.type === 'reflection');
+  };
+  expect(reflection(0, true)).toMatchObject({
+    from: expect.closeTo(88.2), to: expect.closeTo(40.5), blur: 6, startOpacity: 0.25, endOpacity: 0,
+    transform: [1, 0, 0, -1, 0, expect.closeTo(176.4)],
+  });
+  expect(reflection(Math.PI / 2, true)).toMatchObject({ from: expect.closeTo(16.2), to: expect.closeTo(-67.5) });
+  expect(reflection(0, false)).toBeUndefined();
+});
+
+test('soft edges of a group apply to its own outline and leave its members sharp', () => {
+  const doc = drawingOf([shapeOf('1', { ...PLACED, DisplayMode: 1, SoftEdgesSize: 0.25 }, { type: 'group', shapes: [member(2)], sections })]);
+  const [outer] = paintPage(doc, doc.pages[0]!, environment);
+  expect(outer).toMatchObject({ items: [{ effects: [{ type: 'softEdge', radius: 18 }] }, { source: { shape: '2' } }] });
+  expect(outer).not.toHaveProperty('effects');
 });
 
 test('a label without an outline casts a shadow only in the unconditional mode', () => {

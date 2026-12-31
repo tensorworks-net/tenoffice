@@ -38,6 +38,20 @@ test('a deleted member does not shift paths or leave an extra shape in a multipl
   expect(standingOn(moved, ['pages', 1])[0]!.path).toEqual(['pages', 1, 'shapes', 1]);
 });
 
+test('a hidden group with a collective effect leaves members on paper only', () => {
+  const effects: Record<string, number>[] = [{ GlowSize: 0.25, GlowColorTrans: 1 }, { ReflectionSize: 0.5 }, { ShdwPattern: 1, ShapeShdwShow: 2 }];
+  for (const effect of effects) {
+    const drawing = drawingOf([shapeOf('1', { ...cells, DisplayMode: 0, ...effect }, { type: 'group', shapes: [inner], sections })]), page = drawing.pages[0]!;
+    expect(paintPage(drawing, page, environment)).toEqual([]);
+    expect(hitTest(drawing, P, 72, 576, environment)).toBeUndefined();
+    expect(standingOn(drawing, P)).toEqual([]);
+    expect(holdableAt(drawing, P, [72, 576], 4)).toBeUndefined();
+    const [printed] = paintPage(drawing, page, { ...environment, printing: true });
+    expect(printed).toMatchObject({ items: [{ source: { shape: '2' } }] });
+    expect(printed).not.toHaveProperty('effects');
+  }
+});
+
 test('a shape inherited only from a master is reached through the instance', () => {
   const master = { id: '8', name: 'Unit', sheet: { cells: {}, sections: {} }, shapes: [group(1)] };
   const drawing = drawingOf([shapeOf('5', cells, { type: 'group', master: '8' })], { masters: [master] });

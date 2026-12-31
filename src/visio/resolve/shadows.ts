@@ -14,6 +14,13 @@ export function showsShadow(view: SheetView): boolean {
   return view.sections().some((section) => /^Geometry\d+$/.test(section));
 }
 
-// A group with its own single shadow does not draw the effect on each part as well.
-export const sharedShadow = (view: SheetView, visible: boolean): boolean =>
-  visible && view.type === 'group' && view.value('ShapeShdwShow') !== undefined && view.number('ShapeShdwShow') === 0;
+// With 0 the group only casts its own geometry. A glow or reflection
+// collects all the members into the same silhouette as their group.
+export const castsMembers = (view: SheetView): boolean =>
+  view.number('ShapeShdwShow', 2) !== 0 || view.number('GlowSize') > 0 || view.number('ReflectionSize') > 0;
+
+// On screen, DisplayMode 0 suppresses the whole group if Visio needs to
+// assemble its silhouette. On paper the members still draw, without it.
+export const hidesMembers = (view: SheetView): boolean =>
+  view.type === 'group' && !view.number('DisplayMode', 2) && (view.number('GlowSize') > 0 || view.number('ReflectionSize') > 0 ||
+    view.number('ShapeShdwShow', 2) !== 0 && showsShadow(view));

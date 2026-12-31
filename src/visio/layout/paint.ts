@@ -19,7 +19,7 @@ import { filledArea, outlinesOf, type Outline } from '../resolve/geometry.ts';
 import { boardOf, fieldText, heightOf, hiddenLayers, INCH, isHidden, matrixFrom, matrixOf, matrixOnPage, pagesBehind, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { CUSTOM, patternIn, type PatternCell } from '../resolve/patterns.ts';
 import { pictureIds } from '../resolve/pictures.ts';
-import { sharedShadow, showsShadow } from '../resolve/shadows.ts';
+import { castsMembers, showsShadow } from '../resolve/shadows.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { resolvedText, textBody } from '../resolve/text.ts';
 import { placement, type Placement } from '../resolve/transform.ts';
@@ -33,7 +33,7 @@ import { patternedLine } from './line-patterns.ts';
 import { dashOf, lineWithEnds } from './lines.ts';
 import { picture } from './pictures.ts';
 import { sectionLines } from './strokes.ts';
-import { shadowOf } from './shadows.ts';
+import { reflected, shadowOf } from './shadows.ts';
 import { inked, motifOf, patternedEnd, patternedFill, type Motif } from './patterns.ts';
 
 // What a painted shape is, as the `source` of its item in the scene.
@@ -55,7 +55,6 @@ interface Around {
   readonly turned: Matrix;                 // of all groups around it, without where they are
   readonly mirrored: readonly [across: boolean, down: boolean];
   readonly pattern?: true;
-  readonly suppressShadow?: boolean;
   readonly deep: number;
   readonly jumps: ReadonlyMap<string, Jumps>; // of lines over others, by their ids
 }
@@ -76,11 +75,11 @@ function paintShape(view: SheetView, around: Around): GroupItem | undefined {
   // Most pages consist of single shapes. They have no surrounding transform, children or nested line jumps.
   const key: unknown[] = !view.parent && !view.shapes.length
     ? [environment, page.scale, page.height, layers, printing, front, board, view.shape, around.jumps.get(view.id)?.key]
-    : [environment, page.scale, heightOf(view.parent, page), layers, printing, front, board, ...turned.slice(0, 4), across, down, around.suppressShadow, view.shape, ...identities(view.shapes), ...(around.jumps.size ? jumpKeys(view, around.jumps) : [])];
+    : [environment, page.scale, heightOf(view.parent, page), layers, printing, front, board, ...turned.slice(0, 4), across, down, view.shape, ...identities(view.shapes), ...(around.jumps.size ? jumpKeys(view, around.jumps) : [])];
   // The image id can stay the same when its fallback changes.
   if (view.shapes.length || view.image) key.push(pictureIds(view.page.common.drawing.media));
   if (!around.pattern && known && isSame(known.key, key)) return known.item;
-  const item = isHidden(view, hidden) || view.type === 'guide' || (printing && view.is('NonPrinting')) || deep > DEEPEST ? undefined : freshShape(view, around);
+  const item = isHidden(view, hidden, printing) || view.type === 'guide' || deep > DEEPEST ? undefined : freshShape(view, around);
   if (!around.pattern) paintings.set(view.identity, { key, item });
   return item;
 }
@@ -88,30 +87,46 @@ function paintShape(view: SheetView, around: Around): GroupItem | undefined {
 function freshShape(view: SheetView, around: Around): GroupItem | undefined {
   const { page, turned, mirrored: [across, down] } = around, matrix = matrixOf(view, page), linear: Matrix = multiply(turned, [matrix[0], matrix[1], matrix[2], matrix[3], 0, 0]);
   const flips: Around['mirrored'] = [across !== view.is('FlipX'), down !== view.is('FlipY')], mode = view.type === 'group' ? view.number('DisplayMode', 2) : 1;
-  const group = view.type === 'group', shadow = !around.suppressShadow && showsShadow(view);
+  const group = view.type === 'group', shadow = !!mode && showsShadow(view), whole = shadow && group && castsMembers(view);
   const space = spaceFor(view, page, around.environment), solid = space?.isSolid ? { space, edges: [] as PathData[] } : undefined;
   const withText = shadow && !group && !!view.text && !fillOf(view) && view.number('ShapeShdwType') !== 3;
-  const outline = mode ? body(view, around, linear, shadow && !group && !withText, solid) : [];
+  const outline = mode ? body(view, around, linear, shadow && !whole && !withText, solid) : [];
   const flat = space && view.is('KeepTextFlat');
   const label = mode && (flat || !space?.isTurnedAway || !space.depth.extrusion) ? text(view, around, flips) : [];
-  const own = mode ? [...lineAround(view, around, flips, outline), ...(flat ? [] : label)] : [];
-  const suppressShadow = around.suppressShadow || sharedShadow(view, shadow);
-  const inner = view.shapes.flatMap((shape) => paintShape(shape, { ...around, turned: linear, mirrored: flips, suppressShadow, deep: around.deep + 1 }) ?? []);
+  const glow = group && mode ? view.number('GlowSize') * INCH : 0;
+  const above = glow > 0 && mode !== 1 && label.length > 0;
+  const own = mode ? [...lineAround(view, around, flips, outline), ...(flat || above ? [] : label)] : [];
+  const inner = view.shapes.flatMap((shape) => paintShape(shape, { ...around, turned: linear, mirrored: flips, deep: around.deep + 1 }) ?? []);
   const source: ShapeSource = { page: view.page.contents.id, shape: view.id };
   let items: Scene = mode === 1 ? [...own, ...inner] : [...inner, ...own];
   if (space) {
     items = space.place(items, solid?.edges ?? [], undefined, around.environment);
-    if (flat && label.length) items = [...items, ...label];
+    if (flat && !above && label.length) items = [...items, ...label];
   }
-  if (!items.length) return undefined;
+  if (!items.length && !above) return undefined;
   const bounds = { x: 0, y: 0, width: view.number('Width') * page.scale, height: view.number('Height') * page.scale }, link = linkOf(view, bounds);
-  // Apply group effects once to the assembled silhouette, including children
-  // when DisplayMode hides the group's own outline.
-  const effects = group || (!outline.length && shadow) ? effectsOf(view, page, linear, bounds, shadow, items) : undefined;
+  let effects: Effect[] | undefined;
+  if (glow > 0 && items.length) effects = [glowOf(view, glow)];
+  if (above) {
+    // The group's own title sits over the glow, while titles on its members contribute to it.
+    if (effects) items = [{ type: 'group', effects, items }];
+    items = [...items, ...(!space || flat ? label : space.place(label, [], undefined, around.environment))];
+    effects = undefined;
+  }
   // Unfilled shapes cast the text and the line together, including the
   // stroke around a label. A filled shape casts only its body.
-  const cast = withText && !effects ? shadowOf(view, page, linear, items) : undefined;
-  return { type: 'group', transform: matrix, items, source, ...(link && { link }), ...(effects?.length ? { effects } : cast && { effects: [cast] }) };
+  const cast = whole || withText || (!group && shadow && !outline.length) ? shadowOf(view, page, linear, items) : undefined;
+  if (cast) {
+    if (effects) items = [{ type: 'group', effects, items }];
+    effects = [cast];
+  }
+  const size = mode && view.number('ReflectionSize');
+  if (size > 0) {
+    if (effects?.length) items = [{ type: 'group', items, effects }];
+    items = reflected(view, page, linear, items, size, around.hidden, around.printing);
+    effects = undefined;
+  }
+  return { type: 'group', transform: matrix, items, source, ...(link && { link }), ...(effects?.length && { effects }) };
 }
 
 function linkOf(view: SheetView, bounds: Rect): GroupItem['link'] {
@@ -208,7 +223,16 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
       ...space.line(items.slice(face), IDENTITY),
     ];
   }
-  const effects = painted.length && view.type !== 'group' ? effectsOf(view, page, linear, box, shadow, painted) : [];
+  if (!painted.length) return painted;
+  const effects: Effect[] = [], glow = view.type === 'group' ? 0 : view.number('GlowSize') * INCH, soft = view.number('SoftEdgesSize') * INCH;
+  const cast = shadow && shadowOf(view, page, linear, painted);
+  if (soft > 0) effects.push({ type: 'softEdge', radius: soft });
+  if (glow > 0) effects.push(glowOf(view, glow));
+  // An outer shadow includes the glow, with both outside the softened body.
+  if (cast && cast.type === 'shadow' && glow > 0) {
+    return [{ type: 'group', items: [{ type: 'group', items: painted, effects }], effects: [cast] }];
+  }
+  if (cast) effects.push(cast);
   return effects.length ? [{ type: 'group', items: painted, effects }] : painted;
 }
 
@@ -216,18 +240,7 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
 
 const see = (view: SheetView, color: string, clear: string): Rgba => resolveColor(colorAt(view, color, clear) ?? { rgb: '000000' });
 
-function effectsOf(view: SheetView, page: PageSize, linear: Matrix, box: Rect, shadow: boolean, items: Scene): Effect[] {
-  const effects: Effect[] = [], glow = view.number('GlowSize') * INCH, soft = view.number('SoftEdgesSize') * INCH, reflected = view.number('ReflectionSize');
-  const cast = shadow && shadowOf(view, page, linear, items);
-  if (cast) effects.push(cast);
-  if (glow > 0) effects.push({ type: 'glow', radius: glow, color: see(view, 'GlowColor', 'GlowColorTrans') });
-  if (soft > 0) effects.push({ type: 'softEdge', radius: soft });
-  if (reflected > 0) {
-    const from = box.y + box.height, away = view.number('ReflectionDist') * INCH;
-    effects.push({ type: 'reflection', transform: [1, 0, 0, -1, 0, 2 * from + away], blur: view.number('ReflectionBlur') * INCH, from, to: from - box.height * Math.min(1, reflected), startOpacity: Math.max(0, 1 - view.number('ReflectionTrans')), endOpacity: 0 });
-  }
-  return effects;
-}
+const glowOf = (view: SheetView, radius: number): Effect => ({ type: 'glow', radius, color: see(view, 'GlowColor', 'GlowColorTrans') });
 
 // ---- its text ----
 

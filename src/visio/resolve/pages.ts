@@ -9,6 +9,7 @@ import { FormulaError, type Value } from '../formula/value.ts';
 import type { Contents, VisioDocument, VisioField, VisioPage, VisioShape } from '../model.ts';
 import { findCell } from './cascade.ts';
 import { PAGE_FUNCTION } from './formulas.ts';
+import { hidesMembers } from './shadows.ts';
 import { pageSheets, Place, type PageSheets, type SheetView } from './sheets.ts';
 import { placement, type Placement } from './transform.ts';
 
@@ -50,13 +51,18 @@ export function hiddenLayers({ sheet }: PageSheets, printing = false): ReadonlyS
   return new Set(sheet.rows('Layer').filter((row) => sheet.number(placeOf('Visible', 'Layer', row), 1) === 0 || (printing && sheet.number(placeOf('Print', 'Layer', row), 1) === 0)));
 }
 export const layersOf = (view: SheetView): string[] => view.string('LayerMember').split(';').filter((one) => /^\d+$/.test(one));
-export const isHidden = (view: SheetView, hidden: ReadonlySet<string>): boolean => { const own = hidden.size ? layersOf(view) : []; return own.length > 0 && own.every((layer) => hidden.has(layer)); };
+export function isHidden(view: SheetView, hidden: ReadonlySet<string>, printing = false): boolean {
+  if (printing ? view.is('NonPrinting') : hidesMembers(view)) return true;
+  if (!hidden.size) return false;
+  const own = layersOf(view);
+  return own.length > 0 && own.every((layer) => hidden.has(layer));
+}
 
 // Walk in paint order. A group's own drawing can sit behind its members, sit above them, or be hidden.
 export function inPaintOrder(sheets: PageSheets, hidden: ReadonlySet<string>, printing: boolean, add: (view: SheetView) => void): void {
   const visit = (views: readonly SheetView[]): void => {
     for (const view of views) {
-      if (view.type === 'guide' || isHidden(view, hidden) || (printing && view.is('NonPrinting'))) continue;
+      if (view.type === 'guide' || isHidden(view, hidden, printing)) continue;
       const mode = view.type === 'group' ? view.number('DisplayMode', 2) : 1;
       if (mode === 1) add(view);
       if (view.shapes.length) visit(view.shapes);
