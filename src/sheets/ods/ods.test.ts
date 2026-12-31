@@ -1,5 +1,6 @@
 // OpenDocument spreadsheets, read and written: one test for each thing that was once wrong or is easily so.
 import { expect, test } from 'vitest';
+import { applyAll } from '../../core/document/op.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { parseXml, elements, type XmlElement } from '../../core/package/xml.ts';
 import { readZip, writeZip } from '../../core/package/zip.ts';
@@ -10,6 +11,7 @@ import { GridBuilder } from '../grid.ts';
 import type { Cell, RowInfo, Sheet, Workbook } from '../model.ts';
 import { xlsx } from '../xlsx/index.ts';
 import { fods, ods } from './index.ts';
+import { calcMeasures, originalMeasures } from './units.ts';
 import { dateText } from './values.ts';
 
 const NAMESPACES = ['office', 'table', 'text', 'style', 'draw', 'form', 'script', 'config', 'meta'].map((name) => `xmlns:${name}="urn:oasis:names:tc:opendocument:xmlns:${name === 'draw' ? 'drawing' : name}:1.0"`).join(' ')
@@ -895,4 +897,40 @@ test('old and current Calc currency conversions keep references without requirin
     const saved = find(await xmlOf(doc), 'table:table-cell').map((node) => node.attributes['table:formula']).filter(Boolean);
     expect(saved).toEqual(functions.map((f) => 'of:=' + f));
   }
+});
+
+test('Calc measurement factors follow changes to the quantity and never apply to an edited unit pair', async () => {
+  const table = '<table:table-row><table:table-cell office:value-type="float" office:value="1"/>'
+    + '<table:table-cell office:value-type="string" office:string-value="ly"/>'
+    + '<table:table-cell office:value-type="string" office:string-value="m"/>'
+    + '<table:table-cell table:formula="of:=CONVERT([.A1];[.B1];[.C1])"/>'
+    + '<table:table-cell table:formula="of:=CONVERT(1;&quot;BTU&quot;;&quot;c&quot;)"/>'
+    + '<table:table-cell table:formula="of:=CONVERT(1;&quot;bogus&quot;;&quot;ft&quot;)"/>'
+    + '<table:table-cell table:formula="of:=CONVERT(NA();&quot;bogus&quot;;&quot;ft&quot;)"/></table:table-row>';
+  const book = await read({ table });
+  const changed = (doc: Workbook, column: number, value: string | number): Workbook =>
+    applyAll(doc, [{ path: ['sheets', 0, 'grid'], edit: { cells: [[0, column, { value }]] } }]);
+  for (const doc of [book, await again(book), await xlsx.read!(await xlsx.write!(book))]) {
+    const calc = new Calculation(doc, { all: true });
+    await calc.finish();
+    expect([3, 4, 5, 6].map((column) => calc.value(0, 0, column))).toEqual([
+      9460528000000000, 252.165488508169, { error: '#VALUE!' }, { error: '#N/A' },
+    ]);
+    for (const [column, value, expected] of [[0, 2, 18921056000000000], [1, 'km', 1000]] as const) {
+      const updated = new Calculation(changed(doc, column, value), { all: true });
+      await updated.finish();
+      expect(updated.value(0, 0, 3)).toBe(expected);
+    }
+    const saved = find(await xmlOf(doc), 'table:table-cell').map((node) => node.attributes['table:formula']).filter(Boolean);
+    expect(saved[0]).toBe('of:=CONVERT([.A1];[.B1];[.C1])');
+  }
+});
+
+test('a saved decimal factor returns to CONVERT while an edited factor stays as written', async () => {
+  const source = 'CONVERT(1,"g","brton")';
+  const converted = calcMeasures(source, (await read({ table: '' })).sheets[0]!.grid);
+  expect(converted).toContain('*9.842065E-7');
+  expect(originalMeasures(converted.replace('9.842065E-7', '0.0000009842065'))).toBe(source);
+  const edited = converted.replace('9.842065E-7', '0.0000009842066');
+  expect(originalMeasures(edited)).toBe(edited);
 });

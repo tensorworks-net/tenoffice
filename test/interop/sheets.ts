@@ -88,6 +88,18 @@ export const sheets: readonly Example<Workbook>[] = [
       assert.equal(calculation.value(0, 2, 1), true);
     },
   },
+  ...(['addin/fods/convert.fods', 'mathematical/fods/convert_add.fods'] as const).map((file, index): Example<Workbook> => ({
+    file: folder + 'functions/' + file, issue: 'Calc CONVERT', office: true,
+    source: qa + 'data/functions/' + file + (index === 0 ? '#L2245' : '#L2190'),
+    title: 'Calc light-years, calories and pica points preserve their conversion factors in Excel',
+    async check(book) {
+      const calculation = await recalculate(book);
+      assert.deepEqual([9, 19, 26, 141, 145, 153].map((row) => calculation.value(1, row - 1, 0)), [
+        8.9501590038784e31, 9460528000000000, 252.165488508169, 1, 0.000160333493666367, 172799.98395775,
+      ]);
+      assert.equal(calculation.value(0, 2, 1), true);
+    },
+  })),
   {
     file: folder + 'functions/mathematical/fods/convert_ooo.fods', issue: 'tdf#69539', office: true,
     source: qa + 'data/functions/mathematical/fods/convert_ooo.fods#L1794',

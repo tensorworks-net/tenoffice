@@ -62,6 +62,10 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   in another cell can still be interpreted differently by Excel.
 - [x] Calc TIMEVALUE and VALUE accept `4PM`. For literal times the reader inserts the space Excel needs.
   [The TIMEVALUE workbook](../../test/interop/sheets-history.ts) checks both forms.
+- [x] [CONVERT](../../test/interop/sheets.ts) uses each application's own unit names, prefixes and historical
+  factors. Excel 2021 and Calc 26.8 supplied separate references for 1,128 unit pairs in both directions and at zero.
+- [~] For ODS inputs that differ, the XLSX formula checks both unit names before applying the Calc factor.
+  Edited quantities use that factor. Changed or computed names may give Excel's result.
 - [x] The old OpenOffice CONVERT exchanges currencies, while OpenFormula CONVERT changes units.
   [tdf#69539 and EUROCONVERT](../../test/interop/sheets.ts) cover the case rules and Calc's rounding.
   Excel 2021 and Calc agreed on 2,704 generated conversions, including invalid codes.

@@ -47,10 +47,10 @@ if (values.strict) {
   assert.equal(changed.length, 375, 'Review the archived LibreOffice paths');
   assert.equal(new Set(changed.map((f) => f.commit)).size, 163, 'Review the archived LibreOffice commits');
   assert.equal(calcFiles.size, 1169, 'Review the Calc function inventory');
-  assert.equal(required.size, 694, 'Review the required Calc results');
-  assert.equal([...required].filter(releaseFile).length, 378, 'Review the required results in older Calc versions');
-  assert.equal(cases.size, 877, 'Check for missing regression files');
-  assert.equal([...cases.values()].flat().length, 878, 'Check for missing regression cases');
+  assert.equal(required.size, 700, 'Review the required Calc results');
+  assert.equal([...required].filter(releaseFile).length, 382, 'Review the required results in older Calc versions');
+  assert.equal(cases.size, 879, 'Check for missing regression files');
+  assert.equal([...cases.values()].flat().length, 880, 'Check for missing regression cases');
   assert.equal(rejections.size, 20, 'Review the expected errors');
   assert.equal(every.reduce((n, f) => n + (rejections.has(f.file) ? 0 : targets(f).length), 0), 17336, 'Review the planned saves');
   const indexed = new Map(every.map((item) => [item.file, item.issues]));

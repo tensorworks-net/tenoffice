@@ -62,3 +62,24 @@ test('complex division when squaring would overflow or give zero', () => check({
 test('complex numbers in empty cells and empty strings', () => check({
   'IMSUM(,2)': '#N/A', 'IMPRODUCT("",2)': '#NUM!', 'IMSUM(2,)': '2', 'IMPRODUCT(Z1:Z2,3)': '0',
 }));
+
+test('CONVERT uses the application’s constants and accepts the correct spelling and prefixes for that application', async () => {
+  // Excel 16.0 build 20326 uses historical values for the atomic mass unit, electronvolt and parsec.
+  await check({
+    'CONVERT(1E24,"u","g")': 1.660538782, 'CONVERT(1E16,"keV","J")': 1.602176487,
+    'CONVERT(1,"pc","m")': 3.0856775812815532e16, 'CONVERT(1,"ly","m")': 9460730472580800,
+    'CONVERT(1,"Picapt","Pica")': 1, 'CONVERT(1,"picapt","Pica")': '#N/A', 'CONVERT(1,"lightyear","ly")': '#N/A',
+    'CONVERT(1,"kmph","mph")': 1000, 'CONVERT(1,"kp","Pa")': 1000, 'CONVERT(1,"pica3","ft3")': '#N/A',
+  });
+  const calc: Cases = {
+    'CONVERT(1E24,"u","g")': 1.66054010395313, 'CONVERT(1E16,"keV","J")': 1.60219000146921,
+    'CONVERT(1,"parsec","m")': 3.08567785708313e16, 'CONVERT(1,"ly","m")': 9460528000000000,
+    'CONVERT(1,"picapt","Pica")': 1, 'CONVERT(1,"Picapt","Pica")': '#VALUE!', 'CONVERT(1,"klightyear","ly")': 1000,
+    'CONVERT(1,"kmph","mph")': '#VALUE!', 'CONVERT(1,"kp","Pa")': '#VALUE!', 'CONVERT(1,"pica3","picapt^3")': 1727.99999999504,
+    'CONVERT(1,"GRT","in3")': 172799.98395775, 'CONVERT(1,"MTON","m3")': 0.0007079211648,
+    'CONVERT(1,"Schooner","ml")': 425, 'CONVERT(1,"Humpen","Glass")': 2.5,
+    'CONVERT(1,"ridiculous speed","m/s")': 249022.843876884, 'CONVERT(1,"speed","m/s")': '#VALUE!',
+    'CONVERT(1,"kg","m")': '#VALUE!', 'CONVERT(1,"foo","Pa")': '#VALUE!',
+  };
+  expect(await results(calc, {}, { dialect: 'opendocument' })).toEqual(calc);
+});

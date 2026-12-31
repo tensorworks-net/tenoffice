@@ -58,8 +58,10 @@ libreoffice-6.2.8.2/sc/qa/unit/data/functions/statistical/fods/average.fods
 libreoffice-6.3.6.2/sc/qa/unit/data/functions/mathematical/fods/color.fods
 libreoffice-6.4.7.2/sc/qa/unit/data/functions/financial/fods/amordegrc.fods
 libreoffice-6.4.7.2/sc/qa/unit/data/functions/statistical/fods/countif.fods
+libreoffice-7.0.6.2/sc/qa/unit/data/functions/addin/fods/convert.fods
 libreoffice-7.0.6.2/sc/qa/unit/data/functions/financial/fods/nper.fods
 libreoffice-7.0.6.2/sc/qa/unit/data/functions/fods/gammaln.precise.fods
+libreoffice-7.0.6.2/sc/qa/unit/data/functions/mathematical/fods/convert_add.fods
 libreoffice-7.0.6.2/sc/qa/unit/data/functions/statistical/fods/chisq.inv.fods
 libreoffice-7.0.6.2/sc/qa/unit/data/functions/statistical/fods/gammaln.fods
 libreoffice-7.0.6.2/sc/qa/unit/data/functions/statistical/fods/gammaln.precise.fods
@@ -79,6 +81,7 @@ libreoffice-7.1.8.1/sc/qa/unit/data/functions/statistical/fods/countif.fods
 libreoffice-7.1.8.1/sc/qa/unit/data/functions/statistical/fods/rsq.fods
 libreoffice-7.2.7.2/sc/qa/unit/data/functions/date_time/fods/weeks.fods
 libreoffice-7.2.7.2/sc/qa/unit/data/functions/text/fods/textjoin.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/addin/fods/convert.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/addin/fods/dec2bin.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/addin/fods/delta.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/addin/fods/erfc.fods
@@ -182,6 +185,7 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/ceiling.precise.
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/ceiling.xcl.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/color.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/combin.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/convert_add.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/convert_ooo.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/cos.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/cosh.fods

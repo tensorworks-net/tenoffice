@@ -209,7 +209,7 @@ export const functions: Functions = {
     HEX2OCT: converting(16, 8),
     DELTA: fn([number, optional(number)], (a, b = 0) => (a === b ? 1 : 0)),
     GESTEP: fn([number, optional(number)], (value, step = 0) => (value >= step ? 1 : 0)),
-    CONVERT: fn([number, text, text], convert),
+    CONVERT: fnAt([number, text, text], convert),
     ERF: fn([number, optional(said)], (low, high) => (high === undefined ? erf(low) : low > 1 && high > 1 ? erfc(low) - erfc(high) : erf(high) - erf(low))),
     ERFC: fn([number], erfc),
     'ERFC.PRECISE': fn([number], erfc),
@@ -242,9 +242,10 @@ export const functions: Functions = {
   }),
 };
 
-function convert(value: number, from: string, to: string): Value {
-  const a = findUnit(from), b = findUnit(to);
-  if (!a || !b || a.kind !== b.kind) return NA;
+function convert({ book }: At, value: number, from: string, to: string): Value {
+  const calc = book.workbook.dialect === 'opendocument';
+  const a = findUnit(from, calc), b = findUnit(to, calc);
+  if (!a || !b || a.kind !== b.kind) return calc ? VALUE : NA;
   if (from === to) return value;
   return a.zero || b.zero ? (value * a.size + a.zero - b.zero) / b.size : value * (a.size / b.size);
 }

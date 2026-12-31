@@ -14,11 +14,12 @@ import { calcCharacters, CHARACTERS } from './characters.ts';
 import { calcCount, countInput, type SearchSettings } from './criteria.ts';
 import { calcCurrency, CURRENCY } from './currency.ts';
 import { BLANK_TEST, blankLookup, LOOKUP_KEY, lookupKeys } from './lookups.ts';
+import { calcMeasures, MEASURE } from './units.ts';
 
 const DATE_PARTS = /\b(?:YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)\s*\(/i;
 
 export const usesTypedInputs = (formula: string): boolean => DATE_PARTS.test(formula) || LOOKUP_KEY.test(formula) || DATE_INPUT.test(formula) || BLANK_TEST.test(formula) || countInput(formula)
-  || CHARACTERS.test(formula) || CURRENCY.test(formula);
+  || CHARACTERS.test(formula) || CURRENCY.test(formula) || MEASURE.test(formula);
 
 export function withTypedInputs(book: Workbook, settings: SearchSettings): Workbook {
   const date1904 = book.calculation.date1904 === true, first = date1904 ? 0 : 61;
@@ -45,6 +46,7 @@ export function withTypedInputs(book: Workbook, settings: SearchSettings): Workb
     const counts = countInput(formula, settings.partial || settings.emptyArrays.size > 0);
     if (!counts && !usesTypedInputs(formula)) return formula;
     if (row !== undefined && CHARACTERS.test(formula)) formula = calcCharacters(formula, book.sheets[sheet]!.grid);
+    if (row !== undefined && MEASURE.test(formula)) formula = calcMeasures(formula, book.sheets[sheet]!.grid);
     if (CURRENCY.test(formula)) formula = calcCurrency(formula);
     if (BLANK_TEST.test(formula)) {
       const test = tryParse(formula);
