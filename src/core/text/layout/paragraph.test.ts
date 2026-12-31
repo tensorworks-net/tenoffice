@@ -675,6 +675,16 @@ describe('East Asian punctuation', () => {
   test('keeps it if the line is not too long, also beside other punctuation', () => {
     expect(eastAsian('「日」、「本」').lines[0]!.width).toBe(70);
   });
+  test('a distributed line can leave half the last mark in the margin, except at the end of a paragraph', () => {
+    for (const mark of ['。', '」']) {
+      const result = eastAsian(`日本日本${mark}日本${mark}`, 47, { align: 'distribute' });
+      expect(texts(result)).toEqual([`日本日本${mark}`, `日本${mark}`]);
+      expect(places(result).at(-1)).toEqual([mark, 42]);
+      expect(places(result, 1).at(-1)).toEqual([mark, 37]);
+    }
+    const mixed = eastAsian('abc 日本。日本', 47, { align: 'distribute', compatibility: { stretchesEastAsian: false } });
+    expect(places(mixed).at(-1)).toEqual(['日本。', 22]);
+  });
   test('not if the line would be much too long, or has too little to give', () => {
     expect(ends('日，本「日」本本本', 72)).toEqual([7, 9]);                    // eight too long, and two would stay empty
     expect(ends('日本本本，日本本本', 74, { hangingPunctuation: false })).toEqual([7, 9]);  // six too long, one gives five

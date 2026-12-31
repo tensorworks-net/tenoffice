@@ -384,7 +384,10 @@ class ParagraphLayouter {
     const { baseLevel } = this.analysis;
     let { placed } = filled, trailing = placed.length;        // from `trailing` on there are only spaces
     while (trailing > 0 && isBlank(placed[trailing - 1]!)) trailing--;
-    const squeezed = filled.end > limit ? filled.squeezed : undefined, stretch = squeezed ? 'spaces' : this.stretchOf(ends, placed);
+    const squeezed = filled.end > limit ? filled.squeezed : undefined;
+    // Word puts the room gained from a hanging mark in a space if it can (EA6b).
+    const inSpaces = squeezed || (filled.halfOutside && placed.some(({ piece }, i) => i < trailing && piece.space));
+    const stretch = inSpaces ? 'spaces' : this.stretchOf(ends, placed);
     if (stretch && trailing && this.stretchesLetters(placed[trailing - 1]!, stretch)) {
       const count = placed.length;
       placed = this.withLastLetterAlone(placed, trailing - 1);

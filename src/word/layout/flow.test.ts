@@ -257,6 +257,10 @@ test('punctuation of East Asia gives up room for a letter more if the document w
   expect(first('punctuation', 'ja-JP')).toBe(first('punctuation'));
   expect(first('punctuation', 'en-US')).toBe(first('none')); // the document's own language is not East Asian
   expect(first('punctuation', 'ja-JP', false)).toBe(first('none', 'ja-JP', false));
+  const ja = [run('日本日本。日本', { languageEastAsian: 'ja-JP' })];
+  const distributed = (characterSpacing: 'none' | 'punctuation') => textsOf(lay(wordDocument([paragraph(ja, { align: 'distribute' })],
+    { settings: { characterSpacing }, section: { width: 67 } })))[0]![0];
+  expect([distributed('none'), distributed('punctuation')]).toEqual(['日本日', '日本日本。']);
 });
 
 test('a paragraph that begins with breaks begins behind them', () => { // asked Word with 220 documents

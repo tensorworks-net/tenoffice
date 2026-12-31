@@ -29,6 +29,7 @@ export interface Filled {
   readonly ends?: 'paragraph' | 'line' | 'page' | 'column';
   readonly squeezed?: 'all' | 'given';    // its spaces have to give way for the last word
   readonly tight?: number;                // its punctuation has to, for the text to end here
+  readonly halfOutside?: true;            // the empty half of its final punctuation is beyond the edge
 }
 
 // For what is lost in adding up.
@@ -199,6 +200,12 @@ export class Filler {
   // Takes from the punctuation what the text is too long, from each the same part.
   private tightened(filled: Filled, limit: number): Filled {
     const from = filled.placed.findLastIndex(({ tab }) => tab !== undefined) + 1, over = filled.end - limit;
+    // A distributed line first lets the empty half of its last mark stand in the margin.
+    // Word does this both for 。 and for 」 (word-stops-compress2, EA6b). The paragraph's last line stays inside.
+    if (!filled.ends && over > 0 && this.paragraph.align === 'distribute') {
+      const last = filled.placed.at(-1), half = last && !last.hangs ? this.analysis.emptyIn(last.piece).after : 0;
+      if (over <= half) return { ...filled, end: filled.end - half, halfOutside: true };
+    }
     const room = filled.placed.slice(from).reduce((sum, { piece }) => sum + this.emptyIn(piece), 0);
     if (over <= 0 || !room) return filled;
     let moved = 0;

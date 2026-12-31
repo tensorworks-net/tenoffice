@@ -31,6 +31,9 @@ const SQUARE = /^[\p{Script=Han}\u3000-\u303f\u3041-\u3096\u30a0-\u30ff\uff01-\u
 // either a whole square or half, irrespective of the font that supplies the glyph.
 // Measured in Word's word-unicode and word-unicode2 PDFs and the MS Gothic font.
 const FIXED_JAPANESE = new Set(['ms gothic', 'ms mincho']);
+// Malgun Gothic's brackets are narrower than its Hangul, in both weights. In 2048ths
+// of an em, from the font's horizontal metrics and Word's word-stops-compress2 (EA6f).
+const KOREAN_BRACKETS = [['〈〉', 1110], ['《》', 1221], ['「」', 1169], ['『』', 1059], ['【】', 1061], ['〔〕', 999]] as const;
 const FULL = /^[§¨°±´¶×÷‐―‖‘’“”†‡‥…‰′″※⁑℃№℡Å\u2610-\u2612\u309b-\u309f\uff5f\uff60\uffe0-\uffe6]$/;
 const HALF = /^[\x20-\x7e\u00a0-\u00ffˇˉ\u2010-\u2027\u2030-\u2049∶\uff61-\uff9f]$/;
 const YU_GOTHIC = [0.8799, 0.2222] as const, JHENG_HEI = [1.0757, 0.2544] as const;
@@ -115,6 +118,7 @@ function read(name: string, style: number): OfficeFont | undefined {
   const [heights, widths = ''] = part.split('|'), codes = readWidths(widths, 1 / 2048);
   const values = (heights || styles[0]!.split('|')[0]!).split(' '), eastAsian = values[8] === 'E';
   const square = name === 'ms ui gothic' ? HAN : SQUARE, fixed = FIXED_JAPANESE.has(name), korean = name === 'malgun gothic';
+  if (korean) for (const [pair, width] of KOREAN_BRACKETS) for (const bracket of pair) codes.set(bracket, width / 2048);
   const width = (text: string, features?: readonly string[]): number | undefined => {
     if (fixed) return fixedJapanese(text);
     if (!codes.size) return undefined;

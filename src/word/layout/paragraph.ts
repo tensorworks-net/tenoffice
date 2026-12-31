@@ -13,8 +13,8 @@ import { isVisible } from '../../core/text/strokes.ts';
 
 const EAST_ASIAN = { hangingPunctuation: true, autoSpaceLatin: true, autoSpaceNumbers: true }; // unless the file says otherwise
 // Word 2010 and later lay out the text of East Asia by its own rules only in documents that say so, as those do of every Word
-// that is set up for one of its languages. In others there is no room between scripts, punctuation neither hangs nor gives up
-// room, and justified lines get theirs in spaces only (word-stops-fe-layout and word-justify J17 in tools/reference/word.ts).
+// that is set up for one of its languages. In others there is no room between scripts, punctuation gives up room only in distributed
+// lines, and justified lines get theirs in spaces only (word-stops-fe-layout and word-justify J17 in tools/reference/word.ts).
 const isPlain = ({ textRules, compatibility: { compatibilityMode, useFELayout } }: Settings): boolean =>
   textRules !== 'writer' && Number(compatibilityMode ?? 0) >= 14 && useFELayout !== true;
 // So much may stay empty at the end of a line before a word is divided, in the modes up to Word 2010. Word 2013's ignores the
@@ -44,7 +44,8 @@ export function baseOf(
   // punctuation, spaces, and no line ends after a hyphen. Later only punctuation: going by one file, not in a document whose own language is another.
   const compresses = (settings.characterSpacing ?? 'none') !== 'none', isOld = !modern && settings.textRules !== 'writer';
   const tight = compresses && isOld && (settings.compressesAnyFont === true || isOfEastAsia(document));
-  const closesUp = !plain && (isOld ? tight : compresses && /^(zh|ja|ko)/i.test(defaults.character.languageEastAsian ?? 'zh'));
+  // Distributed lines can use the empty half of East Asian punctuation even without useFELayout.
+  const closesUp = (!plain || props.align === 'distribute') && (isOld ? tight : compresses && /^(zh|ja|ko)/i.test(defaults.character.languageEastAsian ?? 'zh'));
   return {
     mark,
     defaultTabSize: settings.defaultTabSize,
