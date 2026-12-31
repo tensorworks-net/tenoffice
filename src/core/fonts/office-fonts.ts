@@ -5,8 +5,9 @@ import { entryOf } from '../entries.ts';
 import type { Font } from '../paint/scene.ts';
 import type { FontFile } from './font-file.ts';
 import { extra } from './extras.ts';
-import { baseLetter, DIGITS, WIDTH_CHARACTERS } from './office-characters.ts';
+import { baseLetter, DIGITS, gothicCharacters, WIDTH_CHARACTERS } from './office-characters.ts';
 import { OFFICE_DATA } from './office-data.ts';
+import { GOTHIC_SIGNS, PG_KANA, UI_KANA } from './office-gothic-data.ts';
 import { kerningOf } from './office-pairs.ts';
 import { hangulWidth } from './letterings.ts';
 
@@ -25,8 +26,8 @@ export interface OfficeFont {
 
 const PLAIN = /^[\x20-\x7e]*$/;
 const SAMPLE = 'abcdefghijklmnopqrstuvwxyz';
-// What fills the whole square in the fonts of East Asia, however wide their letters are. In the one for Japanese menus
-// only the Chinese characters do.
+// What fills the whole square in the fonts of East Asia, however wide their letters are. In proportional Japanese
+// Gothic only the Chinese characters do.
 const SQUARE = /^[\p{Script=Han}\u3000-\u303f\u3041-\u3096\u30a0-\u30ff\uff01-\uff5e]$/u, HAN = /^\p{Script=Han}$/u;
 const HANGUL = /^[\u1100-\u11ff\u3131-\u318e\uac00-\ud7a3]$/;
 // In MS Mincho and MS Gothic the punctuation between East Asian letters can take
@@ -119,14 +120,14 @@ const HEIGHTS: Readonly<Record<string, string>> = {
   mangal: '12412 4385 0 1250 500 2500 4200 7410|',
 };
 
-// The width of each of WIDTH_CHARACTERS, written as two digits, or once if they are all the same.
-export function readWidths(text: string, unit: number): Map<string, number> {
+// The width of each character, written as two digits, or once if they are all the same.
+export function readWidths(text: string, unit: number, characters = WIDTH_CHARACTERS): Map<string, number> {
   const at = (i: number): number => ((DIGITS.indexOf(text[2 * i]!) << 6) | DIGITS.indexOf(text[2 * i + 1]!)) * unit;
-  return new Map(text ? Array.from(WIDTH_CHARACTERS, (char, i) => [char, at(text.length === 2 ? 0 : i)]) : []);
+  return new Map(text ? Array.from(characters, (char, i) => [char, at(text.length === 2 ? 0 : i)]) : []);
 }
 // 0 for characters that the font does not have.
-export function writeWidths(font: Pick<FontFile, 'glyph' | 'advance'>, scale = 1): string {
-  const values = Array.from(WIDTH_CHARACTERS, (char) => { const glyph = font.glyph(char.codePointAt(0)!); return glyph && Math.min(4095, Math.round(font.advance(glyph) * scale)); });
+export function writeWidths(font: Pick<FontFile, 'glyph' | 'advance'>, scale = 1, characters = WIDTH_CHARACTERS): string {
+  const values = Array.from(characters, (char) => { const glyph = font.glyph(char.codePointAt(0)!); return glyph && Math.min(4095, Math.round(font.advance(glyph) * scale)); });
   const isOne = values.every((value) => value === values[0]);
   return (isOne ? values.slice(0, 1) : values).map((value) => DIGITS[value >> 6]! + DIGITS[value & 63]!).join('');
 }
@@ -166,9 +167,11 @@ function read(name: string, style: number): OfficeFont | undefined {
   if (!styles) return undefined;
   // A style the font does not have is made of the nearest one, without changing its widths.
   const part = [style, style & 1, style & 2, 0].map((i) => styles[i]).find(Boolean)!;
-  const [heights, widths = ''] = part.split('|'), codes = readWidths(widths, 1 / 2048);
+  const [heights, widths = ''] = part.split('|'), gothic = name === 'ms ui gothic' || name === 'ms pgothic';
+  const codes = gothic ? readWidths(GOTHIC_SIGNS, 1 / 2048, gothicCharacters(false)) : readWidths(widths, 1 / 2048);
+  if (gothic) for (const [letter, width] of readWidths(name === 'ms ui gothic' ? UI_KANA : PG_KANA, 1 / 2048, gothicCharacters(true))) codes.set(letter, width);
   const values = (heights || styles[0]!.split('|')[0]!).split(' '), eastAsian = values[8] === 'E';
-  const square = name === 'ms ui gothic' ? HAN : SQUARE, fixed = FIXED_JAPANESE.has(name), korean = name === 'malgun gothic';
+  const square = gothic ? HAN : SQUARE, fixed = FIXED_JAPANESE.has(name), korean = name === 'malgun gothic';
   if (korean) for (const [pair, width] of KOREAN_BRACKETS) for (const bracket of pair) codes.set(bracket, width / 2048);
   const width = (text: string, features?: readonly string[]): number | undefined => {
     if (fixed) return fixedJapanese(text);

@@ -125,10 +125,18 @@ describe('measures of the fonts of Office', () => {
       expect(font.width('「측량」')).toBeCloseTo(2 + 1169 / 1024, 4);
       expect(font.width('〈하구〉〔등대〕')).toBeCloseTo(4 + (1110 + 999) / 1024, 4);
     }
-    expect(officeFont({ family: 'MS UI Gothic' })!.width('が')).toBeUndefined();
     expect(officeFont({ family: 'MS Gothic' })!.width('\u2612')).toBe(1); // Word's box to check, for which no other font has to make room
     expect(officeFont({ family: 'Verdana' })!.width('中')).toBeUndefined();
     expect(height('DengXian') * 1.3 * 10.5).toBeLessThan(15.6); // the grid of Word's Chinese pages of 44 lines
+  });
+  test('MS PGothic and MS UI Gothic share the signs and half-width kana but give kana different advances', () => {
+    const pg = officeFont({ family: 'MS PGothic' })!, ui = officeFont({ family: 'MS UI Gothic' })!;
+    expect(pg.width('あがイカ')).toBe((241 + 256 + 211 + 211) / 256);
+    expect(ui.width('あがイカ')).toBe((209 + 213 + 185 + 183) / 256);
+    for (const face of [pg, ui]) {
+      expect(face.width('「日。Ａｶ')).toBe((128 + 256 + 170 + 183 + 144) / 256);
+      expect(face.width('A ')).toBe((162 + 78) / 256);
+    }
   });
   test('MS Mincho and MS Gothic punctuation can take either half a square or a whole one', () => {
     for (const family of ['MS Mincho', 'MS Gothic']) {

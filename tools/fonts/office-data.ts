@@ -16,6 +16,7 @@ import { entryOf } from '../../src/core/entries.ts';
 import { OFFICE_PAIRS } from '../../src/core/fonts/office-pairs-data.ts';
 import { OFFICE_PAIRS_MORE } from '../../src/core/fonts/office-pairs-more.ts';
 import { apart, type Pairs, pairsOf, writeKerning } from './letter-pairs.ts';
+import { gothicData } from './office-gothic.ts';
 
 // Fonts for which there is a free one with the same widths, and rare ones: only the height of their lines.
 const HEIGHTS = `Calibri, Cambria, Cambria Math, Arial, Arial Narrow, Times New Roman, Courier New, Georgia, Segoe UI, Segoe UI Light, Segoe UI Semilight, Segoe UI Semibold,
@@ -63,6 +64,9 @@ for (const directory of directories) {
   }
 }
 for (const addWider of wider) addWider();
+
+const pg = found.get('ms pgothic')?.[0], ui = found.get('ms ui gothic')?.[0];
+if (pg && ui) writeFileSync(join(import.meta.dirname, '../../src/core/fonts/office-gothic-data.ts'), gothicData(pg, ui));
 
 const heights = ({ measures: m }: FontFile): string =>
   [m.ascent, m.descent, m.lineGap, m.underlinePosition, m.underlineThickness, m.strikePosition, m.xHeight, m.capHeight]
