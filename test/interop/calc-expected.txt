@@ -46,6 +46,17 @@ array/fods/sumx2py2.fods
 array/fods/sumxmy2.fods
 array/fods/transpose.fods
 array/fods/trend.fods
+database/fods/daverage.fods
+database/fods/dcount.fods
+database/fods/dcounta.fods
+database/fods/dget.fods
+database/fods/dmax.fods
+database/fods/dmin.fods
+database/fods/dproduct.fods
+database/fods/dstdevp.fods
+database/fods/dsum.fods
+database/fods/dvar.fods
+database/fods/dvarp.fods
 date_time/fods/date.fods
 date_time/fods/datevalue.fods
 date_time/fods/day.fods

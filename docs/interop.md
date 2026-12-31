@@ -172,7 +172,7 @@ use B3 of the first sheet to summarize checks in the workbook. The release run c
 results in memory and recalculates all 1,169 workbooks on import and after each save. The JSON report records the
 actual B3 values at each stage and counts workbooks returning TRUE or 1 throughout. A lost B3 formula,
 failed calculation run or change from success to failure on save blocks a release.
-[350 current workbooks](../test/interop/calc-expected.txt) and [415 older versions](../test/interop/calc-release-expected.txt)
+[361 current workbooks](../test/interop/calc-expected.txt) and [428 older versions](../test/interop/calc-release-expected.txt)
 have established agreement and must pass from the first read. The aggregate count includes two versions of
 `fake_test_file.fods`, which compare blank cells. Both are outside the required set.
 
@@ -189,8 +189,9 @@ on the same monthly observations. The generated XLSX uses Excel's native formula
 the original Calc interpretation.
 Calc and Excel return different positions for FIND after a character outside the Basic Multilingual Plane.
 The [database examples](../test/interop/sheets-database.ts) exercise 12 functions with both the original Calc
-regular expressions and an edited Excel wildcard. In the DSUM workbook, Excel finds no names for `[E,I].*`.
-Changing that criterion to `E*` selects Eva and gives 33. Both results are checked again after each save.
+regular expressions and an edited Excel wildcard. In the DSUM workbook, the translated formula gives 75 for
+`[E,I].*` as in Calc. The same expression used as an ordinary Excel database condition finds no names.
+Changing the criterion to `E*` selects Eva and gives 33. All three results are checked again after each save.
 Excel treats a tilde literally in criteria without `*` or `?`. The same DSUM example tests a prefix,
 an exact match and an escaped wildcard against Excel's results of 75, 33 and 36.
 The [EASTERSUNDAY example](../test/interop/sheets-openformula.ts) follows [Calc's year range](https://help.libreoffice.org/latest/en-US/text/scalc/01/func_eastersunday.html).
@@ -207,9 +208,9 @@ with Calc, including on initial import. This diagnostic intentionally reports di
 regular expressions, dates before 1900 or conventions that differ from Excel. The aggregate only covers the cells
 the author's formula references. A passing B3 cannot establish that every calculation agrees.
 
-The December run returned TRUE throughout on 644 workbooks. For the other 525 the first result was FALSE
-in 259, `#VALUE!` in 142, `#NUM!` in 59, `#N/A` in 27, `#DIV/0!` in 16, `#NAME?` in 13,
-`#REF!` in eight and `#CALC!` in one.
+The latest run returned TRUE throughout on 791 workbooks. For the other 378 the first result was FALSE
+in 258, `#NUM!` in 52, `#VALUE!` in 28, `#N/A` in 16, `#NAME?` in 11, `#REF!` in 6,
+`#DIV/0!` in 6 and `#CALC!` in 1.
 The workbook-level JSON includes the result for every stage. Review these differences against Excel before
 changing formula behavior.
 

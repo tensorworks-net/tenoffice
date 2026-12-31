@@ -81,6 +81,8 @@ libreoffice-7.1.8.1/sc/qa/unit/data/functions/mathematical/fods/sum.fods
 libreoffice-7.1.8.1/sc/qa/unit/data/functions/spreadsheet/fods/vlookup2.fods
 libreoffice-7.1.8.1/sc/qa/unit/data/functions/statistical/fods/countif.fods
 libreoffice-7.1.8.1/sc/qa/unit/data/functions/statistical/fods/rsq.fods
+libreoffice-7.2.7.2/sc/qa/unit/data/functions/database/fods/dcount.fods
+libreoffice-7.2.7.2/sc/qa/unit/data/functions/database/fods/dcounta.fods
 libreoffice-7.2.7.2/sc/qa/unit/data/functions/date_time/fods/weeks.fods
 libreoffice-7.2.7.2/sc/qa/unit/data/functions/text/fods/textjoin.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/addin/fods/bin2dec.fods
@@ -130,6 +132,17 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/sumx2py2.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/sumxmy2.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/transpose.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/trend.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/database/fods/daverage.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/database/fods/dcount.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/database/fods/dcounta.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/database/fods/dget.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/database/fods/dmax.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/database/fods/dmin.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/database/fods/dproduct.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/database/fods/dstdevp.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/database/fods/dsum.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/database/fods/dvar.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/database/fods/dvarp.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/date.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/datevalue.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/day.fods

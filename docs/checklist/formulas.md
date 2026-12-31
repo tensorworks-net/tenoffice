@@ -233,7 +233,12 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   as the first argument of DCOUNT and DSUM. Its header is part of the range, written as `Data[#All]` for Excel.
   A literal zero in the field of DCOUNT or DCOUNTA becomes an omitted argument, counting the entire record
 - [x] Conditions of databases that are formulas, also with headings used like names (`=Age>14`). `=TRUE` as text is text there, unlike in COUNTIF
-- [x] Excel database criteria use wildcards. [Twelve cases](../../test/interop/sheets-database.ts) check the original Calc regular expression and a wildcard edit against [Excel controls](../../tools/office/database.ps1)
+- [x] Excel database criteria use wildcards. [Twelve cases](../../test/interop/sheets-database.ts) check the original
+  Calc result, an unmodified Excel query and a wildcard edit against [Excel controls](../../tools/office/database.ps1).
+  Whole-column queries find the last stored row once per query
+- [~] A single database condition in Calc can match an entire word, a prefix, a length or an ASCII character
+  class. The translation keeps the cells editable in Excel. General ICU patterns, multiple conditions and
+  conditions supplied by a formula are left as ordinary database queries
 - [x] SUMIF and AVERAGEIF use the target range even when the criteria refer to an empty sheet.
   Conditional aggregates and COUNTBLANK skip empty stretches. [Whole-sheet tests](../../src/sheets/formula/functions/conditional.test.ts)
   check changes across sheets, overlapping conditions and repeated array values.
