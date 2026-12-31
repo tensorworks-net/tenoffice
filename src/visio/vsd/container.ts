@@ -110,10 +110,12 @@ function oldListIn(data: Uint8Array, type: number): List {
   const view = viewOf(data), at = type >= 0x46 && type <= 0x4f ? 30 : OLD_LISTS[type] ?? OLD_LIST;
   if (at + 2 > data.length) return { parts: [], order: [] };
   const count = view.getUint16(at, true), after = at + 2 + count * OLD_POINTER, ordered = view.getUint16(at - 2, true);
-  // Some lists reserve more space for the order than they use. Visio 5 pads the unused slots with zeros.
+  // The master order in Visio 4.1 and 5 stencils can have spare slots
+  // after the declared length. These may still name deleted or moved
+  // masters (Pavel Hruby's UML stencils). Read only the live order.
   const end = after + ordered * 2;
   if (end > data.length) return EMPTY;
-  for (let i = end; i < data.length; i++) if (data[i]) return EMPTY;
+  if (type !== 0x1d || (data.length - end) % 2) for (let i = end; i < data.length; i++) if (data[i]) return EMPTY;
   return {
     parts: Array.from({ length: count }, (_, i) => readOldPointer(view, at + 2 + i * OLD_POINTER)),
     order: Array.from({ length: ordered }, (_, i) => view.getUint16(after + i * 2, true)),

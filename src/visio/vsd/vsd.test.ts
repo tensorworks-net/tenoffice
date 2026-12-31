@@ -453,10 +453,22 @@ describe('masters', () => {
 
   test('Visio 5 leaves zero-filled space after the last master number (tdf#73908)', () => {
     const oldMaster = list(0x1e, [undefined, stream(0x48, shape(5, [place(5)]))]);
-    const stencil = list(0x1d, [oldMaster, undefined, undefined, undefined, undefined], { order: [0], isPacked: true, padding: 8 });
+    const stencil = list(0x1d, [oldMaster, undefined, undefined, undefined, undefined], { order: [0], isPacked: true, padding: [0, 0, 0, 0] });
     const { drawing: { masters: all }, warnings } = opened(drawing(5, [], [stencil]));
     expect(all).toMatchObject([{ id: '0', shapes: [{ id: '5', cells: { Width: { value: 4 } } }] }]);
     expect(warnings).toEqual([]);
+  });
+
+  test('Visio 4.1 and 5 retain obsolete numbers after the master order in UML stencils', async () => {
+    for (const version of [4, 5]) {
+      const item = list(0x1e, [undefined, stream(0x48, shape(5, [place(version)]))]);
+      const stencil = list(0x1d, [item, undefined, item], { order: [2, 0], isPacked: true, padding: [1, 1, 2, 41, 41] });
+      const { drawing: file, warnings } = opened(drawing(version, [], [stencil]));
+      expect(warnings).toEqual([]);
+      for (const doc of [file, await openDrawing(await write(file)), await openDrawing(await write(file, 'vdx'))]) {
+        expect(doc.masters.map((one) => [one.id, one.shapes.length])).toEqual([['2', 1], ['0', 1]]);
+      }
+    }
   });
 
   test('connection references name points on the target shape, including forward references (tdf#66421)', async () => {

@@ -8,7 +8,7 @@ type Fill = Uint8Array | ((out: Writer) => void);
 const filled = (data: Fill): Uint8Array => (typeof data === 'function' ? bytesOf(data) : data);
 const EMPTY = new Uint8Array();
 
-export interface Node { readonly type: number; readonly data: Uint8Array; readonly parts?: readonly (Node | undefined)[]; readonly order?: readonly number[]; readonly isPacked?: boolean; readonly padding?: number; readonly records?: readonly TestRecord[]; readonly pointer?: readonly [offset: number, length: number]; readonly format?: number }
+export interface Node { readonly type: number; readonly data: Uint8Array; readonly parts?: readonly (Node | undefined)[]; readonly order?: readonly number[]; readonly isPacked?: boolean; readonly padding?: readonly number[]; readonly records?: readonly TestRecord[]; readonly pointer?: readonly [offset: number, length: number]; readonly format?: number }
 export interface TestRecord { readonly type: number; readonly id: number; readonly data: Uint8Array; readonly children?: readonly TestRecord[]; readonly order?: readonly number[] }
 
 export const part = (type: number, data: Fill = EMPTY, more: Partial<Node> = {}): Node => ({ type, data: filled(data), ...more });
@@ -57,13 +57,13 @@ export function oldRowsOf(rows: readonly TestRecord[]): Uint8Array {
   });
 }
 
-function oldListOf(type: number, data: Uint8Array, pointers: readonly Uint8Array[], order: readonly number[], padding = 0): Uint8Array {
+function oldListOf(type: number, data: Uint8Array, pointers: readonly Uint8Array[], order: readonly number[], padding: readonly number[] = []): Uint8Array {
   return bytesOf((out) => {
     const at = OLD_HEADS[type] ?? 10;
     out.bytes(data).zeros(at - 2 - data.length).u16(order.length).u16(pointers.length);
     for (const pointer of pointers) out.bytes(pointer);
     for (const one of order) out.u16(one);
-    out.zeros(padding);
+    for (const unused of padding) out.u16(unused);
   });
 }
 
