@@ -33,6 +33,22 @@ describe('what a shape has from others', () => {
     expect(viewIn(drawing, '2').number('Width')).toBe(4);
   });
 
+  test('TYPE identifies the sheet at a qualified call and the owner of an unqualified call', () => {
+    const check = shapeOf('1', {
+      Self: [0, 'TYPE()'], Member: [0, 'Sheet.2!TYPE()'], Guide: [0, 'Sheet.3!TYPE()'], Foreign: [0, 'Sheet.4!TYPE()'],
+      Page: [0, 'ThePage!TYPE()'], Document: [0, 'TheDoc!TYPE()'], Style: [0, 'Styles!Red!TYPE()'],
+    }, { type: 'group', shapes: [shapeOf('2', {})] });
+    const target = viewIn(drawingOf([check, shapeOf('3', {}, { type: 'guide' }), shapeOf('4', {}, { type: 'picture' })], { styles: [red] }), '1', true);
+    expect(['Self', 'Member', 'Guide', 'Foreign', 'Page', 'Document', 'Style'].map((key) => target.number(key))).toEqual([71, 72, 77, 78, 70, 79, 74]);
+  });
+
+  test('validation can inspect a formula error without discarding the last saved value', () => {
+    const target = viewIn(drawingOf([shapeOf('1', { Result: [37, 'Sheet.55!Width'] })]), '1', true), cell = placeOf('Result');
+    expect(target.read(cell)).toBe(37);
+    expect(() => target.read(cell, false)).toThrow();
+    expect(target.read(cell)).toBe(37);
+  });
+
   test('its text and its rows, unless it says otherwise', () => {
     expect(view.text).toEqual(richText('Valve'));
     expect(view.rows('Geometry1')).toEqual(['1', '2']);

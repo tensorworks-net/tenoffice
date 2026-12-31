@@ -200,6 +200,16 @@ const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
     return named(node, place, target.shape, target.shape ? `Sheet.${target.id}` : '');
   }],
   ['ID', (node, place) => Number(sheetOf(node, place).id)],
+  ['TYPE', (node, place) => {
+    const target = sheetOf(node, place);
+    if (!target.shape) return target === target.page.sheet ? 70 : target === target.page.common.document ? 79 : 74;
+    switch (target.type) {
+      case 'group': return 71;
+      case 'shape': return 72;
+      case 'guide': return 77;
+      case 'picture': return 78;
+    }
+  }],
   ['MASTERNAME', (node, place) => {
     const { shape, copied } = sheetOf(node, place);
     return named(node, place, shape?.master === undefined ? undefined : copied?.master, '<no master>');

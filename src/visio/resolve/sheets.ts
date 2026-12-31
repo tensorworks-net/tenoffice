@@ -340,10 +340,11 @@ export class SheetView {
     return !units?.has(place.key) || units.get(place.key) === other.unit(place);
   }
 
-  // As formulas see it: with an error if it has one.
-  read(place: CellPlace): Value {
+  // Validation must be able to inspect errors even when the file supplies a last good result.
+  read(place: CellPlace, allowCached = true): Value {
     const value = this.#value(place);
     if (value instanceof FormulaError) {
+      if (!allowCached) throw value;
       // Something that it speaks of is gone. The cell stays at what it was then, for all that read it
       const last = this.#lastValue(place);
       if (last === undefined) throw value;
