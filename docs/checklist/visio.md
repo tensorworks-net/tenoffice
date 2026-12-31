@@ -186,6 +186,6 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Find and replace; zoom; several people at once, with what they select, drag and point at; to be read only, and back
 - [x] Download as PDF, Visio, Excalidraw, PNG and SVG; print
 - [x] A sketch has few of these: what Excalidraw has, and no more in sight
-- [ ] Rulers, and guides that stay on the page
+- [x] Scaled rulers use the page’s own units and zero point. Drag a [guide or guide point](https://support.microsoft.com/en-us/visio/use-guides-to-lay-out-a-drawing) from a ruler or its corner, then move it with the mouse or arrow keys. Delete and undo work on guides. VDX and VSDX retain them without adding them to printed pages. Moving a guide in both Visio 5 and 6 floor plans updates the wall intersections on a 1:48 scale.
 - [ ] Pictures and data linked to a source outside; macros
 - [ ] A presentation of the pages, one after another

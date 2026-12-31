@@ -10,7 +10,7 @@ import { ownActions } from './controls/diagram.ts';
 import type { ChartUi } from './ui.ts';
 
 const OF_SKETCH: Entries<ChartUi> = ['picture', 'import', '-', 'grid', 'canvas', '-', 'download', 'print', '-', 'find', 'shortcuts'];
-const OF_CHART: Entries<ChartUi> = ['insert', 'arrange-more', 'design', 'beside', '-', 'grid', '-', 'download', 'print', '-', 'find', 'shortcuts'];
+const OF_CHART: Entries<ChartUi> = ['insert', 'arrange-more', 'design', 'beside', '-', 'grid', 'rulers', 'guides', '-', 'download', 'print', '-', 'find', 'shortcuts'];
 export const menuOn = ({ isSketch }: ChartUi): Entries<ChartUi> => (isSketch ? OF_SKETCH : OF_CHART);
 
 const edits = (ui: ChartUi): readonly Item<ChartUi>[] => {
@@ -32,6 +32,6 @@ export function menuAt(ui: ChartUi, hit?: Path): Entries<ChartUi> {
   if (ui.isReadOnly) return [...links(ui, hit), 'zoom-in', 'zoom-out', '-', 'download', 'print'];
   const both = edits(ui);
   if (ui.isWriting) return [...both, '-', 'text-size', 'color', 'align'];
-  if (!ui.picked.length) return [...links(ui), both[2]!, 'select-all', '-', 'grid', 'canvas', 'page-setup', '-', 'find'];
+  if (!ui.picked.length) return [...links(ui), both[2]!, 'select-all', '-', 'grid', 'rulers', 'guides', 'canvas', 'page-setup', '-', 'find'];
   return [...links(ui), ...both, '-', 'duplicate', 'delete', '-', ...(ui.isSketch ? [] : ui.lines.length ? ['connectors' as const] : ['containers' as const]), ...(ui.picked.length > ui.lines.length ? ['change-shape', 'change-outline'] : []), ...(ownActions(ui).length ? ['options'] : []), 'order', 'turn', ...(ui.picked.length > 1 ? ['group'] : []), ...(ui.picked.some(({ shape }) => shape.type === 'group') ? ['ungroup'] : []), '-', 'copy-style', 'link', 'data-panel', 'position', 'lock', 'keep-shape'];
 }

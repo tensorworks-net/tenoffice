@@ -40,6 +40,7 @@ import { FONT_NAMES, fontOptions } from '../text/fonts.ts';
 import { openUrl } from '../text/links.ts';
 import { Around } from './around.ts';
 import { foundOn } from './found.ts';
+import { GuideLayer } from './guides.ts';
 import { Hint } from './hint.ts';
 import { Laser } from './laser.ts';
 import { seenIn, type Someone } from './others.ts';
@@ -84,6 +85,7 @@ export class ChartUi implements TextUi, Zoomed, Over {
   presets: Presets | undefined;            // the outlines of all that Office has, once they are loaded
   tabs: PageTabs | undefined;
   snaps = true;
+  readonly rulers: GuideLayer;
   readonly painting = new Set<() => void>(); // what is done after the page is painted, by whatever shows something over it
   readonly #ending = new AbortController();
   readonly #hint: Hint;
@@ -116,7 +118,7 @@ export class ChartUi implements TextUi, Zoomed, Over {
       },
       changed: () => { this.changed(); }, menu: (at) => { this.openMenu(at); },
       pinched: (pinching) => { this.#pinch(pinching); }, scroll: (dx, dy) => { view.pan(-dx, -dy); },
-      presets: () => this.presets, snap: () => (this.snaps ? { ...(view.grid !== undefined && { grid: view.grid }) } : undefined),
+      presets: () => this.presets, snap: () => (this.snaps ? { ...(view.grid !== undefined && { grid: view.grid }), ...(!this.isSketch && !this.rulers.canSnap && { guides: [] }) } : undefined),
       line: () => this.line, grows: () => !this.isSketch && !this.isReadOnly, text: () => this.text,
       done: () => { this.using = undefined; this.#changedLook = {}; this.#hint.show(); },
       isOff: () => this.isReadOnly || this.mode === 'hand' || this.mode === 'laser', clicked: (_, event) => { this.#follow(event); },
@@ -131,6 +133,7 @@ export class ChartUi implements TextUi, Zoomed, Over {
       if (view.isBoard) this.zoom.hold();  // it does not get smaller because somebody has drawn further to the right
       options.onChange?.();
     });
+    this.rulers = new GuideLayer(this);
     this.around.listen(shell.main, signal);
     this.#laserOver(bench, signal);
     this.zoom.listen(bench, signal);

@@ -30,6 +30,8 @@ export const PAGE_CONTROLS: readonly Control<ChartUi>[] = [
   { id: 'import-file', label: 'Drawing from a file', icon: icons.diagram, group: 'Insert', words: 'import visio excalidraw vsdx', picks: true, run: async (ui) => (await import('../import.ts')).importFile(ui) },
   { id: 'import-mermaid', label: 'Mermaid flowchart', icon: icons.connector, group: 'Insert', words: 'import text diagram', opens: true, run: async (ui) => (await import('../import.ts')).importMermaid(ui) },
   { id: 'grid', label: 'Show grid', icon: icons.grid, group: 'View', keys: "Mod+'", words: 'lines snap', look: (ui) => ({ on: ui.grid }), run: (ui) => { ui.grid = !ui.grid; } },
+  { id: 'rulers', label: 'Show rulers', icon: icons.ruler, group: 'View', words: 'scale size guides', look: (ui) => ({ gone: ui.isSketch, on: ui.rulers.shown }), run: (ui) => { ui.rulers.shown = !ui.rulers.shown; } },
+  { id: 'guides', label: 'Show guides', icon: icons.guides, group: 'View', words: 'rulers align snap', look: (ui) => ({ gone: ui.isSketch, on: ui.rulers.guides }), run: (ui) => { ui.rulers.guides = !ui.rulers.guides; } },
   { id: 'canvas', label: 'Canvas background', icon: icons.canvas, kind: 'panel', group: 'View', words: 'color', look: (ui) => ({ gone: !ui.isSketch }), panel: canvasPanel },
   { id: 'find', label: 'Find and replace', icon: search, group: 'Edit', keys: 'Mod+F', words: 'search', opens: true, run: (ui) => ui.find() },
   { id: 'shortcuts', label: 'Keyboard shortcuts', icon: icons.keys, group: 'View', keys: '?', typed: true, words: 'keys help', opens: true, look: () => ({ gone: isTouched() }), run: async (ui) => { (await import('../shortcuts.ts')).showShortcuts(ui); } },

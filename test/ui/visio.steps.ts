@@ -243,6 +243,38 @@ export default async (trying: Trying): Promise<void> => {
   await opens(trying);
   await asFiles(trying, 'Drawing', [['PDF', 'pdf'], ['Visio', 'vsdx'], ['Excalidraw', 'excalidraw'], ['This page as a picture', 'png', 'picture'], ['This page as a vector picture', 'svg']]);
 
+  // Ruler lines stay in page coordinates through panning, zooming and XML saves.
+  await ask('app.open(app.pair())');
+  await act('rulers');
+  await settle();
+  const ruler = page.getByRole('button', { name: 'Add horizontal guide' }), bar = (await ruler.boundingBox())!;
+  const across = await at([480, 350]);
+  await mouse.move(across[0], bar.y + bar.height / 2);
+  await mouse.down();
+  await mouse.move(...across, { steps: 6 });
+  await mouse.up();
+  await settle();
+  await check('a ruler makes a saved horizontal guide', ['horizontal', true], `[(await app.guides())[0]?.[0], ${near('(await app.guides("vsdx"))[0]?.slice(1) ?? []', [480, 350])}]`);
+  await drag([480, 350], [530, 400]);
+  await check('only the perpendicular coordinate moves', true, near('(await app.guides("vdx"))[0].slice(1)', [480, 400]));
+  const horizontal = page.getByRole('button', { name: /^Horizontal guide / });
+  await horizontal.focus();
+  await press('Shift+ArrowUp');
+  await check('a selected guide can be nudged with the keyboard', true, near('(await app.guides())[0].slice(1)', [480, 390]));
+  await press('Delete');
+  await check('remove a guide without touching the shapes', [2, 0], `[${rows}, (await app.guides()).length]`);
+  await press('Control+z');
+  await check('restore a guide', 1, '(await app.guides()).length');
+  await ask('(ui.zoom.set(1.1), ui.view.pan(22, -32))');
+  await settle();
+  const restored = (await horizontal.boundingBox())!, afterZoom = await at([480, 390]);
+  await check('a guide stays over its place after a zoom and pan', true, `Math.abs(${restored.y + restored.height / 2} - ${afterZoom[1]}) < 3`);
+  await page.getByRole('button', { name: 'Add guide point' }).focus();
+  await press('Enter');
+  await check('the ruler corner can insert a guide point by keyboard', ['point', 'horizontal'], '(await app.guides("vsdx")).map(one => one[0])');
+  await act('guides');
+  await check('hiding guides leaves the saved shapes intact', [0, 2], `[document.querySelectorAll('.to-guide').length, (await app.guides()).length]`);
+
   // ---- a sketch: letters choose what to draw with, and there is little else ----
   await ask('app.sketch()');
   await check('neither pages nor libraries', [0, 0], `[document.querySelectorAll('.to-tab').length, document.querySelectorAll('[aria-label="More shapes"]').length].map((count, i, all) => [...document.querySelectorAll(i ? '[aria-label="More shapes"]' : '.to-tab')].filter((one) => one.offsetParent).length)`);

@@ -12,6 +12,23 @@ export const STYLES = `
 .to-bench > .to-laser { width: 100%; height: 100%; filter: drop-shadow(0 0 4px #ef3b3bb3); }
 .to-paper { position: absolute; top: 0; left: 0; background: #fff; box-shadow: 0 1px 3px #0003, 0 6px 18px -6px #0003; }
 .to-grid { position: absolute; top: 0; left: 0; pointer-events: none; background-image: linear-gradient(to right, #7f8ea63d 1px, transparent 1px), linear-gradient(to bottom, #7f8ea63d 1px, transparent 1px); background-size: var(--step) var(--step); }
+.to-rulers { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
+.to-rulers button { position: absolute; padding: 0; border: 0; appearance: none; pointer-events: auto; touch-action: none; }
+.to-rulers .to-ruler { overflow: hidden; background: var(--to-surface); color: var(--to-muted); font: 10px/1 var(--to-font); }
+.to-ruler[data-axis=horizontal] { left: var(--size); top: 0; width: calc(100% - var(--size)); height: var(--size); box-shadow: inset 0 -1px var(--to-line); cursor: ns-resize; }
+.to-ruler[data-axis=vertical] { left: 0; top: var(--size); height: calc(100% - var(--size)); width: var(--size); box-shadow: inset -1px 0 var(--to-line); cursor: ew-resize; }
+.to-ruler[data-axis=point] { left: 0; top: 0; width: var(--size); height: var(--size); cursor: crosshair; box-shadow: inset -1px -1px var(--to-line); }
+.to-ruler svg { display: block; }
+.to-ruler:focus-visible { outline: 2px solid var(--to-accent); outline-offset: -2px; }
+.to-rulers .to-guide { height: 9px; cursor: move; color: var(--to-accent); background: transparent; outline: none; }
+.to-guide:disabled { pointer-events: none; }
+.to-guide[data-axis=horizontal] { cursor: ns-resize; }
+.to-guide[data-axis=vertical] { cursor: ew-resize; }
+.to-guide::before, .to-guide[data-axis=point]::after { content: ''; position: absolute; inset: 50% 0 auto; border-top: 1px dashed currentColor; }
+.to-guide[data-axis=point] { height: 14px; }
+.to-guide[data-axis=point]::before, .to-guide[data-axis=point]::after { border-top-style: solid; }
+.to-guide[data-axis=point]::after { transform: rotate(90deg); }
+.to-guide:is(:focus, :hover, [data-drag])::before, .to-guide[data-axis=point]:is(:focus, :hover, [data-drag])::after { border-top: 2px solid currentColor; }
 .to-access-clip { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
 .to-said { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .to-bench > .to-caret-line { mix-blend-mode: difference; }

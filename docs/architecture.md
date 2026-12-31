@@ -280,10 +280,29 @@ values. Everything that comes out of `visio/layout` and goes into a command of `
   only those that read something else are new, so that dragging one shape among a thousand takes milliseconds.
 - Text is that of `core/text`, and its commands work with `TEXT` of `visio/edit`. `openText` begins it, also where a shape has only its master's.
 - Lines are glued by formulas and by a list beside the shapes (`Connect`), for there are programs that read only one of them. Commands keep both.
-- Files before 2013 become the same model: `visio/vdx` reads and writes the XML of 2003 to 2010, `visio/vsd` reads the binary files of versions 5 to 11. A shape in them
+- Files before 2013 become the same model: `visio/vdx` reads and writes the XML of 2003 to 2010, `visio/vsd` reads binary versions 5 to 11 and supports parts of earlier versions. A shape in them
   says again what it has from its master, and `withoutInherited` takes that out, so that it follows its master as one of today does.
 - `visio/stencils` are libraries of our own, each a small table of outlines and words that is made into masters when it is opened. `visio/mermaid` makes shapes of a flowchart
   that is written as text, and lays them out with `tidyShapes`.
+
+**Rulers and guides.** Use `rulersOf(drawing, 0)` to read the first page’s ruler origin, number of paper points per drawing unit
+and saved visibility. The view menu temporarily shows or hides the rulers and guides. Use `setRulers(drawing, selection, 0, { shown: true, guides: true })`
+to save those preferences in the drawing window. Guides themselves are shapes that stay in the file. They can be outside the paper.
+
+```ts
+import { addGuide, editDrawingAlone, guidesIn, moveGuide, settled } from '@tensorworks-net/tenoffice/visio/edit';
+
+const editor = editDrawingAlone(drawing);
+const page = ['pages', 0] as const;
+const added = addGuide(editor.document, page, 'vertical', [144, 72]);
+editor.apply(settled(editor.document, added).ops);
+const guide = guidesIn(editor.document, page).find(({ id }) => id === added.ids[0]);
+if (guide?.movable) editor.apply(settled(editor.document, moveGuide(editor.document, guide.path, [216, 72])).ops);
+```
+
+Use `'horizontal'` or `'point'` for a horizontal guide or a guide point. Moving a horizontal or vertical guide only changes the
+coordinate perpendicular to it. To remove a guide, use `deleteShapes(drawing, selectShapes(guide.path))` with the current document.
+As with other shape edits, refresh paths from `guidesIn` after insertions, deletions or reordering.
 
 **Linked shape data.** `recordsetsIn(drawing)` lists the rows saved inside a VDX or VSDX, including the page and shape IDs
 in each row's `links`. Read and update fields by `column.id` (Visio's `ColumnNameID`). The column label can change independently.

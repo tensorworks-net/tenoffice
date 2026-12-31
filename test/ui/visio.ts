@@ -2,7 +2,7 @@
 import { plainText } from '../../src/core/text/text.ts';
 import { blankBoard } from '../../src/visio/board.ts';
 import { createDrawing } from '../../src/visio/create.ts';
-import { frameOf } from '../../src/visio/edit/index.ts';
+import { frameOf, guidesIn } from '../../src/visio/edit/index.ts';
 import { fromBase64 } from '../../src/core/base64.ts';
 import { read, write } from '../../src/visio/files.ts';
 import type { VisioDocument, VisioShape } from '../../src/visio/model.ts';
@@ -55,6 +55,10 @@ const app = {
     a.editor.on(({ origin }) => { if (origin !== 'remote') b.editor.merge(copy(a.editor.changes(b.editor.version))); });
     b.editor.on(({ origin }) => { if (origin !== 'remote') a.editor.merge(copy(b.editor.changes(a.editor.version))); });
     const one = a.seeOthers({ name: 'Ada', color: '#7c3aed' }, (sign) => { setTimeout(() => { two.receive(copy(sign)); }); }), two = b.seeOthers({ name: 'Bo', color: '#0f766e' }, (sign) => { setTimeout(() => { one.receive(copy(sign)); }); });
+  },
+  guides: async (format?: 'vsdx' | 'vdx') => {
+    const { document, path } = app.ui!;
+    return guidesIn(format ? await read(await write(document, format)) : document, path).map(({ direction, at }) => [direction, ...at.map(Math.round)]);
   },
   excalidraw: async (): Promise<string> => new TextDecoder().decode(await write(app.ui!.document, 'excalidraw')),
 };
