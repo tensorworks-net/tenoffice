@@ -81,3 +81,27 @@ test('the drawing window and view settings survive conversions, and a new drawin
   const view = parseXml(other.data(other.related(DOCUMENT_PART, 'windows')!)!);
   expect(child(view, 'vis:Window')?.attributes).toMatchObject({ WindowType: 'Drawing', Page: '11' });
 });
+
+test('shape links use the page, nested shape ID and universal property name, even when the column label differs', async () => {
+  const property = `<Prop NameU="_VisDM_Tasks" Name="Aufgaben"><Label>Tasks</Label><Value>Test</Value></Prop>
+    <Prop NameU="Tasks"><Label>Tasks</Label></Prop><Prop NameU="Excluded"><DataLinked>0</DataLinked></Prop>`;
+  const group = `<Shapes><Shape ID="3">${property}<Shapes><Shape ID="4">${property}</Shape></Shapes></Shape></Shapes>`;
+  const input = new TextEncoder().encode(`<VisioDocument xmlns="http://schemas.microsoft.com/visio/2003/core" xmlns:vx="http://schemas.microsoft.com/visio/2006/extension">
+    <Pages><Page ID="0">${group}</Page><Page ID="1">${group}</Page></Pages>
+    <vx:DataRecordSets><vx:DataRecordSet ID="2" NextRowID="9"><vx:DataColumns>
+      <vx:DataColumn Name="_VisDM_Tasks" Label="Tasks" ColumnNameID="Tasks"/>
+      <vx:DataColumn Name="Excluded" ColumnNameID="Other"/>
+    </vx:DataColumns><vx:RowMap RowID="8" PageID="0" ShapeID="4"/></vx:DataRecordSet></vx:DataRecordSets>
+  </VisioDocument>`);
+  const original = await read(input), modern = await read(await write(original));
+  const legacy = await read(await write(modern, 'vdx'));
+  for (const { pages } of [original, modern, legacy]) {
+    const outer = pages[0]!.shapes[0]!, inner = outer.shapes![0]!, other = pages[1]!.shapes[0]!.shapes![0]!;
+    expect(outer.sections['Property']?.rows['_VisDM_Tasks']?.cells['DataLinked']).toBeUndefined();
+    expect(other.sections['Property']?.rows['_VisDM_Tasks']?.cells['DataLinked']).toBeUndefined();
+    const rows = inner.sections['Property']!.rows;
+    expect(rows['_VisDM_Tasks']!.cells['DataLinked']?.value).toBe(1);
+    expect(rows['Tasks']!.cells['DataLinked']).toBeUndefined();
+    expect(rows['Excluded']!.cells['DataLinked']?.value).toBe(0);
+  }
+});

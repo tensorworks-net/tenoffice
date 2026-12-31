@@ -32,7 +32,8 @@ const LAST = ['Windows', 'EventList', 'HeaderFooter', 'VBProjectData', 'EmailRou
 
 export function write(given: VisioDocument, { onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
   const warn = (message: string): void => onWarning?.({ message }), drawing = withComments(plainer(withDocumentLanguage(given), warn)), { pages, masters, styles, sheet, settings, media } = drawing;
-  const fonts = new Map<string, number>(), writer: SheetWriter = { font: (name) => fonts.get(name) ?? fonts.set(name, fonts.size + 1).get(name)! };
+  const lists = inlineLists(drawing, warn), recordsets = lists.some(({ name }) => name === 'vx:DataRecordSets');
+  const fonts = new Map<string, number>(), writer: SheetWriter = { recordsets, font: (name) => fonts.get(name) ?? fonts.set(name, fonts.size + 1).get(name)! };
 
   const sheetOf = (name: string, one: Sheet, own: Readonly<Record<string, string | number | undefined>> = {}, ...more: (XmlElement | undefined)[]): XmlElement => xml(name, {
     ...own, ...attributesOf(one), LineStyle: one.lineStyle, FillStyle: one.fillStyle, TextStyle: one.textStyle,
@@ -52,7 +53,7 @@ export function write(given: VisioDocument, { onWarning }: WriteOptions = {}): U
   };
 
   const more = kept(drawing.extra), named = (name: string): XmlElement[] => more.filter((one) => one.name === `vdx:${name}`), rank = ({ name }: XmlElement): number => LAST.indexOf(name.replace(/^\w+:/, ''));
-  more.push(...inlineLists(drawing, warn));
+  more.push(...lists);
   const project = projectOf(drawing);
   if (project && !named('VBProjectData').length) more.push(xml('vdx:VBProjectData', null, toBase64(project)));
   const shortcuts = named('MasterShortcut'), known = [...shortcuts, ...named('DocumentProperties'), ...named('PrintSetup'), ...named('Fonts')];

@@ -17,7 +17,7 @@ import { commentsIn } from './comments.ts';
 import { withoutInherited } from './inherited.ts';
 import { keepProject } from './macros.ts';
 import { PROPERTIES, type TextProperty } from './names.ts';
-import { keepLists } from './parts.ts';
+import { keepLists, linkedPages } from './parts.ts';
 import { Pictures } from './pictures.ts';
 import { readText } from './text.ts';
 
@@ -94,7 +94,7 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
   if (project && !macros) warn({ message: 'The VBA project could not be read' });
   const extra = elements(root).filter((node) => !(node === project && macros) && !MODELED.has(localName(node.name))).map(keep).join('') + rest + elements(part('Masters')).filter(({ name }) => name === 'vdx:MasterShortcut').map(keep).join('');
   const { drawing, comments } = commentsIn({
-    kind: 'visio', pages, masters, styles, media: pictures.media, properties, ...(kept && { kept }),
+    kind: 'visio', pages: linkedPages(root, pages), masters, styles, media: pictures.media, properties, ...(kept && { kept }),
     ...(sheet && { sheet: readSheet(sheet, reader, STYLE) }), ...(Object.keys(colors).length > 0 && { colors }), ...(settings && { settings: readSettings(settings) }), ...(extra && { extra }),
   });
   checkCopies(drawing);

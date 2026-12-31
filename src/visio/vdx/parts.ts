@@ -6,6 +6,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import { DocumentError } from '../../core/error.ts';
 import { elements, isElement, parseXml, textContent, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { languageId } from '../languages.ts';
+import type { Row, VisioPage, VisioShape } from '../model.ts';
 import { DOCUMENT_PART, relationshipOf, typeOf } from '../vsdx/names.ts';
 import { WINDOWS } from '../vsdx/windows.ts';
 import { localName } from './cells.ts';
@@ -50,6 +51,41 @@ export function keepLists(root: XmlElement, kept: Kept): Kept {
     });
   }
   return { format: 'vsdx', parts: files };
+}
+
+// VDX maps fields by row name. In a package the DataLinked cell also controls which properties
+// are refreshed (MS-VSDX 2.2.10.2.1, 2.4.4.76). Share the column index across all shapes in a set.
+export function linkedPages(root: XmlElement, pages: readonly VisioPage[]): readonly VisioPage[] {
+  const sets = elements(root).find(({ name }) => localName(name) === 'DataRecordSets');
+  if (!sets) return pages;
+  const byPage = new Map<string, Map<string, ReadonlySet<string>>>();
+  for (const set of elements(sets)) {
+    const fields = elements(set).find(({ name }) => localName(name) === 'DataColumns');
+    const names = new Set(elements(fields).flatMap(({ name, attributes }) => localName(name) === 'DataColumn' && attributes['Name'] ? [attributes['Name']] : []));
+    if (!names.size) continue;
+    for (const { name, attributes: { PageID, ShapeID } } of elements(set)) {
+      if (localName(name) !== 'RowMap' || !PageID || !ShapeID) continue;
+      let shapes = byPage.get(PageID);
+      if (!shapes) byPage.set(PageID, shapes = new Map());
+      shapes.set(ShapeID, names);
+    }
+  }
+  return pages.map((page) => {
+    const links = byPage.get(page.id);
+    if (!links) return page;
+    const linked = (shape: VisioShape): VisioShape => {
+      const names = links.get(shape.id), section = entryOf(shape.sections, 'Property');
+      const children = shape.shapes ? { ...shape, shapes: shape.shapes.map(linked) } : shape;
+      if (!names || !section || section.deleted || shape.deleted) return children;
+      let rows: Record<string, Row> | undefined;
+      for (const [name, row] of Object.entries(section.rows)) {
+        if (row.deleted || !names.has(name) || row.cells['DataLinked']) continue;
+        setEntry(rows ??= { ...section.rows }, name, { ...row, cells: { ...row.cells, DataLinked: { value: 1 } } });
+      }
+      return rows ? { ...children, sections: { ...shape.sections, Property: { ...section, rows } } } : children;
+    };
+    return { ...page, shapes: page.shapes.map(linked) };
+  });
 }
 
 function parsed(part: KeptPart, warn: Warning): XmlElement | undefined {

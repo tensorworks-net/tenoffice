@@ -120,6 +120,7 @@ export function readSheet(element: XmlElement | undefined, reader: SheetReader, 
 // ---- writing ----
 
 export interface SheetWriter {
+  readonly recordsets?: boolean;
   font(name: string): number;              // its number in the list of the document
 }
 
@@ -159,7 +160,10 @@ function writeRow({ name, section, named: byName, cells: names }: RowKind, key: 
     const list = Object.entries(cells).filter(([one, cell]) => wanted(one, cell)).map(([one, cell]) => writeCell(one, cell, writer, prefix));
     return list.length ? [xml(`${prefix}:${name}`, attributes, list)] : [];
   };
-  return [xml(`vdx:${name}`, attributes, known), ...more('vx', (one, { formula = '' }) => names.includes(one) && LATER.test(formula)), ...more('v14', (one) => entryOf(LATER_ROW_CELLS, one) === 'v14')];
+  // Only a drawing with recordsets needs to distinguish a manually unlinked property from a missing flag.
+  const later = (one: string, { formula = '' }: Cell): boolean => one === 'DataLinked'
+    ? section === 'Property' && !!writer.recordsets : names.includes(one) && LATER.test(formula);
+  return [xml(`vdx:${name}`, attributes, known), ...more('vx', later), ...more('v14', (one) => entryOf(LATER_ROW_CELLS, one) === 'v14')];
 }
 
 // The cells Position0, Alignment0, Position1… as elements of their own.
