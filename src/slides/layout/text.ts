@@ -3,7 +3,7 @@ import type { DiagramFrame, Drawing, Frame, Shape, TableFrame } from '../../core
 import { letterOutlines, shapesIn } from '../../core/drawing/paint/drawing.ts';
 import { withEditedCharts } from '../../core/drawing/object-charts.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
-import type { TableLayout } from '../../core/drawing/paint/table.ts';
+import type { CellLayout, TableLayout } from '../../core/drawing/paint/table.ts';
 import { grownFrame, shrinkToFit, textLayout, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { frameInParent, frameMatrix } from '../../core/drawing/geometry/transform.ts';
 import type { Path } from '../../core/document/op.ts';
@@ -77,6 +77,20 @@ const layouts = new Memory<TextLayout | undefined>();
 export const tableLayout = remember((table: TableFrame, own: DrawingEnvironment): TableLayout => own.tables?.layoutTable(table, own) ?? NO_CELLS);
 const NO_CELLS: TableLayout = { columns: [], rows: [], cells: [] };
 
+// In a rectangular grid the cell number is its place in the list. Merges leave holes.
+// Index a sparse layout once so that reading every cell for accessibility is linear too.
+const sparseCells = remember(({ columns, cells }: TableLayout) => {
+  const byPosition = new Map<number, CellLayout>(), width = columns.length - 1;
+  for (const cell of cells) byPosition.set(cell.row * width + cell.column, cell);
+  return byPosition;
+});
+export function laidCell(layout: TableLayout, row: number, column: number): CellLayout | undefined {
+  const width = layout.columns.length - 1;
+  if (column < 0 || column >= width || row < 0 || row >= layout.rows.length - 1) return undefined;
+  const index = row * width + column, cell = layout.cells[index];
+  return cell?.row === row && cell.column === column ? cell : sparseCells(layout).get(index);
+}
+
 // The text laid out as it is painted, with the way from it to the slide. In a group it is scaled as the group is.
 export function textAt(place: TextPlace, sheet: Sheet, environment: SlideEnvironment): TextLayout | undefined {
   const { drawing, cell, chart, shown } = place, frame = placeOf(place, sheet), own = environmentOf(drawing, sheet, environment);
@@ -86,7 +100,7 @@ export function textAt(place: TextPlace, sheet: Sheet, environment: SlideEnviron
     if (drawing.type === 'shape') return textLayout(shown ? drawing : resolveDrawing(drawing, sheet), own, frame);
     if (chart) return textInChart(drawing, chart, frame, own);
     if (drawing.type !== 'table' || !cell) return undefined;
-    const found = tableLayout(drawing, own).cells.find(({ row, column }) => row === cell.row && column === cell.column)?.text;
+    const found = laidCell(tableLayout(drawing, own), cell.row, cell.column)?.text;
     return found && { ...found, matrix: multiply(tableMatrix(frame), found.matrix) };
   });
 }

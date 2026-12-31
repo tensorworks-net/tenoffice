@@ -278,6 +278,17 @@ test('cells of tables are found, and where the table’s lines are', () => {
   };
   const sheet = sheetWith(table), inCell = (row: number, column: number) => [...FIRST, 'table', 'rows', row, 'cells', column, 'text'];
   expect(hits(100, 70, table)).toMatchObject({ part: 'text', path: FIRST, cell: { row: 1, column: 1 }, text: { path: inCell(1, 1), offset: 2 } });
+  expect(hits(100, 95, table)).toMatchObject({ part: 'text', cell: { row: 1, column: 1 } });
+  expect(hits(60, 60, table)).toMatchObject({ cell: { row: 0, column: 0 } });
+  expect(hits(100, 105, table)).toBeUndefined();
+  const rtl = { ...table, table: { ...table.table, rtl: true } };
+  expect(hits(200, 95, rtl)).toMatchObject({ cell: { row: 1, column: 0 } });
+  expect(hits(100, 95, rtl)).toMatchObject({ cell: { row: 1, column: 1 } });
+  expect(tableEdges(sheetWith(rtl), FIRST, environment)).toEqual({ columns: [210, 160, 10], rows: [20, 60, 100] });
+  const taller = { ...table, table: { ...table.table, rows: [{ id: 'r', height: 40, cells: [cell('a\nb\nc\nd\ne'), cell('next')] }] } };
+  const bottom = tableEdges(sheetWith(taller), FIRST, environment)!.rows.at(-1)!;
+  expect(bottom).toBeGreaterThan(90);
+  expect(hits(100, bottom - 1, taller)).toMatchObject({ cell: { row: 0, column: 1 } });
   expect(tableEdges(sheet, FIRST, environment)).toEqual({ columns: [10, 60, 210], rows: [20, 60, 100] });
   expect(caretAt(sheet, { path: inCell(1, 0), offset: 1 }, environment)!.from[0]).toBeCloseTo(10 + 7.2 + 9);
   expect(moveLine(sheet, { path: inCell(0, 1), offset: 1 }, 1, environment)).toMatchObject({ path: inCell(1, 1), offset: 1 });

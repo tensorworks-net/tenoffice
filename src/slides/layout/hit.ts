@@ -13,7 +13,7 @@ import { resolveDrawing, type Sheet } from '../resolve/index.ts';
 import { environmentFor, type SlideEnvironment } from './environment.ts';
 import { isEmptyPlaceholder, ownShapes } from './paint.ts';
 import { nearestOffset, textPath, type PlacedPosition } from './positions.ts';
-import { environmentOf, placeOf, tableLayout, tableMatrix, textAt, type TextPlace } from './text.ts';
+import { environmentOf, laidCell, placeOf, tableLayout, textAt, type TextPlace } from './text.ts';
 
 export interface Hit extends TextPlace {
   readonly path: Path;                     // of the drawing, for a DrawingSelection: ['slides', 0, 'shapes', 2, 'children', 0]
@@ -29,10 +29,10 @@ export interface HitOptions {
 export function hitTest(sheet: Sheet, x: number, y: number, environment: SlideEnvironment, { tolerance = 3, prompts = environment.prompts ?? false }: HitOptions = {}): Hit | undefined {
   const find = (drawings: readonly Drawing[], path: Path, groups: readonly Drawing[]): Hit | undefined => {
     for (let i = drawings.length - 1; i >= 0; i--) {
-      const drawing = drawings[i]!, own = [...path, i];
+      const drawing = drawings[i]!;
       if (drawing.hidden) continue;
-      const found = drawing.type === 'group' ? find(drawing.children, [...own, 'children'], [...groups, drawing])
-        : (drawing.type === 'diagram' ? inDiagram(drawing, own, groups) : undefined) ?? hit({ drawing, ...(groups.length && { groups }) }, own);
+      const found = drawing.type === 'group' ? find(drawing.children, [...path, i, 'children'], [...groups, drawing])
+        : (drawing.type === 'diagram' ? inDiagram(drawing, [...path, i], groups) : undefined) ?? hit({ drawing, ...(groups.length && { groups }) }, path, i);
       if (found) return found;
     }
     return undefined;
@@ -41,15 +41,15 @@ export function hitTest(sheet: Sheet, x: number, y: number, environment: SlideEn
   const inDiagram = (diagram: DiagramFrame, path: Path, groups: readonly Drawing[]): Hit | undefined => {
     const around = asGroup(diagram, environmentFor(sheet, environment));
     for (let i = around.children.length - 1; i >= 0; i--) {
-      const found = hit({ drawing: around.children[i]!, groups: [...groups, around], shown: true }, [...path, 'shapes', i]);
+      const found = hit({ drawing: around.children[i]!, groups: [...groups, around], shown: true }, [...path, 'shapes'], i);
       if (found) return { ...found, path };
     }
     return undefined;
   };
-  const hit = (place: TextPlace, path: Path): Hit | undefined => {
+  const hit = (place: TextPlace, list: Path, index: number): Hit | undefined => {
     const { drawing } = place, part = partAt(place, x, y, sheet, environment, tolerance, prompts);
     if (!part) return undefined;
-    const cell = drawing.type === 'table' ? cellAt(drawing, place, x, y, sheet, environment) : undefined, whole = { ...place, ...(cell && { cell }) };
+    const path = [...list, index], cell = drawing.type === 'table' ? cellAt(drawing, place, x, y, sheet, environment) : undefined, whole = { ...place, ...(cell && { cell }) };
     if (part !== 'text' && !cell) return { ...whole, path, part };
     return { ...whole, path, part: 'text', text: { path: textPath(path, cell), ...nearestOffset(whole, x, y, sheet, environment) } };
   };
@@ -59,12 +59,20 @@ export function hitTest(sheet: Sheet, x: number, y: number, environment: SlideEn
 function partAt(place: TextPlace, x: number, y: number, sheet: Sheet, environment: SlideEnvironment, tolerance: number, prompts: boolean): Hit['part'] | undefined {
   const { drawing } = place, frame = placeOf(place, sheet);
   if (!frame) return undefined;
-  const [u, v] = transformPoint(invertMatrix(frameMatrix(frame)), x, y), { width, height } = frame;
+  const { width, height } = frame;
+  const [u, v] = drawing.type !== 'table' && (frame.rotation || frame.flipH || frame.flipV)
+    ? transformPoint(invertMatrix(frameMatrix(frame)), x, y) : [x - frame.x, y - frame.y];
   const inBox = u >= -tolerance && v >= -tolerance && u <= width + tolerance && v <= height + tolerance;
-  if (drawing.type === 'table') return inBox ? 'inside' : undefined;
+  if (drawing.type === 'table') {
+    if (inBox) return 'inside';
+    if (u < -tolerance || v < -tolerance) return undefined;
+    // What is painted can extend past the saved frame, in particular after a row grew to fit its text.
+    const { columns, rows } = tableLayout(drawing, environmentOf(drawing, sheet, environment));
+    return u <= (columns.at(-1) ?? 0) + tolerance && v <= (rows.at(-1) ?? 0) + tolerance ? 'inside' : undefined;
+  }
   if (drawing.type !== 'shape' && drawing.type !== 'picture') return inBox ? 'inside' : undefined;
-
-  const resolved = place.shown ? drawing : resolveDrawing(drawing, sheet), own = environmentFor(sheet, environment);
+  if (!inBox && (drawing.type === 'picture' || !drawing.text)) return undefined;
+  const resolved = place.shown ? drawing : resolveDrawing(drawing, sheet);
   const clipped = isPictureClip(resolved), prompt = prompts && inBox && isEmptyPlaceholder(drawing);
   if (prompt && !clipped) return drawing.text ? 'text' : 'inside';
   if (resolved.type === 'shape' && resolved.text && (textLength(resolved.text) > 1 || (!clipped && (resolved.textBox || resolved.placeholder))) && onText(place, x, y, sheet, environment)) return 'text';
@@ -73,7 +81,7 @@ function partAt(place: TextPlace, x: number, y: number, sheet: Sheet, environmen
   const inside = () => lines.some(({ filled, outline }) => filled && isInside(outline, [u, v], clipped ? 'evenodd' : 'nonzero'));
   if (prompt && inside()) return drawing.text ? 'text' : 'inside';
   if (lines.some(({ outline }) => outline.some((line) => distanceTo(line, u, v) <= tolerance))) return 'outline';
-  const { fill } = resolveLook(resolved, own), filled = resolved.type === 'picture' || (fill !== undefined && fill.value.type !== 'none');
+  const { fill } = resolveLook(resolved, environmentFor(sheet, environment)), filled = resolved.type === 'picture' || (fill !== undefined && fill.value.type !== 'none');
   return filled && inside() ? 'inside' : undefined;
 }
 
@@ -89,9 +97,21 @@ function onText(place: TextPlace, x: number, y: number, sheet: Sheet, environmen
 function cellAt(table: TableFrame, place: TextPlace, x: number, y: number, sheet: Sheet, environment: SlideEnvironment): { row: number; column: number } | undefined {
   const frame = placeOf(place, sheet);
   if (!frame) return undefined;
-  const [u, v] = transformPoint(invertMatrix(tableMatrix(frame)), x, y);
-  const found = tableLayout(table, environmentOf(table, sheet, environment)).cells.find(({ box }) => u >= box.x && v >= box.y && u <= box.x + box.width && v <= box.y + box.height);
+  const u = x - frame.x, v = y - frame.y, layout = tableLayout(table, environmentOf(table, sheet, environment));
+  const row = between(layout.rows, v), column = between(layout.columns, table.table.rtl ? (layout.columns.at(-1) ?? 0) - u : u);
+  // A covered cell belongs to an earlier row or column. On a shared border, the first cell in file order wins.
+  const found = laidCell(layout, row, column) ?? layout.cells.find(({ box }) => u >= box.x && v >= box.y && u <= box.x + box.width && v <= box.y + box.height);
   return found && { row: found.row, column: found.column };
+}
+
+function between(edges: readonly number[], value: number): number {
+  let low = 0, high = edges.length - 1;
+  while (low + 1 < high) {
+    const mid = (low + high) >>> 1;
+    if (edges[mid]! < value) low = mid;
+    else high = mid;
+  }
+  return edges[low]! < value && value < edges[high]! ? low : -1;
 }
 
 // ---- outlines ----
