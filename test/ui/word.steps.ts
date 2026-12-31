@@ -58,6 +58,16 @@ export default async (trying: Trying): Promise<void> => {
   await button('Text color').click();
   await check('the last color again, by the button alone', 'FF0000', 'app.props(1)[0].color.rgb');
 
+  await act('font-dialog');
+  const chooseColor = page.locator('dialog button.to-field');
+  await chooseColor.click();
+  await press('Escape');
+  await check('Escape leaves the palette in the font dialog', [true, false], `[document.activeElement === document.querySelector('dialog button.to-field'), Boolean(document.querySelector('.to-flyout'))]`);
+  await chooseColor.click();
+  await flyout.getByRole('menuitemradio', { name: 'Dark red', exact: true }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Apply' }).click();
+  await check('the font dialog changes the color', 'C00000', 'app.props(1)[0].color.rgb');
+
   // ---- paragraphs and lists ----
   await button('Alignment').click();
   await flyout.getByRole('menuitemradio', { name: /Center/ }).click();

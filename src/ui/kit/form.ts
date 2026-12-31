@@ -152,6 +152,7 @@ export function openDialog(kit: Kit, title: string, content: Node, { width, clos
     if (event.target === element && (x < left || x > right || y < top || y > bottom)) close();
   });
   element.addEventListener('close', () => {
+    kit.closeIn(element);
     element.remove();
     closed?.();
     kit.focus();

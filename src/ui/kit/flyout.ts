@@ -57,7 +57,10 @@ export class Kit {
     if (width) setStyle(element, { width: `${width}px` });
     element.append(content);
     element.addEventListener('keydown', (event) => { keys(event, element, side ? () => { flyout.close(); if (isElement) anchor.focus(); } : undefined); });
-    this.root.append(element);
+    // A modal dialog makes everything outside its subtree inert, even
+    // a popover painted above it in the browser's top layer.
+    const dialog = isElement ? anchor.closest('dialog[open]') : null;
+    (dialog ?? this.root).append(element);
     element.showPopover?.();
     const curves: HTMLElement[] = [];
     let part = (): void => {};
@@ -127,7 +130,7 @@ export class Kit {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
-      const last = this.#open.at(-1)!, { anchor } = last, isInner = this.#open.length > 1 && anchor instanceof HTMLElement;
+      const last = this.#open.at(-1)!, { anchor } = last, isInner = anchor instanceof HTMLElement && (this.#open.length > 1 || !!anchor.closest('dialog[open]'));
       last.close(!isInner);
       if (isInner) anchor.focus();
     }, { capture: true, signal });
