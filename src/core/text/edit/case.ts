@@ -38,6 +38,18 @@ function* changesIn(text: RichText, { from, to }: TextRange, convert: Convert, r
     let first = 0, last = 0, insert = '', at = 0; // those that change so far, from the first to behind the last
     const begins: Parameters<Convert>[1] = (what) => beginnings(paragraph!)[what].has(start + at);
     const done = (): Splice[] => (insert ? [{ at: offset + first, delete: last - first }, { at: offset + first, insert: [insertion(insert, props)] }] : []);
+    // A long selection gets a single replacement per run. In ASCII each input letter stays one code unit,
+    // even for Turkish I, so we can convert the run at once and keep both unchanged ends in place.
+    if (reach === Infinity && (convert === CASES.upper || convert === CASES.lower) && !/[^\x00-\x7f]/.test(letters)) {
+      const changed = (convert === CASES.upper ? upper : lower)(letters, language);
+      if (changed === letters) continue;
+      while (letters.charCodeAt(first) === changed.charCodeAt(first)) first++;
+      last = letters.length;
+      while (letters.charCodeAt(last - 1) === changed.charCodeAt(last - 1)) last--;
+      insert = changed.slice(first, last);
+      yield* done();
+      continue;
+    }
     for (const char of letters) {
       const now = convert(char, begins, language);
       if (now !== char) {

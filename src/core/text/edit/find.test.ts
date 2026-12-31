@@ -6,7 +6,7 @@ import { paragraph, plainText, richText, run } from '../text.ts';
 import { changeCase, type LetterCase } from './case.ts';
 import { PLAIN } from './context.ts';
 import { find, findNext, replace, type Query, type Replacement } from './find.ts';
-import { caret, isCaret } from './selection.ts';
+import { caret, isCaret, select } from './selection.ts';
 
 const found = (notation: string, query: Query): [number, number][] => find(parse(notation).text, query, PLAIN).map(({ from, to }) => [from, to]);
 
@@ -111,6 +111,20 @@ test.each<[string, LetterCase, string]>([
   const edit = changeCase(text, selection, PLAIN, to);
   const result = show(applyAll(text, edit.ops), isCaret(selection) ? selection : edit.selection);
   expect(result).toBe(after);
+});
+
+test('large case changes keep unchanged ends, run languages and letters that expand', () => {
+  const before = ' - '.repeat(16700), middle = 'i  ... i', after = ' ... 123', turkish = { language: 'tr-TR' };
+  const text = richText([paragraph([run(before + middle + after, turkish), run('straße', { bold: true })])]);
+  const all = select([], 0, before.length + middle.length + after.length + 6), edit = changeCase(text, all, PLAIN, 'upper');
+  expect(edit.ops[0]).toMatchObject({ delta: [
+    { retain: before.length }, { delete: middle.length }, { insert: 'İ  ... İ', props: turkish }, { retain: after.length }, { delete: 6 }, { insert: 'STRASSE' },
+  ] });
+  const upper = applyAll(text, edit.ops);
+  expect(plainText(upper)).toBe(before + 'İ  ... İ' + after + 'STRASSE');
+  expect(plainText(applyAll(upper, changeCase(upper, edit.selection, PLAIN, 'lower').ops))).toBe(before + middle + after + 'strasse');
+  const capital = richText([paragraph([run(before + 'I', turkish)])]);
+  expect(plainText(applyAll(capital, changeCase(capital, select([], 0, before.length + 1), PLAIN, 'lower').ops))).toBe(before + 'ı');
 });
 
 test('replacing everywhere is one step to undo', () => {
