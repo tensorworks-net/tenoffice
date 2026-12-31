@@ -182,8 +182,11 @@ const partsOf = (style: string): number => (LINE_STYLES.has(style) ? 8 : 1);
 
 export function readBorder(element: XmlElement): BorderLine {
   const { 'w:val': style = 'none', 'w:sz': size, 'w:space': space, 'w:shadow': shadow, 'w:frame': frame } = element.attributes;
-  if (style === 'nil' || style === 'none') return NO_BORDER;
-  const color = readPartColor(LINE_COLOR, element.attributes), between = (integer(space) ?? 0) & MOST_SPACE;
+  const between = (integer(space) ?? 0) & MOST_SPACE;
+  // Character borders keep the distance to the text even without a stroke (word-run-formatting.docx RF7h).
+  if (style === 'none' || style === 'nil') return between && style === 'none' && element.name === 'w:bdr'
+    ? { ...NO_BORDER, space: between } : NO_BORDER;
+  const color = readPartColor(LINE_COLOR, element.attributes);
   return {
     style,
     width: Math.max(0, fraction(partsOf(style))(size) ?? 0),
@@ -199,7 +202,7 @@ const NO_BORDER: BorderLine = { style: 'none', width: 0 };
 const THINNEST = 2; // eighths of a point. Other programs have hairlines, which would have no width at all here
 export function writeBorder(line: BorderLine | undefined, name: string, context: WriteContext, none = 'none'): XmlElement | undefined {
   if (!line) return undefined;
-  if (line.style === 'none') return xml(name, { 'w:val': none });
+  if (line.style === 'none') return xml(name, { 'w:val': none, ...(name === 'w:bdr' && line.space && { 'w:space': Math.round(line.space) }) });
   const size = toFraction(partsOf(line.style))(line.width);
   return xml(name, {
     'w:val': line.style,

@@ -23,6 +23,16 @@ const border = { style: 'single', width: 1, space: 2, paint: black };
 test('emphasis marks take a quarter of the line, on the side where they are', () => { // word-run-formatting.docx RF10
   expect(box([inline('a', { emphasis: 'dot' })])).toEqual([12.5, 10.5]);
   expect(box([inline('a', { emphasis: 'underDot' })])).toEqual([12.5, 8]);
+  expect(box([inline('a'), inline(' ', { emphasis: 'dot', size: 30 }), inline('b')])).toEqual([12.5, 10.5]);
+});
+
+test('an empty Word paragraph takes its mark at full height and follows its position and emphasis', () => { // RF8
+  const empty = (more: Partial<TextStyle>) => box([], { mark: { ...style, ...more } });
+  expect(empty({ shift: { scale: 1, raise: 6 } })).toEqual([14, 14]);
+  expect(empty({ shift: { scale: 0.65, raise: 3, inFull: 0 } })).toEqual([10, 8]);
+  expect(empty({ emphasis: 'dot' })).toEqual([12.5, 10.5]);
+  expect(empty({ border })).toEqual([10, 8]);
+  expect(box([], { mark: { ...style, emphasis: 'dot' }, compatibility: { lineHeight: 'slides' } })).toEqual([12, 9.6]);
 });
 
 test('a line spacing that adds as much as emphasis marks need only moves the text', () => { // word-stops-text.docx RF22
@@ -34,6 +44,7 @@ test('a line spacing that adds as much as emphasis marks need only moves the tex
 
 test('a border around letters has its room on each side of them', () => { // word-run-formatting2.docx RF14 to RF17
   expect(box([inline('a', { border })])).toEqual([16, 11]);
+  expect(box([inline('a'), inline('b', { border })], { lineSpacing: { multiple: 1.5 } })).toEqual([24, 11]);
   const at = (inlines: readonly LayoutInline[]) => lines(inlines)[0]!.fragments.map(({ text, x }) => [text, x]);
   expect(at([inline('a'), inline('b', { border }), inline('c')])).toEqual([['a', 0], ['b', 8], ['c', 16]]);
   expect(at([inline('a', { border }), inline('b', { border: { ...border } }), inline('c', { border: { ...border, width: 2 } })]))

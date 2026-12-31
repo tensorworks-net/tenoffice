@@ -225,7 +225,11 @@ class ParagraphLayouter {
       descent = Math.max(descent, frame ? Math.max(0, extent.descent - raise) + frame : extent.descent - raise);
       upper = Math.max(upper, text.ascent + textRaise);
       lower = Math.max(lower, text.descent - textRaise);
-      if (text.ascent + text.descent > tallest.ascent + tallest.descent) tallest = text;
+      // A multiple of line height includes both sides of a character border (word-run-formatting.docx RF7g).
+      // The borders of objects and list labels are outside the measured text.
+      const around = text === extent ? frame : 0;
+      if (text.ascent + text.descent + 2 * around > tallest.ascent + tallest.descent)
+        tallest = around ? { ascent: text.ascent + around, descent: text.descent + around } : text;
       highest = Math.max(highest, extent.ascent + extent.descent);
       some = true;
     };
@@ -237,13 +241,15 @@ class ParagraphLayouter {
       let last: Item | undefined;
       for (const { piece } of filled.placed) {
         const { item } = piece;
-        if (item === last || item.kind === 'mark' || (inWord && isBetween(piece)) || (leavesBreak && item.kind === 'break')) continue;
+        if (item === last || item.kind === 'mark' || (leavesBreak && item.kind === 'break')) continue;
+        // An emphasized space needs room for its mark even though its font does not count (RF6n).
+        if (inWord && item.kind === 'text' && hasEmphasis(item.style)) marked.add(item.style.emphasis === 'underDot' ? 'below' : 'above');
+        if (inWord && isBetween(piece)) continue;
         last = item;
         const extent = extentOf(item, this.mode), { shift, smallCapitals } = item.style, onSlide = shift !== undefined && isOnSlide(this.mode),
           frame = frameOf(item);
         if (item.kind === 'object') isText = false;
         else hasText = true;
-        if (item.kind === 'text' && hasEmphasis(item.style)) marked.add(item.style.emphasis === 'underDot' ? 'below' : 'above');
         if (item.kind === 'object') add(extent, raiseOf(item, extent), fontExtent(item.metrics, this.mode), 0, frame);
         // Superscript and subscript leave the line as high as it was: letters count at their full size and on the baseline, in
         // Word, with small capitals (word-run-formatting.docx RF1 to RF4), and on slides, where PowerPoint's boxes are no higher
@@ -255,7 +261,17 @@ class ParagraphLayouter {
         else add(extent, raiseOf(item, extent), undefined, undefined, frame);
       }
     }
-    if (!some) add(fontExtent((inWord && this.breakOf(segments)) || this.analysis.mark, this.mode));
+    if (!some) {
+      const end = inWord && this.breakOf(segments), extent = fontExtent(end || this.analysis.mark, this.mode);
+      if (!inWord || end) add(extent);
+      else {
+        // Empty paragraphs take the position, full script size and emphasis of the paragraph mark, without its border (RF8).
+        const { mark } = this.paragraph, { shift } = mark;
+        const share = shift?.inFull === undefined ? 1 : shift.scale;
+        add(share === 1 ? extent : { ascent: extent.ascent / share, descent: extent.descent / share }, shift?.inFull ?? shift?.raise);
+        if (hasEmphasis(mark)) marked.add(mark.emphasis === 'underDot' ? 'below' : 'above');
+      }
+    }
     // A line with nothing but a small picture is as high as one of the text that the picture is among (word-stops-text.docx PB8).
     else if (inWord && !hasText) descent = Math.max(descent, tallest.ascent + tallest.descent - ascent);
     // A bullet that is larger than the text only makes its line higher in Word and Writer, in Word only above the baseline, and a

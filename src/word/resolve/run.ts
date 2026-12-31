@@ -102,7 +102,7 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba, le
     }),
     ...((props.strike === 'single' || props.strike === 'double') && { strike: props.strike }),
     ...((highlight ?? shading) && { background: solid((highlight ?? shading)!) }),
-    ...(props.border && props.border.style !== 'none' && { border: { ...props.border, paint: paint(props.border.color) } }),
+    ...(props.border && (props.border.style !== 'none' || props.border.space) && { border: { ...props.border, paint: paint(props.border.color) } }),
     ...((props.caps === 'all' || props.caps === 'small') && { caps: props.caps }),
     ...(props.caps === 'small' && !inWriter && { smallCapitals: inHalves(SMALL_CAPITALS * size * scale) / (size * scale) }),
     ...((raise || script) && { shift: { raise, scale, ...(script && (!inWriter ? { inFull: props.raise ?? 0 } : script === 'super' && !props.raise && { withinLine: true })) } }),

@@ -2,7 +2,7 @@
 import { expect, test } from 'vitest';
 import type { Paragraph } from '../../core/text/text.ts';
 import { frameOf, type Table } from '../model.ts';
-import { resolveParagraph } from '../resolve/index.ts';
+import { resolveParagraph, resolveRun } from '../resolve/index.ts';
 import { bodyOf, documentOf } from './testing.ts';
 
 const OFF = '="0"/>';
@@ -85,6 +85,14 @@ test('of runs', () => {
     flags('caps smallCaps').join(''), flags('strike dstrike').join(''),
     '<w:u w:val="none"/>', '<w:highlight w:val="none"/>', '<w:color w:val="auto"/>', '<w:bdr w:val="none"/>', '<w:shd w:val="clear" w:color="auto" w:fill="auto"/>', '<w:vertAlign w:val="baseline"/>', '<w:em w:val="none"/>',
   ], inRun)).toBe('');
+});
+
+test('a character border can have space around the letters without a visible stroke', () => { // word-run-formatting.docx RF7h
+  const document = documentOf(inRun('<w:bdr w:val="none" w:sz="4" w:space="4"/>'));
+  const paragraph = document.body.blocks[0] as Paragraph;
+  const run = resolveRun(document, paragraph.content[0]!.props, resolveParagraph(document, paragraph.props));
+  expect(run.style.border).toMatchObject({ style: 'none', width: 0, space: 4 });
+  expect(bodyOf(document)).toBe(inRun('<w:bdr w:val="none" w:space="4"/>'));
 });
 
 test('Word uses a one-twip offset for zero in a floating table and ignores an empty position', () => {
