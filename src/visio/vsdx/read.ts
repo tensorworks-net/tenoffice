@@ -13,6 +13,7 @@ import { isTrue, readSheet } from './cells.ts';
 import { readComments } from './comments.ts';
 import { checkCopies } from './copies.ts';
 import { DOCUMENT_PART, SETTINGS, SHAPE_TYPES, SHORTCUT, THEME_TYPE } from './names.ts';
+import { nestedMasters } from './nested.ts';
 import { numbers, readConnect } from './shared.ts';
 import { readText } from './text.ts';
 
@@ -43,7 +44,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     for (const node of elements(list)) if (node.name === SHORTCUT) extra += keeper.keep(node, part!);
     return elements(list, entry).map((element) => ({ element, part: file.relationship(part!, child(element, 'vis:Rel')?.attributes['r:id'])?.target }));
   };
-  const readContents = ({ element, part }: { element: XmlElement; part: string | undefined }, id: string, list: string, known: ReadonlySet<string>): Contents => {
+  const readContents = ({ element, part }: { element: XmlElement; part: string | undefined }, id: string, list: string, known: ReadonlySet<string>, repair?: ShapeContext['repair']): Contents => {
     const { Name: name, NameU: universal } = element.attributes, content = load(part, 'content of a page'), keep = keeping(part ?? list);
     const sheet = child(element, 'vis:PageSheet'), attributes: Record<string, string> = {};
     for (const key of Object.keys(element.attributes)) if (!known.has(key)) setEntry(attributes, key, entryOf(element.attributes, key)!);
@@ -55,7 +56,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
       name: name ?? universal ?? `Page-${id}`,
       ...(universal !== undefined && universal !== (name ?? universal) && { universalName: universal }),
       sheet: sheet ? readSheet(sheet, keeping(list)) : EMPTY_SHEET,
-      shapes: readShapes(child(content, 'vis:Shapes'), { file, part: part ?? list, media, keep, claim: claimer(content) }),
+      shapes: readShapes(child(content, 'vis:Shapes'), { file, part: part ?? list, media, keep, repair, claim: claimer(content) }),
       ...(connects.length > 0 && { connects }),
       ...(Object.keys(attributes).length > 0 && { attributes }),
       ...(more && { extra: more }),
@@ -71,10 +72,11 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     const { ID: wanted, UniqueID: uniqueId, BaseID: baseId } = entry.element.attributes;
     return { ...readContents(entry, claimMaster(wanted), mastersPart!, MASTER), ...(uniqueId && { uniqueId }), ...(baseId && { baseId }) };
   });
+  const repair = masters.length > 1 ? nestedMasters(masters, warn) : undefined;
   const pageEntries = listed(pagesPart, 'list of pages', 'vis:Page'), claimPage = numbers(pageEntries.map(({ element }) => element.attributes['ID']), 0);
   const selected = firstOf(pageEntries, options.first), pages = selected.map((entry): VisioPage => {
     const { ID: wanted, Background: background, BackPage: behind } = entry.element.attributes;
-    return { ...readContents(entry, claimPage(wanted), pagesPart!, PAGE), ...(isTrue(background) && { background: true }), ...(behind !== undefined && { behind }) };
+    return { ...readContents(entry, claimPage(wanted), pagesPart!, PAGE, repair), ...(isTrue(background) && { background: true }), ...(behind !== undefined && { behind }) };
   });
 
   checkCopies({ pages, masters });
@@ -188,6 +190,7 @@ interface ShapeContext {
   readonly part: string;
   readonly media: MediaReader;
   readonly keep: Keep;
+  readonly repair: ReturnType<typeof nestedMasters> | undefined;
   readonly claim: (wanted: string | undefined) => string;
 }
 
@@ -210,6 +213,8 @@ const TYPES = new Map(Object.entries(SHAPE_TYPES).map(([type, name]) => [name as
 function readShape(element: XmlElement, context: ShapeContext): VisioShape {
   const { ID, Type: type, Name: name, NameU: universal, UniqueID: uniqueId, Master: master, MasterShape: masterShape, Del: deleted } = element.attributes;
   const id = context.claim(ID), text = child(element, 'vis:Text'), foreign = child(element, 'vis:ForeignData'), inner = child(element, 'vis:Shapes');
+  const shapes = inner && readShapes(inner, context);
+  if (master !== undefined && shapes?.length) context.repair?.(master, shapes);
   return {
     id,
     type: TYPES.get(type ?? '') ?? (inner ? 'group' : 'shape'),
@@ -222,7 +227,7 @@ function readShape(element: XmlElement, context: ShapeContext): VisioShape {
     ...readSheet(element, context.keep, SHAPE),
     ...(text && { text: readText(text) }),
     ...(foreign && { image: readImage(foreign, context) }),
-    ...(inner && { shapes: readShapes(inner, context) }),
+    ...(shapes && { shapes }),
   };
 }
 
