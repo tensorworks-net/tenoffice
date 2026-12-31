@@ -31,6 +31,8 @@ export function readFrameDrawing(element: XmlElement, context: ReadContext, oute
   const graphic = child(element, 'a:graphic');
   const common = defined<Common>({ ...readProperties(element, context, outer), frame: readFrame(inner(element, 'xfrm')) });
   const read = graphic && readGraphicData(graphic, common, context);
+  // The frame can still be a target of animations and have a fallback, even if its chart is missing.
+  if (read === null) return { ...common, type: 'object' };
   const known = read && !(read.type === 'object' && read.extra !== undefined);
   const extra = leftover(element, context, known || !graphic ? [] : [graphic]);
   const { extra: _, ...drawing } = read ?? { type: 'object' as const, ...common };
@@ -38,14 +40,16 @@ export function readFrameDrawing(element: XmlElement, context: ReadContext, oute
 }
 
 // An object whose `extra` is there is one that this library knows nothing of.
-export function readGraphicData(graphic: XmlElement, common: Common, context: ReadContext): FrameDrawing | Drawing | undefined {
+// null means a lost part. Unlike an unrecognized graphic, it cannot be kept as XML.
+export function readGraphicData(graphic: XmlElement, common: Common, context: ReadContext): Drawing | undefined | null {
   const content = [...elements(child(graphic, 'a:graphicData'))].map((node) => (node.name === 'mc:AlternateContent' ? alternative(node) : node)).find((node) => node !== undefined);
   if (!content) return undefined;
   switch (localName(content)) {
     case 'tbl': return { ...common, type: 'table', table: readTable(content, context) };
     case 'chart': {
-      const part = context.package.relationship(context.source, attribute(content, 'r:id'))?.target;
-      const chart = part === undefined ? undefined : context.charts?.readChart(part, context);
+      const found = context.package.relationship(context.source, attribute(content, 'r:id'));
+      if (!found || (!found.external && !context.package.has(found.target))) return null;
+      const chart = found.external ? undefined : context.charts?.readChart(found.target, context);
       return chart ? { ...common, type: 'chart', chart } : undefined;
     }
     case 'relIds': {

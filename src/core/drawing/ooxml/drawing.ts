@@ -58,13 +58,15 @@ export function readAlternates(element: XmlElement, context: ReadContext): Drawi
   const requires = (choice: XmlElement): string[] => (attribute(choice, 'Requires') ?? '').split(/\s+/).filter(Boolean);
   const understood = choices.find((choice) => requires(choice).every((prefix) => UNDERSTOOD.has(prefix)));
   const chosen = readDrawings(understood, context);
-  const unseen = (drawing: Drawing): drawing is InkDrawing | ObjectFrame => drawing.type === 'ink' || (drawing.type === 'object' && drawing.extra !== undefined && !drawing.image);
+  const unseen = (drawing: Drawing): drawing is InkDrawing | ObjectFrame => drawing.type === 'ink' ||
+    (drawing.type === 'object' && !drawing.image && (drawing.extra !== undefined || !(drawing.data ?? drawing.url)));
   if (chosen.length && !chosen.some((drawing) => unseen(drawing) || drawing.type === 'chart')) return chosen;
   const instead = readDrawings(fallback, context);
   const [seen] = instead;
   const shown = (drawing: Drawing): Drawing => {
     if (drawing.type === 'chart' && seen?.type === 'picture') return { ...drawing, standIn: { image: seen.image, of: digestOf(drawing.chart) } };
     if (!unseen(drawing)) return drawing;
+    if (drawing.type === 'object' && drawing.extra === undefined && seen) return { ...seen, id: drawing.id, frame: drawing.frame ?? seen.frame };
     if (seen?.type === 'picture') return { ...drawing, image: { ...seen.image, ...(drawing.type === 'ink' && reaching(seen.frame, drawing.frame)) } };
     return drawing.type === 'object' && seen?.type === 'shape' ? { ...drawing, instead: seen } : drawing;
   };

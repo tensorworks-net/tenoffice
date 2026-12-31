@@ -153,6 +153,9 @@ describe('text', () => {
     expect(link('r:id="rId2" tooltip="Go"')).toEqual({ url: 'https://example.com/#a', tooltip: 'Go' });
     expect(link('r:id="rId3"')).toEqual({ anchor: 'Sheet2!A1' });
     expect(link('r:id="" action="ppaction://hlinkshowjump?jump=nextslide"')).toEqual({ action: 'nextslide' });
+    const jump = 'r:id="" action="ppaction://hlinksldjump"'; // ONLYOFFICE hyperlink_without_id.pptx
+    expect(serialize(writeCharacterProps({ link: link(jump) }, 'a:rPr', write))).toBe(`<a:rPr><a:hlinkClick ${jump}/></a:rPr>`);
+    expect(serialize(writeCharacterProps({ link: { tooltip: 'Hello' } }, 'a:rPr', write))).toBe('<a:rPr><a:hlinkClick tooltip="Hello"/></a:rPr>');
     const colored = '<a:rPr><a:hlinkClick r:id="rId1"><a:extLst><a:ext uri="{A12FA001-AC4F-418D-AE19-62706E023703}"><a18hc:hlinkClr val="tx"/></a:ext></a:extLst></a:hlinkClick></a:rPr>';
     const own = readCharacterProps(element(colored.replace('rId1', 'rId3')), reading);
     expect(own).toEqual({ link: { anchor: 'Sheet2!A1', color: 'text' } });

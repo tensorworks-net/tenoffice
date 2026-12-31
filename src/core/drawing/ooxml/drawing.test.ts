@@ -335,6 +335,21 @@ test('what is on a canvas that was resized is written where it is now', () => {
   expect(serialize(writeGraphic(half, write([half])).graphic)).toContain('<a:off x="6350" y="12700"/><a:ext cx="63500" cy="127000"/>');
 });
 
+test('a missing chart keeps its frame and uses its fallback without writing a dangling reference', () => { // Pandoc charts.pptx
+  const chart = '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Chart"/></p:nvGraphicFramePr>'
+    + '<p:xfrm><a:off x="0" y="12700"/><a:ext cx="25400" cy="38100"/></p:xfrm>'
+    + '<a:graphic><a:graphicData uri="u"><c:chart r:id="rId1"/></a:graphicData></a:graphic></p:graphicFrame>';
+  const { read, write } = open((pack) => pack.relate(PART, 'chart', '/ppt/charts/chart4.xml'));
+  const root = element(chart), lost = readDrawing(root, read(root))!;
+  expect(lost).toMatchObject({ id: '4', name: 'Chart', frame: { x: 0, y: 1, width: 2, height: 3 } });
+  const saved = serialize(writeDrawing(lost, 'p', write([lost])));
+  expect(saved).not.toContain('c:chart');
+  expect(saved).not.toContain('r:id=""');
+  const alternate = element(`<x><mc:AlternateContent><mc:Choice Requires="p14">${chart}</mc:Choice>`
+    + '<mc:Fallback><p:sp><p:nvSpPr><p:cNvPr id="8" name="Preview"/></p:nvSpPr><p:spPr/></p:sp></mc:Fallback></mc:AlternateContent></x>');
+  expect(readDrawings(alternate, read(alternate))).toMatchObject([{ type: 'shape', id: '4', name: 'Preview', frame: { y: 1, width: 2 } }]);
+});
+
 test('a picture that is damaged is missing, and no reason to refuse the file', () => {
   const pack = new Package();
   pack.set(PART, 'application/xml', '<x/>');
