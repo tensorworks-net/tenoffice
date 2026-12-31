@@ -158,8 +158,11 @@ function inText(document: WordDocument, path: Path, list: readonly RevisionAt[],
   const tables = new Map<number, RevisionAt[]>(), equations = new Map<number, RevisionAt[]>();
   for (const one of list) {
     const holders = one.of === 'equation' ? equations : one.of === 'table' || one.of === 'row' || one.of === 'cell' ? tables : undefined;
-    if (holders) holders.set(one.from, [...(holders.get(one.from) ?? []), one]);
-    else if (one.of === 'section' && one.from === end) append(ops, lastSection(document, accept));
+    if (holders) {
+      const its = holders.get(one.from);
+      if (its) its.push(one);
+      else holders.set(one.from, [one]);
+    } else if (one.of === 'section' && one.from === end) append(ops, lastSection(document, accept));
   }
   for (const [offset, its] of tables) {
     const done = inOneTable(embedAt(text, offset) as Table, its, accept);
@@ -382,17 +385,17 @@ function inOneTable(table: Table, list: readonly RevisionAt[], accept: boolean):
   for (const [row, its] of cells.entries()) if (its.size && its.size === table.rows[row]!.cells.length) rows.add(row);
   if (rows.size === table.rows.length) return undefined;
 
-  if (cells.some(({ size }) => size)) append(ops, withoutColumns(table, rows, cells));
+  if (cells.some(({ size }) => size)) append(ops, withoutColumns(table, rows, cells, !accept && !!grid));
   // A cell deletion can itself remove columns. Restore the exact old grid after those removals.
   if (grid) {
     ops.push({ path: ['previousColumns'], set: undefined });
-    if (!accept) ops.push({ path: ['columns'], set: grid });
+    if (!accept) ops.push({ path: ['columns'], at: 0, remove: table.columns.length, insert: grid });
   }
-  for (let row = table.rows.length - 1; row >= 0; row--) {
-    if (rows.has(row)) ops.push({ path: ['rows'], at: row, remove: 1, insert: [] });
-    else for (const cell of [...cells[row]!].sort((a, b) => b - a)) ops.push({ path: ['rows', row, 'cells'], at: cell, remove: 1, insert: [] });
-  }
+  for (const [row, its] of cells.entries()) if (its.size && !rows.has(row)) removeRuns(ops, ['rows', row, 'cells'], [...its]);
+  removeRuns(ops, ['rows'], [...rows]);
   // A merged cell whose beginning is gone, or no longer above it, begins in the first row that is left.
+  if (!table.rows.some(({ cells }) => cells.some(({ props }) => props.merge === 'continue'))
+    && !ops.some((op) => 'set' in op && op.set === 'continue' && op.path.at(-1) === 'merge')) return ops;
   const after = applyAll(table, ops);
   for (const [row, places] of gridCells(after).entries()) {
     for (const [cell, { rows: height }] of places.entries()) {
@@ -402,9 +405,19 @@ function inOneTable(table: Table, list: readonly RevisionAt[], accept: boolean):
   return ops;
 }
 
+// One splice per stretch of cells, rows or columns, starting at the end so the earlier indices still hold.
+function removeRuns(ops: Op[], path: Path, indices: number[]): void {
+  indices.sort((a, b) => a - b);
+  for (let i = indices.length - 1; i >= 0; i--) {
+    const last = indices[i]!;
+    while (i && indices[i - 1] === indices[i]! - 1) i--;
+    ops.push({ path, at: indices[i]!, remove: last - indices[i]! + 1, insert: [] });
+  }
+}
+
 // The columns that were theirs alone go too. A cell over such a column and others covers the others; one that has no other
 // keeps its columns.
-function withoutColumns(table: Table, rows: ReadonlySet<number>, cells: readonly ReadonlySet<number>[]): Op[] {
+function withoutColumns(table: Table, rows: ReadonlySet<number>, cells: readonly ReadonlySet<number>[], restoringGrid: boolean): Op[] {
   const touched = new Set<number>(), ops: Op[] = [], staying: { readonly row: number; readonly cell: number; readonly column: number; readonly span: number }[] = [];
   for (const [row, places] of gridCells(table).entries()) {
     if (rows.has(row)) continue;
@@ -413,10 +426,20 @@ function withoutColumns(table: Table, rows: ReadonlySet<number>, cells: readonly
       else staying.push({ row, cell, column, span });
     }
   }
-  const goneIn = (from: number, to: number): number[] => [...touched].filter((column) => column >= from && column < to);
-  for (let again = true; again; ) {
-    again = false;
-    for (const { column, span } of staying) if (goneIn(column, column + span).length === span) again = goneIn(column, column + span).every((one) => touched.delete(one));
+  // Inspect only the columns the cell spans. The set only shrinks, so a cell already safe stays safe.
+  const goneIn = (from: number, to: number): number[] => {
+    const gone: number[] = [];
+    if (to - from <= touched.size) {
+      for (let column = from; column < to; column++) if (touched.has(column)) gone.push(column);
+    } else {
+      for (const column of touched) if (column >= from && column < to) gone.push(column);
+    }
+    return gone;
+  };
+  for (const { column, span } of staying) {
+    if (!touched.size) return ops;
+    const gone = goneIn(column, column + span);
+    if (gone.length === span) for (const one of gone) touched.delete(one);
   }
   for (const { row, cell, column, span } of staying) {
     const gone = goneIn(column, column + span), { width, formatChange } = table.rows[row]!.cells[cell]!.props;
@@ -428,6 +451,6 @@ function withoutColumns(table: Table, rows: ReadonlySet<number>, cells: readonly
     const last = gridCells(table)[row]!.at(-1), end = last ? last.column + last.span : columnsBefore, before = goneIn(0, columnsBefore).length, after = goneIn(end, end + columnsAfter).length;
     if (!rows.has(row)) append(ops, setRow(table, [], row, { ...(before && { columnsBefore: columnsBefore - before || null }), ...(after && { columnsAfter: columnsAfter - after || null }) }));
   }
-  const unused = goneIn(0, table.columns.length).sort((a, b) => b - a);
-  return [...ops, ...unused.map((at): Op => ({ path: ['columns'], at, remove: 1, insert: [] }))];
+  if (!restoringGrid) removeRuns(ops, ['columns'], goneIn(0, table.columns.length));
+  return ops;
 }

@@ -106,17 +106,32 @@ test('a tracked column resize remembers the grid before the first drag and resto
   const next = track(first, on, setColumnWidth(first, on, 80)).document;
   expect(revisionsIn(next).filter(({ of }) => of === 'table')).toMatchObject([{ revision: ann }]);
   expect(tableIn(next)).toMatchObject({ columns: [80, 75], previousColumns: [100, 100] });
-  expect(applyAll(next, rejectRevisions(next, on).ops).body).toEqual(start.body);
+  expect(done(next, rejectRevisions(next, on)).document.body).toEqual(start.body);
 });
 
 test('an old grid without table property changes is reviewable and restored after a column goes', () => {
   const current = { ...table([['a', { text: 'b', props: { inserted: ann } }, 'c']]), previousColumns: [50, 150] };
   const start = document([current]), on = at(start, 'a|');
   expect(revisionsIn(start).map(({ of }) => of)).toEqual(['table', 'cell']);
-  const rejected = applyAll(start, rejectRevisions(start, on).ops);
+  const rejected = done(start, rejectRevisions(start, on)).document;
   expect(tableIn(rejected)).toEqual(table([['a', 'c']], {}, [50, 150]));
   const accepted = applyAll(start, acceptRevisions(start, on).ops);
   expect(tableIn(accepted)).toEqual(table([['a', 'b', 'c']]));
+});
+
+test('rejecting neighboring cells, rows and columns removes each run together and follows the caret', () => {
+  const added = { props: { inserted: ann } }, row = { cells: ['a', 'b', 'c', 'd', 'e'], ...added };
+  const start = document([table([row, row, ['f', added, added, added, 'g'], row, row])]), on = at(start, 'g|');
+  const edit = rejectRevisions(start, on), after = done(start, edit).document;
+  expect(edit.ops).toHaveLength(4);
+  expect(tableIn(after)).toEqual(table([['f', 'g']]));
+  expect(edit.selection).toEqual(at(after, 'g|'));
+});
+
+test('restoring the continuation of a merged cell also checks for a missing beginning', () => {
+  const cell = { text: 'a', props: { formatChange: { ...ann, before: { merge: 'continue' as const } } } };
+  const start = document([table([[cell], ['b']])]), on = at(start, 'b|');
+  expect(tableIn(done(start, rejectRevisions(start, on)).document)).toEqual(table([['a'], ['b']]));
 });
 
 test('a merged cell begins in the first row that is left when its beginning goes', () => {
