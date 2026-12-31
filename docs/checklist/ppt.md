@@ -25,6 +25,11 @@ With `--ours`, the same checks include all 64 cases from the damage and fuzzing 
   PowerPoint's: `msoffcrypto-tool` was the judge of ours, and `test/ppt-write.corpus.ts` opens them again
 - [x] Properties of the file, built-in and custom
 - [x] Macros are kept, also from .ppt to .pptm and back: both have the same compound file. They are encrypted with the rest
+- [x] Custom XML and its properties in `MsoDataStore` (2.1.8) travel between PPT and PPTX. A password on the
+  binary file leaves this storage readable and the writer warns. A repeated opening tag in the schema list of
+  `0086-ppt.ppt` is repaired. All four items retain their data and identifiers on both saves.
+  PowerPoint 16.0.20326 recognized the three generated items in each format and kept them on conversion.
+  Its own PPT-to-PPT save dropped the store both for a file it made and for one TenOffice made.
 - [~] PowerPoint 95: text with its formatting, masters, schemes, notes, footers, shapes, pictures, tables as shapes `[r]`. What the records of a look mean (patterns,
   shades, shadows, arrowheads) was found from PowerPoint's own pictures, from files that hold both versions and from LibreOffice. Not known: the preset shades other than
   Mahogany, drawn with their two colors, and the steps between of shades with one color. Seven files there are; four of them hold a version for PowerPoint 97 too, which

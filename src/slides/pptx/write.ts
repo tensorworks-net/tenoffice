@@ -3,6 +3,7 @@
 import { entryOf } from '../../core/entries.ts';
 import type { Background, Layout, Master, Notes, NotesMaster, Presentation, SlideBase, SlideComment } from '../model.ts';
 import type { Warning } from '../../core/document/document.ts';
+import { customXmlParts } from '../../core/document/custom-xml.ts';
 import { MAIN_TARGET, separateKeptParts, writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import { everyDrawing } from '../../core/drawing/edit/ids.ts';
@@ -78,9 +79,10 @@ export function write(given: Presentation, { type, macros, onWarning, diagrams }
   const slideNumbers = numbers(slideParts.keys(), 256, 2 ** 31), number = distinctNumbers([...masterParts.keys(), ...layoutParts.keys()], 2 ** 31, 2 ** 32);
   const masterNumbers = new Map([...masterParts.keys()].map((id) => [id, number(id)]));
 
-  // Of what was kept of a file of another format only macros can be in this one.
+  // Binary PowerPoint also carries custom XML and macros.
   const isOurs = presentation.kept?.format === 'pptx', parts = Object.entries(presentation.kept?.parts ?? {}).filter(([, { type }]) => (type === MACROS ? macros : isOurs));
-  const kept = separateKeptParts(Object.fromEntries(parts), (name) => GENERATED.test(name) || PAGES.test(name));
+  const store = presentation.kept?.format === 'ppt' ? customXmlParts(presentation.kept.parts) : {};
+  const kept = separateKeptParts({ ...store, ...Object.fromEntries(parts) }, (name) => GENERATED.test(name) || PAGES.test(name));
   const main = (part: string): string | undefined => part === PRESENTATION_PART || part === MAIN_TARGET ? PRESENTATION_PART : undefined;
   const place = (part: string): string | undefined => kept.place(part) ?? main(part);
   const part = (anchor: string): string | undefined => slideParts.get(anchor);

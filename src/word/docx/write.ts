@@ -1,6 +1,7 @@
 // Writes a WordprocessingML file, the way Word itself would name and arrange its parts.
 import * as charts from '../../core/chart/chartml/part.ts';
 import type { KeptPart, WriteOptions } from '../../core/document/document.ts';
+import { customXmlParts } from '../../core/document/custom-xml.ts';
 import { separateKeptParts, writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import { forPart } from '../../core/drawing/ooxml/context.ts';
@@ -72,7 +73,7 @@ export function writePackage(given: WordDocument, { type, macros, diagram, onWar
     if (usable(part, document)) return true;
     onWarning?.({ message: 'A damaged optional Word part was left out', where: name });
     return false;
-  })) : {};
+  })) : document.kept?.format === 'doc' ? customXmlParts(document.kept.parts) : {};
   const kept = separateKeptParts(parts, isFixedPart);
   const context = writeContext(file, MAIN, document, kept.place, { charts, ...(diagram && { diagram }) });
   file.relate('', 'officeDocument', MAIN);

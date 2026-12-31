@@ -1,5 +1,6 @@
 // Reads a .ppt (MS-PPT, PowerPoint 97 to 2003, and what later versions write for them).
 import type { ReadOptions, Warning } from '../../core/document/document.ts';
+import { readCustomXml } from '../../core/document/custom-xml.ts';
 import { readOleProperties } from '../../core/document/ole-properties.ts';
 import type { Drawing, ListStyle, Placeholder, Shape } from '../../core/drawing/model.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
@@ -21,6 +22,7 @@ import { readObjects } from './objects.ts';
 import { FOOTERS, NOWHERE } from './placeholders.ts';
 import { readFooterDefaults, readRoundTripMap, readRoundTripOverride, readRoundTripStyles, readRoundTripTableStyles, readRoundTripTheme, readRoundTripTiming, type TextStyles } from './roundtrip.ts';
 import { onLayout, onMaster } from '../resolve/index.ts';
+import { PRESENTATION_PART } from '../pptx/names.ts';
 import { colorsOf, DEFAULT_SCHEME, mapOf, readScheme, sameScheme, themeOf } from './scheme.ts';
 import { GUIDES_OF, readCustomShows, readGuides, readShow } from './settings.ts';
 import { readPageShapes, textFromMaster, type Deck, type OutlineText, type Page, type PageShapes, type Placed } from './shapes.ts';
@@ -137,7 +139,8 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
     return { ...(!(flags & 1) && { showMasterShapes: false }), ...(background && !(flags & 4) && { background }), shapes, ...(colorMap && { colorMap }) };
   }
 
-  const tables = readRoundTripTableStyles(document, pictures), show = readShow(document, customShows), kept = keepMacros(info, file, warn);
+  const tables = readRoundTripTableStyles(document, pictures), show = readShow(document, customShows);
+  const parts = { ...keepMacros(info, file, warn)?.parts, ...readCustomXml(file.storage, PRESENTATION_PART, warn) };
   const guides = readGuides(info, GUIDES_OF.slides), notesGuides = readGuides(info, GUIDES_OF.notes);
   if (!Object.keys(masters.masters).length) warn({ message: 'The master of the slides is missing' });
   return {
@@ -146,7 +149,8 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
     defaultText: deck.defaultText, tableStyles: tables.styles, ...(tables.default && { defaultTableStyle: tables.default }), ...(customShows.length && { customShows }),
     ...(Object.keys(authors.list).length && { commentAuthors: authors.list }), ...(atom.firstSlideNumber !== 1 && { firstSlideNumber: atom.firstSlideNumber }),
     ...(atom.omitTitle && { hideTitleFooters: true }), ...(atom.rtl && { rtl: true }), ...(show && { show }), ...(guides.length && { guides }), ...(notesGuides.length && { notesGuides }),
-    ...(Object.keys(fonts).length && { fonts }), media: pictures.media, properties: readOleProperties(...readProperties(file)), ...(kept && { kept }),
+    ...(Object.keys(fonts).length && { fonts }), media: pictures.media, properties: readOleProperties(...readProperties(file)),
+    ...(Object.keys(parts).length && { kept: { format: 'ppt', parts } }),
   };
 }
 

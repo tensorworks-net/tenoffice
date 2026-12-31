@@ -13,6 +13,7 @@ import { findRecord, records } from '../../core/ole/records.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { embedded, isParagraph, paragraph, richText, run, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
+import { pptx } from '../pptx/index.ts';
 import { sheetOf, stylesOf } from '../resolve/index.ts';
 import type { Background, Guide, Master, Presentation, Slide, TimeNode, Timing } from '../model.ts';
 import { MAIN, openFile } from './file.ts';
@@ -364,6 +365,22 @@ test('macros stay, whichever format they come from', async () => {
   const project = { type: 'application/vnd.ms-office.vbaProject', data: writeCfb({ entries: [['PROJECT', new Uint8Array([7])]] }) };
   const kept = read(await write(withSlide({}, { kept: { format: 'pptx', parts: { '/ppt/macros.bin': project, '/a.xml': { type: 'text/xml', data: new Uint8Array() } } } }))).kept;
   expect(kept).toEqual({ format: 'ppt', parts: { '/ppt/vbaProject.bin': { ...project, from: expect.objectContaining({ source: '/ppt/presentation.xml', type: 'vbaProject' }) } } });
+});
+test('a custom XML item remains attached to the presentation across PPT and PPTX saves', async () => {
+  const data = new TextEncoder().encode('<sample xmlns="urn:example">東京</sample>');
+  const parts = { '/items/a.xml': { type: 'application/xml', data, from: { source: '/ppt/presentation.xml', type: 'customXml', id: 'rData' } },
+    '/private.xml': { type: 'application/xml', data } };
+  const first = await back(withSlide({}, { kept: { format: 'pptx', parts } }));
+  const modern = await pptx.read!(await pptx.write!(first)), saved = await back(modern);
+  for (const { kept } of [first, modern, saved]) {
+    expect(kept?.parts['/customXml/item1.xml']).toMatchObject({ data, from: { source: '/ppt/presentation.xml', type: 'customXml' },
+      relationships: [{ type: 'customXmlProps', target: '/customXml/itemProps1.xml' }] });
+    expect(kept?.parts['/customXml/itemProps1.xml']?.data).toEqual(first.kept?.parts['/customXml/itemProps1.xml']?.data);
+    expect(kept?.parts['/private.xml']).toBeUndefined();
+  }
+  const warnings: string[] = [];
+  await write(modern, { password: 'test', onWarning: ({ message }) => warnings.push(message) });
+  expect(warnings).toContainEqual(expect.stringMatching(/^Custom XML/));
 });
 
 test('guides, and fonts that are in the file', async () => {

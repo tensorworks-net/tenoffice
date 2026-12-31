@@ -350,6 +350,26 @@ it('keeps macros, also those of .docm', () => {
   const project = writeCfb({ entries: [['PROJECT', new Uint8Array([7])]] }), { kept } = trip(['a'], { kept: { format: 'docx', parts: { 'word/vbaProject.bin': { type: VBA, data: project } } } });
   expect(readStream(readCfb(kept!.parts[MACROS]!.data), 'PROJECT')).toEqual(new Uint8Array([7]));
 });
+it('keeps the XML data store beside macros, including the properties which controls use in DOCX', async () => {
+  const bytes = (xml: string) => new TextEncoder().encode(xml);
+  const item = bytes('<map xmlns="urn:test">Ω</map>');
+  const props = bytes('<ds:datastoreItem xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml" ds:itemID="{6347C903-4981-46D7-AA70-E7BA0E261354}"/>');
+  const docFile = readCfb(write(createDocument('Sample'))), project = { entries: [['PROJECT', bytes('Project')]] } as const;
+  const store = { entries: [['unusual-name', { entries: [['Item', item], ['Properties', props]] }]] } as const;
+  const document = read(writeCfb({ entries: [...docFile.entries, [MACROS, project], ['MsoDataStore', store]] }));
+  const saved = read(write(document)), converted = await docx.read!(await docx.write!(saved));
+  for (const { kept } of [document, saved, converted]) {
+    expect(kept?.parts['/customXml/item1.xml']).toMatchObject({ data: item, from: { source: '/word/document.xml', type: 'customXml' },
+      relationships: [{ type: 'customXmlProps', target: '/customXml/itemProps1.xml' }] });
+    expect(kept?.parts['/customXml/itemProps1.xml']?.data).toEqual(props);
+  }
+  expect(saved.kept?.parts[MACROS]?.type).toBe(VBA);
+  expect(Object.values(converted.kept!.parts).map(({ type }) => type)).not.toContain(VBA);
+  const warnings: string[] = [];
+  const protectedFile = write(converted, false, { password: 'test', onWarning: ({ message }) => warnings.push(message) });
+  expect(warnings).toContainEqual(expect.stringMatching(/^Custom XML/));
+  expect(read(protectedFile, { password: 'test' }).kept?.parts['/customXml/item1.xml']?.data).toEqual(item);
+});
 it('writes who may edit what, and the color of the pages', () => {
   const document = trip([paragraph([embed({ type: 'permissionStart', id: '1', group: 'everyone' }), run('a'), embed({ type: 'permissionEnd', id: '1' }), embed({ type: 'permissionStart', id: '2', editor: 'x@example.com' }), run('b'), embed({ type: 'permissionEnd', id: '2' })])], {
     background: { rgb: 'FFEECC' }, settings: { ...createDocument().settings, showBackground: true },

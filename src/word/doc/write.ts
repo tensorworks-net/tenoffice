@@ -2,6 +2,7 @@
 // lists; then all of it is put into the streams, with the FIB at the start saying what is where ([MS-DOC] 2.5).
 import { resolveColor, type ColorContext } from '../../core/color.ts';
 import type { WriteOptions } from '../../core/document/document.ts';
+import { writeCustomXml } from '../../core/document/write-custom-xml.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import { writeOleProperties } from '../../core/document/ole-properties.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
@@ -211,6 +212,8 @@ export function write(given: WordDocument, isTemplate = false, { password, onWar
   stream.set(fib.take());
 
   const macros = Object.values(document.kept?.parts ?? {}).find(({ type }) => type === VBA);
+  const store = writeCustomXml(document.kept);
+  if (store.length && lock) onWarning?.({ message: 'Custom XML cannot be encrypted in this format: it can be read without the password' });
   if (macros && lock) onWarning?.({ message: 'Macros cannot be encrypted in this format: they can be read without the password' });
   const plain = { main: stream, table: table.take(), data: data.take() }, streams = lock ? lockStreams(plain, lock) : plain;
   return writeCfb({
@@ -218,6 +221,7 @@ export function write(given: WordDocument, isTemplate = false, { password, onWar
     entries: [
       ['WordDocument', streams.main], ['1Table', streams.table], ...(streams.data.length ? [['Data', streams.data] as const] : []),
       ...(lock ? writeHiddenProperties(properties, HIDDEN_PROPERTIES, lock.cipher) : writeOleProperties(properties)),
+      ...store,
       ...(drawings.objects.size ? [['ObjectPool', { entries: drawings.objects }] as const] : []), ...(macros ? [[MACROS, readCfb(macros.data)] as const] : []),
     ],
   });

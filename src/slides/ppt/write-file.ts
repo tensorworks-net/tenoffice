@@ -4,7 +4,7 @@ import { writeOleProperties } from '../../core/document/ole-properties.ts';
 import type { DocumentProperties } from '../../core/document/document.ts';
 import { writeHiddenProperties } from '../../core/ole/encrypted-summary.ts';
 import { bytes, concat, recordAt, utf16, writeRecord } from '../../core/ole/records.ts';
-import { writeCfb } from '../../core/package/cfb.ts';
+import { writeCfb, type CfbSource } from '../../core/package/cfb.ts';
 import { newRc4 } from '../../core/package/crypto/binary.ts';
 import { cipherPictures, HIDDEN, MAIN, PICTURES, USER } from './file.ts';
 import { T } from './names.ts';
@@ -59,12 +59,13 @@ export interface Written {
   readonly lastSlide: number;              // the identifier of the slide that is shown on opening
   readonly pictures: Uint8Array;
   readonly properties: DocumentProperties;
+  readonly store?: CfbSource['entries'];
   readonly password?: string | undefined;
 }
 
 const LONGEST_NAME = 255;
 
-export function writeFile({ parts, document, lastSlide, pictures, properties, password }: Written): Uint8Array<ArrayBuffer> {
+export function writeFile({ parts, document, lastSlide, pictures, properties, password, store = [] }: Written): Uint8Array<ArrayBuffer> {
   const protection = password ? newRc4(password) : undefined, { main, edit } = parts.write(document, lastSlide, protection);
   // Who saved it stands in a stream that is never encrypted, so a file with a password does not say.
   const name = (!protection && properties.lastAuthor?.slice(0, LONGEST_NAME)) || ' ', ansi = new TextEncoder().encode(name.replace(/[^\x20-\x7e]/g, '?'));
@@ -73,5 +74,5 @@ export function writeFile({ parts, document, lastSlide, pictures, properties, pa
   ]));
   const summaries = protection ? writeHiddenProperties(properties, HIDDEN, protection.cipher) : writeOleProperties(properties);
   const shown = protection ? cipherPictures(pictures, recordAt(document, 0)!, protection.cipher, true) : pictures;
-  return writeCfb({ clsid: CLASS, entries: [[USER, user], [MAIN, main], ...(shown.length ? [[PICTURES, shown] as const] : []), ...summaries] });
+  return writeCfb({ clsid: CLASS, entries: [[USER, user], [MAIN, main], ...(shown.length ? [[PICTURES, shown] as const] : []), ...summaries, ...store] });
 }

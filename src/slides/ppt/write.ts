@@ -1,6 +1,7 @@
 // Writes a .ppt (MS-PPT) the way PowerPoint 2007 and later do: for older versions everything is there as they know it, and
 // beside it, in DrawingML, what only newer ones can say.
 import type { WriteOptions } from '../../core/document/document.ts';
+import { writeCustomXml } from '../../core/document/write-custom-xml.ts';
 import type { ListStyle } from '../../core/drawing/model.ts';
 import { loadDiagrams, settleDiagrams } from '../../core/drawing/ooxml/diagrams.ts';
 import { loadPainters } from '../../core/drawing/paint/load.ts';
@@ -165,7 +166,9 @@ export async function write(given: Presentation, options: WriteOptions = {}): Pr
     ...(presentation.show ? [writeShow(presentation.show, customShows, colorsOn(first))] : []), ...(customShows.length ? [writeCustomShows(customShows, (id) => numbers.get(id))] : []),
     ...(Object.keys(presentation.tableStyles).length || presentation.defaultTableStyle ? [writeRoundTripTableStyles(presentation)] : []), writeRecord(T.EndDocument, new Uint8Array()),
   ]);
-  return writeFile({ parts, document, lastSlide: written[0]?.id ?? 0, pictures, properties: presentation.properties, password });
+  const store = writeCustomXml(presentation.kept);
+  if (store.length && password) warn({ message: 'Custom XML cannot be encrypted in this format: it can be read without the password' });
+  return writeFile({ parts, document, lastSlide: written[0]?.id ?? 0, pictures, properties: presentation.properties, password, store });
 }
 
 const MENU_COLORS = [0x08000004, 0x08000001, 0x08000002, 0x100000f7]; // of fills, lines, shadows and depth: there are 8 colors here

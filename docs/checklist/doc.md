@@ -20,6 +20,9 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] XOR obfuscation (Word 95 and 97) `[r]`. No file of the corpus has it: tested with one made after the specification, its key worked out apart from our code
 - [x] Properties (summary streams, custom ones), and from the associated strings where an older file has no streams
 - [x] Macros are kept as a storage, and those of a `.docm` become one
+- [x] Custom XML data and properties in `MsoDataStore` (2.1.5) travel between DOC and DOCX. The writer warns
+  that a password on the binary document leaves this storage readable. Checks on 435 DOC files found the same
+  bytes in every complete item and properties stream after both saves. Empty streams in `ofz18414-1.doc` were skipped.
 - [-] Toolbars, menus and keys that were changed (Tcg), AutoText (the glossary document of a template), saved undo, versions in one file, routing slips, selection,
   revision save ids: neither read nor kept
 - [-] The state of the spelling and grammar checkers, layout caches (PLCs of heights, of pages)
