@@ -3,6 +3,7 @@
 import { applyAll } from '../../core/document/op.ts';
 import { rewriteFormulas } from '../edit/table-cells.ts';
 import type { Workbook } from '../model.ts';
+import { rangeName, rangeOf } from '../refs.ts';
 import type { Node } from '../formula/ast.ts';
 import { calcTimeOf, LAST_DATE, offsetOf, timeOf } from '../formula/dates.ts';
 import { Directory } from '../formula/directory.ts';
@@ -10,13 +11,13 @@ import { isDateFormat, readNumber } from '../formula/input.ts';
 import { calcDates, DATE_INPUT, differentDate } from '../formula/odf-dates.ts';
 import { tryParse } from '../formula/parse.ts';
 import { constantText, print } from '../formula/print.ts';
-import { LOOKUP_KEY, lookupKeys } from './lookups.ts';
+import { BLANK_TEST, blankLookup, LOOKUP_KEY, lookupKeys } from './lookups.ts';
 
 const DATE_PARTS = /\b(?:YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)\s*\(/i;
 
-export const usesTypedInputs = (formula: string): boolean => DATE_PARTS.test(formula) || LOOKUP_KEY.test(formula) || DATE_INPUT.test(formula);
+export const usesTypedInputs = (formula: string): boolean => DATE_PARTS.test(formula) || LOOKUP_KEY.test(formula) || DATE_INPUT.test(formula) || BLANK_TEST.test(formula);
 
-export function withTypedInputs(book: Workbook): Workbook {
+export function withTypedInputs(book: Workbook, emptyArrays: ReadonlySet<string>): Workbook {
   const date1904 = book.calculation.date1904 === true, first = date1904 ? 0 : 61;
   let directory: Directory | undefined;
   const names = () => directory ??= new Directory(book, () => -1);
@@ -37,12 +38,28 @@ export function withTypedInputs(book: Workbook): Workbook {
   }
 
   return applyAll(book, rewriteFormulas(book, (formula, { sheet }) => {
-    if (sheet === undefined || !usesTypedInputs(formula)) return formula;
-    if (!DATE_PARTS.test(formula) && !LOOKUP_KEY.test(formula)) return calcDates(formula, date1904);
+    if (sheet === undefined) return formula;
+    const counts = emptyArrays.size && /\bCOUNTIFS?\s*\(/i.test(formula);
+    if (!counts && !usesTypedInputs(formula)) return formula;
+    if (BLANK_TEST.test(formula)) {
+      const test = tryParse(formula);
+      return test && book.sheets[sheet] ? blankLookup(test, book.sheets[sheet]) ?? formula : formula;
+    }
+    if (!counts && !DATE_PARTS.test(formula) && !LOOKUP_KEY.test(formula)) return calcDates(formula, date1904);
     const tree = tryParse(formula);
     if (!tree) return formula;
     const typed = print(tree, (node) => {
       if (node.type !== 'call' || node.prefix || !node.name) return undefined;
+      if (counts && /^COUNTIFS?$/i.test(node.name) && node.args.length === 2) {
+        const [array, key] = node.args;
+        if (array?.type === 'area' && !array.sheet?.book && !array.sheet?.last && key?.type === 'text' && key.value === '') {
+          const name = array.sheet?.sheet ?? book.sheets[sheet]?.name;
+          if (emptyArrays.has(name + '!' + rangeName(rangeOf(array)))) {
+            const { to: _, ...first } = array;
+            return `IF(ISFORMULA(${print(first)}),COUNTIF(${print(array)},0),${print(node)})`;
+          }
+        }
+      }
       if (node.args.length !== 1) return lookup(node, sheet);
       const name = node.name.toUpperCase();
       if (!/^(YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)$/.test(name)) return undefined;

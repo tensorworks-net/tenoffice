@@ -187,3 +187,18 @@ test('Calc ASC splits the two horizontal strokes in the Excel expression just on
   expect(fromOpenFormula(toOpenFormula(plain))).toBe(plain);
   expect(fromOpenFormula('of:=ASC("ASC(―)")')).toBe('ASC(SUBSTITUTE("ASC(―)","―","ｰ"))');
 });
+
+test('omitted array entries keep their positions without becoming search keys or changing optional arguments', () => {
+  const cases = {
+    '{||}': '{0;0;0}',
+    '{;1;"";}': '{0,1,"",0}',
+    'SUM({1|2|3|||})': 'SUM({1;2;3;"";"";""})',
+    'LOOKUP(3;{1|2|3|||};{11|12|13|||})': 'LOOKUP(3,{1;2;3;#N/A;#N/A;#N/A},{11;12;13;"";"";""})',
+    'IF([.A1];;INDEX({;2|;|3;};2;1))': 'IF(A1,,INDEX({"",2;"","";3,""},2,1))',
+    'COUNTA({1;;3};{"a;;b";""; })': '(COUNTA({1,"",3},{"a;;b","", ""})-2)',
+    '2*COUNTA({;})+COUNTA({1;;3}+1)': '2*(COUNTA({"",""})-2)+COUNTA({1,"",3}+1)',
+    'MATCH("";{1||3};0)': 'MATCH("",{1;#N/A;3},0)',
+    'SUM(1;IF(1;;2);3)&"{;;}"': 'SUM(1,IF(1,,2),3)&"{;;}"',
+  };
+  for (const [source, expected] of Object.entries(cases)) expect(fromOpenFormula('of:=' + source)).toBe(expected);
+});

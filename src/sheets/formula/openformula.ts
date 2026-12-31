@@ -264,8 +264,59 @@ function tokenizeOpenFormula(source: string): Token[] {
     else if (part.separator === '!') add('space', ' ', at);
     else add('unknown', match[0], at);
   }
-  const places = withUnions(tokens, joining);
+  const arrays = source.includes('{') && /[{;|]\s*[;|}]/.test(source) ? filledArrays(tokens) : tokens;
+  const places = withUnions(arrays, joining);
   return infix ? withLogic(places) : places;
+}
+
+// Calc permits missing array entries, even several at the end of a row. Keep the
+// dimensions with empty text in expressions and numeric zero when the array
+// itself fills cells. Search keys must skip a gap, and COUNTA must not count
+// it as an explicit empty string. Commas outside the braces stay untouched.
+function filledArrays(tokens: Tokens): Token[] {
+  const out: Token[] = [], calls: { name: string; start: number; index: number; omitted: number }[] = [];
+  const literal = tokens.find(({ type }) => type !== 'space')?.type === '{'
+    && tokens.findIndex(({ type }) => type === '}') === tokens.findLastIndex(({ type }) => type !== 'space');
+  let previous: Token | undefined, array = false, empty = false, direct = false, omitted = 0;
+  for (const [i, token] of tokens.entries()) {
+    const { type, at } = token;
+    if (type === 'space') { out.push(token); continue; }
+    const call = calls.at(-1);
+    if (type === '{') {
+      array = empty = true;
+      direct = previous?.type === '(' || previous?.type === ',';
+      omitted = 0;
+    } else if (array) {
+      if (type === ',' || type === ';' || type === '}') {
+        if (empty) {
+          const key = call?.index === 1 && /^(?:X?MATCH|X?LOOKUP)$/.test(call.name);
+          if (key) out.push({ type: 'error', text: '#N/A', at });
+          else if (!call && literal) out.push({ type: 'number', text: '0', at });
+          else out.push({ type: 'text', text: '""', at });
+          omitted++;
+        }
+        if (type === '}') {
+          array = false;
+          const next = tokens[i + (tokens[i + 1]?.type === 'space' ? 2 : 1)]?.type;
+          if (call?.name === 'COUNTA' && direct && (next === ',' || next === ')')) call.omitted += omitted;
+        }
+        empty = true;
+      } else empty = false;
+    } else if (type === '(') {
+      const name = previous?.type === 'function' ? previous.text.toUpperCase() : '';
+      calls.push({ name, start: out.length - 1, index: 0, omitted: 0 });
+    } else if (call && type === ',') call.index++;
+    else if (call && type === ')') {
+      calls.pop();
+      if (call.omitted) {
+        out.splice(call.start, 0, { type: '(', text: '(', at: out[call.start]!.at });
+        out.push(token, { type: 'operator', text: '-', at }, { type: 'number', text: String(call.omitted), at });
+      }
+    }
+    previous = token;
+    out.push(token);
+  }
+  return out;
 }
 
 // Calc also writes (a)AND(b) and (a)OR(b). The right operand must open with a parenthesis.

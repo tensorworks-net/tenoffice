@@ -436,12 +436,15 @@ test('lambdas', async () => {
 
 test('functions that read on from a range that is too small', async () => {
   const bench = await Bench.of({ Sheet1: {
-    A1: 1, A2: 2, A3: 3, B1: 10, B2: '=C2*10', B3: 30, C2: 2,
-    E1: '=SUMIF(A1:A3,">1",B1)', E2: '=AVERAGEIF(A1:A3,">1",B1)', E3: '=LOOKUP(2,A1:A3,B1)',
+    A1: 1, A2: 2, A3: 3, B1: 10, B2: '=C2*10', B3: 30, C1: 11, C2: 2,
+    E1: '=SUMIF(A1:A3,">1",B1)', E2: '=AVERAGEIF(A1:A3,">1",B1)', E3: '=LOOKUP(2,A1:A3,B1)', E4: '=LOOKUP(3,A1:A3,B1:B2)',
   } });
-  expect(bench.range('E1', 'E3')).toEqual([[50], [25], [20]]);
-  expect(await bench.set({ C2: 5 })).toEqual(['B2', 'C2', 'E1', 'E2', 'E3']);
-  expect(bench.range('E1', 'E3')).toEqual([[80], [40], [50]]);
+  expect(bench.range('E1', 'E4')).toEqual([[50], [25], [11], [30]]);
+  expect(await bench.set({ C2: 5 })).toEqual(['B2', 'C2', 'E1', 'E2']);
+  expect(bench.range('E1', 'E4')).toEqual([[80], [40], [11], [30]]);
+  expect(await bench.set({ C1: 22 })).toEqual(['C1', 'E3']);
+  expect(await bench.set({ B3: 40 })).toEqual(['B3', 'E1', 'E2', 'E4']);
+  expect(bench.range('E1', 'E4')).toEqual([[90], [45], [22], [40]]);
 });
 
 test('a formula that cannot be read keeps the result in the file', async () => {

@@ -17,6 +17,7 @@ export class Books {
   hasCellNames = false;
   usesTypedInputs = false;
   readonly labels = new Set<string>();
+  readonly emptyArrays = new Set<string>();
 
   // Names are declared after the rows. As Excel does when reading ODS,
   // distinguish a name like MIN1 from a real cell until we know its definition.

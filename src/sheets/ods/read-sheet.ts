@@ -310,6 +310,9 @@ export class SheetReader {
       const across = integer(attributes['table:number-matrix-columns-spanned']), down = integer(attributes['table:number-matrix-rows-spanned']);
       if (across !== undefined || down !== undefined) {
         result.array = rangeName({ top: row, left: column, bottom: Math.min(row + Math.max(down ?? 1, 1), MAX_ROWS) - 1, right: Math.min(column + Math.max(across ?? 1, 1), MAX_COLUMNS) - 1 });
+        // A matrix made of omitted entries compares equal to both zero and empty text in Calc.
+        if (/^\s*(?:(?:of|oooc|calc)\s*:)?\s*=*\s*\{[;|\s]*\}\s*$/i.test(formula))
+          this.#input.books.emptyArrays.add(this.#where + '!' + result.array);
       }
     }
     if (result.value === undefined && result.formula === undefined) return undefined;

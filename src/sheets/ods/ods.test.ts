@@ -741,3 +741,36 @@ test('signed OpenDocument dates have no year zero (tdf#145587)', async () => {
     expect(expected.map((serial) => dateText(serial, date1904))).toEqual(dates);
   }
 });
+
+test('LOOKUP distinguishes a blank key and a blank result from numeric zero across conversions', async () => {
+  const cell = (formula: string) => `<table:table-cell table:formula="of:=${formula.replaceAll('"', '&quot;')}"/>`;
+  const table = '<table:table-row><table:table-cell office:value-type="float" office:value="1"/><table:table-cell/>'
+    + cell('LOOKUP(1;[.A1:.A2];[.B1:.B2])') + cell('[.C1]=""') + cell('LOOKUP([.B1];{0|1|2})')
+    + cell('LOOKUP(3;{1|2|3|||};{11|12|13|||})') + cell('COUNTA({1||3})') + '</table:table-row>'
+    + '<table:table-row><table:table-cell office:value-type="float" office:value="2"/><table:table-cell office:value-type="float" office:value="0"/>'
+    + cell('LOOKUP(2;[.A1:.A2];[.B1:.B2])') + cell('[.C2]=""') + cell('LOOKUP([.B2];{0|1|2})')
+    + cell('INDEX({1||3};2)') + cell('COUNTBLANK({1||3})') + '</table:table-row>';
+  const book = await read({ table });
+  for (const doc of [book, await again(book), await xlsx.read!(await xlsx.write!(book))]) {
+    const calc = new Calculation(doc);
+    await calc.finish();
+    const row = (r: number) => [2, 3, 4, 5, 6].map((column) => calc.value(0, r, column));
+    expect(row(0)).toEqual([0, true, { error: '#N/A' }, 13, 2]);
+    expect(row(1)).toEqual([0, false, 0, '', 1]);
+  }
+});
+
+test('an omitted matrix entry counts as zero and as empty text, unlike a literal zero', async () => {
+  const matrix = (source: string) => `<table:table-cell table:number-matrix-columns-spanned="1" table:number-matrix-rows-spanned="3" table:formula="of:={${source}}"/>`;
+  const count = (formula: string) => `<table:table-cell table:formula="of:=${formula.replaceAll('"', '&quot;')}"/>`;
+  const table = '<table:table-row>' + matrix('||') + matrix('0|0|0')
+    + count('COUNTIF([.$A$1:.$A$3];0)') + count('COUNTIF([.$A$1:.$A$3];"")') + count('COUNTIFS([.A1:.A3];"")')
+    + count('COUNTIF([.B1:.B3];"")') + count('COUNTBLANK([.A1:.A3])') + '</table:table-row>'
+    + '<table:table-row table:number-rows-repeated="2"><table:table-cell table:number-columns-repeated="2"/></table:table-row>';
+  const book = await read({ table });
+  for (const doc of [book, await again(book), await xlsx.read!(await xlsx.write!(book))]) {
+    const calc = new Calculation(doc);
+    await calc.finish();
+    expect([0, 1, 2, 3, 4, 5, 6].map((column) => calc.value(0, 0, column))).toEqual([0, 0, 3, 3, 3, 0, 0]);
+  }
+});

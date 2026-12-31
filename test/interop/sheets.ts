@@ -89,6 +89,21 @@ export const sheets: readonly Example<Workbook>[] = [
     },
   },
   {
+    file: folder + 'functions/spreadsheet/fods/lookup.fods', issue: 'AOO#74245', office: true,
+    source: qa + 'data/functions/spreadsheet/fods/lookup.fods#L3543',
+    title: 'LOOKUP reads across wide vectors, skips gaps and distinguishes blank keys from numeric zero',
+    async check(book, stage) {
+      const calculation = await recalculate(book);
+      const rows = [13, 27, 41, 51, 353, 699, 720, 724];
+      assert.deepEqual(rows.map((row) => calculation.value(1, row - 1, 0)), [
+        8, 0, { error: '#N/A' }, { error: '#N/A' }, { error: stage === 'office' ? '#N/A' : '#REF!' },
+        { error: '#N/A' }, 15000, { error: '#N/A' },
+      ]);
+      assert.equal(calculation.value(1, 26, 2), true);
+      assert.equal(calculation.value(0, 2, 1), true);
+    },
+  },
+  {
     file: folder + 'functions/date_time/fods/weeks.fods', issue: 'tdf#145578 and tdf#145587', office: true,
     source: qa + 'data/functions/date_time/fods/weeks.fods#L926',
     title: 'WEEKS counts Monday boundaries in both directions, including the turn from 1 BC to AD 1',

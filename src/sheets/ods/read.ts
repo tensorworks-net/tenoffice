@@ -169,7 +169,7 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
     ...(body.attributes['table:structure-protected'] === 'true' && { protection: { structure: true, ...keyOf(body) } }), ...(kept && { kept }),
   }, books);
   const labeled = withLabels(book, body, books.labels);
-  return withPivots(books.usesTypedInputs ? withTypedInputs(labeled) : labeled, child(body, 'table:data-pilot-tables'));
+  return withPivots(books.usesTypedInputs || books.emptyArrays.size ? withTypedInputs(labeled, books.emptyArrays) : labeled, child(body, 'table:data-pilot-tables'));
 }
 
 // ---- parts of a sheet ----

@@ -162,6 +162,7 @@ spreadsheet/fods/expand.fods
 spreadsheet/fods/filter.fods
 spreadsheet/fods/hlookup.fods
 spreadsheet/fods/indirect.fods
+spreadsheet/fods/lookup.fods
 spreadsheet/fods/offset.fods
 spreadsheet/fods/randarray.fods
 spreadsheet/fods/row.fods

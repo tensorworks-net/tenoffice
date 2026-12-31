@@ -126,6 +126,18 @@ const oneTable = place({ ...look, takes: 'array', convert: (result, at) => (resu
 const lookIn = { ...look, convert: ((result, at) => (result === undefined || result === null ? VALUE : look.convert(result, at))) as typeof look.convert };
 const lookInCells = { ...look, convert: ((result, at) => (result instanceof Reference || result instanceof Matrix || isError(result ?? null) ? look.convert(result, at) : typeof result === 'string' ? VALUE : NA)) as typeof look.convert };
 
+// An omitted key is numeric zero. Calc distinguishes it from a reference to an empty cell.
+const lookupKey: Param<Value> = { ...any, convert: (result, at) => result === undefined ? 0 : any.convert(result, at) };
+const lookupVector = (output: boolean): Param<Table> => ({
+  takes: 'array',
+  convert: (result, at) => {
+    const calc = at.book.workbook.dialect === 'opendocument';
+    if (result === undefined) return output && calc ? tableOf(0, at) : VALUE;
+    if (result instanceof Reference && result.areas.length !== 1) return calc ? REF : NA;
+    return tableOf(result, at);
+  },
+});
+
 export const functions: Functions = {
   VLOOKUP: fnAt([any, wide, any, optional(any)], (at, value, table, column, sorted = true) => inTable(at, value, table, column, sorted, true)),
   HLOOKUP: fnAt([any, wide, any, optional(any)], (at, value, table, row, sorted = true) => inTable(at, value, table, row, sorted, false)),
@@ -137,18 +149,25 @@ export const functions: Functions = {
     const place = type === 0 ? findExact(line, value, at) : type < 0 ? findDescending(line, value) : findSorted(line, value);
     return place < 0 ? NA : place + 1;
   }),
-  LOOKUP: fnAt([any, { ...lookIn, takes: 'array' }, optional({ ...look, takes: 'array' })], (at, value, table, results) => {
+  LOOKUP: fnAt([lookupKey, lookupVector(false), optional(lookupVector(true))], (at, value, table, results) => {
     if (isError(value)) return value;
+    const calc = at.book.workbook.dialect === 'opendocument';
+    if (results && results.rows > 1 && results.columns > 1) return calc ? REF : NA;
+    if (calc && value === null) return NA;
     const down = table.rows >= table.columns;
     const place = findSorted(lineOf(table, down), value);
     if (place < 0) return NA;
     if (!results) return down ? table.at(place, table.columns - 1) : table.at(table.rows - 1, place);
-    return results.rows === 1 && results.columns > 1 ? results.at(0, place) : results.at(place, 0);
+    // A short reference continues into the next cells. Even a one-cell reference extends
+    // to the right. An inline or calculated array has no neighbors to read.
+    if (!results.area && place >= Math.max(results.rows, results.columns)) return NA;
+    return results.rows === 1 ? results.at(0, place) : results.at(place, 0);
   }, { reaches: ([, tables, given]) => {
     const table = tables?.[0], results = given?.[0];
     if (!table || !results) return [];
     const length = Math.max(heightOf(table), widthOf(table));
-    return heightOf(results) === 1 && widthOf(results) > 1 ? beyond(results, 1, length) : beyond(results, length, 1);
+    if (heightOf(results) === 1) return beyond(results, 1, length);
+    return widthOf(results) === 1 ? beyond(results, length, 1) : [];
   } }),
   XMATCH: fnAt([any, lookIn, omittable(integer), omittable(integer)], (at, value, table, match, search) => {
     const line = onlyLine(table);

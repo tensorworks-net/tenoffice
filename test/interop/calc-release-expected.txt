@@ -4,6 +4,8 @@ libreoffice-24.8.7.2/sc/qa/unit/data/functions/spreadsheet/fods/let.fods
 libreoffice-24.8.7.2/sc/qa/unit/data/functions/spreadsheet/fods/xmatch.fods
 libreoffice-25.2.7.2/sc/qa/unit/data/functions/date_time/fods/weekday.fods
 libreoffice-25.2.7.2/sc/qa/unit/data/functions/date_time/fods/weeknum.fods
+libreoffice-25.2.7.2/sc/qa/unit/data/functions/spreadsheet/fods/lookup.fods
+libreoffice-25.8.7.3/sc/qa/unit/data/functions/spreadsheet/fods/lookup.fods
 libreoffice-25.8.7.3/sc/qa/unit/data/functions/spreadsheet/fods/textbefore.fods
 libreoffice-25.8.7.3/sc/qa/unit/data/functions/text/fods/findb.fods
 libreoffice-25.8.7.3/sc/qa/unit/data/functions/text/fods/leftb.fods
@@ -223,6 +225,7 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/choose.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/column.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/hlookup.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/indirect.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/lookup.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/offset.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/row.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/rows.fods
@@ -359,6 +362,7 @@ libreoffice-7.4.7.2/sc/qa/unit/data/functions/mathematical/fods/atan2.fods
 libreoffice-7.4.7.2/sc/qa/unit/data/functions/spreadsheet/fods/hlookup.fods
 libreoffice-7.5.9.2/sc/qa/unit/data/functions/mathematical/fods/rounddown.fods
 libreoffice-7.5.9.2/sc/qa/unit/data/functions/mathematical/fods/roundsig.fods
+libreoffice-7.5.9.2/sc/qa/unit/data/functions/spreadsheet/fods/lookup.fods
 libreoffice-7.6.7.2/sc/qa/unit/data/functions/date_time/fods/day.fods
 libreoffice-7.6.7.2/sc/qa/unit/data/functions/date_time/fods/timevalue.fods
 libreoffice-7.6.7.2/sc/qa/unit/data/functions/text/fods/exact.fods

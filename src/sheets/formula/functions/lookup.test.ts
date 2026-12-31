@@ -190,3 +190,18 @@ test('sparse exact searches preserve their first and last matches through edits'
   await bench.set({ B50000: 7, C50000: 'ending', B70000: 0, D1: 7, D2: 'left' }, 1);
   expect(values()).toEqual([49999, 49999, 'ending', 1048575, 'left', 69999]);
 });
+
+test('LOOKUP vectors follow Excel for one-cell references, calculated arrays and out-of-range results', async () => {
+  const cells = { A1: 1, A2: 2, A3: 3, B1: 11, B2: 12, B3: 13, C1: 21, C2: 22, C3: 23 };
+  await check({
+    'LOOKUP(2,A1:A3,B1)': 21, 'LOOKUP(2,A1:A3,B1:B1)': 21, 'LOOKUP(2,A1:A3,INDEX(B1:B3,1))': 21,
+    'LOOKUP(3,A1:A3,B1:B2)': 13, 'LOOKUP(2,A1:C3)': 22, 'LOOKUP(3,A1:C3,B1:B3)': 13,
+    'LOOKUP(2,A1:A3,B1:C3)': '#N/A', 'LOOKUP(2,A1:A3,(B1,B2))': '#N/A', 'LOOKUP(2,(A1,A2))': '#N/A',
+    'LOOKUP(3,{1,2,3},{"A","B"})': '#N/A', 'LOOKUP(2,{1;2;3},{11,12;13,14})': '#N/A',
+    'LOOKUP(3,A1:A3,B1:B2+0)': '#N/A', 'LOOKUP(3,A1:A3,5)': '#N/A', 'LOOKUP(1,A1:A3,5)': 5,
+    'LOOKUP(1,A1:A3,)': '#VALUE!', 'LOOKUP(E1,{0;1;2})': 0, 'LOOKUP(,{0;1;2})': 0,
+    'LOOKUP(2,A1:A3,E1:E3)=""': true,
+  }, cells);
+  const calc = { 'LOOKUP(E1,{0;1;2})': '#N/A', 'LOOKUP(,{0;1;2})': 0, 'LOOKUP(1,A1:A3,)': 0, 'LOOKUP(2,A1:A3,B1:C3)': '#REF!' };
+  expect(await results(calc, cells, { dialect: 'opendocument' })).toEqual(calc);
+});

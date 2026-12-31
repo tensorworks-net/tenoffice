@@ -4,7 +4,7 @@ import type { CallNode, Node } from '../formula/ast.ts';
 import { tryParse } from '../formula/parse.ts';
 import { print } from '../formula/print.ts';
 import { MAX_COLUMNS, MAX_ROWS, type Grid } from '../grid.ts';
-import type { Workbook } from '../model.ts';
+import type { Sheet, Workbook } from '../model.ts';
 import { rangeOf } from '../refs.ts';
 
 type Kind = 'logical' | 'number';
@@ -55,13 +55,49 @@ function bit(node: Node | undefined): boolean | undefined {
   return undefined;
 }
 
-export const LOOKUP_KEY = /\b(?:X?MATCH|[HVX]LOOKUP)\s*\(\s*(?:[01]|(?:TRUE|FALSE)(?:\(\))?)\s*,/i;
+export const LOOKUP_KEY = /\bLOOKUP\s*\(|\b(?:X?MATCH|[HVX]LOOKUP)\s*\(\s*(?:[01]|(?:TRUE|FALSE)(?:\(\))?)\s*,/i;
+export const BLANK_TEST = /^\s*(?:\$?[A-Z]{1,3}\$?\d+\s*(?:=|<>)\s*""|""\s*(?:=|<>)\s*\$?[A-Z]{1,3}\$?\d+)\s*$/i;
+
+// Both programs equate an empty result of LOOKUP with "" directly. Only Calc still does
+// once the result has passed through another cell as 0. Keep the cell and its numeric value.
+// Test the same vector inline on zero, without duplicating volatile or calculated arguments.
+export function blankLookup(test: Node, sheet: Sheet): string | undefined {
+  if (test.type !== 'binary' || (test.operator !== '=' && test.operator !== '<>')) return undefined;
+  const cell = test.left.type === 'area' ? test.left : test.right;
+  if (cell.type !== 'area' || cell.sheet || cell.to) return undefined;
+  const formula = sheet.grid.cell(cell.from.row, cell.from.column)?.formula;
+  if (!formula || !/^\s*LOOKUP\s*\(/i.test(formula)) return undefined;
+  const call = tryParse(formula);
+  if (call?.type !== 'call' || call.args.length !== 3 || call.args[2]?.type !== 'area') return undefined;
+  if (call.args[0]?.type === 'area' && call.args[0].to) return undefined;
+  if (call.args.some((arg) => arg.type === 'area' ? !!arg.sheet?.book || !!arg.sheet?.last
+    : arg.type !== 'text' && arg.type !== 'number' && arg.type !== 'logical')) return undefined;
+  const source = print(cell), direct = print(test, (node) => node === cell ? formula : undefined);
+  return `IF(AND(ISFORMULA(${source}),${source}=0),${direct},${print(test)})`;
+}
 
 export function lookupKeys(book: Workbook, indexOf: (name: string) => number | undefined) {
   const kinds = new Map<string, Run[]>();
   return (call: CallNode, sheet: number): string | undefined => {
     const name = call.name?.toUpperCase(), [key, table] = call.args;
-    if (!key || !table || !name || !/^(?:X?MATCH|[HVX]LOOKUP)$/.test(name)) return undefined;
+    if (!key || !table || !name) return undefined;
+    if (name === 'LOOKUP') {
+      const result = call.args[2];
+      let blank = false;
+      if (key.type === 'area' && !key.to && !key.sheet?.book && !key.sheet?.last) {
+        const index = key.sheet?.sheet ? indexOf(key.sheet.sheet) : sheet;
+        const grid = index === undefined ? undefined : book.sheets[index]?.grid;
+        const cell = grid?.cell(key.from.row, key.from.column);
+        blank = !!grid && cell?.value === undefined && !cell?.formula;
+      }
+      if (!blank && result?.type !== 'missing') return undefined;
+      return print({ ...call, before: '', after: '' }, (node) => {
+        if (node === result && node.type === 'missing') return '0';
+        if (node === key && blank) return `IF(ISBLANK(${print(key)}),NA(),${print(key)})`;
+        return undefined;
+      });
+    }
+    if (!/^(?:X?MATCH|[HVX]LOOKUP)$/.test(name)) return undefined;
     const value = bit(key);
     if (value === undefined) return undefined;
     const mode = call.args[name === 'XLOOKUP' ? 4 : name === 'VLOOKUP' || name === 'HLOOKUP' ? 3 : 2];
