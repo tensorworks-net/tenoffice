@@ -100,7 +100,7 @@ export class PageSheets {
     this.contents = contents;
     this.sheet = new SheetView(this, contents.sheet, [contents.sheet]);
     this.shapes = viewsOf(this, contents.shapes, undefined, undefined);
-    const add = (views: readonly SheetView[]): void => { for (const view of views) { this.#byId.set(view.id, view); add(view.shapes); } };
+    const add = (views: readonly SheetView[]): void => { for (const view of views) { this.#byId.set(view.id, view); if (view.shapes.length) add(view.shapes); } };
     add(this.shapes);
   }
 
@@ -144,18 +144,29 @@ function keepValues(before: PageSheets, now: PageSheets): void {
   const { drawing } = now.common, pagesChanged = before.common.drawing.pages !== drawing.pages;
   const global = pagesChanged && (readsPagesInStyles(drawing) || drawing.sheet && readsPages(drawing.sheet));
   const changed = new Set<string>(), readers = new Map<string, string[]>();
-  const pairs = [[before.sheet, now.sheet] as const, ...[...now.all()].map((view) => [before.get(view.id), view] as const)];
-  for (const [old, view] of pairs) {
-    if (!old || !old.isSameAs(view) || old.readsElsewhere || global || (pagesChanged && view.levels.some(readsPages))) changed.add(view.id);
-    for (const one of old?.reads ?? []) { const list = readers.get(one); if (list) list.push(view.id); else readers.set(one, [view.id]); }
+  const check = (old: SheetView | undefined, view: SheetView): void => {
+    if (!old || !old.isSameAs(view) || old.readsElsewhere || global || (pagesChanged && view.levels.some(readsPages))) {
+      changed.add(view.id);
+      return;
+    }
+    if (old.reads) for (const one of old.reads) {
+      const list = readers.get(one);
+      if (list) list.push(view.id); else readers.set(one, [view.id]);
+    }
+  };
+  check(before.sheet, now.sheet);
+  for (const view of now.all()) check(before.get(view.id), view);
+  if (readers.size) {
+    for (const old of before.all()) if (!now.get(old.id)) changed.add(old.id);
+    for (const id of changed) for (const reader of readers.get(id) ?? []) changed.add(reader); // it grows as this goes on
   }
-  for (const old of before.all()) if (!now.get(old.id)) changed.add(old.id);
-  for (const id of changed) for (const reader of readers.get(id) ?? []) changed.add(reader); // it grows as this goes on
-  for (const [old, view] of pairs) if (old && !changed.has(view.id)) view.takeOver(old);
+  if (!changed.has('')) now.sheet.takeOver(before.sheet);
+  for (const view of now.all()) if (!changed.has(view.id)) view.takeOver(before.get(view.id)!);
 }
 
 // ---- shapes ----
 
+const NO_SHAPES: readonly SheetView[] = [];
 interface Copied { readonly master: Master; readonly root: SheetView | undefined }
 
 // The views of shapes, and of those that only their master has.
@@ -185,8 +196,10 @@ export class SheetView {
   readonly shapes: readonly SheetView[];   // of a group
   reads: Set<string> | undefined;          // the ids of other sheets of the page that values came from
   readsElsewhere = false;                  // on other pages, or a lookup that could not yet be resolved
-  #values = new Map<string, Value | FormulaError | undefined>();
-  readonly #busy = new Set<string>();
+  // The previous version usually supplies the values. Avoid allocating two empty collections per
+  // shape for every pointer move, including shapes whose cells are never evaluated.
+  #values: Map<string, Value | FormulaError | undefined> | undefined;
+  #busy: Set<string> | undefined;
 
   constructor(page: PageSheets, sheet: Sheet, levels?: Levels, shape?: VisioShape, parent?: SheetView, index?: number) {
     this.page = page;
@@ -195,7 +208,7 @@ export class SheetView {
     this.parent = parent;
     this.index = index;
     this.id = shape?.id ?? '';
-    if (!shape) { this.levels = levels ?? [sheet]; this.shapes = []; this.copied = undefined; return; }
+    if (!shape) { this.levels = levels ?? [sheet]; this.shapes = NO_SHAPES; this.copied = undefined; return; }
     const { masters } = page.common, master = shape.master === undefined ? undefined : masters.get(shape.master);
     this.copied = master ? { master, root: this } : parent?.copied;
     const chain: VisioShape[] = [shape];
@@ -208,11 +221,11 @@ export class SheetView {
     }
     this.levels = chain;
     const inherited = master && master.shapes.length > 1 ? master.shapes : chain[1]?.shapes;
-    this.shapes = shape.shapes || inherited ? viewsOf(page, shape.shapes ?? [], this, inherited) : [];
+    this.shapes = shape.shapes || inherited ? viewsOf(page, shape.shapes ?? [], this, inherited) : NO_SHAPES;
   }
 
   // The same object as long as nothing in it has changed, not even by what it reads elsewhere.
-  get identity(): object { return this.#values; }
+  get identity(): object { return this.#values ??= new Map(); }
 
   // ---- what it is ----
 
@@ -286,15 +299,15 @@ export class SheetView {
   }
 
   #value(place: CellPlace): Value | FormulaError | undefined {
-    const { key } = place, known = this.#values.get(key);
-    if (known !== undefined || this.#values.has(key)) return known;
+    const { key } = place, values = this.#values ??= new Map(), known = values.get(key);
+    if (known !== undefined || values.has(key)) return known;
     const found = this.find(place), plain = found && this.#isLiteral(found) ? found.cell.value : undefined;
     if (!found || typeof plain === 'number') { // most of all cells, and there are hundreds of them in each shape
-      this.#values.set(key, plain);
+      values.set(key, plain);
       return plain;
     }
-    if (this.#busy.has(key) || depth > DEEPEST_FORMULA) return this.#lastValue(place); // it leads to itself
-    this.#busy.add(key);
+    if (this.#busy?.has(key) || depth > DEEPEST_FORMULA) return this.#lastValue(place); // it leads to itself
+    (this.#busy ??= new Set()).add(key);
     depth++;
     let value: Value | FormulaError | undefined;
     try {
@@ -303,7 +316,7 @@ export class SheetView {
       depth--;
       this.#busy.delete(key);
     }
-    this.#values.set(key, value);
+    values.set(key, value);
     return value;
   }
 
@@ -350,6 +363,7 @@ export class SheetView {
   // Whether it says the same as another of the same shape.
   isSameAs(other: SheetView): boolean {
     const a = this.shape, b = other.shape;
+    if (this.shape === other.shape && this.sheet === other.sheet && !this.parent && !other.parent) return true;
     return this.sheet.cells === other.sheet.cells && this.sheet.sections === other.sheet.sections && a?.text === b?.text && a?.master === b?.master && a?.masterShape === b?.masterShape && a?.name === b?.name && a?.universalName === b?.universalName && a?.type === b?.type
       && this.copied?.master === other.copied?.master && this.copied?.root?.id === other.copied?.root?.id
       && this.sheet.lineStyle === other.sheet.lineStyle && this.sheet.fillStyle === other.sheet.fillStyle && this.sheet.textStyle === other.sheet.textStyle && this.parent?.id === other.parent?.id
@@ -357,7 +371,7 @@ export class SheetView {
   }
 
   takeOver(old: SheetView): void {
-    this.#values = old.#values;
+    this.#values = old.#values ??= new Map();
     this.reads = old.reads;
   }
 

@@ -23,24 +23,38 @@ const NONE: Relations = new Map(), parsed = new WeakMap<Cell, Relations>();
 // `named` finds the number of a shape that is called by its name.
 export function relationsIn(cell: Cell | undefined, named?: (name: string) => string | undefined): Relations {
   if (!cell?.formula) return NONE;
-  let known = parsed.get(cell);
+  const known = parsed.get(cell);
   if (known) return known;
-  const all = new Map<number, string[]>(), sum = parseFormula(cell.formula);
+  const byKind = new Map<number, Set<string>>(), sum = parseFormula(cell.formula);
+  let hasNames = false;
   for (const part of sum.kind === 'call' ? (sum.name === 'SUM' ? sum.arguments : [sum]) : []) {
     const [kind, ...others] = part?.kind === 'call' && part.name === 'DEPENDSON' ? part.arguments : [];
     if (kind?.kind !== 'value' || typeof kind.value !== 'number') continue;
-    const ids = all.get(kind.value) ?? [];
-    all.set(kind.value, ids);
+    const ids = byKind.get(kind.value) ?? new Set<string>();
+    byKind.set(kind.value, ids);
     for (const other of others) {
-      const name = other?.kind === 'call' ? other.sheet?.shape : undefined, id = name === undefined ? undefined : /^sheet\.(\d+)$/i.exec(name)?.[1] ?? named?.(name);
-      if (id !== undefined && !ids.includes(id)) ids.push(id);
+      const sheet = other?.kind === 'call' && other.name === 'SHEETREF' ? other.sheet : undefined;
+      if (!sheet?.shape || sheet.page !== undefined || sheet.master !== undefined || sheet.of) continue;
+      const number = /^sheet\.(\d+)$/i.exec(sheet.shape)?.[1];
+      if (number === undefined) hasNames = true;
+      const id = number ?? named?.(sheet.shape);
+      if (id !== undefined) ids.add(id);
     }
   }
-  parsed.set(cell, known = all);
-  return known;
+  const all = new Map([...byKind].map(([kind, ids]) => [kind, [...ids]]));
+  // A name may refer to a different shape on another page, or after a rename. Only numbers belong to the cell.
+  if (!hasNames) parsed.set(cell, all);
+  return all;
 }
 // Only what the shape says itself: in a master it is about shapes there.
-export const relationsOf = (view: SheetView): Relations => relationsIn(entryOf(view.sheet.cells, 'Relationships'), (name) => view.page.named(name)?.id);
+const ofView = new WeakMap<SheetView, Relations>();
+export function relationsOf(view: SheetView): Relations {
+  const cell = entryOf(view.sheet.cells, 'Relationships');
+  if (!cell?.formula) return NONE;
+  let known = ofView.get(view);
+  if (!known) ofView.set(view, known = relationsIn(cell, (name) => view.page.named(name)?.id));
+  return known;
+}
 
 export function relationsFormula(relations: Relations): string | undefined {
   const parts = [...relations].flatMap(([kind, ids]) => (ids.length ? [`DEPENDSON(${kind},${ids.map((id) => `Sheet.${id}!SheetRef()`).join(',')})`] : []));
@@ -60,7 +74,8 @@ export function standingOn(page: PageSheets): Standing {
   let known = standings.get(page);
   if (known) return known;
   const members = new Map<string, SheetView[]>(), items = new Map<string, SheetView[]>(), callouts = new Map<string, SheetView[]>();
-  const add = (all: Map<string, SheetView[]>, id: string, view: SheetView): void => { const other = page.get(id), list = all.get(id); if (!other || other === view || list?.includes(view)) return; if (list) list.push(view); else all.set(id, [view]); };
+  const add = (all: Map<string, SheetView[]>, id: string, view: SheetView): void => { const other = page.get(id), list = all.get(id); if (!other || other === view || list?.at(-1) === view) return; if (list) list.push(view); else all.set(id, [view]); };
+  // Each view contributes all its memberships at once, so duplicates are adjacent in each list.
   for (const view of page.all()) {
     const relations = relationsOf(view);
     if (relations === NONE) continue;
@@ -69,7 +84,12 @@ export function standingOn(page: PageSheets): Standing {
     for (const id of [...relations.get(RELATION.list) ?? [], ...relations.get(RELATION.containers) ?? []]) add(members, id, view);
   }
   for (const [all, kinds] of [[items, [RELATION.items]], [members, [RELATION.items, RELATION.members]], [callouts, [RELATION.callouts]]] as const) {
-    for (const [id, list] of all) { const order = kinds.flatMap((kind) => relationsOf(page.get(id)!).get(kind) ?? []), rank = ({ id: one }: SheetView): number => { const at = order.indexOf(one); return at < 0 ? order.length : at; }; list.sort((a, b) => rank(a) - rank(b)); }
+    for (const [id, list] of all) {
+      if (list.length < 2) continue;
+      const order = new Map<string, number>(), relations = relationsOf(page.get(id)!);
+      for (const kind of kinds) for (const one of relations.get(kind) ?? []) if (!order.has(one)) order.set(one, order.size);
+      if (order.size) list.sort((a, b) => (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size));
+    }
   }
   standings.set(page, known = members.size || callouts.size ? { members, items, callouts } : NOBODY);
   return known;

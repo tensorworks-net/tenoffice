@@ -32,11 +32,19 @@ export type Styles = ReadonlyMap<string, StyleSheet>;
 
 function sectionIn({ sections }: Sheet, name: string): Section | undefined { return entryOf(sections, name); }
 
+const byName = new WeakMap<Section, ReadonlyMap<string, Row>>();
 function rowIn(section: Section, key: string): Row | undefined {
   const row = entryOf(section.rows, key);
   if (row) return row;
   // Those that have numbers may be called by name as well, and those without a name by their number
-  for (const other of Object.values(section.rows)) if (other.name !== undefined && other.name === key) return other;
+  let names = byName.get(section);
+  if (!names) {
+    const all = new Map<string, Row>();
+    for (const other of Object.values(section.rows)) if (other.name !== undefined && !all.has(other.name)) all.set(other.name, other);
+    byName.set(section, names = all);
+  }
+  const named = names.get(key);
+  if (named) return named;
   const number = /^Row_(\d+)$/.exec(key)?.[1];
   return number === undefined ? undefined : entryOf(section.rows, String(Number(number) - 1));
 }

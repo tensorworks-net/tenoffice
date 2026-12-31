@@ -1,12 +1,17 @@
 // Pointer motion over a large drawing, selection of all shapes, and repainting many parallel connectors.
 // Run with node tools/bench/visio.ts [shape count]. Times are median milliseconds per operation after warming up.
+import { applyAll } from '../../src/core/document/op.ts';
 import { fixedFonts } from '../../src/core/fonts/fixed-fonts.ts';
 import { richText } from '../../src/core/text/text.ts';
+import { setCell } from '../../src/visio/edit/cells.ts';
 import { pickedIn, selectShapes } from '../../src/visio/edit/context.ts';
+import { settled } from '../../src/visio/edit/settle.ts';
+import { placeOf } from '../../src/visio/formula/parse.ts';
 import { holdableAt } from '../../src/visio/input/places.ts';
 import { hitTest, paintPage } from '../../src/visio/layout/index.ts';
 import { jumpsOn } from '../../src/visio/layout/jumps.ts';
 import { sizeOf } from '../../src/visio/resolve/pages.ts';
+import { membersOf } from '../../src/visio/resolve/relations.ts';
 import { pageSheets } from '../../src/visio/resolve/sheets.ts';
 import { drawingOf, rowsOf, shapeOf } from '../../src/visio/testing.ts';
 
@@ -39,3 +44,23 @@ bench('Find a glue target', () => Number(holdableAt(boxes, page, [36, 594], 3)?.
 bench('Select all', () => pickedIn(boxes, all).length);
 const sheet = pageSheets(lines, lines.pages[0]!), size = sizeOf(lines, lines.pages[0]!);
 bench('Find jumps', () => jumpsOn(sheet, size, new Set()).size);
+
+let working = boxes, x = 0;
+bench('Move one box and repaint', () => {
+  const change = setCell(working, undefined, [...page, 'shapes', 0], 'PinX', ++x);
+  working = applyAll(working, settled(working, change).ops);
+  return paintPage(working, working.pages[0]!, env).length;
+});
+
+const rows = Object.fromEntries(Array.from({ length: count }, (_, i) => [i, { name: 'Port' + i, cells: { X: { value: i } } }]));
+const ports = drawingOf([shapeOf('1', {}, { sections: { Connection: { rows } } })]);
+const device = pageSheets(ports, ports.pages[0]!).get('1')!;
+const names = Array.from({ length: count }, (_, i) => placeOf('X', 'Connection', 'Port' + i));
+bench('Find named connection rows', () => names.reduce((sum, name) => sum + Number(device.find(name)?.cell.value), 0));
+
+const children = Array.from({ length: count }, (_, i) => shapeOf(String(i + 2), { Relationships: [0, 'SUM(DEPENDSON(4,Sheet.1!SheetRef()))'] }));
+const order = children.map(({ id }) => 'Sheet.' + id + '!SheetRef()').reverse().join(',');
+bench('Order container members', () => {
+  const drawing = drawingOf([shapeOf('1', { Relationships: [0, 'SUM(DEPENDSON(1,' + order + '))'] }), ...children]);
+  return Number(membersOf(pageSheets(drawing, drawing.pages[0]!).get('1')!)[0]?.id);
+});

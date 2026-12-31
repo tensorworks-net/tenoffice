@@ -60,7 +60,11 @@ const DEEPEST = 50;                        // groups in groups
 
 function paintShape(view: SheetView, around: Around): GroupItem | undefined {
   const { page, environment, hidden, printing, front, turned, mirrored: [across, down], deep } = around;
-  const key = [environment, page.scale, heightOf(view.parent, page), hidden.size ? hidden : undefined, printing, front, boardOf(view)?.color, ...turned.slice(0, 4), across, down, view.shape, ...identities(view.shapes), ...(around.jumps.size ? jumpKeys(view, around.jumps) : [])], known = paintings.get(view.identity);
+  const layers = hidden.size ? hidden : undefined, board = boardOf(view)?.color, known = paintings.get(view.identity);
+  // Most pages consist of single shapes. They have no surrounding transform, children or nested line jumps.
+  const key = !view.parent && !view.shapes.length
+    ? [environment, page.scale, page.height, layers, printing, front, board, view.shape, around.jumps.get(view.id)?.key]
+    : [environment, page.scale, heightOf(view.parent, page), layers, printing, front, board, ...turned.slice(0, 4), across, down, view.shape, ...identities(view.shapes), ...(around.jumps.size ? jumpKeys(view, around.jumps) : [])];
   if (known && isSame(known.key, key)) return known.item;
   const item = isHidden(view, hidden) || view.type === 'guide' || (printing && view.is('NonPrinting')) || deep > DEEPEST ? undefined : freshShape(view, around);
   paintings.set(view.identity, { key, item });
@@ -259,7 +263,12 @@ export function paintContents(drawing: VisioDocument, contents: Contents, enviro
   const sheets = pageSheets(drawing, contents), { printing = false } = environment, page = sizeOf(drawing, contents), hidden = hiddenOn(sheets, printing);
   const around: Around = { drawing, page, environment: environmentFor(drawing, environment), hidden, printing, front, turned: IDENTITY, mirrored: [false, false], deep: 0, jumps: jumpsOn(sheets, page, hidden, printing) };
   const isCut = hasFrames(sheets);
-  return sheets.shapes.flatMap((view) => { const item = paintShape(view, around); return item ? [isCut ? cutToFrame(item, view, around.page) : item] : []; });
+  const scene: Item[] = [];
+  for (const view of sheets.shapes) {
+    const item = paintShape(view, around);
+    if (item) scene.push(isCut ? cutToFrame(item, view, page) : item);
+  }
+  return scene;
 }
 
 // Scrolling, zooming and changing the selection all ask for the same page, including the same backgrounds.

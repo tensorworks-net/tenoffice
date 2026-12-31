@@ -39,10 +39,12 @@ function sayAnew(draft: Draft<VisioDocument>, page: Path, now: PageSheets, past:
   for (const view of [now.sheet, ...now.all()]) {
     const old = view.shape ? past?.get(view.id) : past?.sheet;
     if (old?.identity === view.identity) continue;
+    const cells = formulasOf(view);
+    if (!cells.length) continue;
     const place = view.shape ? placeIn(now.contents, view.id) : ['sheet'];
     if (!place) continue;                  // only its master has it, and there is nothing to write it to
     const path = [...page, ...place], fields = new Set<string>();
-    for (const cell of formulasOf(view)) {
+    for (const cell of cells) {
       const own = draft.get<Cell>(cellPath(path, cell)), value = view.value(cell);
       if (value === undefined) continue;
       // A file may have a formula without its value. What goes by it has been worked out by other fonts, and would not go along
