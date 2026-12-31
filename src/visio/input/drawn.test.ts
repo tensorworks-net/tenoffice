@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { createDrawing } from '../create.ts';
+import { newId } from '../edit/context.ts';
 import { moveShapes } from '../edit/index.ts';
 import { drawnOf, isDrawn, named, withDrawn } from './drawn.ts';
 
@@ -17,7 +18,7 @@ test('what is dragged is seen by the others before it is let go of', () => {
 });
 
 test('what is new is laid over the page, whatever number it has', () => {
-  const added = { ...drawing, pages: [{ ...first, shapes: [...first.shapes, { ...first.shapes[0]!, id: '99' }] }] }, drawn = named(drawing, drawnOf(drawing, added, 0)!);
+  const added = { ...drawing, pages: [{ ...first, shapes: [...first.shapes, { ...first.shapes[0]!, id: newId(first) }] }] }, drawn = named(drawing, drawnOf(drawing, added, 0)!);
   expect(withDrawn(added, [drawn]).pages[0]!.shapes).toHaveLength(4);
 });
 
