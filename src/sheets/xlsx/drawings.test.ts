@@ -7,10 +7,10 @@ import { parseXml } from '../../core/package/xml.ts';
 import { readSheetDrawings } from './drawings.ts';
 
 // What is in the only anchor of a sheet.
-function readHeld(holder: string) {
+function readHeld(holder: string, column = '1') {
   const pack = new Package();
   const root = parseXml(`<xdr:wsDr xmlns:xdr="${namespaces['xdr']}" xmlns:a="${namespaces['a']}"><xdr:twoCellAnchor>
-    <xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
+    <xdr:from><xdr:col>${column}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
     <xdr:to><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>4</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
     ${holder}<xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>`);
   return readSheetDrawings(
@@ -19,6 +19,11 @@ function readHeld(holder: string) {
     new Map(),
   );
 }
+
+test('an overflowing drawing coordinate is treated as omitted', () => {
+  const shape = '<xdr:sp><xdr:spPr><a:prstGeom prst="rect"/></xdr:spPr></xdr:sp>';
+  expect(readHeld(shape, '1e500')[0]?.anchor).toMatchObject({ from: { cell: 'A2' } });
+});
 const read = (transform: string) => readHeld('<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="Shape"/><xdr:cNvSpPr/></xdr:nvSpPr>' +
   `<xdr:spPr>${transform}<a:prstGeom prst="chevron"/></xdr:spPr></xdr:sp>`)[0]?.drawing.frame;
 

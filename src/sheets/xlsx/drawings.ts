@@ -85,8 +85,13 @@ function controlled(shape: XmlElement | undefined): string | undefined {
 }
 
 function readAnchor(element: XmlElement): SheetAnchor {
+  // Treat a non-finite coordinate like an omitted one before turning a column number into letters.
+  const coordinate = (text: string): number => {
+    const value = Number(text);
+    return Number.isFinite(value) ? value : 0;
+  };
   const point = (name: string): CellPoint => {
-    const number = (part: string): number => Number(textContent(child(element, name, part)).trim()) || 0;
+    const number = (part: string): number => coordinate(textContent(child(element, name, part)));
     return {
       cell: cellName(Math.max(0, number('xdr:row')), Math.max(0, number('xdr:col'))),
       dx: emu(number('xdr:colOff')),
@@ -95,8 +100,8 @@ function readAnchor(element: XmlElement): SheetAnchor {
   };
   const { x = '0', y = '0' } = child(element, 'xdr:pos')?.attributes ?? {},
     { cx = '0', cy = '0' } = child(element, 'xdr:ext')?.attributes ?? {};
-  const size = { width: emu(Number(cx) || 0), height: emu(Number(cy) || 0) };
-  if (element.name === 'xdr:absoluteAnchor') return { x: emu(Number(x) || 0), y: emu(Number(y) || 0), ...size };
+  const size = { width: emu(coordinate(cx)), height: emu(coordinate(cy)) };
+  if (element.name === 'xdr:absoluteAnchor') return { x: emu(coordinate(x)), y: emu(coordinate(y)), ...size };
   return element.name === 'xdr:oneCellAnchor'
     ? { from: point('xdr:from'), ...size }
     : { from: point('xdr:from'), to: point('xdr:to') };
