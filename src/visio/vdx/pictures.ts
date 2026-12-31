@@ -19,31 +19,45 @@ export const CONTROL = 'application/vnd.ms-office.activeX';
 const OLE = 'application/vnd.openxmlformats-officedocument.oleObject';
 const ENDINGS: Readonly<Record<string, string>> = { 'image/jpeg': 'jpeg', 'image/x-emf': 'emf', 'image/x-wmf': 'wmf', 'image/tiff': 'tiff', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/png': 'png' };
 
+// Compared only within one length bucket.
+function sameBytes(data: Uint8Array, other: Uint8Array): boolean {
+  for (let i = 0; i < data.length; i++) if (data[i] !== other[i]) return false;
+  return true;
+}
+
 export class Pictures {
   readonly media: Record<string, Media>;
   readonly #objects = new WeakMap<Uint8Array, Map<boolean, string>>();
   readonly #previews = new WeakMap<Uint8Array, { root?: CfbStorage; views: Map<number, string | undefined> }>();
   readonly #images = new WeakMap<Uint8Array, string>();
-  readonly #known = new Map<string, string[]>();
+  readonly #known = new Map<string, string | Map<number, string[]>>();
   #count = 0;
 
   constructor(media: Record<string, Media> = {}) { this.media = media; }
 
   // Equal-sized metafiles often have identical headers and footers. Only reuse an image after comparing all its bytes.
   #put(data: Uint8Array, type: string, name: string, more: Partial<Media> = {}): string {
-    const key = `${type} ${data.length} ${crc32(data)}`, known = this.#known.get(key);
-    if (known) for (const id of known) {
-      const other = entryOf(this.media, id)!.data;
-      let at = 0;
-      while (at < data.length && other[at] === data[at]) at++;
-      if (at === data.length) return id;
+    // Most large pictures have distinct lengths. Only compute checksums if
+    // there is more than one different picture of the same type and size.
+    const key = `${type} ${data.length}`;
+    let known = this.#known.get(key), candidates: string[] | undefined;
+    if (typeof known === 'string') {
+      const first = entryOf(this.media, known)!.data;
+      if (sameBytes(data, first)) return known;
+      this.#known.set(key, known = new Map([[crc32(first), [known]]]));
+    }
+    if (known) {
+      const sum = crc32(data);
+      candidates = known.get(sum);
+      if (!candidates) known.set(sum, candidates = []);
+      else for (const id of candidates) if (sameBytes(data, entryOf(this.media, id)!.data)) return id;
     }
     const ending = type === OLE ? 'bin' : entryOf(ENDINGS, type) ?? PACKAGES.find(([, known]) => known === type)?.[3] ?? 'bin';
     let id: string;
     do { id = `${name}${++this.#count}.${ending}`; } while (Object.hasOwn(this.media, id));
     setEntry(this.media, id, { type, data, ...more });
-    if (known) known.push(id);
-    else this.#known.set(key, [id]);
+    if (candidates) candidates.push(id);
+    else this.#known.set(key, id);
     return id;
   }
 

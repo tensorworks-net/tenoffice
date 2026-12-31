@@ -37,7 +37,7 @@ export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
     if (quickly) return quickly.call(Uint8Array, text);
     binary = atob(text);
   } catch { return new Uint8Array(); }
-  const data = new Uint8Array(binary.length);
-  for (let i = 0; i < data.length; i++) data[i] = binary.charCodeAt(i);
+  const length = binary.length, data = new Uint8Array(length);
+  for (let i = 0; i < length; i++) data[i] = binary.charCodeAt(i);
   return data;
 }
