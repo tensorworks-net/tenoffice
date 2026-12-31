@@ -115,21 +115,42 @@ export const distance = (a: Point, b: Point): number => Math.hypot(b[0] - a[0], 
 // The box around the outline itself, which the control points of its curves may be far outside of (`pathBounds` has them in it).
 export function outlineBounds(path: PathData): Rect {
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-  const look = ([x, y]: Point): void => { left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y); };
-  for (const [letter, ...values] of path) if (letter !== 'Z') look(values.slice(-2) as unknown as Point);
-  for (const { segments } of subpaths(path)) for (const segment of segments) for (const t of segment.length > 2 ? turnings(segment) : []) look(pointAt(segment, t));
+  let x = 0, y = 0, startX = 0, startY = 0;
+  const look = (u: number, v: number): void => { left = Math.min(left, u); top = Math.min(top, v); right = Math.max(right, u); bottom = Math.max(bottom, v); };
+  for (const part of path) {
+    switch (part[0]) {
+      case 'M': startX = x = part[1]; startY = y = part[2]; break;
+      case 'Z': x = startX; y = startY; continue;
+      case 'L': x = part[1]; y = part[2]; break;
+      case 'Q':
+        turnings([[x, y], [part[1], part[2]], [part[3], part[4]]], look);
+        x = part[3]; y = part[4]; break;
+      case 'C':
+        turnings([[x, y], [part[1], part[2]], [part[3], part[4]], [part[5], part[6]]], look);
+        x = part[5]; y = part[6]; break;
+    }
+    look(x, y);
+  }
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
 // Where a curve goes neither left nor right, or neither up nor down.
-function turnings(segment: Segment): number[] {
-  return ([0, 1] as const).flatMap((k) => {
-    const [a, b, c = 0] = segment.slice(1).map((point, i) => point[k] - segment[i]![k]) as [number, number, number?]; // the speed at t is made of these
-    if (segment.length === 3) return a === b ? [] : [a / (a - b)];
+function turnings(segment: Segment, look: (x: number, y: number) => void): void {
+  const at = (t: number): void => { if (t > 0 && t < 1) { const [x, y] = pointAt(segment, t); look(x, y); } };
+  for (let k = 0; k < 2; k++) {
+    const a = segment[1]![k]! - segment[0]![k]!, b = segment[2]![k]! - segment[1]![k]!;
+    if (segment.length === 3) { if (a !== b) at(a / (a - b)); continue; }
+    const c = segment[3]![k]! - segment[2]![k]!;
+    if ((a >= 0 && b >= 0 && c >= 0) || (a <= 0 && b <= 0 && c <= 0)) continue;
     const square = a - 2 * b + c, under = b * b - a * c;
-    if (Math.abs(square) < 1e-12) return a === b ? [] : [a / (2 * (a - b))];
-    return under < 0 ? [] : [(a - b + Math.sqrt(under)) / square, (a - b - Math.sqrt(under)) / square];
-  }).filter((t) => t > 0 && t < 1);
+    if (square === 0) { if (a !== b) at(a / (2 * (a - b))); continue; }
+    if (under < 0) continue;
+    // Get the smaller root from the product. Subtracting two nearly
+    // identical values loses the extremum of a nearly quadratic cubic.
+    const q = a - b + (a >= b ? 1 : -1) * Math.sqrt(under);
+    at(q / square);
+    if (q) at(a / q);
+  }
 }
 
 // Of a closed polygon: positive if it goes round clockwise, as one sees it with y downwards.

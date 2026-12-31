@@ -1,6 +1,6 @@
 // Which rectangle the parts of a scene cover, so that a backend can skip what is out of sight and knows how large a
 // layer has to be. The rectangles may be somewhat larger than what is painted, never smaller.
-import { type Effect, type GroupItem, IDENTITY, invertMatrix, type Item, type Matrix, type PathData, type Rect, type Scene, type TextItem, transformPoint } from './scene.ts';
+import { type Effect, type GroupItem, IDENTITY, invertMatrix, type Item, type Matrix, type PathData, type Rect, type Scene, type TextItem } from './scene.ts';
 
 export const NOWHERE: Rect = { x: Infinity, y: Infinity, width: -Infinity, height: -Infinity };
 
@@ -28,8 +28,12 @@ export const intersects = (a: Rect, b: Rect): boolean =>
 
 export function transformRect(matrix: Matrix, rect: Rect): Rect {
   if (isNowhere(rect)) return NOWHERE;
-  const { x, y, width, height } = rect;
-  return pointBounds([transformPoint(matrix, x, y), transformPoint(matrix, x + width, y), transformPoint(matrix, x, y + height), transformPoint(matrix, x + width, y + height)]);
+  // The signs of the two coefficients on each axis tell us which corner
+  // gives the minimum and maximum, including under skew and reflection.
+  const [a, b, c, d, e, f] = matrix, { x, y } = rect, x2 = x + rect.width, y2 = y + rect.height;
+  const left = a * (a < 0 ? x2 : x) + c * (c < 0 ? y2 : y) + e, right = a * (a < 0 ? x : x2) + c * (c < 0 ? y : y2) + e;
+  const top = b * (b < 0 ? x2 : x) + d * (d < 0 ? y2 : y) + f, bottom = b * (b < 0 ? x : x2) + d * (d < 0 ? y : y2) + f;
+  return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
 // Around points, as many as there may be.
@@ -45,12 +49,18 @@ export function pointBounds(points: Iterable<readonly [number, number]>): Rect {
 }
 
 // Of the points and control points, which is around the curve or a little more.
-export const pathBounds = (path: PathData): Rect => pointBounds(points(path));
-
-function* points(path: PathData): Generator<[number, number]> {
+export function pathBounds(path: PathData): Rect {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for (const command of path) {
-    for (let i = 1; i < command.length; i += 2) yield [command[i] as number, command[i + 1] as number];
+    for (let i = 1; i < command.length; i += 2) {
+      const x = command[i] as number, y = command[i + 1] as number;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
   }
+  return left <= right ? { x: left, y: top, width: right - left, height: bottom - top } : NOWHERE;
 }
 
 const known = new WeakMap<Item | Scene, Rect>();

@@ -55,3 +55,14 @@ test('the box around an outline goes by the curves and not by their control poin
   const { x, width } = outlineBounds([['M', 0, 0], ['C', 60, 0, -30, 20, 30, 20]]), xs = flatten([['M', 0, 0], ['C', 60, 0, -30, 20, 30, 20]], 0.0001).flatMap(({ points }) => points.map(([at]) => at));
   expect([x, x + width]).toEqual([expect.closeTo(Math.min(...xs), 2), expect.closeTo(Math.max(...xs), 2)]);
 });
+
+test('a nearly quadratic cubic retains its extremum after rounding in a file', () => {
+  const box = outlineBounds([['M', 0, 0], ['C', 1, 10000, 2, 10000, 3, 1.5e-12]]);
+  expect(box.height).toBeCloseTo(7500, 8);
+  const tiny = outlineBounds([['M', 0, 0], ['C', 1, 1e-14, 2, 0, 3, 0]]);
+  expect(tiny.height * 1e14).toBeCloseTo(4 / 9, 12);
+});
+
+test('a curve after closing a contour continues from the move', () => {
+  expect(outlineBounds([['M', 0, 0], ['L', 2, 2], ['Z'], ['Q', 3, 10, 6, 0]])).toEqual({ x: 0, y: 0, width: 6, height: 5 });
+});
