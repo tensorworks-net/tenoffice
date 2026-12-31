@@ -10,10 +10,10 @@ export interface Criterion {
 }
 
 // Values that count as the same have the same key. Text that reads as a number counts as that number.
-export function keyOf(value: Value): string | undefined {
+export function keyOf(value: Value, date1904 = false): string | undefined {
   if (typeof value === 'number') return `n${round15(value)}`;
   if (typeof value === 'string') {
-    const number = /\d/.test(value) ? readNumber(value) : undefined;
+    const number = /\d/.test(value) ? readNumber(value, date1904) : undefined;
     return number ? `n${round15(number.value)}` : `t${value.toLowerCase()}`;
   }
   return typeof value === 'boolean' ? `b${value}` : undefined;
@@ -26,8 +26,8 @@ const OPERATORS: Readonly<Record<string, (order: number) => boolean>> = {
 // `inTable`: in a table of criteria, as DSUM has them, text without an operator is only the beginning of what is looked for,
 // and "=TRUE" is that text.
 export function criterion(wanted: Value, date1904 = false, inTable = false): Criterion {
-  if (wanted === null) return equalTo(0);
-  if (typeof wanted !== 'string') return equalTo(wanted);
+  if (wanted === null) return equalTo(0, date1904);
+  if (typeof wanted !== 'string') return equalTo(wanted, date1904);
   const [, operator = '', operand = ''] = wanted.match(/^(<=|>=|<>|=|<|>)?(.*)$/s)!;
   if (operand === '') {
     if (operator === '=') return { test: (value) => value === null };
@@ -40,7 +40,7 @@ export function criterion(wanted: Value, date1904 = false, inTable = false): Cri
   if (order) return { test: (value) => typeof value === typeof target && !isError(value) && value !== null && order(compare(value, target)) };
   // "=5" finds the text "5" too, but "<>5" does not leave it out.
   if (operator === '<>' && typeof target === 'number') return { test: (value) => typeof value !== 'number' || compare(value, target) !== 0 };
-  const equal = typeof target === 'string' ? textEqualTo(target, inTable && operator === '') : equalTo(target);
+  const equal = typeof target === 'string' ? textEqualTo(target, inTable && operator === '') : equalTo(target, date1904);
   return operator === '<>' ? { test: (value) => !equal.test(value) } : equal;
 }
 
@@ -50,11 +50,11 @@ function constantOf(text: string, date1904: boolean): Value {
   return readNumber(text, date1904)?.value ?? text;
 }
 
-function equalTo(target: Value): Criterion {
+function equalTo(target: Value, date1904: boolean): Criterion {
   if (isError(target)) return { test: (value) => isError(value) && value.error === target.error };
-  const key = keyOf(target)!;
+  const key = keyOf(target, date1904)!;
   if (typeof target === 'number') {
-    return { key, test: (value) => (typeof value === 'number' ? value === target || compare(value, target) === 0 : typeof value === 'string' && keyOf(value) === key) };
+    return { key, test: (value) => (typeof value === 'number' ? value === target || compare(value, target) === 0 : typeof value === 'string' && keyOf(value, date1904) === key) };
   }
   return { key, test: (value) => value === target };
 }

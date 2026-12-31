@@ -34,6 +34,12 @@ const typed = (row: number, column: number, value: number): readonly Op[] => [{ 
 const rowAbove = (book: Workbook): readonly Op[] => insertLines(book, select(0, [{ top: 0, left: 0, bottom: 0, right: 0 }]), 'rows').ops;
 const HUNDRED = 100_000, MILLION = 1_000_000;
 const CASES: Readonly<Record<string, Case>> = {
+  'typing in a million blank criteria': {
+    book: () => workbookOf({
+      S: { A1000000: 4, B1: 13, B999999: 7, C1: '=SUMIF(A1:A1000000,"",B1)+COUNTBLANK(A1:A1000000)+COUNTIF(A1:A1000000,"")' },
+    }),
+    ops: () => typed(0, 0, 5), at: [0, 2], shows: 2_000_003,
+  },
   'typing in sparse columns of a million rows': {
     book: () => workbookOf({ S: { A1: 4, A1000000: 3, B1: 9, C1: '=SUMPRODUCT(A1:A1000000,B1:B1000000)' } }),
     ops: () => typed(0, 0, 5), at: [0, 2], shows: 45,
