@@ -7,7 +7,9 @@ import { OFFICE_DATA_MORE } from '../../src/core/fonts/office-data-more.ts';
 import { FontError, openFonts, viewOf } from '../../src/core/fonts/sfnt.ts';
 import { readMeasures, readNames } from '../../src/core/fonts/tables.ts';
 
-const names = new Set([...Object.keys(OFFICE_DATA), ...Object.keys(OFFICE_DATA_MORE)]);
+const names = new Set([...Object.keys(OFFICE_DATA), ...Object.keys(OFFICE_DATA_MORE),
+  'yu gothic medium', 'yu gothic ui', 'yu gothic ui light', 'yu gothic ui semibold', 'microsoft jhenghei ui', 'microsoft jhenghei light',
+  'microsoft yahei light', 'malgun gothic semilight', 'mingliu-extb', 'pmingliu-extb']);
 const byFamily = new Map<string, (string | undefined)[]>();
 const directories = process.argv.slice(2);
 if (!directories.length) throw new Error('Supply a font directory');

@@ -84,6 +84,16 @@ function tabsAt(view: SheetView, row: string): TabStop[] {
 
 const USUAL_LINE = 1.2;                    // times the size of its letters: that is what a line is high when nothing else is said, whatever the font
 
+// A hanging indent can use the margin, up to the edge of the text box.
+// Leave the original distances alone for the ruler and when saving.
+function inMargins(view: SheetView, props: ParagraphProps): ParagraphProps {
+  const { indentStart = 0, indentFirst = 0, indentEnd = 0, rtl } = props;
+  if (indentStart >= 0 && indentStart + indentFirst >= 0 && indentEnd >= 0) return props;
+  const vertical = view.is('TextDirection'), left = vertical ? 'TopMargin' : 'LeftMargin', right = vertical ? 'BottomMargin' : 'RightMargin';
+  const least = -view.number(rtl ? right : left) * INCH, start = Math.max(least, indentStart);
+  return { ...props, indentStart: start, indentFirst: Math.max(least, indentStart + indentFirst) - start, indentEnd: Math.max(-view.number(rtl ? left : right) * INCH, indentEnd) };
+}
+
 export function paragraphProps(view: SheetView, row = '0', tabs = '0'): ParagraphProps {
   const at = cellsOf('Paragraph', row), inches = (cell: string): number => view.number(at(cell)) * INCH, line = view.number(at('SpLine'), -USUAL_LINE);
   const bullet = bulletAt(view, at), stops = tabsAt(view, tabs), usual = view.number('DefaultTabStop'), before = inches('SpBefore'), after = inches('SpAfter');
@@ -150,7 +160,7 @@ export function resolvedText(view: SheetView, text: RichText, field: (field: Vis
     let props = lines.get(key);
     if (!props) lines.set(key, props = paragraphProps(view, style, tabs));
     const { spaceBefore, ...rest } = props;
-    return { type: 'paragraph', props: { ...(index ? props : { ...rest, spaceBefore: 0 }), ...own }, content: block.content.map(shown), mark: lookOf(block.mark ?? block.content.at(-1)?.props ?? {}) };
+    return { type: 'paragraph', props: inMargins(view, { ...(index ? props : { ...rest, spaceBefore: 0 }), ...own }), content: block.content.map(shown), mark: lookOf(block.mark ?? block.content.at(-1)?.props ?? {}) };
   }) };
 }
 

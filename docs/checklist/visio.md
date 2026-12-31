@@ -33,7 +33,9 @@ saturated colors and themed gradient settings separately, and allows a one-level
 color transformations. For connector jumps it checks 125 policy combinations, 68 radius measurements and 160 straight
 and curved crossings. The [45-degree ties](https://github.com/ChristopherVR/ooxml/blob/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__/native-line-jumps.md)
 vary with endpoint rounding and are reported separately. Four edits to a connector with a saved arc are checked again
-after saving as VDX and VSDX. The inputs are pinned in `test/interop/visio-native.tsv`.
+after saving as VDX and VSDX. With the lab fonts, the same run checks seven character scales and 58 label heights,
+44 line positions and the sizes and baselines of 318 letters on opening and after both saves.
+The inputs are pinned in `test/interop/visio-native.tsv`.
 Omit `--fetch` for an offline run.
 
 ## Files (`visio/vsdx`)

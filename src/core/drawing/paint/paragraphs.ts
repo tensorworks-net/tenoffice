@@ -162,7 +162,8 @@ const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], ma
   ...(props.rtl && { rtl: true }),
   ...(props.indentStart && { indentStart: props.indentStart }),
   ...(props.indentEnd && { indentEnd: props.indentEnd }),
-  ...(props.indentFirst && { indentFirst: label && props.lineHeight !== 'fonts' ? labelStart(props) - (props.indentStart ?? 0) : Math.max(props.indentFirst, -(props.indentStart ?? 0)) }),
+  ...(props.indentFirst && { indentFirst: compatibility?.lineHeight === 'visio' ? props.indentFirst
+    : label && props.lineHeight !== 'fonts' ? labelStart(props) - (props.indentStart ?? 0) : Math.max(props.indentFirst, -(props.indentStart ?? 0)) }),
   ...(props.lineSpacing && { lineSpacing: props.lineSpacing }),
   ...(props.tabs?.length && { tabs: props.tabs }),
   ...(props.verticalAlign && { verticalAlign: props.verticalAlign }),

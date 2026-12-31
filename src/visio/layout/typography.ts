@@ -5,6 +5,7 @@ import { entryOf } from '../../core/entries.ts';
 import type { Font } from '../../core/paint/scene.ts';
 import type { LineCompatibility, TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
+import { isParagraph, type Block, type Inline, type RichText } from '../../core/text/text.ts';
 import { TYPOGRAPHY } from './font-data.ts';
 
 interface Face {
@@ -48,4 +49,52 @@ export function character(style: TextStyle, { script }: CharacterProps): TextSty
   const scale = usual ? 2 / 3 : script === 'super' ? face.superscript : face.subscript;
   const raise = script === 'super' ? (usual ? 0.3 : face.up) : -(usual ? 0.14 : face.down);
   return scale > 0 ? { ...style, shift: { scale, raise: style.size * raise } } : style;
+}
+
+// Visio selects a face for each script before measuring the text. Keep the
+// character rows and the paragraph mark intact in the drawing. Only the
+// runs going into layout are split, so editing still uses the same offsets.
+const EAST = /[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\ufe30-\ufe6f\uff01-\uffef\u{20000}-\u{323af}]/u;
+const SCRIPTS = /\p{Script=Hangul}+|[\u{20000}-\u{323af}]+|\p{Script=Han}+|[\u3000-\u33ff\ufe30-\ufe6f\uff01-\uffef]+/gu;
+const JAPANESE = /^(?:@?MS (?:UI |P)?Gothic|@?Yu Gothic|@?Meiryo)/i;
+
+function byScript(inline: Inline): Inline | Inline[] {
+  const { text, props } = inline;
+  if (inline.embed || !text || !EAST.test(text)) return inline;
+  const { latin = 'Calibri', eastAsian } = props.font ?? {}, own = faceOf(latin, props);
+  const asian = eastAsian && faceOf(eastAsian, props)?.family === 2 ? eastAsian : undefined;
+  const fallback = !own || own.family === 1 ? 'MS Gothic' : 'Yu Gothic';
+  const forLetters = (letters: string) => own?.family === 2 ? latin
+      : /^\p{Script=Hangul}/u.test(letters) ? 'Malgun Gothic'
+      : letters.codePointAt(0)! >= 0x20000 ? 'MingLiU-ExtB'
+      : asian && (JAPANESE.test(asian) || /^\p{Script=Han}/u.test(letters)) ? asian : fallback;
+  // Usually a single East Asian face suffices for the entire run. The
+  // line breaker already knows where to use it among Latin letters.
+  if (!props.script) {
+    let choice: string | undefined, several = false;
+    for (const [letters] of text.matchAll(SCRIPTS)) {
+      const font = forLetters(letters);
+      if (choice && choice !== font) { several = true; break; }
+      choice = font;
+    }
+    if (!several) return !choice || choice === (eastAsian ?? latin) ? inline
+      : { ...inline, props: { ...props, font: { ...props.font, eastAsian: choice } } };
+  }
+  const parts: Inline[] = [];
+  let start = 0;
+  for (const { index, 0: letters } of text.matchAll(SCRIPTS)) {
+    const font = forLetters(letters);
+    if (font === (eastAsian ?? latin) && !props.script) continue;
+    if (start < index) parts.push({ text: text.slice(start, index), props });
+    parts.push({ text: letters, props: { ...props, font: { ...props.font, latin: font, eastAsian: font } } });
+    start = index + letters.length;
+  }
+  if (!parts.length) return inline;
+  if (start < text.length) parts.push({ text: text.slice(start), props });
+  return parts;
+}
+export function asianFonts(text: RichText): RichText {
+  const hasAsian = (block: Block): boolean => isParagraph(block) && block.content.some(({ text }) => !!text && EAST.test(text));
+  if (!text.blocks.some(hasAsian)) return text;
+  return { blocks: text.blocks.map((block) => isParagraph(block) && hasAsian(block) ? { ...block, content: block.content.flatMap(byScript) } : block) };
 }
