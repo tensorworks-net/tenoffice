@@ -4,7 +4,7 @@ import { areaName, areaOf, parseCell, parseRange, sameName, type SheetPrefix } f
 import type { Node } from './ast.ts';
 import { LostValues, SheetValues } from './cells.ts';
 import { tryParse } from './parse.ts';
-import { namedArray } from './readable.ts';
+import { namedArray } from './named-array.ts';
 import { type Area, contains } from './values.ts';
 
 export interface FoundTable { readonly sheet: number; readonly table: SheetTable; readonly area: Area }

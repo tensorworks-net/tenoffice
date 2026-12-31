@@ -1,6 +1,7 @@
 // Whether Excel can read a formula. It refuses the whole file for one that it cannot: a function with too few arguments, a value where
 // it wants cells, a text of more than 255 characters. Asked of Excel itself (tools/office/signatures.ps1), for its documents do not say.
 import { functionByName, isNewer } from '../biff/functions.ts';
+import { arrayFits, LONGEST, MOST_TEXT } from './named-array.ts';
 import { parse, tryParse } from './parse.ts';
 import { chain, type Node } from './ast.ts';
 import { tokenize } from './tokens.ts';
@@ -99,28 +100,11 @@ const cellsOf = (): ReadonlyMap<string, readonly Fits[]> => (cells ??= new Map(C
   return [name, places.map(stretch)];
 })));
 
-const MOST_TEXT = 255, MOST_ARGUMENTS = 255, DEEPEST = 65, LONGEST = 8192, SMALLEST = 2.2250738585072014e-308;
+const MOST_ARGUMENTS = 255, DEEPEST = 65, SMALLEST = 2.2250738585072014e-308;
 
 export function isReadable(formula: string, macros = false): boolean {
   if (formula.length > LONGEST) return false;
   try { return fits(parse(formula), 0, macros); } catch { return false; }
-}
-
-// Calc evaluates a missing item in a defined array as zero, but writes #N/A because
-// Excel rejects holes. Leave other malformed formulas to readable().
-export function namedArray(formula: string, missing: '0' | '#N/A'): string {
-  if (!/^\s*\{/.test(formula) || !/[{,;]\s*[,;]|[,;]\s*\}/.test(formula)) return formula;
-  const tokens = tokenize(formula), end = tokens.findIndex(({ type }) => type === '}');
-  if (end < 0 || tokens.slice(end + 1).some(({ type }) => type !== 'space')) return formula;
-  let empty = false, result = '';
-  for (const { type, text } of tokens) {
-    if (type !== 'space') {
-      if (empty && (type === ',' || type === ';' || type === '}')) result += missing;
-      empty = type === '{' || type === ',' || type === ';';
-    }
-    result += text;
-  }
-  return result !== formula && isReadable(result) ? result : formula;
 }
 
 // An incomplete expression or literal in a required range position prevents
@@ -148,7 +132,7 @@ function fits(node: Node, depth: number, macros: boolean): boolean {
   switch (node.type) {
     case 'number': return Number.isFinite(node.value) && (node.value === 0 || Math.abs(node.value) >= SMALLEST);
     case 'text': return node.value.length <= MOST_TEXT;
-    case 'array': return node.rows.every((row) => row.length === node.rows[0]!.length && row.every((item) => typeof item !== 'string' || item.length <= MOST_TEXT));
+    case 'array': return arrayFits(node.rows);
     case 'parentheses': return fits(node.inner, depth, macros);
     case 'unary': case 'postfix': return fits(node.operand, depth, macros);
     case 'binary': {

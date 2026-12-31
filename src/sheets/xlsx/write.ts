@@ -15,7 +15,7 @@ import {
 import type { RichText } from '../../core/text/text.ts';
 import type { DefinedName, PivotTable, Sheet, Workbook } from '../model.ts';
 import { resolveFormat, styleFormat } from '../format.ts';
-import { namedArray } from '../formula/readable.ts';
+import { namedArray } from '../formula/named-array.ts';
 import { areaName, areaOf, parseRange } from '../refs.ts';
 import { writeRows, type CellSource } from './cells.ts';
 import { BAGS, writeBags } from './checkboxes.ts';
