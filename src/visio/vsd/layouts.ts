@@ -10,9 +10,9 @@ export interface Field {
   readonly at: number;                     // where, from the start of the record
   readonly bit: number;                    // of a flag
 }
-// d: a unit and a number, n: a number, b: a byte, w: two of them, p: 10000ths in two of them, i: four, s: a text, r: one in version 5, c: a color, t: how far one can
+// d: a unit and a number, n: a number, b: a byte, w: two of them, h: two signed, p: 10000ths in two of them, i: four, s: a text, r: one in version 5, c: a color, t: how far one can
 // see through it, f: a flag, y: a byte that is one, x: nowhere that is known, so only a formula can say it
-type Kind = 'd' | 'n' | 'b' | 'w' | 'p' | 'i' | 's' | 'r' | 'c' | 't' | 'f' | 'y' | 'x';
+type Kind = 'd' | 'n' | 'b' | 'w' | 'h' | 'p' | 'i' | 's' | 'r' | 'c' | 't' | 'f' | 'y' | 'x';
 
 export interface Layout {
   readonly fields: readonly (Field | undefined)[]; // by index
@@ -47,7 +47,7 @@ const CELLS: Table = {
   0xbd: [41, 45, 'Gamma:n0 Contrast:p8 Brightness:p10 Sharpen:p12 Blur:p14 Denoise:p16 Transparency'],
   0xbe: [21, 25, 'SelectMode:b0 DisplayMode:b1 IsDropTarget:f2.0 IsSnapTarget:f2.1 IsTextEditTarget:f2.2 DontMoveChildren:f2.3'],
   0xbf: [32, 38, 'ShapePermeableX:f0.0 ShapePermeableY:f0.1 ShapePermeablePlace:f0.2 Relationships -4 ShapeFixedCode:b1 ShapePlowCode:b2 ShapeRouteStyle:b3 ShapePlaceStyle:b4 ConFixedCode:b5 ConLineJumpCode:b6 ConLineJumpStyle:b7 -1 '
-    + 'ConLineJumpDirX:b9 ConLineJumpDirY:b10 ShapePlaceFlip:b11 ConLineRouteExt:b12 ShapeSplit:b13 ShapeSplittable:b14'],
+    + 'ConLineJumpDirX:b9 ConLineJumpDirY:b10 ShapePlaceFlip:b11 ConLineRouteExt:b12 ShapeSplit:b13 ShapeSplittable:b14 DisplayLevel:h15'],
   0xc0: [138, 144, 'ResizePage:f0.0 EnableGrid:f0.1 DynamicsOff:f0.2 CtrlAsInput:f0.3 AvoidPageBreaks:f0.4 -3 PlaceStyle:b1 RouteStyle:b2 PlaceDepth:b3 PlowCode:b4 LineJumpCode:b5 LineJumpStyle:b6 PageLineJumpDirX:b7 '
     + 'PageLineJumpDirY:b8 LineToNodeX:d9 LineToNodeY:d18 BlockSizeX:d27 BlockSizeY:d36 AvenueSizeX:d45 AvenueSizeY:d54 LineToLineX:d63 LineToLineY:d72 LineJumpFactorX:n81 LineJumpFactorY:n89 LineAdjustFrom:b97 '
     + 'LineAdjustTo:b98 PlaceFlip:b99 LineRouteExt:b100 PageShapeSplit:b101'],
@@ -102,8 +102,8 @@ const OLD: Table = {
   0xb6: [24, 26, 'Value:d0 Prompt:r9 Label:r11 Format:r13 SortKey:r15 Type:b17 Invisible:f19.0 Verify:f19.1'],
 };
 
-const SIZES: Readonly<Record<Kind, number>> = { d: 9, n: 8, b: 1, w: 2, p: 2, i: 4, s: 4, r: 2, c: 4, t: 1, f: 1, y: 1, x: 0 };
-const FIELD = /^(\w+)(?::([dnbwpisrctfy])(\d+)(?:\.(\d))?)?$/;
+const SIZES: Readonly<Record<Kind, number>> = { d: 9, n: 8, b: 1, w: 2, h: 2, p: 2, i: 4, s: 4, r: 2, c: 4, t: 1, f: 1, y: 1, x: 0 };
+const FIELD = /^(\w+)(?::([dnbwhpisrctfy])(\d+)(?:\.(\d))?)?$/;
 
 function layoutsOf(table: Table, version: number): ReadonlyMap<number, Layout> {
   return new Map(Object.entries(table).map(([key, usual]) => {

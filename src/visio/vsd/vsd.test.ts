@@ -251,6 +251,22 @@ describe('cells', () => {
     }
   });
 
+  test('the stacking level of containers and callouts is a signed word, including free positioning', async () => {
+    const layout = (id: number, level?: number): TestRecord => {
+      const data = new Uint8Array(38);
+      if (level !== undefined) {
+        new DataView(data.buffer).setInt16(15, level, true);
+        data[34] = 0x40;
+      }
+      return shape(id, [holder(0x68, 0, [record(0xbf, 0, data)])]);
+    };
+    const levels = [-32000, -25000, 0, 25000, -32768, undefined];
+    const file = read(one(11, ...levels.map((level, i) => layout(i + 1, level))));
+    for (const doc of [file, await openDrawing(await write(file)), await openDrawing(await write(file, 'vdx'))]) {
+      expect(doc.pages[0]!.shapes.map(({ cells }) => cells['DisplayLevel']?.value)).toEqual(levels);
+    }
+  });
+
   test('Visio 2010 submenus keep child flags separate from group separators after either XML conversion', async () => {
     const action = (id: number, flags: number, mask: number): TestRecord => {
       const data = new Uint8Array(57);

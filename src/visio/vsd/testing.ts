@@ -129,7 +129,7 @@ export function cells(version: number, type: number, given: Readonly<Record<stri
     data[mask + (i >> 3)]! |= 1 << (i & 7);
     if (kind === 'd') { data[at] = unit; if (unit === 0xe8) view.setInt32(at + 1, number, true); else view.setFloat64(at + 1, number, true); }
     else if (kind === 'n') view.setFloat64(at, number, true);
-    else if (kind === 'w' || kind === 'p' || kind === 'r') view.setInt16(at, number, true);
+    else if (kind === 'w' || kind === 'h' || kind === 'p' || kind === 'r') view.setInt16(at, number, true);
     else if (kind === 'i' || kind === 's') view.setInt32(at, number, true);
     else if (kind === 'f') data[at]! |= number << bit;
     else data[at] = number;

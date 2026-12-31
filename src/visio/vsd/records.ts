@@ -61,6 +61,7 @@ function valueAt({ kind, at, bit, cell }: Field, view: DataView, texts: Texts, i
   if (kind === 'n') return number(view.getFloat64(at, true));
   if (kind === 'b') return { value: view.getUint8(at) };
   if (kind === 'w') return { value: view.getUint16(at, true) };
+  if (kind === 'h') return { value: view.getInt16(at, true) };
   if (kind === 'p') return { value: view.getInt16(at, true) / SHARE };
   if (kind === 'i') return { value: view.getInt32(at, true) };
   if (kind === 's') return textAt(view.getInt32(at, true), texts);
@@ -131,11 +132,11 @@ function cellsOf({ data }: Chunk, { fields, mask, blocks }: Layout, texts: Texts
     if (!field) continue;
     const block = formulas[i], tokens = typeof block === 'string' ? undefined : block, constant = tokens && constantIn(tokens, reader.names);
     const isOwn = block !== undefined || ((data[mask + (i >> 3)] ?? 0) >> (i & 7) & 1) === 1;
-    // Visio 2010 used a spare bit in an existing record. Earlier menus
-    // have neither the cell nor its ownership flag and need no v14 extension.
-    if (field.cell === 'FlyoutChild' && !isOwn && !(data[field.at]! & 1 << field.bit)) continue;
     const own = typeof block === 'string' ? block : tokens && !constant ? readFormula(tokens, reader.names) : undefined;
     const stored = objectIn(objects[i]) ?? valueAt(field, view, texts, isOld, own), said = stored.value === undefined && constant ? (typeof constant.value === 'string' ? text(constant.value) : withUnit(constant.value, constant.unit)) : stored;
+    // Visio 2010 used spare space in existing records. A zero without
+    // ownership in older drawings does not require a v14 extension.
+    if (!isOwn && stored.value === 0 && (field.cell === 'FlyoutChild' || field.cell === 'DisplayLevel')) continue;
     const formula = !isOwn && reader.inherits ? INHERITED : own;
     const value = named(field.cell, said.value === undefined ? pictureIn(own) : said, reader, section);
     if (value.value !== undefined || (formula !== undefined && formula !== INHERITED)) setEntry(cells, field.cell, formula === undefined ? value : { ...value, formula });
