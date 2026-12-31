@@ -14,6 +14,14 @@ export const STEP = 12, NONE = 12;         // of 2048; the digit for letters tha
 export type Closer = (text: string) => number;   // in parts of the size, all pairs of a text together
 const known = new Map<string, Closer | undefined>();
 
+// One-based so row and column zero can break a pair at an unlisted letter.
+export function pairPlaces(letters: string): Uint8Array {
+  const index = new Uint8Array(1 + Math.max(...Array.from(letters, (c) => c.charCodeAt(0))));
+  for (let i = 0; i < letters.length; i++) index[letters.charCodeAt(i)] = i + 1;
+  return index;
+}
+const letterIndex = pairPlaces(PAIRED);
+
 // Undefined if there are none, or not yet.
 export function kerningOf({ family, bold = false, italic = false }: Pick<Font, 'family' | 'bold' | 'italic'>): Closer | undefined {
   const name = family.toLowerCase(), style = (bold ? 1 : 0) + (italic ? 2 : 0), key = `${style}${name}`;
@@ -34,13 +42,18 @@ export function readKerning(data: string, style = 0): Closer {
   if (table === '-') return () => 0;
   const read = (digits: string): number[] => Array.from(digits, (digit) => DIGITS.indexOf(digit));
   const kinds = read(data.slice(0, 2 * count)), closer = read(table), wide = Math.max(...kinds.slice(count)) + 1;
-  const place = new Map(Array.from(PAIRED, (char, i) => [char, i]));
+  const rows = new Uint16Array(count + 1), cols = new Uint8Array(count + 1);
+  for (let i = 0; i < count; i++) {
+    rows[i + 1] = 1 + wide * kinds[i]!;
+    cols[i + 1] = kinds[i + count]!;
+  }
   return (text) => {
-    let sum = 0, last: number | undefined;
-    for (const char of baseLetter(text)) {
-      const at = place.get(char);
-      if (last !== undefined && at !== undefined) sum += closer[wide * kinds[last]! + kinds[count + at]!]! - NONE;
-      last = at;
+    const letters = baseLetter(text);
+    let sum = 0, row = 0;
+    for (let i = 0; i < letters.length; i++) {
+      const at = letterIndex[letters.charCodeAt(i)] ?? 0;
+      if (row && at) sum += closer[row - 1 + cols[at]!]! - NONE;
+      row = rows[at]!;
     }
     return (sum * STEP) / 2048;
   };

@@ -24,4 +24,6 @@ export function gothicCharacters(kana: boolean): string {
 }
 
 const ACCENTS = /[\u0300-\u036f]/g;
-export const baseLetter = (text: string): string => text.normalize('NFD').replace(ACCENTS, '').normalize('NFC').replaceAll('\u00a0', ' ');
+// Combining tone marks and kana, and decomposed Hangul, still need normalization.
+const BASE = /^[\x20-\x7e\u3000-\u3029\u3030-\u303f\u3041-\u3096\u30a0-\u30ff\u3400-\u9fff\uac00-\ud7a3\uff01-\uff9f]*$/;
+export const baseLetter = (text: string): string => BASE.test(text) ? text : text.normalize('NFD').replace(ACCENTS, '').normalize('NFC').replaceAll('\u00a0', ' ');

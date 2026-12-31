@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { provideAll } from './all-extras.ts';
+import { baseLetter } from './office-characters.ts';
 import { officeFont } from './office-fonts.ts';
 import { type Kerned, pairsOf, writeKerning } from '../../../tools/fonts/letter-pairs.ts';
 import { kerningOf, readKerning } from './office-pairs.ts';
@@ -24,6 +25,18 @@ test('what stands closer is written and read again', () => {
   expect(closer('To')).toBeCloseTo(0.1, 2);
   expect(closer('Tó Tel')).toBeCloseTo(0.2, 2);               // letters with accents as those without
   expect([closer('T'), closer(''), closer('on'), closer('T5'), closer('T漢o')]).toEqual([0, 0, 0, 0, 0]);
+  expect(closer('T𠮷oA🌳VTo')).toBe(closer('To'));
+});
+
+test('combining marks and jamo compose before looking up the widths of kana and Hangul', () => {
+  expect(baseLetter('カ\u3099\u1100\u1161\u11a8e\u0301\u00a0')).toBe('ガ각e ');
+  expect(baseLetter('\u302b\u302a')).toBe('\u302a\u302b');
+  for (const family of ['MS UI Gothic', 'MS PMincho', 'Yu Mincho']) {
+    const { width } = officeFont({ family })!;
+    expect(width('𠮷')).toBe(1);
+    expect(width('𠮷か\u3099')).toBe(1 + width('が')!);
+    expect(width('か\u3099', [], 144)).toBe(width('が', [], 144));
+  }
 });
 
 test('styles of a font: their own, those of the style they are made of, or none', () => {

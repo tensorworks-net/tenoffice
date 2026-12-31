@@ -26,6 +26,12 @@ export interface OfficeFont {
   readonly average: number | undefined;    // of the small letters
 }
 
+function asciiWidths(letters: ReadonlyMap<string, number>): Float64Array {
+  const widths = new Float64Array(127);
+  for (let i = 32; i <= 126; i++) widths[i] = letters.get(String.fromCharCode(i)) ?? 0;
+  return widths;
+}
+
 const PLAIN = /^[\x20-\x7e]*$/;
 const SAMPLE = 'abcdefghijklmnopqrstuvwxyz';
 // What fills the whole square in the fonts of East Asia, however wide their letters are. In proportional Japanese
@@ -143,6 +149,7 @@ export function writeWidths(font: Pick<FontFile, 'glyph' | 'advance'>, scale = 1
 export const isSquare = (char: string): boolean => SQUARE.test(char) || HANGUL.test(char);
 
 const known = new Map<string, OfficeFont | undefined>();
+const noPairs: Closer = () => 0;
 
 type OfficeStyle = Pick<Font, 'family' | 'bold' | 'italic'>;
 
@@ -199,6 +206,7 @@ function read(name: string, style: number): OfficeFont | undefined {
   if (korean) for (const [pair, width] of KOREAN_BRACKETS) for (const bracket of pair) codes.set(bracket, width / 2048);
   const slidePairs = SLIDE_FAMILIES.includes(name);
   let slideCodes: Map<string, number> | undefined, signs: Map<string, number> | undefined;
+  let ascii: Float64Array | undefined, slideAscii: Float64Array | undefined;
   let adjust: SlideAdjustment | undefined, closer: Closer | undefined;
   const width = (text: string, features?: readonly string[], steps?: number): number | undefined => {
     if (fixed) return fixedJapanese(text);
@@ -207,10 +215,21 @@ function read(name: string, style: number): OfficeFont | undefined {
     if (name === 'angsana new' && !codes.size && text === ' ') return 338 / 2048;
     const letters = steps && forSlides ? (slideCodes ??= readWidths(forSlides, 1 / 2048)) : codes;
     if (!letters.size && !cells) return hangulWidth(text);
-    const plain = PLAIN.test(text) ? text : steps && slidePairs ? slideLetters(text) : baseLetter(text).replaceAll('\u00ad', '');
+    const simple = PLAIN.test(text), plain = simple ? text : steps && slidePairs ? slideLetters(text) : baseLetter(text).replaceAll('\u00ad', '');
     let sum = 0;
-    for (const char of plain) {
-      let one = letters.get(char) ?? (cells && square.test(char) ? squareWidth
+    if (simple && letters.size) {
+      const table = letters === codes ? (ascii ??= asciiWidths(letters)) : (slideAscii ??= asciiWidths(letters));
+      for (let i = 0; i < plain.length; i++) {
+        const one = table[plain.charCodeAt(i)]!;
+        if (!one) return undefined;
+        sum += steps ? Math.round(one * steps) : one;
+      }
+    } else for (const char of plain) {
+      const code = char.charCodeAt(0);
+      // Common ideographs fill a cell without a map lookup, as do the kana in non-proportional faces.
+      const whole = cells && ((code >= 0x4e00 && code < 0xa000)
+        || (square === SQUARE && ((code >= 0x3041 && code <= 0x3096) || (code >= 0x30a0 && code <= 0x30ff))));
+      let one = whole ? squareWidth : letters.get(char) ?? (cells && square.test(char) ? squareWidth
         : HANGUL.test(char) ? (koreanBold ? 2009 / 2048 : 1) : cells && HALF_KANA.test(char) ? halfWidth : undefined);
       if (one === undefined && steps && slidePairs) {
         signs ??= readWidths(entryOf(OFFICE_SYMBOLS, name)?.split('/')[style] ?? '', 1 / 2048, SLIDE_SYMBOLS);
@@ -228,7 +247,7 @@ function read(name: string, style: number): OfficeFont | undefined {
       sum /= steps;
     }
     if (!kern) return sum;
-    closer ??= kerningOf({ family: name, bold, italic: style > 1 });
+    closer ??= kerningOf({ family: name, bold, italic: style > 1 }) ?? (extra('pairs') ? noPairs : undefined);
     return sum - (closer?.(text) ?? 0);
   };
   const sample = width(SAMPLE, ['-kern']);

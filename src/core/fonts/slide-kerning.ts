@@ -2,12 +2,11 @@
 // The first digit of each number has the lowest five bits. Bit 5 tells whether there is another digit.
 import { entryOf } from '../entries.ts';
 import { DIGITS, KERN_STEPS, roundKern } from './office-characters.ts';
-import { SLIDE_PAIRED as PAIRED } from './office-pairs.ts';
+import { pairPlaces, SLIDE_PAIRED as PAIRED } from './office-pairs.ts';
 import { SLIDE_KERNING } from './slide-kerning-data.ts';
 
 const stride = PAIRED.length + 1;           // row and column zero for characters outside the table
-const place = new Uint8Array(1 + Math.max(...Array.from(PAIRED, (c) => c.charCodeAt(0))));
-for (let i = 0; i < PAIRED.length; i++) place[PAIRED.charCodeAt(i)] = i + 1;
+const place = pairPlaces(PAIRED);
 
 export type SlideAdjustment = (text: string, steps: number) => number;
 const none: SlideAdjustment = () => 0;
