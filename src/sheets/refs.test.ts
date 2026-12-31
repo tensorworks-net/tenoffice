@@ -21,11 +21,14 @@ test('cells and ranges', () => {
   expect(['B:C', '2:9', 'B2', 'B2:C9'].map((text) => rangeName(parseRange(text)!))).toEqual(['B:C', '2:9', 'B2', 'B2:C9']);
 });
 
-test('plain ranges and the full parser agree at sheet edges and for malformed addresses', () => {
+test('plain cells, ranges and the full parser agree at sheet edges and for malformed addresses', () => {
   for (const text of ['A1', 'a1:B2', 'AB013:xFd1048576', 'XFD1048576:A0000001', 'AA0', 'A0:B2', 'A1:XFE1',
-    'XYZ1:A2', 'A1:C1048577', 'B1:C00000003', 'AA11AA', 'A1:B2:C3', '1:2', 'A:B', '$A1:$C3', 'Page!a1:a3']) {
+    'XYZ1:A2', 'A1:C1048577', 'B1:C00000003', 'AA11AA', 'A1:B2:C3', '1:2', 'A:B', '$A1:$C3', 'Page!a1:a3',
+    'A1:A1', 'XFD1048576', 'XFE1', 'B1048577', 'A0000001', 'A00000001', '$xFd$1048576', '$a1', 'a$1', '$$A1',
+    'A$$7', 'A$1$', '$A$1:$B$2', '$B$1:$$C$2', 'Page!$C$9', "'Jan:Mar'!A4", '[1]Data!D5', '', '$']) {
     const area = parseArea(text);
     expect(parseRange(text), text).toEqual(area && rangeOf(area));
+    expect(parseCell(text), text).toEqual(area && !area.to ? { row: area.from.row, column: area.from.column } : undefined);
   }
 });
 

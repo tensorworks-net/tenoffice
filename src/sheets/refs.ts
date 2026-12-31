@@ -47,6 +47,12 @@ export function columnIndex(name: string): number {
 export const cellName = (row: number, column: number): string => columnName(column) + (row + 1);
 
 export function parseCell(text: string): { row: number; column: number } | undefined {
+  // Avoid the general area parser for the many A1 addresses in cached sheets.
+  // Even A1:A1 is a range, so testing the resulting bounds would be ambiguous.
+  if (text.length <= 10 && !text.includes(':')) {
+    const cell = plainRange(text);
+    if (cell) return { row: cell.top, column: cell.left };
+  }
   const area = parseArea(text);
   return area && !area.to ? { row: area.from.row, column: area.from.column } : undefined;
 }
