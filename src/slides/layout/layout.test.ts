@@ -75,6 +75,11 @@ test('only what changed is painted again', () => {
   expect(same).toBe(first);
   expect(moved).not.toBe(second);
   expect(paintShapes(before, slideOf(before), ['3'], environment)).toEqual([second]);
+  expect(paintShapes(before, slideOf(before), [], environment)).toEqual([]);
+  const selected = paintShapes(before, slideOf(before), ['3', 'missing', '2', '3'], environment);
+  expect(selected).toHaveLength(2);
+  expect(selected[0]).toBe(first);
+  expect(selected[1]).toBe(second);
 });
 
 test('a shape that was only moved is what it was, moved, unless it shows what is behind it', () => {

@@ -31,8 +31,13 @@ export const paintNotes = (presentation: Presentation, slide: Slide, environment
 
 // Some of a slide's shapes alone, in the slide's order: what is moved over a picture of the rest.
 export function paintShapes(presentation: Presentation, slide: Slide, ids: readonly string[], environment: SlideEnvironment): Scene {
-  const sheet = sheetOf(presentation, slide);
-  return slide.shapes.flatMap((shape) => (ids.includes(shape.id) ? paintOn(sheet, 'slide', shape, environment) : []));
+  if (!ids.length) return [];
+  const sheet = sheetOf(presentation, slide), own = environmentFor(sheet, environment);
+  const selected = ids.length > 1 ? new Set(ids) : undefined, scene: Item[] = [];
+  for (const shape of slide.shapes) {
+    if (selected ? selected.has(shape.id) : shape.id === ids[0]) scene.push(...paintOn(sheet, 'slide', shape, environment, own));
+  }
+  return scene;
 }
 
 export function paintSheet(sheet: Sheet, environment: SlideEnvironment): Scene {
