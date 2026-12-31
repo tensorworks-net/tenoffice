@@ -77,9 +77,9 @@ The issue and test sets overlap. The Python search added 77 paths and located te
 | Application | Paths | Reopens | Specific cases | Checks across stages | Attachment links |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Word | 5,823 | 9,080 | 243 | 596 | 816 |
-| Sheets | 3,658 | 6,557 | 315 | 839 | 267 |
+| Sheets | 3,658 | 6,557 | 316 | 842 | 267 |
 | Slides | 1,184 | 1,699 | 326 | 795 | 132 |
-| Total | 10,665 | 17,336 | 884 | 2,230 | 1,215 |
+| Total | 10,665 | 17,336 | 885 | 2,233 | 1,215 |
 
 Every file is checked against its SHA-256 and opened with TenOffice. Each readable input is saved and reopened in its own
 format (XLT uses XLS). Non-OOXML inputs are also saved as DOCX, XLSX or PPTX and reopened. CSV uses full numeric values
@@ -104,6 +104,8 @@ in 20 Word documents, 16 workbooks and one presentation. This is a preservation 
 [Formula comparisons](../test/interop/expressions.ts) check parsed expressions when the spelling changes.
 They distinguish a changed cell reference, string literal, operator or argument from formatting, case changes in
 function names, equivalent ODF function names, explicit default bounds and Excel's whole-table brackets.
+For Calc beta functions exported to Excel, the comparison checks the entire generated calculation
+independently, including each input, omitted arguments and default bounds.
 Generated workbooks verified that Excel 2021 drops the cell address after a deleted sheet's `#REF!` in
 XLSX and keeps it in XLS and XLSB. A live reference becoming `#REF!` still fails.
 A round trip can miss an issue that already occurred on import, and a matching formula can still give a wrong result.
@@ -136,7 +138,7 @@ numbers and was omitted from visual scoring. Its page dimensions were checked at
 ### Package validation
 
 `--all-schemas` checks all 10,645 Office XML saves, including templates and macro-enabled formats. The faster
-`--schemas` option limits validation to the 883 packages with specific expectations. Two cases share the SORT
+`--schemas` option limits validation to the 884 packages with specific expectations. Two cases share the SORT
 workbook. Use `--examples --schemas` to run only the specific cases and expected rejections. Both modes validate
 the exact bytes reopened, then delete the staged copies. The validator isolates large packages in smaller batches.
 For worksheets larger than 32 MB it checks the complete XML stream against the schema, releasing each

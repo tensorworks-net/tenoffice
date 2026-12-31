@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { richText } from '../../src/core/text/text.ts';
 import { createWorkbook, type NewSheet } from '../../src/sheets/create.ts';
+import { calcBeta } from '../../src/sheets/formula/odf-beta.ts';
 import { differences } from './compare.ts';
 
 const book = (cells: NewSheet['cells'] = {}) => createWorkbook({ sheets: [{ name: 'Sheet', cells }] });
@@ -41,6 +42,20 @@ test('syntax differences and ODF aliases preserve the expression', () => {
   for (const [a, b] of [['STDEV.S(A1:A3)', 'STDEV(A1:A3)'], ['BETA.DIST(2,8,10,1)', 'BETA.DIST(2,8,10,1,0,1)']] as const) {
     assert.deepEqual(differences(withFormula(a), withFormula(b), 'fods'), []);
     assert.equal(differences(withFormula(a), withFormula(b), 'xlsx')[0]?.what, 'changed formula');
+  }
+});
+
+test('only exact Calc beta translations compare equal, including defaults and omitted arguments', () => {
+  for (const formula of ['BETADIST(A1,1,1)', 'BETA.DIST(A1,2,1,D1,,B1)', 'BETA.DIST(A1,2,1,D1)']) {
+    const before = { ...withFormula(formula), dialect: 'opendocument' as const }, saved = calcBeta(formula);
+    assert.notEqual(saved, formula);
+    assert.deepEqual(differences(before, withFormula(saved), 'xlsx'), []);
+    assert.equal(differences(withFormula(formula), withFormula(saved), 'xlsx')[0]?.what, 'changed formula');
+    assert.equal(differences(before, withFormula(saved), 'ods')[0]?.what, 'changed formula');
+    for (const changed of [
+      saved.replace('A1', 'A2'), saved.replace('_twX<_twL', '_twX<=_twL'), saved.replace('_twLow,0', '_twLow,1'),
+      saved.replace('_twCdf,1,0', '_twCdf,0,1'), saved.replace('_twH-_twL', '_twL-_twH'),
+    ]) assert.equal(differences(before, withFormula(changed), 'xlsx')[0]?.what, 'changed formula');
   }
 });
 

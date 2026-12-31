@@ -107,6 +107,21 @@ export const sheets: readonly Example<Workbook>[] = [
     },
   },
   {
+    file: folder + 'functions/statistical/fods/betadist.fods', issue: 'Calc BETADIST', office: true,
+    source: qa + 'data/functions/statistical/fods/betadist.fods#L2717',
+    title: 'Calc beta probabilities stop at their bounds and tiny nonzero densities survive Excel conversion',
+    async check(book) {
+      const calculation = await recalculate(book), value = (row: number) => calculation.value(1, row - 1, 0);
+      assert.deepEqual([5, 6, 10, 11].map(value), [{ error: '#VALUE!' }, 0, 1, 1]);
+      // The upstream aggregate compares 12 decimal places even for magnitudes above 10^238.
+      // Check these against high-precision densities at the exact binary64 inputs instead.
+      for (const [row, expected] of [[24, 5.359032637570802e238], [50, 1.9747323258815e239], [129, 1.767825497166093e-280]] as const) {
+        const actual = value(row);
+        assert.ok(typeof actual === 'number' && Math.abs(actual / expected - 1) < 1e-12, 'A' + row);
+      }
+    },
+  },
+  {
     file: folder + 'functions/lambda/fods/isomitted.fods', issue: 'Calc ISOMITTED', office: true,
     source: revision + 'sc/qa/unit/data/functions/lambda/fods/isomitted.fods',
     title: 'An omitted optional argument reaches ISOMITTED, including after an OpenFormula save',
