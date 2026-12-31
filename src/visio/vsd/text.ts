@@ -5,7 +5,6 @@ import { entryOf } from '../../core/entries.ts';
 import { decodeBytes } from '../../core/image/charsets.ts';
 import { xml, type XmlNode } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
-import { daysOf } from '../formula/dates.ts';
 import { formatValue } from '../formula/format.ts';
 import { unitNamed } from '../formula/units.ts';
 import type { Row, Sheet } from '../model.ts';
@@ -28,7 +27,7 @@ export function readShapeText(shape: Chunk, { sections }: Sheet, { isWide, isOld
   while (length < all && letter(length)) length++;
 
   const marks = marksIn(shape, length, isOld), nodes: XmlNode[] = [], fields = Object.entries(entryOf(sections, 'Field')?.rows ?? {}).sort(([a], [b]) => Number(a) - Number(b));
-  let field = 0, font = 0;
+  let field = 0, font = 0, language: number | string = '';
   const add = (from: number, to: number): void => {
     for (let at = from, start = from; at <= to; at++) {
       const isField = at < to && letter(at) === (isWide ? WIDE_FIELD : FIELD);
@@ -36,7 +35,7 @@ export function readShapeText(shape: Chunk, { sections }: Sheet, { isWide, isOld
       if (at > start) nodes.push(isWide ? WIDE.decode(data.subarray(start * 2, at * 2)) : decodeBytes(data.subarray(start, at), charsetOf(font)).text.replaceAll(OLD_BREAK, '\u2028'));
       if (isField) {
         const [key, row] = fields[field] ?? [String(field)];
-        nodes.push(xml('vis:fld', { IX: key }, row ? shownIn(row) : ''));
+        nodes.push(xml('vis:fld', { IX: key }, row ? shownIn(row, language) : ''));
         field++;
         if (isOld) at = Math.min(at + OLD_FIELD, to);
       }
@@ -47,7 +46,11 @@ export function readShapeText(shape: Chunk, { sections }: Sheet, { isWide, isOld
   for (const mark of marks) {
     add(done, mark.at);
     done = mark.at;
-    if (mark.name === 'cp') font = mark.font;
+    if (mark.name === 'cp') {
+      font = mark.font;
+      const characters = entryOf(sections, 'Character')?.rows, row = characters && (entryOf(characters, String(mark.row)) ?? entryOf(characters, '0'));
+      language = (row && entryOf(row.cells, 'LangID')?.value) ?? '';
+    }
     nodes.push(xml(`vis:${mark.name}`, { IX: String(mark.row) }));
   }
   add(done, length);
@@ -75,11 +78,11 @@ function marksIn(shape: Chunk, length: number, isOld: boolean): Mark[] {
 }
 
 // What a field shows, as Visio would work it out.
-export function shownIn({ cells }: Row): string {
+export function shownIn({ cells }: Row, language: string | number = ''): string {
   const { value, unit } = entryOf(cells, 'Value') ?? {}, picture = String(entryOf(cells, 'Format')?.value ?? '');
   if (value === undefined) return '';
   try {
-    return formatValue((unit === 'DATE' && daysOf(String(value))) || value, picture || '@', { unit: unitNamed(unit) });
+    return formatValue(value, picture || '@', { unit: unitNamed(unit), language });
   } catch {
     return String(value);
   }

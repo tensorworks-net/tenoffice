@@ -176,7 +176,7 @@ export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
   LOOKUP: (given) => { const wanted = text(given, 0).trim().toLowerCase(); return text(given, 1).split(text(given, 2, ';')).findIndex((one) => one.trim().toLowerCase() === wanted); },
   FIELDPICTURE: (given) => fieldPicture(integer(given, 0)),
   FORMAT: (given) => formatValue(need(given[0]), text(given, 1)),
-  FORMATEX: (given) => formatValue(need(given[0]), text(given, 1), { from: text(given, 2, ''), to: text(given, 3, '') }),
+  FORMATEX: (given) => formatValue(need(given[0]), text(given, 1), { from: text(given, 2, ''), to: text(given, 3, ''), language: text(given, 4, '') }),
 
   // dates
   DATE: (given) => dayOf(integer(given, 0), integer(given, 1), integer(given, 2)),

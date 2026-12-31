@@ -70,7 +70,7 @@ export function fieldText(view: SheetView, field: VisioField, front?: VisioPage)
 function shownAs(view: SheetView, field: VisioField, value: Value): string {
   try {
     const picture = view.string(placeOf('Format', 'Field', field.field)), unit = view.find(placeOf('Value', 'Field', field.field))?.cell.unit;
-    return formatValue(value, picture || '@', { unit: unitNamed(unit) });
+    return formatValue(value, picture || '@', { unit: unitNamed(unit), language: view.string(placeOf('LangID', 'Character', '0')) });
   } catch {
     return field.text;
   }

@@ -132,6 +132,13 @@ describe('text', () => {
     expect(shown(found)).toBe('as wide as 1.0 cm of 2 ft.^2');
   });
 
+  test('each field uses the language of its own character run', () => {
+    const rows = holder(0x69, 0, [run(11, 2, 2, { LangID: 1031 }), run(11, 5, 0, { LangID: 1033 })], undefined, [2, 5]);
+    const data = cells(11, 0xa1, { Value: [0x41, 45353], Format: [0xe8, -1] }, { Format: formula((out) => out.u8(0x62).u16(200).u8(0x7a).u32(0x400000c2)) });
+    const [{ text: found }] = shapesOf(one(11, shape(1, [rows, holder(0x66, 0, [record(0xa1, 1, data), record(0xa1, 2, data)]), text(11, '\ufffc \ufffc')]))) as [VisioShape];
+    expect(shown(found)).toBe('02.03.2024 3/2/2024');
+  });
+
   test('a length in the unit of the drawing is shown in that of the page', () => {
     const field = record(0xa1, 1, cells(11, 0xa1, { Value: [0x40, 180 / 2.54], Format: [0xe8, -1] }, { Format: formula((out) => out.u8(0x62).u16(5).u8(0x7a).u32(0x400000c2)) }));
     const inside = [holder(0x46, 0, [holder(0x68, 0, [group(11, 0x92, { PageScale: [IN, 1], DrawingScale: [0x45, 40] })])], head()), shape(1, [holder(0x66, 0, [field]), text(11, '\ufffc')])];
