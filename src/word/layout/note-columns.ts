@@ -1,7 +1,7 @@
 // Notes one below the other, in one column or in several: from the first column on, and where all of them fit in columns as
 // long as each other. So Word has footnotes (word-footnotes-in-columns.docx) and endnotes (word-stops-endnotes-columns1.docx).
 import type { Note } from '../model.ts';
-import { TOLERANCE } from './breaks.ts';
+import { splitsKept, TOLERANCE } from './breaks.ts';
 import type { Context, Vertical } from './context.ts';
 import { layStory, type Flowed } from './flow.ts';
 import type { PageFacts } from './format.ts';
@@ -42,14 +42,17 @@ function fill({ context, facts, vertical, type, boxes, tops, occupied }: NoteRoo
   let notice: StoryFragment | undefined, height = 0, bottom = 0, total = 0;
   for (const [column, { x, width }] of boxes.entries()) {
     const y = tops[column ? 1 : 0];
-    let down = before?.height ?? 0, last = before?.bottom ?? 0, isOccupied = occupied || before !== undefined;
+    let down = before?.height ?? 0, last = before?.bottom ?? 0, isOccupied = occupied || before !== undefined, endsPage = false;
     while (current) {
       const { note, place, from }: NoteRest = current, story = context.source.note(note, facts.noteNumber(note));
       const lay = (room: number): Flowed => layStory({ context, facts, x, y: y + down, width, height: room, spaceAbove: true,
         ...(isOccupied && { occupied: true }), ...(vertical && { vertical }) }, story, from);
       const whole = from ? undefined : context.cell(story, width, facts, vertical);
       let laid = whole && whole.bottom <= most - down + TOLERANCE ? whole : lay(most - down);
-      if (laid.next && column === boxes.length - 1) notice = context.notice(type, width, facts);
+      if (laid.next) {
+        endsPage = column === boxes.length - 1 || (!context.spacesColumns && splitsKept(story, laid.next));
+        if (endsPage) notice = context.notice(type, width, facts);
+      }
       if (notice) laid = lay(Math.max(most - down - notice.height, 0));
       const { fragment, next } = laid;
       if (fragment.blocks.length) {
@@ -72,6 +75,7 @@ function fill({ context, facts, vertical, type, boxes, tops, occupied }: NoteRoo
     height = Math.max(height, down);
     bottom = Math.max(bottom, last);
     total += down;
+    if (endsPage) break;
   }
   const rests = current ? [current, ...list.slice(index + 1)] : [];
   return { notes, rests, height, bottom, total, ...(notice && { notice }) };

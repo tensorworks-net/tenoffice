@@ -158,11 +158,13 @@ export class NoteArea {
   holds(index: number, bottom: number): boolean { return this.count > index && this.#taken[index]!.bottom <= bottom + TOLERANCE; }
 
   // The first line whose notes, and those before them, need more than so much room.
-  lacking(room: number): { readonly index: number; readonly needed: number; readonly column: number; readonly isFirst: boolean } | undefined {
+  lacking(room: number): { readonly index: number; readonly needed: number; readonly column: number; readonly isFirst: boolean; readonly waits: boolean } | undefined {
     const neededBy = ({ list }: Taken): number => this.#heightOf(this.#lay(list, Infinity));
     if (!this.count || neededBy(this.#now) <= room + TOLERANCE) return undefined;
     const index = this.#taken.findIndex((taken) => neededBy(taken) > room + TOLERANCE), taken = this.#taken[index]!;
-    return { index, needed: neededBy(taken), column: taken.column, isFirst: taken.isFirst };
+    const needed = neededBy(taken);
+    const waits = !index && needed > this.#room && !this.#lay(taken.list, this.#room).notes.length;
+    return { index, needed, column: taken.column, isFirst: taken.isFirst, waits };
   }
 
   // These notes it is, in so much room.
@@ -194,7 +196,14 @@ export function aboveNotes<T>(area: NoteArea, room: number, columns: number, lay
   };
   let kept = area.height, laid = layWith(kept);
   for (let lacking; laid && (lacking = area.lacking(kept));) {
-    const { index, needed, column, isFirst } = lacking, tried = needed < room ? layWith(needed) : undefined;
+    const { index, needed, column, isFirst, waits } = lacking;
+    // A note that cannot even start in a full column goes on a page of its own. Its reference
+    // goes to the top of a fresh page first, with the text after it (word-notes-across-pages.docx NP2).
+    if (waits) {
+      laid = layWith(kept, isFirst && !column ? Infinity : index);
+      break;
+    }
+    const tried = needed < room ? layWith(needed) : undefined;
     if (tried && area.holds(index, room - needed)) {
       [laid, kept] = [tried, needed];
       continue;

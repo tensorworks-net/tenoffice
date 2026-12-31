@@ -1,7 +1,8 @@
 // Where text may be broken, and what has to stay together.
 import { equal } from '../../core/equal.ts';
 import type { Line, ParagraphLayout } from '../../core/text/layout.ts';
-import type { BlockFormat, ParagraphFormat, RowFormat } from './format.ts';
+import type { BlockFormat, ParagraphFormat, RowFormat, Story } from './format.ts';
+import type { Cursor } from './types.ts';
 
 export const TOLERANCE = 0.02; // what is over by less than this fits. A twentieth of a point is too much for Word (word-units.docx U7b), and so is 0.028 (word-stops-text3.docx PB7h)
 
@@ -9,6 +10,14 @@ export function breaksBefore(format: BlockFormat): boolean {
   if (format.kind === 'paragraph') return format.props.pageBreakBefore === true;
   const first = format.kind === 'table' ? format.rows[0]?.cells[0]?.story.format(0) : undefined;
   return first !== undefined && breaksBefore(first);
+}
+
+// Where a paragraph kept together is too tall for a whole column, Word breaks it between
+// pages, never between columns on the same page (word-keep-together.docx K1 to K4).
+export function splitsKept(story: Story, next: Cursor): boolean {
+  if (!next.offset) return false;
+  const format = story.format(next.block);
+  return format.kind === 'paragraph' && format.props.keepLines === true;
 }
 
 // The frame that a block stands in. A table is in one if its rows are, and for Word a row is where its first paragraph is, whatever the others

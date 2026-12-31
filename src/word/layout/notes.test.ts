@@ -162,6 +162,15 @@ test('a note too long for that begins as far up as its line allows', () => {
   expect(result.map(({ text, notes }) => [text.flat().length, notes.length])).toEqual([[4, 14], [0, 18], [0, 8]]);
 });
 
+test('a note too tall to keep together waits for a page of its own in columns', () => { // word-notes-across-pages.docx NP2
+  const kept = { type: 'footnote', content: richText([paragraph(words(12), { keepLines: true })]) } as Note;
+  const result = placed([paragraph(lines(10)), withNote('ref', kept), paragraph('after')], { section: COLUMNS });
+  expect(result.map(({ text, notes }) => [text.flat().length, notes.length])).toEqual([[10, 0], [2, 0], [0, 9], [0, 3]]);
+  expect(result[1]!.text.flat()).toEqual(['ref1', 'after']);
+  expect(result[2]!.notes.at(-1)).toBe('10,100 w8');
+  expect(result[3]!.notes.at(-1)).toBe('10,100 w11');
+});
+
 test('footnotes may have columns of their own', () => {
   const [page] = placed([withNote('a', note('one')), withNote('b', note('two'))], { section: { noteColumns: 2, columns: { count: 1, gap: 20 } } });
   expect(page!.notes).toEqual(['10,100 1 one', '70,100 2 two']);

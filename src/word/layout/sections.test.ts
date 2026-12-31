@@ -26,6 +26,35 @@ test('columns of different widths, and from the right', () => {
   expect(columnBoxes({ ...SECTION, columns, rtl: true }, { x: 10, width: 100 })).toEqual([{ x: 80, width: 30 }, { x: 10, width: 60 }]);
 });
 
+test('a paragraph too long to stay together continues on the next page', () => { // word-keep-together.docx K1 to K4
+  const columns = { count: 2, gap: 10 };
+  const placed = (count: number, lead: number, settings = {}) => bodiesOf(lay(wordDocument([
+    ...(lead ? [paragraph(lines(lead))] : []), paragraph(lines(count), { keepLines: true }),
+  ], { section: { columns }, settings }))).map((page) => page.length);
+  expect(placed(22, 0)).toEqual([10, 10, 2]);
+  expect(placed(12, 5)).toEqual([5, 10, 2]);
+  expect(placed(12, 10)).toEqual([10, 10, 2]);
+  expect(placed(8, 5)).toEqual([13]);
+  expect(placed(12, 0, { textRules: 'writer' })).toEqual([12]);
+});
+
+test('a paragraph kept together can skip an empty column for a wider one', () => { // word-column-stops.docx CS3
+  const columns = { count: 2, gap: 10, widths: [{ width: 20, gap: 10 }, { width: 70, gap: 0 }] };
+  const text = Array(20).fill('aa').join(' ');
+  const body = bodiesOf(lay(wordDocument([paragraph(text, { keepLines: true })], { section: { columns } })));
+  expect(body).toHaveLength(1);
+  expect(body[0]).toHaveLength(4);
+  expect(body[0]![0]).toBe('40,10 aa aa aa aa aa');
+});
+
+test('a heading before an overlong kept paragraph leaves the occupied page with it', () => { // word-column-stops.docx CS7, CS9
+  const section = { columns: { count: 2, gap: 10 } };
+  const pages = textsOf(lay(wordDocument([paragraph(lines(10)), paragraph('heading', { keepWithNext: true }),
+    paragraph(lines(12), { keepLines: true })], { section })));
+  expect(pages.map((page) => page.length)).toEqual([10, 1, 10, 2]);
+  expect(pages[1]).toEqual(['heading']);
+});
+
 test('a missing later column width stops printing in its section, unlike an overwide column', () => { // Word 2021
   const pages = (missing: boolean, stop: string) => {
     const widths = [{ width: 50, gap: 0 }, { width: 468, gap: 0, missing }];

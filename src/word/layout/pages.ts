@@ -6,7 +6,7 @@ import { invertMatrix, type Rect } from '../../core/paint/scene.ts';
 import type { HeaderRoom, SectionProps } from '../model.ts';
 import { thicknessOf } from '../../core/text/strokes.ts';
 import type { Surroundings } from './anchors.ts';
-import { breaksBefore, TOLERANCE } from './breaks.ts';
+import { breaksBefore, splitsKept, TOLERANCE } from './breaks.ts';
 import type { Context, Vertical } from './context.ts';
 import { Facts, quoteOf } from './facts.ts';
 import { flow, layStory, type Above, type Flowed, type Room, type Stop } from './flow.ts';
@@ -301,6 +301,8 @@ class PageFiller {
     // Tables go on in the first text of the page. If this is not it, they are done already or wait for the next page.
     const waiting = this.#bands.length ? this.#tables : [];
     let from: Cursor | undefined = at, stop: Stop | undefined, tables = this.#bands.length ? [] : this.#tables;
+    let earlier = occupied;
+    const widest = boxes.length > 1 && !this.#context.spacesColumns ? Math.max(...boxes.map(({ width }) => width)) : 0;
     for (const [i, { x, width }] of boxes.entries()) {
       if (isOwn) areas.push(new NoteArea(this.#context, this.#facts, [{ x, width }], height, areas.at(-1)?.rests ?? this.#rests, this.#vertical));
       const notes = areas.at(-1) ?? this.#area, isFull = i > 0 && notes.isFull; // of notes: it is not made room for
@@ -311,6 +313,7 @@ class PageFiller {
         surroundings: { page: this.#asText({ x: 0, y: 0, width: section.props.width, height: section.props.height }),
           margin: this.#body, column: { x, y: this.#body.y, width, height: this.#body.height }, mirrored: this.#mirrored, headers: section.props },
         ...(this.#vertical && { vertical: this.#vertical }), ...((i ? isFull : occupied || notes.isContinued) && { occupied: true }), ...(!i && lead),
+        ...(i > 0 && earlier && !this.#context.spacesColumns && { afterColumn: true }), ...(!i && widest > width && { wider: widest }),
         ...((stop ? stop === 'column' && this.#context.spacesColumns : !i && this.#start.hard && !this.#bands.length || (occupied && (boxes.length === 1 || !this.#context.spacesColumns))) && { spaceAbove: true }),
         ...(tables.length && { tables }),
       }, story, from, to);
@@ -319,7 +322,8 @@ class PageFiller {
       this.#reach = Math.max(this.#reach, flowed.reach);
       from = flowed.next ?? (flowed.tables.length ? { block: to } : undefined);
       ({ stop, tables } = flowed);
-      if (!from || stop === 'page') break;
+      if (!from || stop === 'page' || (stop === 'full' && !this.#context.spacesColumns && splitsKept(story, from))) break;
+      earlier ||= flowed.fragment.blocks.length > 0;
       // Without a width for the next column Word 2021 keeps the text, but prints
       // nothing more in this section, even below the bottom of the page.
       if (boxes[i + 1]?.missing) {

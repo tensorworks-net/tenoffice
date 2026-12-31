@@ -32,6 +32,8 @@ export interface Room {
   readonly height: number;                 // Infinity where nothing is ever broken
   readonly breaks?: boolean;               // page and column breaks mean something: in the body
   readonly occupied?: boolean;             // there is text above on this page, so moving on to the next page makes room
+  readonly afterColumn?: boolean;          // the page has an earlier column
+  readonly wider?: number;                 // a later column that may fit a whole paragraph
   readonly spaceAbove?: boolean;           // the space above the first paragraph counts,
   readonly spaceTaken?: number;            // but for this: the space below the text that came before it
   readonly framed?: boolean;               // it is that of a frame: what is in it does not go to one
@@ -289,7 +291,7 @@ class Flow {
     // Keeping part of the first table still leaves something on the page. In that case `at`
     // must keep pointing to the table whose rows we are about to lay out again.
     if (rows !== undefined) at--;
-    else if (at === first && (!this.#room.occupied || this.#from.offset !== undefined || this.#from.row !== undefined)) at = index;
+    else if (at === first && (!(this.#room.occupied || this.#room.afterColumn) || this.#from.offset !== undefined || this.#from.row !== undefined)) at = index;
     const mark = this.#marks[at - first]!;
     [this.#y, this.#hanging] = [mark.y, mark.hanging];
     this.#above = mark.above;
@@ -545,12 +547,19 @@ class Flow {
       if (ending) return { count: count + 1, stop: line.ends as Stop };
       if (onlyFirst) return { count: count + 1 };
     }
-    let kept = breakableAt(format, lines.length, first, count, continued, this.#occupied);
+    let occupied = this.#occupied;
+    if (count < lines.length && !occupied && !continued && format.props.keepLines) {
+      // Before splitting an overlong paragraph on an empty page Word tries a wider column
+      // (word-column-stops.docx CS3). A split never starts in the column after other text.
+      const { afterColumn, wider, facts, vertical } = this.#room;
+      occupied = !!afterColumn || (wider !== undefined && textTop + context.lines(format.text(facts, wider), wider, 0, vertical).height + below <= height + TOLERANCE);
+    }
+    let kept = breakableAt(format, lines.length, first, count, continued, occupied);
     if (context.keepsWordsOnPage && kept < lines.length) {
       // The first line on an empty page must fit, even when every line ends in a divided word.
-      const least = this.#occupied ? first : first + 1;
+      const least = occupied ? first : first + 1;
       while (kept > least && isDivided(lines[kept - 1]!)) {
-        kept = breakableAt(format, lines.length, first, kept - 1, continued, this.#occupied);
+        kept = breakableAt(format, lines.length, first, kept - 1, continued, occupied);
       }
     }
     if (kept < count) notes?.back(marks[kept - first]!);
