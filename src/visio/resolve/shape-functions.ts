@@ -7,6 +7,7 @@ import { parseFormula, placeOf, type CallNode, type Node } from '../formula/pars
 import { errorOf, FormulaError, integerOf, isPoint, numberOf, textOf, unknown, type Point, type Value } from '../formula/value.ts';
 import { THEMED, type StyleSheet, type VisioField, type VisioPage } from '../model.ts';
 import { fixedTheme } from './fixed-theme.ts';
+import { fieldText } from './pages.ts';
 import { pathFunction } from './path-functions.ts';
 import { pageCount } from './preview.ts';
 import { frontFirst, hasCategory, RELATION, relationsOf } from './relations.ts';
@@ -61,11 +62,27 @@ function angleBetween(node: CallNode, place: Place, to: (view: SheetView) => She
   return turnedBack(target, turned(from, angle));
 }
 
-export const textIn = (view: SheetView): string => (view.text ? plainText(view.text, (embed) => (embed.type === 'field' ? (embed as VisioField).text : '')) : '');
+// The text can come from a master while its fields belong to this copy.
+// A field can itself ask for the text, directly or through another shape.
+const expanding = new WeakSet<SheetView>();
+export function textIn(view: SheetView, front?: VisioPage, mode = 0): string {
+  const own = view.text;
+  if (!own) return '';
+  const raw = plainText(own, (embed) => {
+    if (embed.type !== 'field') return '';
+    if (mode & 2) return '\x1e'; // the unexpanded field character in Shape.Text
+    const field = embed as VisioField;
+    if (expanding.has(view)) return field.text;
+    expanding.add(view);
+    try { return fieldText(view, field, front); }
+    finally { expanding.delete(view); }
+  });
+  return mode & 1 ? raw : raw.replaceAll('\u00ad', '');
+}
 
 function shapeText(node: CallNode, place: Place): string {
   const mode = integerOf(given(node, 1, place) ?? 0);
-  let text = textIn(subject(node.arguments[0], place));
+  let text = textIn(subject(node.arguments[0], place), place.front, mode);
   if (mode & 0x0c) text = text.replaceAll('\t', ' ');
   if (mode & 0x10) text = text.replace(/[\r\n\v]/g, ' ');
   if (mode & 0x20) text = text.replace(/[\u2018\u2019]/g, '\'').replace(/[\u201c\u201d]/g, '"');
@@ -86,7 +103,7 @@ function evalText(node: CallNode, place: Place): Value {
   const known = cache.get(view);
   if (known instanceof FormulaError) throw known;
   if (known !== undefined) return known;
-  const text = textIn(view).trim();
+  const text = textIn(view, place.front).trim();
   if (!text) return 0;
   cache.set(view, errorOf('#REF!'));
   evaluating++;

@@ -5,12 +5,12 @@ import { inShort } from '../../core/access/describe.ts';
 import { ENGLISH, type AccessNode, type AccessWords } from '../../core/access/index.ts';
 import { placed } from '../../core/access/place.ts';
 import type { Path } from '../../core/document/op.ts';
-import { plainText } from '../../core/text/text.ts';
 import { IDENTITY, multiply, type Matrix } from '../../core/paint/scene.ts';
 import { placeOf } from '../formula/parse.ts';
 import type { Connect, VisioDocument, VisioPage } from '../model.ts';
 import { fromCellOf } from '../resolve/connects.ts';
 import { hiddenLayers, isHidden, matrixOf, sizeOf, type PageSize } from '../resolve/pages.ts';
+import { textIn } from '../resolve/shape-functions.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { environmentFor, type VisioEnvironment } from './environment.ts';
 import { shapeText } from './paint.ts';
@@ -83,7 +83,7 @@ class Reader {
     const ends = this.#ends.get(view.id);
     if (!ends) return undefined;
     const to = (cell: string): string => {
-      const other = ends.find((one) => fromCellOf(one) === cell), held = other && this.#sheets.get(other.to), said = held?.text ? inShort(plainText(held.text), 40) : '';
+      const other = ends.find((one) => fromCellOf(one) === cell), held = other && this.#sheets.get(other.to), said = held?.text ? inShort(textIn(held), 40) : '';
       return held ? said || this.#thing(held) : '';
     };
     const [from, until] = [to('BeginX'), to('EndX')];

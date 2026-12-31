@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { applyAll, type Edit } from '../../core/document/op.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
-import { embedded, embedAt, paragraph, richText } from '../../core/text/text.ts';
+import { embedded, embedAt, paragraph, richText, run } from '../../core/text/text.ts';
 import { newPage } from '../blank.ts';
 import { read, write } from '../files.ts';
 import { accessPage } from '../layout/access.ts';
@@ -75,6 +75,38 @@ it('changes the units of a dimension even when the length stays the same, includ
   }
   drawing = done(drawing, setCell(drawing, undefined, ['pages', 0, 'shapes', 0], 'Prop.Choice', 0));
   expect(shown(drawing, 0)).toBe('2in.');
+});
+
+it('formulas and connected line labels read the fields of each instance of a stencil', async () => {
+  const shape = label('Width', 2, '0'), master = { ...newPage('9', 'Tag'), shapes: [shape] };
+  const copy = shapeOf('1', { ...PLACED, Width: 7 }, { master: '9' });
+  const reader = shapeOf('2', { ...PLACED, PinX: 5, Width: [9, 'EVALTEXT(Sheet.1!TheText)'] }, {
+    name: 'End', sections: { User: { rows: {
+      NameRead: { cells: cellsOf({ Value: ['wrong', 'SHAPETEXT(Sheet.1!TheText)'] }) },
+      Raw: { cells: cellsOf({ Value: ['wrong', 'SHAPETEXT(Sheet.1!TheText,2)'] }) },
+    } } },
+  });
+  const page = { ...newPage('1', 'Test'), shapes: [copy, reader, shapeOf('3', { BeginX: 1, EndX: 2 })],
+    connects: [{ from: '3', fromPart: 9, to: '1' }, { from: '3', fromPart: 12, to: '2' }] };
+  const before = drawingOf([], { masters: [master], pages: [page] });
+  expect(sheets(before).get('2')!.number('Width')).toBe(7);
+  const after = done(before, setCell(before, undefined, ['pages', 0, 'shapes', 0], 'Width', 12));
+  for (const doc of [after, await read(await write(after)), await read(await write(after, 'vdx'))]) {
+    const view = sheets(doc).get('2')!;
+    expect(view.number('Width')).toBe(12);
+    expect(view.string(cellNamed('User.NameRead'))).toBe('12');
+    expect(view.string(cellNamed('User.Raw'))).toBe('\x1e');
+    expect(accessPage(doc, doc.pages[0]!, { fonts: fixedFonts() }).children?.[2]?.name).toMatch(/12.*End/);
+  }
+});
+
+it('SHAPETEXT can include discretionary hyphens and still use the field on a recursive page label', () => {
+  const shape = label('IF(PAGENUMBER(),SHAPETEXT(TheText),"" )', 'old');
+  const copy = { ...shape, cells: cellsOf({ NameRead: ['old', 'SHAPETEXT(TheText)'], WithHyphen: ['old', 'SHAPETEXT(TheText,1)'] }),
+    text: richText([paragraph([run('la\u00adbel '), embedded(field)])]) };
+  const view = sheets(drawingOf([copy])).get('1')!;
+  expect(view.string('NameRead')).toMatch(/^label /);
+  expect(view.string('WithHyphen')).toMatch(/^la\u00adbel /);
 });
 
 it('updates a field when only its precision changes', () => {
