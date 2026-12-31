@@ -199,6 +199,17 @@ test('the note of a line gives way to the text that line has to stay with', () =
   expect(result.map(({ text, notes }) => [text.flat().length, notes.length])).toEqual([[7, 2], [2, 4]]);
 });
 
+test('a split note leaves room for another line kept with the reference by widow control', () => { // word-probes.docx U2j
+  const together = (props: ParagraphProps) => pages([paragraph(lines(4)),
+    paragraph([run('first'), embedded(note(lines(8))), run('\vsecond\vthird\vfourth')], props)]);
+  const kept = together({});
+  expect(kept.map(({ body, notes }) => [body.length, notes.length])).toEqual([[6, 3], [2, 5]]);
+  expect(kept[0]!.body.slice(-2)).toEqual(['first1', 'second']);
+  expect(kept[1]!.notes[0]).toBe('10,60 l3');
+  expect(together({ widowControl: false }).map(({ body, notes }) => [body.length, notes.length])).toEqual([[5, 4], [3, 4]]);
+  expect(together({ keepLines: true })[0]!.notes).toEqual([]);
+});
+
 test('endnotes after each section, numbered anew', () => {
   const section = { ...SECTION, endnotes: { restart: 'section' } } as const,
     own = { endnotes: { position: 'sectionEnd', format: 'decimal' } } as const;

@@ -113,19 +113,19 @@ export class NoteArea {
 
   // Whether text down to `bottom` and these notes fit. If so, they are in. `isKept`: with the line above.
   take(notes: readonly NoteReference[], bottom: number, forced: boolean, isKept = false): boolean {
-    const { list, laid: { rests } } = this.#now, all = [...list, ...notes], [first] = rests;
+    const { list, laid: previous } = this.#now, first = previous.rests[0];
     if (this.#columns) {
       if (!notes.length || this.#columns.isDone) return true;
       if (this.isFull) return false;
-      this.#taken.push({ list: all, laid: NONE, column: this.#columns.column, isFirst: forced, bottom });
+      this.#taken.push({ list: [...list, ...notes], laid: NONE, column: this.#columns.column, isFirst: forced, bottom });
       return true;
     }
-    const most = this.#room - Math.max(bottom, this.#beside), isCut = first?.from !== undefined, fits = this.height <= most + TOLERANCE;
+    const most = this.#room - Math.max(bottom, this.#beside), isCut = first?.from !== undefined, fits = this.#heightOf(previous) <= most + TOLERANCE;
     if (!notes.length && (forced || !isCut)) return forced || fits;
     // A note that goes on leaves the page full, though the lines kept together may leave some room, but for text that has
     // to stay with its line (word-watertight-stops.docx SP4).
     if (isCut && !forced && !(isKept && this.count)) return false;
-    const laid = this.#lay(all, most, forced), [rest, ...others] = laid.rests;
+    const all = notes.length ? [...list, ...notes] : list, laid = this.#lay(all, most, forced), [rest, ...others] = laid.rests;
     // Only the last note may go on on the next page, and as much of it as has to be together begins here: if not, the line
     // goes with it (word-probes.docx U2a, word-watertight-stops.docx SP3). After one too high for any page there is room for
     // more text, the notes of which come after it (word-watertight-notes.docx FN8).

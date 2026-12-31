@@ -141,7 +141,8 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 ## Notes (§17.11)
 
 - [x] Footnotes on the page of their reference, at its bottom or beneath the text, in columns and tables.
-  Long ones go on to the next page. Word reserves the spacing below the last note.
+  Long ones go on to the next page. A split note gives back room for lines kept with its reference (`word-probes.docx` U2j).
+  Word reserves the spacing below the last note.
 - [~] A breakable row leaves room for the note at its reference line before fitting later lines (`0957-doc.doc`).
   Matched 119 of 144 generated Word 2021 documents. In Word 2010 mode with two long notes and a
   minimum row height, Word sometimes delays a note until the next page or overlaps it with the row.

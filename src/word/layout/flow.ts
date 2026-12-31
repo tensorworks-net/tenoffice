@@ -115,6 +115,8 @@ interface Mark {
   readonly tables: number;
 }
 
+const NO_NOTES: readonly NoteReference[] = [];
+
 class Flow {
   readonly #room: Room & { readonly obstacles: Obstacles };
   readonly #story: Story;
@@ -514,7 +516,8 @@ class Flow {
     const { notes, height, breaks, context, obstacles, x, y, width } = this.#room, marks: number[] = [], { lines } = layout;
     let count = first;
     for (; count < lines.length; count++) {
-      const line = lines[count]!, ended = count === lines.length - 1 ? below : 0, referred = notes ? this.#notesOn(index, format, line) : [];
+      const line = lines[count]!, ended = count === lines.length - 1 ? below : 0;
+      const referred = notes && format.notes.length ? this.#notesOn(index, format, line) : NO_NOTES;
       // In Word 2013 and later the space after the paragraph must clear the page's footnotes,
       // even when their references were earlier (review-for-word-word15-accepted.docx).
       const gap = count === lines.length - 1 && !context.notesByColumn && (referred.length || notes?.isUsed) ? format.after : 0;
@@ -530,7 +533,13 @@ class Flow {
       // the last line and the bottom of the page, even when anchored earlier (testWORD_numbered_list.doc).
       if (!forced && breaks && context.drawingsHangOver && count === lines.length - 1 && bottom + format.after > height + TOLERANCE
         && obstacles.near(x, width, y + top, height - top)) break;
-      if (notes && !notes.take(referred, bottom, forced, count < 2 && index > this.#from.block && this.#keepsWithNext(index - 1))) break;
+      if (notes) {
+        // A split note can give back room for lines that must stay with its reference. Otherwise
+        // the note takes all the space and widow control moves the reference itself (word-probes.docx U2j).
+        const withLine = count > first && notes.count > marks[0]! && breakableAt(format, lines.length, first, count, continued, true) === first;
+        const kept = withLine || (count < 2 && index > this.#from.block && this.#keepsWithNext(index - 1));
+        if (!notes.take(referred, bottom, forced, kept)) break;
+      }
       if (ending) return { count: count + 1, stop: line.ends as Stop };
       if (onlyFirst) return { count: count + 1 };
     }
@@ -554,9 +563,21 @@ class Flow {
     return (refers || notes?.isUsed) && (!context.notesByColumn || context.document.settings.textRules === 'writer') ? 0 : added;
   }
 
-  #notesOn(block: number, format: ParagraphFormat, line: Line): NoteReference[] {
-    return format.notes.filter(({ offset }) => offset >= line.start && offset < line.end)
-      .map(({ offset, note }) => ({ note, place: { block, path: [offset] } }));
+  #notesOn(block: number, { notes }: ParagraphFormat, line: Line): readonly NoteReference[] {
+    // In paragraph order, even for a paragraph made from several with hidden marks.
+    let low = 0, high = notes.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (notes[middle]!.offset < line.start) low = middle + 1;
+      else high = middle;
+    }
+    if (low === notes.length || notes[low]!.offset >= line.end) return NO_NOTES;
+    const referred: NoteReference[] = [];
+    for (let i = low; i < notes.length && notes[i]!.offset < line.end; i++) {
+      const { offset, note } = notes[i]!;
+      referred.push({ note, place: { block, path: [offset] } });
+    }
+    return referred;
   }
 
   // ---- what floats ----
