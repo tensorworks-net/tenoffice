@@ -153,3 +153,22 @@ test('a long sum of calls with translated arguments avoids recursive rewrites', 
   expect(fromOpenFormula('of:=' + Array(count).fill('INDIRECT("Data.A1")').join('+')))
     .toBe(Array(count).fill('INDIRECT("Data!A1")').join('+'));
 });
+
+test('SUMPRODUCT makes Calc logical arguments and blanks explicit without changing nested comparisons', () => {
+  const cases = {
+    'SUMPRODUCT([.B7:.B9]>11;[.C7:.C9];[.D7:.D9])': 'SUMPRODUCT(--(B7:B9>11),C7:C9,D7:D9)',
+    'SUMPRODUCT(([.A1:.A2]=2);LEFT([.B1:.B2];2)="ok")': 'SUMPRODUCT(--((A1:A2=2)),--(LEFT(B1:B2,2)="ok"))',
+    'SUMPRODUCT(IF([.A1:.A2]>2;1;0);[.B1:.B2])': 'SUMPRODUCT(IF(A1:A2>2,1,0),B1:B2)',
+    'SUMPRODUCT(([.A1:.A2]>2)*[.B1:.B2])': 'SUMPRODUCT((A1:A2>2)*B1:B2)',
+    'SUMPRODUCT([.B1:.B1];[.A1])': 'SUMPRODUCT(N(B1:B1),N(A1))',
+    'SUMPRODUCT(TRUE();3)': 'SUMPRODUCT(--(TRUE()),3)',
+    'SUMPRODUCT({TRUE;FALSE};{1;2})': 'SUMPRODUCT(N({TRUE,FALSE}),{1,2})',
+    'SUMPRODUCT(2;)': 'SUMPRODUCT(2,0)',
+    'SUMPRODUCT()': 'SUMPRODUCT()',
+  };
+  for (const [source, expected] of Object.entries(cases)) {
+    expect(fromOpenFormula('of:=' + source)).toBe(expected);
+    expect(fromOpenFormula(toOpenFormula(expected))).toBe(expected);
+  }
+  expect(fromOpenFormula('msoxl:=SUMPRODUCT(A1:A2>2,B1:B2)')).toBe('SUMPRODUCT(A1:A2>2,B1:B2)');
+});

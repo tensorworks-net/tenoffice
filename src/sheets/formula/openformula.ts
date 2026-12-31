@@ -9,8 +9,8 @@ import type { DefinedName, Workbook } from '../model.ts';
 import type { CellRange } from '../grid.ts';
 import { areaName, parseArea, parseRange, prefixName, rangeName, sameName, type SheetPrefix } from '../refs.ts';
 import type { Node, TableNode } from './ast.ts';
-import { indirectAddress } from './odf-address.ts';
-import { parseTokens, tryParse } from './parse.ts';
+import { calcAddresses, indirectAddress } from './odf-address.ts';
+import { FormulaError, parseTokens, tryParse } from './parse.ts';
 import { constantText, print, printChain } from './print.ts';
 import { tableArea } from './table-area.ts';
 import type { Token, TokenType } from './tokens.ts';
@@ -77,18 +77,48 @@ export function parseOpenFormula(source: string): Node {
 // The formula in Excel's grammar. What cannot be read is given back as it is.
 export function fromOpenFormula(source: string, nameOf?: (name: string) => string): string {
   if (/^msoxl:/i.test(source)) return source.replace(/^msoxl:=?/i, '');
-  return withArguments(withOperators(tokenizeOpenFormula(source))).map(({ type, text }, i, tokens) => {
+  const formula = withArguments(withOperators(tokenizeOpenFormula(source))).map(({ type, text }, i, tokens) => {
     // A bare name can look like a cell address. Preserve the distinction from
     // a bracketed cell or a range (Calc also accepts NUM1:NUM2 without brackets).
     if (type !== 'name' || !nameOf || tokens[i - 1]?.text === ':' || tokens[i + 1]?.text === ':') return text;
     return nameOf(text);
   }).join('');
+  return calcAddresses(formula);
 }
 
 // Some old functions have other arguments in the standard. Those that are not the usual ones make them Excel's newer functions.
 type Tokens = readonly Token[];
 const isWord = (tokens: Tokens, word: string): boolean => tokens.map(({ text }) => text.trim()).join('').toUpperCase().replace('()', '') === word;
+// Calc counts a comparison as 0 or 1 even when it is a separate argument. Make that explicit for Excel.
+// A single blank in a range of one is 0 there only after N. Never coerce an ordinary range of text to numbers.
+function productTerm(arg: Tokens): Tokens {
+  const at = arg[0]?.at ?? 0;
+  if (!arg.some(({ type }) => type !== 'space')) return [{ type: 'number', text: '0', at }];
+  if (!arg.some(({ type, text }) => type === 'area' || type === 'logical' || /^[<>=]|^(?:true|false)$/i.test(text))) return arg;
+  let node: Node;
+  try {
+    node = parseTokens(arg);
+  } catch (problem) {
+    if (problem instanceof FormulaError) return arg;
+    throw problem;
+  }
+  while (node.type === 'parentheses') node = node.inner;
+  const comparison = node.type === 'binary' && /^[<>=]/.test(node.operator);
+  const logical = node.type === 'logical' || (node.type === 'call' && /^(?:true|false)$/i.test(node.name ?? ''));
+  const cell = node.type === 'area' && !node.sheet?.last && (!node.to || (node.from.row === node.to.row && node.from.column === node.to.column));
+  const array = node.type === 'array' && node.rows.some((row) => row.some((value) => typeof value === 'boolean'));
+  if (!comparison && !logical && !cell && !array) return arg;
+  const minus: Token = { type: 'operator', text: '-', at };
+  const start: Token[] = cell || array ? [{ type: 'function', text: 'N', at }] : [minus, minus];
+  return [...start, { type: '(', text: '(', at }, ...arg, { type: ')', text: ')', at }];
+}
+
 const REWRITTEN: Readonly<Record<string, (args: readonly Tokens[]) => readonly [name: string, args: readonly Tokens[]] | undefined>> = {
+  SUMPRODUCT: (args) => {
+    if (args.length === 1 && !args[0]!.some(({ type }) => type !== 'space')) return undefined;
+    const terms = args.map(productTerm);
+    return terms.some((term, i) => term !== args[i]) ? ['SUMPRODUCT', terms] : undefined;
+  },
   INDIRECT: (args) => {
     // Both programs accept Sheet!A1, also when the cell is supplied at run time by ADDRESS (tdf#141914).
     const [first, mode] = args;

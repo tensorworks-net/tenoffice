@@ -85,6 +85,24 @@ export const sheetOpenFormula: readonly Example<Workbook>[] = [
     },
   },
   {
+    file: 'libreoffice/sc/qa/uitest/data/tdf131170.ods', issue: 'tdf#131170',
+    source: qa + 'uitest/calc_tests4/tdf131170_manage_label_range_delete_button.py#L14', office: true,
+    title: 'A separate comparison in SUMPRODUCT selects the last row of the two numeric ranges',
+    async check(book) {
+      const calc = await recalculate(book);
+      assert.equal(calc.value(0, 18, 1), 73926);
+    },
+  },
+  {
+    file: folder + 'fdo36933test.ods', issue: 'fdo#36933',
+    source: source + 'subsequent_filters_test3.cxx#L1674', office: true,
+    title: 'SUMPRODUCT tests and adds values from another workbook without reopening it',
+    async check(book) {
+      const calc = await recalculate(book);
+      assert.equal(calc.value(0, 0, 0), 6);
+    },
+  },
+  {
     file: folder + 'tdf170292.ods', issue: 'tdf#170292',
     source: source + 'subsequent_export_test3.cxx#L2093', office: true,
     title: 'OFFSET refers to the renamed array constant instead of the grid address CAT1',

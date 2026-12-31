@@ -1,4 +1,5 @@
 libreoffice-24.2.7.2/sc/qa/unit/data/functions/date_time/fods/time.fods
+libreoffice-24.8.7.2/sc/qa/unit/data/functions/array/fods/sumproduct.fods
 libreoffice-24.8.7.2/sc/qa/unit/data/functions/spreadsheet/fods/let.fods
 libreoffice-24.8.7.2/sc/qa/unit/data/functions/spreadsheet/fods/xmatch.fods
 libreoffice-25.2.7.2/sc/qa/unit/data/functions/date_time/fods/weekday.fods
@@ -32,6 +33,7 @@ libreoffice-6.0.7.3/sc/qa/unit/data/functions/mathematical/fods/round.fods
 libreoffice-6.0.7.3/sc/qa/unit/data/functions/statistical/fods/chisq.test.fods
 libreoffice-6.0.7.3/sc/qa/unit/data/functions/statistical/fods/chitest.fods
 libreoffice-6.0.7.3/sc/qa/unit/data/functions/statistical/fods/mode.sngl.fods
+libreoffice-6.1.6.3/sc/qa/unit/data/functions/spreadsheet/fods/address.fods
 libreoffice-6.1.6.3/sc/qa/unit/data/functions/spreadsheet/fods/column.fods
 libreoffice-6.1.6.3/sc/qa/unit/data/functions/spreadsheet/fods/row.fods
 libreoffice-6.1.6.3/sc/qa/unit/data/functions/statistical/fods/confidence.t.fods
@@ -79,6 +81,7 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/frequency.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/mdeterm.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/mmult.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/munit.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/sumproduct.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/sumx2my2.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/sumx2py2.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/array/fods/sumxmy2.fods
@@ -204,10 +207,12 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/sumsq.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/tan.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/tanh.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/mathematical/fods/trunc.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/address.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/areas.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/choose.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/column.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/hlookup.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/indirect.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/offset.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/row.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/spreadsheet/fods/rows.fods

@@ -58,6 +58,8 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   appears after its uses. Explicit cell references keep their meaning. Checked with [tdf#170292](https://bugs.documentfoundation.org/show_bug.cgi?id=170292).
 - [x] Empty SUM, PRODUCT, MIN, MAX, COUNT and AVERAGE calls have an explicit argument in Excel. The argument preserves the Calc
   result while keeping omitted arguments in calls like `COUNT(,)`. See [tdf#170565](https://bugs.documentfoundation.org/show_bug.cgi?id=170565).
+- [x] SUMPRODUCT in Calc accepts a single blank and counts logical entries. Explicit comparisons and single-cell
+  factors keep their values in XLSX. Checked with [tdf#131170 and fdo#36933](../../test/interop/sheets-openformula.ts).
 - [~] In XLSX export, a single-cell array entry can preserve whole-range evaluation of selected SUMPRODUCT, CONCAT and TEXTJOIN
   formulas from ODS. [Examples](../../test/interop/sheets-ods-excel.ts) cover IF, IFERROR and TRANSPOSE. More complex nesting may differ.
 
@@ -118,6 +120,8 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [ ] Two people, one inserting rows while the other writes formulas, with both still calculating: no case is known where they end with different values, but there is no test of its own.
   Workbooks that are shared tell the calculation of changed cells without `follows` (`edit/shared.ts`), so there an inserted row goes the slow way
 - [x] 100,000 formulas are calculated again in 0.02 to 0.8 seconds, up to 2.5 seconds on a server busy with other work; 48 ms for running totals over 10,000 rows (`SUM($A$1:A1)` filled down)
+- [x] SUMPRODUCT over columns skips empty stretches and avoids allocating full arrays. An edit in two sparse
+  million-row columns took under 1 ms in [the formula benchmark](../../test/formulas.speed.ts).
 - [ ] More than one worker for one workbook
 
 ## Functions (`functions/`, `numeric/`)

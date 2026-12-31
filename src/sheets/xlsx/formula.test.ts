@@ -181,3 +181,19 @@ test('a text of more than 255 characters is written as several', () => {
   expect(file).toMatch(/^LEN\(\("(ab){60}"&"/);
   expect(file.replaceAll('"&"', '')).toBe(`LEN(("${text}"))`);
 });
+
+test('Calc ADDRESS keeps the dot in text and lets Excel use its own syntax inside INDIRECT', () => {
+  const cases = {
+    'ADDRESS(1,1,2,,"Sheet2")': '("Sheet2."&ADDRESS(1,1,2))',
+    'LEN(ADDRESS(2,3,1,1,"Sheet 3"))': `LEN(("'Sheet 3'."&ADDRESS(2,3,1,1)))`,
+    'ADDRESS(2,3,1,TRUE(),"Data")': '("Data."&ADDRESS(2,3,1,TRUE()))',
+    'ADDRESS(2,3,1,0,"Data")': '("Data!"&ADDRESS(2,3,1,0))',
+    'ADDRESS(2,3,1,1,"")': 'ADDRESS(2,3,1,1)',
+    'INDIRECT(ADDRESS(1,2,1,1,"Data"))': 'INDIRECT(ADDRESS(1,2,1,1,"Data"))',
+    'ADDRESS(2,3,1,A1,"Data")': 'ADDRESS(2,3,1,A1,"Data")',
+  };
+  for (const [source, expected] of Object.entries(cases)) {
+    expect(writeReadable(source, { fromOdf: true })).toBe(expected);
+    expect(writeReadable(source)).toBe(source);
+  }
+});

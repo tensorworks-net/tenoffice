@@ -55,6 +55,7 @@ export interface Param<T> {
   readonly errors?: boolean;               // it wants to see errors
   readonly whole?: boolean;                // goes through all values of an array by itself
   readonly each?: boolean;                 // takes a range as it is, but is called for each value of an array
+  readonly skipsReferences?: boolean;     // an array of references counts as nonnumeric, but its errors still matter
   readonly refusesRanges?: boolean;        // in Excel a range of several cells is an error for it
   readonly place?: boolean;                // only where a cell is matters, not what is in it: ROW(A1) does not wait for A1
 }
@@ -205,6 +206,7 @@ export const present = <T>(param: Param<T>): Param<T> => ({ ...param, convert: (
 // Where a list is asked for, a single cell that is empty is #VALUE!. Among others it is left out.
 export const severalCells: Param<Matrix> = {
   ...present(matrix),
+  skipsReferences: true,
   convert: (result, at) => {
     const values = result === undefined ? VALUE : toMatrix(result, at);
     return !isError(values) && values.size === 1 && values.at(0, 0) === null ? VALUE : values;

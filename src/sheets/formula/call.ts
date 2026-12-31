@@ -1,6 +1,6 @@
 // Calling a function: its arguments become what it takes, and one that takes a single value but is given an array is called
 // for each value of it.
-import { type At, type Definition, dereference, type Param, settle, severalCells } from './signature.ts';
+import { type At, type Definition, dereference, type Param, settle } from './signature.ts';
 import type { CellError } from '../model.ts';
 import { CALC, hasCells, isError, Lambda, Matrix, overlay, REF, Reference, type Result, VALUE, type Value } from './values.ts';
 
@@ -17,7 +17,7 @@ class References extends Matrix {
   }
   argument(param: Param<unknown>, at: At): Matrix {
     // SUMPRODUCT and other functions pairing two lists skip references as nonnumeric, but keep actual errors.
-    if (param === severalCells) return new Matrix(this.rows, this.columns, this.items.map((item) => item instanceof Reference ? '' : one(item, at)));
+    if (param.skipsReferences) return new Matrix(this.rows, this.columns, this.items.map((item) => item instanceof Reference ? '' : one(item, at)));
     if (at.array && param.whole && param.takes !== 'value') return new Matrix(this.rows, this.columns, this.items.map((item) => one(item, at)));
     return this;
   }

@@ -10,6 +10,7 @@ array/fods/frequency.fods
 array/fods/mdeterm.fods
 array/fods/mmult.fods
 array/fods/munit.fods
+array/fods/sumproduct.fods
 array/fods/sumx2my2.fods
 array/fods/sumx2py2.fods
 array/fods/sumxmy2.fods
@@ -141,6 +142,7 @@ mathematical/fods/sumsq.fods
 mathematical/fods/tan.fods
 mathematical/fods/tanh.fods
 mathematical/fods/trunc.fods
+spreadsheet/fods/address.fods
 spreadsheet/fods/areas.fods
 spreadsheet/fods/arraytotext.fods
 spreadsheet/fods/choose.fods
@@ -151,6 +153,7 @@ spreadsheet/fods/drop.fods
 spreadsheet/fods/expand.fods
 spreadsheet/fods/filter.fods
 spreadsheet/fods/hlookup.fods
+spreadsheet/fods/indirect.fods
 spreadsheet/fods/offset.fods
 spreadsheet/fods/randarray.fods
 spreadsheet/fods/row.fods

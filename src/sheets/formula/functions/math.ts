@@ -8,6 +8,7 @@ import { areaSize, DIV0, isError, Matrix, NA, NUM, Reference, type Result, VALUE
 import { eliminate, inverse, matrixOf, multiply, numbersOf } from './linear.ts';
 import * as series from './series.ts';
 import { pairsOf } from './statistics.ts';
+import { sumproduct } from './sumproduct.ts';
 
 const real = (run: (x: number) => number | CellError) => fn([number], run);
 // Beyond 2^27 Excel gives up on sines.
@@ -157,26 +158,6 @@ function decimal(source: string, radix: number): number | CellError {
 
 // ---- several at once ----
 
-function productSum(matrices: readonly Matrix[]): number | CellError {
-  const [first] = matrices as [Matrix];
-  if (matrices.some((one) => one.rows !== first.rows || one.columns !== first.columns)) return VALUE;
-  for (const one of matrices) for (const value of one.values) if (isError(value)) return value;
-  const height = Math.max(...matrices.map((one) => one.height)), width = Math.max(...matrices.map((one) => one.width));
-  const at = (row: number, column: number): number => {
-    let result = 1;
-    for (const one of matrices) {
-      const value = one.at(row, column);
-      if (typeof value !== 'number') return 0;
-      result *= value;
-    }
-    return result;
-  };
-  let total = 0;
-  for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) total += at(row, column);
-  const beyond = first.size - height * width;
-  return beyond ? total + beyond * at(first.rows - 1, first.columns - 1) : total;
-}
-
 const pairs = (add: (x: number, y: number) => number) => fn([severalCells, severalCells], (xs, ys) => {
   const both = pairsOf(xs, ys);
   return isError(both) ? both : both.x.length ? both.x.reduce((total, x, i) => total + add(x, both.y[i]!), 0) : DIV0;
@@ -306,7 +287,7 @@ export const functions: Functions = {
   SUM: variadic([], totals, (...all) => orNothing(all.reduce((total, { sum }) => total + sum, 0), all.findLast(({ count }) => count)?.last ?? 0)),
   PRODUCT: variadic([], { ...numbers, convert: (result, at) => (result === undefined ? [] : numbers.convert(result, at)) }, (...lists) => series.product(lists.flat())),
   SUMSQ: variadic([], numbers, (...lists) => lists.flat().reduce((total, value) => total + value * value, 0)),
-  SUMPRODUCT: variadic([], severalCells, (...matrices) => productSum(matrices)),
+  SUMPRODUCT: sumproduct,
   SUMX2MY2: pairs((x, y) => x * x - y * y),
   SUMX2PY2: pairs((x, y) => x * x + y * y),
   SUMXMY2: pairs((x, y) => (x - y) ** 2),
