@@ -276,6 +276,9 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] LAMBDA and what goes with it: MAP, REDUCE, SCAN, BYROW, BYCOL, MAKEARRAY. Functions without parentheses count as one (`BYROW(A1:B2,SUM)`)
 - [x] Distributions and their inverses to about 12 digits, where Excel has fewer digits as well
 - [x] Limits of COMBIN, PERMUT and HYPGEOM.DIST, BETA.DIST at its endpoints, PERCENTRANK on a single number
+- [x] [BETA.DIST](https://support.microsoft.com/en-us/excel/functions/beta-dist-function) on a custom interval checks
+  zero and one before rescaling in Excel. Calc clips probabilities outside the interval and evaluates
+  the density at its actual endpoints. Verified with 99 Excel 16.0 build 20326 and 23 Calc 26.8.4.1 results.
 - [x] For wide ranges above the mean, BINOM.DIST.RANGE subtracts the two upper tails. Subtracting two
   cumulative probabilities rounded to one gave zero for `BINOM.DIST.RANGE(4000,0.5,2316,3317)` instead
   of about 7.8E-24. All 297 checks against Excel 2021 agreed within 3E-12 relative error or gave the same error.

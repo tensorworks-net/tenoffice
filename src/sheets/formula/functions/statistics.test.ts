@@ -26,6 +26,22 @@ test('overflow of the sum of squares precedes the check for a second observation
   'VAR(8E153,8E153)': '#NUM!', 'VAR(6E153,6E153)': 0, 'DEVSQ(1E300)': 0,
 }));
 
+test('Excel checks beta density singularities before scaling, while Calc uses the specified bounds', async () => {
+  // Excel 16.0 build 20326, Calc 26.8.4.1 and sc/qa/unit/data/functions/statistical/fods/betadist.fods.
+  const pairs: [string, number | string, number | string][] = [
+    ['BETA.DIST(1.1,1,0.5,FALSE,0,1)', '#NUM!', 0], ['BETADIST(1.1,1,0.5)', '#NUM!', 1],
+    ['BETA.DIST(-0.1,0.5,0.5,TRUE)', '#NUM!', 0], ['BETA.DIST(1,1,0.5,FALSE)', '#NUM!', '#VALUE!'],
+    ['BETA.DIST(0,0.5,1,FALSE)', '#NUM!', '#VALUE!'], ['BETA.DIST(0,1,0.5,FALSE)', '#NUM!', 0.5],
+    ['BETA.DIST(1,0.5,1,FALSE)', '#NUM!', 0.5], ['BETA.DIST(-1,1,2,FALSE,-1,3)', 0, 0.5],
+    ['BETA.DIST(3,2,1,FALSE,-1,3)', 0, 0.5], ['BETA.DIST(0,1,1,FALSE,-2,2)', '#NUM!', 0.25],
+    ['BETA.DIST(1,1,1,FALSE,-1,3)', '#NUM!', 0.25], ['BETA.DIST(1,1,1,TRUE,1,1)', '#NUM!', '#VALUE!'],
+    ['BETADIST(1,-1,2)', '#NUM!', '#VALUE!'], ['BETADIST(1,1,1,2,1)', '#NUM!', '#VALUE!'],
+  ];
+  await check(Object.fromEntries(pairs.map(([formula, excel]) => [formula, excel])));
+  const calc = Object.fromEntries(pairs.map(([formula, , value]) => [formula, value]));
+  expect(await results(calc, {}, { dialect: 'opendocument' })).toEqual(calc);
+});
+
 test('the first binomial quantile ends just before the probability of no success', () => check({
   'BINOM.INV(1,0.05,0.95)': 1, 'CRITBINOM(1,0.5,0.5)': 1, 'BINOM.INV(1,0.5,0.499999999999999)': 0,
   'BINOM.INV(2,0.5,0.25)': 1, 'BINOM.INV(2,0.5,0.75)': 1, 'BINOM.INV(0,0.5,0.5)': 0,

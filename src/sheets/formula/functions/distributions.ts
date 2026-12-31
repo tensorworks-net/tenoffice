@@ -4,8 +4,8 @@ import { solveFor, solveFromZero } from '../numeric/quantile.ts';
 import {
   betaShares, binomialDensity, gamma, gammaShares, logGamma, normalDensity, normalQuantile, normalShare, poissonDensity,
 } from '../numeric/special.ts';
-import { type Functions, fn, floored as integer, list, logical, matrix, number, numbers, omittable, optional, type Param, severalCells } from '../signature.ts';
-import { DIV0, isError, type Matrix, NA, NUM } from '../values.ts';
+import { type At, type Functions, fn, fnAt, floored as integer, list, logical, matrix, number, numbers, omittable, optional, type Param, severalCells } from '../signature.ts';
+import { DIV0, isError, type Matrix, NA, NUM, VALUE } from '../values.ts';
 import * as series from './series.ts';
 import { pairsOf } from './statistics.ts';
 
@@ -68,11 +68,20 @@ function betaDensity(x: number, a: number, b: number): number {
   if (x === 1) return b < 1 ? Infinity : b === 1 ? a : 0;
   return (binomialDensity(a, a + b, x) * a * b) / ((a + b) * x * (1 - x));
 }
-function betaDistribution(x: number, a: number, b: number, cumulative = true, low = 0, high = 1): Answer {
-  if (a <= 0 || b <= 0 || x < low || x > high || low === high) return NUM;
+function betaDistribution({ book }: At, x: number, a: number, b: number, cumulative = true, low = 0, high = 1): Answer {
+  const calc = book.workbook.dialect === 'opendocument';
+  if (a <= 0 || b <= 0 || low >= high) return calc ? VALUE : NUM;
+  if (x < low || x > high) return calc ? Number(cumulative && x > high) : NUM;
   const place = (x - low) / (high - low);
-  if (!cumulative && ((place === 0 && a === 1) || (place === 1 && b === 1))) return NUM; // Excel rejects 0^0
-  return cumulative ? betaShares(a, b, place).lower : betaDensity(place, a, b) / (high - low);
+  if (cumulative) return betaShares(a, b, place).lower;
+  if (calc) {
+    if ((x === low && a < 1) || (x === high && b < 1)) return VALUE;
+  } else {
+    // Excel checks for 0 raised to a nonpositive power before rescaling x.
+    if ((x === 0 && a <= 1) || (x === 1 && b <= 1)) return NUM;
+    if (x === low || x === high) return 0;
+  }
+  return betaDensity(place, a, b) / (high - low);
 }
 // A shape below 1 can put the quantile hundreds of decimal places from the end.
 // Bisect in log space there, and reject a tail smaller than Excel can represent.
@@ -295,8 +304,9 @@ export const functions: Functions = {
   GAMMADIST: fn([number, number, number, optional(logical)], (x, shape, scale, cumulative = true) => gammaFunction(x, shape, scale, cumulative)),
   'GAMMA.INV': fn([number, number, number], (p, shape, scale) => gammaInverse(p, shape, scale)),
   GAMMAINV: fn([number, number, number], (p, shape, scale) => gammaInverse(p, shape, scale)),
-  'BETA.DIST': fn([number, number, number, logical, optional(number), optional(number)], betaDistribution),
-  BETADIST: fn([number, number, number, optional(number), optional(number), optional(logical)], (x, a, b, low, high, cumulative) => betaDistribution(x, a, b, cumulative, low, high)),
+  'BETA.DIST': fnAt([number, number, number, logical, optional(number), optional(number)], betaDistribution),
+  BETADIST: fnAt([number, number, number, optional(number), optional(number), optional(logical)],
+    (at, x, a, b, low, high, cumulative) => betaDistribution(at, x, a, b, cumulative, low, high)),
   'BETA.INV': fn([number, number, number, optional(number), optional(number)], betaInverse),
   BETAINV: fn([number, number, number, optional(number), optional(number)], betaInverse),
 
