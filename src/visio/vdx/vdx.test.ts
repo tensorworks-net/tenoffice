@@ -4,6 +4,7 @@ import type { Warning } from '../../core/document/document.ts';
 import { DocumentError } from '../../core/error.ts';
 import { encodePng } from '../../core/image/png.ts';
 import { bytesOf } from '../../core/ole/biff/bytes.ts';
+import { Package } from '../../core/package/opc.ts';
 import { writeCfb } from '../../core/package/cfb.ts';
 import { paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { read, write as writeAny } from '../files.ts';
@@ -69,6 +70,21 @@ describe('reading', () => {
     expect((await read(file(''))).pages).toEqual([]);
     expect(await shapesOf(file(page("<Shape/><Shape ID='1'/><Shape ID='1'/><Shape ID='__proto__' Master='9' LineStyle='x'><XForm><__proto__>1</__proto__></XForm></Shape>")))).toHaveLength(4);
   });
+});
+
+test('VBA projects travel as opaque bytes through XML and macro-enabled packages only', async () => {
+  const bytes = writeCfb({ entries: [['PROJECT', Uint8Array.of(3, 1, 4)]] });
+  const project = `<VBProjectData>${toBase64(bytes)}</VBProjectData>`, drawing = await read(file(page('') + project));
+  for (const format of ['vsdm', 'vstm', 'vssm'] as const) {
+    const data = await writeAny(drawing, format), archive = Package.read(data);
+    expect(archive.related('/visio/document.xml', 'vbaProject')).toBe('/visio/vbaProject.bin');
+    expect(archive.data('/visio/vbaProject.bin')).toEqual(bytes);
+    expect(text(await write(await read(data)))).toContain(project);
+  }
+  const warnings: string[] = [], plain = await writeAny(drawing, 'vsdx', { onWarning: ({ message }) => { warnings.push(message); } });
+  expect(Package.read(plain).has('/visio/vbaProject.bin')).toBe(false);
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0]).toMatch(/Macros/);
 });
 
 describe('pictures', () => {

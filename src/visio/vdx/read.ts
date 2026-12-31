@@ -13,6 +13,7 @@ import { numbers, readConnect } from '../vsdx/shared.ts';
 import { keep, localName, readSheet, type SheetReader } from './cells.ts';
 import { commentsIn } from './comments.ts';
 import { withoutInherited } from './inherited.ts';
+import { keepProject } from './macros.ts';
 import { PROPERTIES, type TextProperty } from './names.ts';
 import { Pictures } from './pictures.ts';
 import { readText } from './text.ts';
@@ -78,9 +79,11 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
     styles.push({ id, name: name ?? universal ?? id, ...(universal !== undefined && name !== undefined && universal !== name && { universalName: universal }), ...readSheet(element, reader, STYLE) });
   }
   const settings = part('DocumentSettings'), sheet = part('DocumentSheet'), [properties, rest] = readProperties(part('DocumentProperties'));
-  const extra = elements(root).filter(({ name }) => !MODELED.has(localName(name))).map(keep).join('') + rest + elements(part('Masters')).filter(({ name }) => name === 'vdx:MasterShortcut').map(keep).join('');
+  const project = part('VBProjectData'), kept = project && keepProject(fromBase64(textContent(project)));
+  if (project && !kept) warn({ message: 'The VBA project could not be read' });
+  const extra = elements(root).filter((node) => !(node === project && kept) && !MODELED.has(localName(node.name))).map(keep).join('') + rest + elements(part('Masters')).filter(({ name }) => name === 'vdx:MasterShortcut').map(keep).join('');
   const { drawing, comments } = commentsIn({
-    kind: 'visio', pages, masters, styles, media: pictures.media, properties,
+    kind: 'visio', pages, masters, styles, media: pictures.media, properties, ...(kept && { kept }),
     ...(sheet && { sheet: readSheet(sheet, reader, STYLE) }), ...(Object.keys(colors).length > 0 && { colors }), ...(settings && { settings: readSettings(settings) }), ...(extra && { extra }),
   });
   checkCopies(drawing);

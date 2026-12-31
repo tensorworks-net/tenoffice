@@ -11,6 +11,7 @@ import { initialsOf } from '../vsdx/comments.ts';
 import { SETTINGS, SHAPE_TYPES } from '../vsdx/names.ts';
 import { writeConnect } from '../vsdx/shared.ts';
 import { writeGroups, writeSections, type SheetWriter } from './cells.ts';
+import { projectOf } from './macros.ts';
 import { isShared, PROPERTIES } from './names.ts';
 import { withoutFileHeader } from './pictures.ts';
 import { plainer } from './plain.ts';
@@ -45,6 +46,8 @@ export function write(given: VisioDocument, { onWarning }: WriteOptions = {}): U
   };
 
   const more = kept(drawing.extra), named = (name: string): XmlElement[] => more.filter((one) => one.name === `vdx:${name}`), rank = ({ name }: XmlElement): number => LAST.indexOf(name.replace(/^\w+:/, ''));
+  const project = projectOf(drawing);
+  if (project && !named('VBProjectData').length) more.push(xml('vdx:VBProjectData', null, toBase64(project)));
   const shortcuts = named('MasterShortcut'), known = [...shortcuts, ...named('DocumentProperties'), ...named('PrintSetup'), ...named('Fonts')];
   const content = [
     styles.length > 0 && xml('vdx:StyleSheets', null, styles.map((style) => sheetOf('vdx:StyleSheet', style, { ID: style.id, NameU: style.universalName ?? style.name, Name: style.name }))),
