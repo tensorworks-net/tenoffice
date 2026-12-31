@@ -31,7 +31,7 @@ saved as both VSDX and VDX. Reopening checks the shapes, connections, pictures, 
 - [x] vdx vsx vtx, one XML file of Visio 2003 to 2010, read and written. What was written of real files is valid by the schema `visio.xsd`
 - [x] What only those files have (`SolutionXML`, windows, event lists) is kept and written again; what both have, such as `GlueSettings`, goes along to vsdx and back
 - [x] Writing vdx: themes become the colors they come to, gradients the shading that is nearest. Glows, soft edges and what else Visio did not have then is left out, and `onWarning` says so
-- [x] VDX keeps theme-based connector heads, closed paths that use other relative points, inherited field labels, gradient corners and the middle color of mirrored gradients. The older shadings have fixed stop positions and two colors
+- [x] VDX keeps theme-based connector heads, closed paths that use other relative points, inherited field labels, gradient corners, page-aligned shading on rotated shapes and the middle color of mirrored gradients. It warns when a two-color shading can only approximate the fill or a gradient line needs a single color
 - [x] vsd vss vst, binary, read: Visio 2000 to 2010, and Visio 5. There is no specification: how they are built was found by comparing files with what they are as vdx and vsdx
 - [x] Of those: pages, backgrounds, masters and copies, groups, all rows of geometries, lines, fills, shadows, texts with their fields, styles, layers, pictures, connections, shape data, hyperlinks, comments, formulas
 - [x] A part that breaks off or leads nowhere is left out with a warning
@@ -74,7 +74,7 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] What a shape has from its master, its styles and the theme, with quick styles and variants
 - [x] Geometries: lines, arcs, ellipses, elliptical arcs, splines, NURBS, polylines, infinite lines, relative rows; several in one shape, with and without fill or line
 - [x] Fills: colors, the 23 hatchings and 16 shadings from before 2013, gradients; transparency
-- [x] Lines: 23 patterns, widths, compound lines, caps, rounded corners, the 45 things that stand at ends, in seven sizes
+- [x] Lines: 23 patterns, widths, compound lines, caps, rounded corners, gradient stops from the theme or the shape, the 45 things that stand at ends, in seven sizes
 - [x] Shadows on a whole group or on its members according to `ShapeShdwShow`, glows, soft edges, reflections. VDX keeps which shadows are visible and warns when it drops inner shadows or blurs
 - [x] Texts: rows for letters, paragraphs and tabs, bullets, margins, turned blocks, fields that say what is so now, a background behind the text
 - [x] Pictures, among them metafiles; what an embedded object shows

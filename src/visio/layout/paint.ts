@@ -103,11 +103,14 @@ function linkOf(view: SheetView, bounds: Rect): GroupItem['link'] {
 
 // ---- its outlines ----
 
-export function strokeOf(view: SheetView, environment: DrawingEnvironment, box: Rect): Stroke | undefined {
-  const pattern = view.number('LinePattern', 1), color = lineColorOf(view);
-  if (!pattern || !color[3]) return undefined;
-  const width = Math.max(0, view.number('LineWeight') * INCH), gradient = gradientOf(view, 'Line'), cap = (['round', 'butt', 'square'] as const)[view.number('LineCap')] ?? 'round', dash = dashOf(pattern, Math.max(width, 0.25), cap);
-  return { paint: (gradient && fillPaint(gradient, box, environment)) ?? solid(color), width, cap, join: view.number('Rounding') > 0 || cap === 'round' ? 'round' : 'miter', ...(dash && { dash }) };
+export function strokeOf(view: SheetView, environment: DrawingEnvironment, box: Rect, linear: Matrix = IDENTITY): Stroke | undefined {
+  const pattern = view.number('LinePattern', 1);
+  if (!pattern) return undefined;
+  const gradient = gradientOf(view, 'Line');
+  const paint = (gradient && fillPaint(gradient, box, environment, Math.atan2(linear[1], linear[0]) * 180 / Math.PI)) ?? solid(lineColorOf(view));
+  if (paint.type === 'solid' && !paint.color[3]) return undefined;
+  const width = Math.max(0, view.number('LineWeight') * INCH), cap = (['round', 'butt', 'square'] as const)[view.number('LineCap')] ?? 'round', dash = dashOf(pattern, Math.max(width, 0.25), cap);
+  return { paint, width, cap, join: view.number('Rounding') > 0 || cap === 'round' ? 'round' : 'miter', ...(dash && { dash }) };
 }
 
 // A master is painted once per document, environment and print mode. Its shapes do not
@@ -151,7 +154,7 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean):
     else if (fill) items.push(fill.type === 'group' ? { ...fill, clipRule: 'evenodd' } : fill);
   }
   items.push(...picture(view, page, outlines, environment));
-  const stroke = strokeOf(view, environment, box);
+  const stroke = strokeOf(view, environment, box, linear);
   if (stroke && onBoard) items.push(...linesOnBoard(view, outlines, stroke, hand));
   else if (stroke) {
     const begin = view.number('BeginArrow'), end = view.number('EndArrow'), compound = COMPOUNDS[view.number('CompoundType')], over = jumps.get(view.id);

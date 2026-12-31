@@ -24,7 +24,7 @@ export const DIRECTIONS: readonly (readonly [path: 'circle' | 'rect', x: number,
 
 export function gradientOf(view: SheetView, kind: 'Fill' | 'Line'): GradientFill | undefined {
   if (!view.is(`${kind}GradientEnabled`)) return undefined;
-  const section = `${kind}Gradient`, rows = view.rows(section), theirs = rows.length && kind === 'Fill' ? undefined : themeStops(view, kind);
+  const section = `${kind}Gradient`, rows = view.rows(section), theirs = rows.length ? undefined : themeStops(view, kind);
   const stops = theirs ?? rows.flatMap((row) => { const color = colorAt(view, placeOf('GradientStopColor', section, row), placeOf('GradientStopColorTrans', section, row)); return color ? [{ at: view.number(placeOf('GradientStopPosition', section, row)), color }] : []; });
   if (!stops.length) return undefined;
   const direction = DIRECTIONS[view.number(`${kind}GradientDir`) - 1], turned = view.is('RotateGradientWithShape');

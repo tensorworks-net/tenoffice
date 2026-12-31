@@ -4,6 +4,7 @@ import { applyAll, type Edit, type Path } from '../../core/document/op.ts';
 import { newPage } from '../blank.ts';
 import { createDrawing } from '../create.ts';
 import { read, write } from '../files.ts';
+import { gradientOf } from '../layout/fills.ts';
 import type { VisioDocument } from '../model.ts';
 import { placeOf } from '../formula/parse.ts';
 import { pageSheets } from '../resolve/sheets.ts';
@@ -172,4 +173,21 @@ it('saves the actual connector ends in VDX when the style has only a theme formu
     const sheets = pageSheets(one, one.pages[0]!);
     expect(sheets.shapes.map((view) => [view.number('EndArrow'), view.number('EndArrowSize')])).toEqual([[4, 2], [0, 2]]);
   }
+});
+
+it('gets line stops from the line style, including THEMEVAL references and direct overrides', async () => {
+  const before = two(), doc = done(before, applyTheme(before, undefined, theme('Harbor'))), part = doc.themeParts![0]!;
+  const gradient = '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="123456"/></a:gs><a:gs pos="75000"><a:srgbClr val="987654"><a:alpha val="80000"/></a:srgbClr></a:gs></a:gsLst><a:lin ang="0" scaled="0"/></a:gradFill>';
+  const xml = part.xml.replace(/(<a:lnStyleLst><a:ln [^>]*>).*?(<a:prstDash)/, `$1${gradient}$2`);
+  const wire = shapeOf('1', { EffectSchemeIndex: 65534, ColorSchemeIndex: 65534, QuickStyleLineMatrix: 1, QuickStyleLineColor: 2,
+    Width: [0, 'THEMEVAL("LineStop2Position")'], Height: [0, 'THEMEVAL("LineStop2Transparency")'], LineColor: [0, 'THEMEVAL("LineStop1Color")'] });
+  const docWithLine = { ...doc, themeParts: [{ ...part, xml }], pages: [{ ...doc.pages[0]!, shapes: [wire] }] };
+  const view = pageSheets(docWithLine, docWithLine.pages[0]!, true).shapes[0]!;
+  expect(view.number('Width')).toBeCloseTo(0.75);
+  expect(view.number('Height')).toBeCloseTo(0.2);
+  expect(view.string('LineColor').toUpperCase()).toBe('#123456');
+  expect(gradientOf(view, 'Line')?.stops).toMatchObject([{ at: 0, color: { rgb: '123456' } }, { at: 0.75, color: { rgb: '987654' } }]);
+  const fill = { type: 'gradient', stops: [{ at: 0, color: { rgb: 'ABCDEF' } }, { at: 1, color: { rgb: 'C0FFEE' } }] } as const;
+  const changed = done(docWithLine, setLook(docWithLine, selectShapes(at(0)), { line: { fill } }));
+  for (const drawing of [changed, await read(await write(changed))]) expect(gradientOf(viewAt(drawing, at(0))!, 'Line')?.stops).toEqual(fill.stops);
 });

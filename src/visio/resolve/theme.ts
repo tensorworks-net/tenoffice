@@ -188,7 +188,22 @@ const end = (key: keyof LineLook): Ask => ofLine(({ look }) => look?.[key] ?? 0)
 const face = (key: 'latin' | 'eastAsian' | 'complex'): Ask => (view) => themeFor(view, 'FontSchemeIndex')?.font[key];
 const plainColor = (number: number): Ask => (view) => { const theme = themeFor(view, 'ColorSchemeIndex'); return theme && hex(numbered(view, theme, number)); };
 const painted = (get: (view: SheetView) => Rgba | undefined, name?: 'TextColor' | 'LineColor' | 'FillColor'): Ask => (view) => { const color = get(view); return color && hex(name ? varied(view, name, color) : color); };
-const stopOf = (at: number, get: (stop: GradientFill['stops'][number], theme: VisioTheme, color: Rgba) => Value) => ofFill((fill, theme, color) => { const stop = stopsOf(fill)[at]; return stop && get(stop, theme, color); });
+// Both the numbered THEMEVAL properties and individual inherited gradient
+// rows use the stops of the corresponding quick style.
+function stopProperties(kind: 'Line' | 'Fill'): [string, Property][] {
+  return Array.from({ length: 10 }, (_, at): [string, Property][] => {
+    const stopOf = (get: (stop: GradientFill['stops'][number], theme: VisioTheme, color: Rgba) => Value): Ask => {
+      const read = (fill: Fill, theme: VisioTheme, own: Rgba) => { const stop = stopsOf(fill)[at]; return stop && get(stop, theme, own); };
+      return kind === 'Fill' ? ofFill(read) : ofLine(({ line, theme, color }) => line.fill && read(line.fill, theme, color));
+    };
+    const name = `${kind}Stop${at + 1}`, cell = `${kind}Gradient.${at}.GradientStop`;
+    return [
+      [name + 'Color', { value: stopOf(({ color }, theme, own) => hex(rgbaIn(color, theme, own))), cell: cell + 'Color' }],
+      [name + 'Transparency', { value: stopOf(({ color }, theme, own) => 1 - rgbaIn(color, theme, own)[3]), cell: cell + 'ColorTrans' }],
+      [name + 'Position', { value: stopOf((stop) => stop.at), cell: cell + 'Position' }],
+    ];
+  }).flat();
+}
 
 const LINES: Readonly<Record<string, Property>> = {
   Color: { value: painted(lineColor, 'LineColor'), plain: '#1F477D' },
@@ -222,11 +237,7 @@ const PROPERTIES: ReadonlyMap<string, Property> = new Map<string, Property>([
   ['FillGradientEnabled', { value: ofFill((fill) => fill.type === 'gradient'), cell: 'FillGradientEnabled' }],
   ['FillGradientDir', { value: ofFill(gradientDirection), cell: 'FillGradientDir' }], ['FillGradientAngle', { value: ofFill(gradientAngle), cell: 'FillGradientAngle' }],
   ['RotateGradientWithShape', { value: ofFill((fill) => (fill.type === 'gradient' ? fill.rotateWithShape ?? true : true)), cell: 'RotateGradientWithShape' }], ['UseGroupGradient', { value: () => false, cell: 'UseGroupGradient' }],
-  ...Array.from({ length: 10 }, (_, at): [string, Property][] => [
-    [`FillStop${at + 1}Color`, { value: stopOf(at, ({ color }, theme, own) => hex(rgbaIn(color, theme, own))), cell: `FillGradient.${at}.GradientStopColor` }],
-    [`FillStop${at + 1}Transparency`, { value: stopOf(at, ({ color }, theme, own) => 1 - rgbaIn(color, theme, own)[3]), cell: `FillGradient.${at}.GradientStopColorTrans` }],
-    [`FillStop${at + 1}Position`, { value: stopOf(at, (stop) => stop.at), cell: `FillGradient.${at}.GradientStopPosition` }],
-  ]).flat(),
+  ...stopProperties('Fill'), ...stopProperties('Line'),
 
   ['ShadowColor', { value: (view) => { const found = shadowFor(view), own = colored(view, 'Shadow'); return found && own && hex(found.shadow ? rgbaIn(found.shadow.color, found.theme, own) : own); }, plain: '#464646' }],
   ['ShadowTransparency', { value: effect(({ shadow, theme }, view) => (shadow ? 1 - rgbaIn(shadow.color, theme, colored(view, 'Shadow') ?? BLACK)[3] : 0)), cell: 'ShdwForegndTrans' }],

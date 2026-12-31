@@ -1,11 +1,13 @@
 // A drawing as versions before 2013 know it: with the colors, lines and fonts that a theme gives said in every shape, with outlines
 // whose places are lengths and not parts of the shape, and with shadings of two colors for gradients.
 import { resolveColor, toHex, type Color } from '../../core/color.ts';
+import type { GradientFill } from '../../core/drawing/model.ts';
 import { entryOf, setEntries, setEntry } from '../../core/entries.ts';
 import { placeOf } from '../formula/parse.ts';
 import { cellValue } from '../formula/value.ts';
 import { gradientOf } from '../layout/fills.ts';
 import { INHERITED, NO_FORMULA, THEMED, type Cell, type Cells, type Contents, type Row, type Section, type Sheet, type VisioDocument, type VisioShape } from '../model.ts';
+import { matrixOnPage, sizeOf } from '../resolve/pages.ts';
 import { sharedShadow, showsShadow } from '../resolve/shadows.ts';
 import { pageSheets, SheetView } from '../resolve/sheets.ts';
 import { GROUPS, ROWS } from './names.ts';
@@ -16,13 +18,13 @@ const CELLS = GROUPS.filter(({ name }) => ['Line', 'Fill', 'TextBlock'].includes
 const LATER: Readonly<Record<string, string>> = { GlowSize: 'glows', SoftEdgesSize: 'soft edges', ReflectionSize: 'reflections', BevelTopType: 'bevels', BevelBottomType: 'bevels', SketchEnabled: 'lines as if drawn by hand' };
 
 export function plainer(drawing: VisioDocument, warn: (message: string) => void): VisioDocument {
-  const lost = new Set<string>();
+  const lost = new Set<string>(), approximated = new Set<string>();
   const contentsOf = <C extends Contents>(contents: C): C => {
     const views = pageSheets(drawing, contents);
     const shapeOf = (shape: VisioShape, suppressed: boolean): VisioShape => {
       const view = views.get(shape.id);
       if (!view) return shape;
-      const said = explicit(shape, view), visible = !suppressed && showsShadow(view), inner = visible && view.number('ShapeShdwType') === 3;
+      const said = explicit(shape, view, approximated), visible = !suppressed && showsShadow(view), inner = visible && view.number('ShapeShdwType') === 3;
       // VDX has only offset and oblique shadows and no ShapeShdwShow. Preserve
       // the visible state explicitly, including on members of a shadowed group.
       let { cells } = said;
@@ -37,11 +39,12 @@ export function plainer(drawing: VisioDocument, warn: (message: string) => void)
   };
   const pages = drawing.pages.map(contentsOf), masters = drawing.masters.map(contentsOf), first = drawing.pages[0] && pageSheets(drawing, drawing.pages[0]);
   if (lost.size) warn(`Visio had no ${[...lost].join(', ')} before 2013: they are left out`);
+  if (approximated.size) warn(`VDX approximates ${[...approximated].join(' and ')}`);
   return { ...drawing, pages, masters, styles: first ? drawing.styles.map((style) => ({ ...style, ...explicit(style, new SheetView(first, style)) })) : drawing.styles };
 }
 
 // Every cell that goes by the theme, in the sheet itself or in what it comes from, with what that says.
-function explicit(sheet: Sheet, view: SheetView): Pick<Sheet, 'cells' | 'sections'> {
+function explicit(sheet: Sheet, view: SheetView, approximated?: Set<string>): Pick<Sheet, 'cells' | 'sections'> {
   const said = (name: string, section?: string, row?: string): Cell | undefined => {
     const place = placeOf(name, section, row), found = view.find(place);
     if (!found) return undefined;
@@ -58,7 +61,14 @@ function explicit(sheet: Sheet, view: SheetView): Pick<Sheet, 'cells' | 'section
     cells['ShapeShdwType'] = { value: 0 };
     cells['ShdwPattern'] = { value: 0 };
   }
-  setEntries(cells, shading(view));
+  setEntries(cells, shading(view, approximated));
+  if (view.is('LineGradientEnabled') && view.number('LinePattern', 1)) {
+    const line = gradientOf(view, 'Line');
+    if (line) {
+      setEntries(cells, plainLine(line.stops));
+      if (line.stops.length > 1) approximated?.add('gradient lines with a single color');
+    }
+  }
   for (const { section, cells: names } of LETTERS) {
     for (const row of new Set(['0', ...view.rows(section)])) {
       const own = names.flatMap((name) => { const cell = said(name, section, row); return cell ? [[name, cell] as const] : []; });
@@ -73,21 +83,30 @@ function explicit(sheet: Sheet, view: SheetView): Pick<Sheet, 'cells' | 'section
 // VDX has sixteen shadings. Keep the corner or centre of a path gradient and use a
 // returning shading (26 or 29) when a linear gradient has the same color at both ends.
 const WAYS = [25, 28, 27, 30] as const; // right, down, left, up
-function shading(view: SheetView): Cells | undefined {
+function shading(view: SheetView, approximated?: Set<string>): Cells | undefined {
   const pattern = view.number('FillPattern');
   if (!pattern || (!view.shape && pattern >= 25)) return undefined;
   const fill = gradientOf(view, 'Fill');
   if (!fill?.stops.length) return undefined;
   const color = (one: Color) => { const rgba = resolveColor(one); return { value: '#' + toHex(rgba).toLowerCase(), clear: 1 - rgba[3] }; };
   const first = color(fill.stops[0]!.color), last = color(fill.stops.at(-1)!.color);
-  let front = first, back = last, number: number;
+  let front = first, back = last, number: number, rounded = false;
   if (fill.stops.length === 1) number = 1;
   else if (fill.path) {
     const { left = 0.5, top = 0.5 } = fill.focus ?? {};
+    rounded = (left === 0.5) !== (top === 0.5);
     const corner = left === 0.5 || top === 0.5 ? 4 : (left > 0.5 ? 1 : 0) + (top > 0.5 ? 2 : 0);
     number = (fill.path === 'circle' ? 36 : 31) + corner;
   } else {
-    const turn = Math.round((fill.angle ?? 0) / 90) & 3;
+    // VDX shading always turns with the outline. A page-aligned gradient
+    // therefore needs the inverse angle, including rotations of groups.
+    let angle = fill.angle ?? 0;
+    if (view.shape && fill.rotateWithShape === false) {
+      const [x, y] = matrixOnPage(view, sizeOf(view.page.common.drawing, view.page.contents));
+      angle -= Math.atan2(y, x) * 180 / Math.PI;
+    }
+    const quarter = Math.round(angle / 90), turn = quarter & 3;
+    rounded = Math.abs(angle - quarter * 90) > 1e-6;
     number = WAYS[turn]!;
     if (first.value === last.value && first.clear === last.clear && fill.stops.length > 2) {
       const middle = fill.stops.reduce((near, stop) => Math.abs(stop.at - 0.5) < Math.abs(near.at - 0.5) ? stop : near);
@@ -96,10 +115,27 @@ function shading(view: SheetView): Cells | undefined {
       number = turn & 1 ? 29 : 26;
     }
   }
+  const returning = number === 26 || number === 29;
+  if (fill.stops.length > 1 && (rounded || fill.stops[0]!.at !== 0 || fill.stops.at(-1)!.at !== 1 ||
+    (returning ? fill.stops.length !== 3 || fill.stops[1]!.at !== 0.5 : fill.stops.length !== 2))) approximated?.add('gradient fills with two-color shadings');
   return {
     FillPattern: { value: number }, FillForegnd: { value: front.value }, FillBkgnd: { value: back.value },
     FillForegndTrans: { value: front.clear }, FillBkgndTrans: { value: back.clear },
   };
+}
+
+// A legacy line has one color. Each stop contributes half the distance to
+// its neighbors, plus any flat run at the ends. Transparent ink adds no hue.
+function plainLine(stops: GradientFill['stops']): Cells {
+  let r = 0, g = 0, b = 0, alpha = 0, left = 0;
+  for (const [i, stop] of stops.entries()) {
+    const next = stops[i + 1], right = next ? Math.min(1, Math.max(0, (stop.at + next.at) / 2)) : 1;
+    const [red, green, blue, opacity] = resolveColor(stop.color), weight = opacity * (right - left);
+    r += red * weight; g += green * weight; b += blue * weight; alpha += weight;
+    left = right;
+  }
+  const value = alpha ? '#' + toHex([r / alpha, g / alpha, b / alpha, 1]).toLowerCase() : '#000000';
+  return { LineColor: { value }, LineColorTrans: { value: Math.max(0, 1 - alpha) } };
 }
 
 // ---- outlines ----
@@ -129,10 +165,10 @@ function part(cell: Cell | undefined, of: Axis, view: SheetView, own: boolean): 
 }
 
 const isOutline = (name: string): boolean => /^Geometry\d+$/.test(name);
-const sizeOf = (sheet: Sheet | undefined): string => ['Width', 'Height'].map((name) => entryOf(sheet?.cells, name)?.value).join(' ');
+const sheetSize = (sheet: Sheet | undefined): string => ['Width', 'Height'].map((name) => entryOf(sheet?.cells, name)?.value).join(' ');
 
 function outlines(view: SheetView, sections: Sheet['sections']): Sheet['sections'] {
-  const result: Record<string, Section> = { ...sections }, resized = view.levels.length > 1 && [view.number('Width'), view.number('Height')].join(' ') !== sizeOf(view.levels[1]);
+  const result: Record<string, Section> = { ...sections }, resized = view.levels.length > 1 && [view.number('Width'), view.number('Height')].join(' ') !== sheetSize(view.levels[1]);
   for (const name of view.sections().filter(isOutline)) {
     const own = entryOf(sections, name), rows: Record<string, Row> = { ...own?.rows };
     let changed = false;
