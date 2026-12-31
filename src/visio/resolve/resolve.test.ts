@@ -49,6 +49,13 @@ describe('what a shape has from others', () => {
     expect(target.read(cell)).toBe(37);
   });
 
+  test('a stencil drop inherits the master name with its own ID, including across languages', () => {
+    const stencil = { ...master, universalName: 'Regulator' };
+    const first = shapeOf('9', { Local: ['', 'Sheet.1!NAME(0)'], Universal: ['', 'Sheet.1!NAME(750)'], Member: ['', 'Sheet.2!NAME()'] });
+    const target = viewIn(drawingOf([copy, first], { masters: [stencil] }), '9', true);
+    expect(['Local', 'Universal', 'Member'].map((key) => target.string(key))).toEqual(['Valve.1', 'Regulator.1', 'Sheet.2']);
+  });
+
   test('its text and its rows, unless it says otherwise', () => {
     expect(view.text).toEqual(richText('Valve'));
     expect(view.rows('Geometry1')).toEqual(['1', '2']);

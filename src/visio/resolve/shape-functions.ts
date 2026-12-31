@@ -197,6 +197,11 @@ const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
   ['NAME', (node, place) => {
     const target = sheetOf(node, place);
     if (node.sheet?.of === 'style') return named(node, place, target.sheet as StyleSheet, '');
+    // Only the root dropped from the stencil takes its base name from
+    // the master. Members linked by MasterShape still use Sheet.<id>.
+    if (target.shape?.master !== undefined && !target.shape.name && !target.shape.universalName) {
+      return `${named(node, place, target.copied?.master, 'Sheet')}.${target.id}`;
+    }
     return named(node, place, target.shape, target.shape ? `Sheet.${target.id}` : '');
   }],
   ['ID', (node, place) => Number(sheetOf(node, place).id)],
