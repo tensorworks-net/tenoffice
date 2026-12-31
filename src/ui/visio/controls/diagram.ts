@@ -3,7 +3,7 @@ import {
   actionsOf, addCallout, containerProps, containersOf, dataOf, disbandContainers, FIELDS, fitContainers, insertContainer, insertField, insertItem, insertLanes, isContainer, itemsOf, listOf, makeContainer, mergeShapes, openText, headingAt, resetRoutes, reverseLines, routeOf, runAction, selectMembers, selectShapes, setContainer, structureOf, takeOut, tidyShapes, type Made, type Merging, type Route, type ShapeAction, type TidyOptions,
 } from '../../../visio/edit/index.ts';
 import type { Rect } from '../../../core/paint/scene.ts';
-import type { Control, Entries, Look } from '../../kit/control.ts';
+import type { Control, Entries, Entry, Look } from '../../kit/control.ts';
 import * as icons from '../../kit/icons/visio.ts';
 import { picture } from '../../kit/icons/insert.ts';
 import { plus } from '../../kit/icons/base.ts';
@@ -59,6 +59,23 @@ function merge(ui: ChartUi, how: Merging): void {
   ui.focus();
 }
 export const ownActions = (ui: ChartUi): ShapeAction[] => { const [first] = ui.picked; return first && !ui.isSketch ? actionsOf(first.view) : []; };
+
+function actionMenu(ui: ChartUi): Entries<ChartUi> {
+  const entries: Entry<ChartUi>[] = [];
+  let group: string | undefined, items = entries;
+  for (const { key, label, on = false, off = false, begins, flyout } of ownActions(ui)) {
+    if (flyout && group !== flyout.key) {
+      if (flyout.begins && entries.length) entries.push('-');
+      items = [];
+      entries.push({ label: flyout.label, off: !!flyout.off, menu: items });
+    }
+    group = flyout?.key;
+    if (!flyout) items = entries;
+    if (begins && items.length) items.push('-');
+    items.push({ label, on, off, run: (now) => now.shapes((document, selection) => runAction(document, selection, key)) });
+  }
+  return entries;
+}
 
 // ---- containers ----
 
@@ -130,7 +147,7 @@ export const DIAGRAM_CONTROLS: readonly Control<ChartUi>[] = [
   { id: 'change-outline', label: 'Change shape', icon: icons.replace, kind: 'menu', group: 'Style', words: 'replace another kind convert', look: (ui) => ({ off: ui.picked.length === ui.lines.length, gone: !ui.isSketch }), entries: async () => (await import('../change.ts')).outlineEntries() },
   { id: 'merge', label: 'Combine', icon: icons.union, kind: 'menu', group: 'Arrange', words: 'union intersect subtract fragment merge boolean', look: (ui) => ({ off: ui.picked.length - ui.lines.length < 2, gone: ui.isSketch }), entries: () => MERGING.map(([how, label, icon]) => ({ label, icon, run: (ui) => { merge(ui, how); } })) },
   { id: 'keep-shape', label: 'Add to shapes', icon: icons.master, group: 'Insert', words: 'stencil master library', opens: true, look: some, run: async (ui) => (await import('../change.ts')).keepShape(ui) },
-  { id: 'options', label: 'Options', icon: icons.data, kind: 'menu', group: 'Style', words: 'actions of the shape', look: (ui) => ({ off: !ownActions(ui).length, gone: ui.isSketch }), entries: (ui) => ownActions(ui).flatMap(({ key, label, on = false, off = false, begins }, i) => [...(begins && i ? ['-' as const] : []), { label, on, off, run: (now: ChartUi) => now.shapes((document, selection) => runAction(document, selection, key)) }]) },
+  { id: 'options', label: 'Options', icon: icons.data, kind: 'menu', group: 'Style', words: 'actions of the shape', look: (ui) => ({ off: !ownActions(ui).length, gone: ui.isSketch }), entries: actionMenu },
   { id: 'reverse', label: 'Reverse lines', icon: icons.connector, group: 'Arrange', look: lines, run: (ui) => ui.shapes(reverseLines) },
   { id: 'reroute', label: 'Reroute all lines', icon: icons.connector, group: 'Arrange', words: 'reroute connectors', look: forCharts(), run: (ui) => ui.change((document, selection) => resetRoutes(document, selection, ui.path)) },
   { id: 'containers', label: 'Container', icon: icons.container, kind: 'menu', group: 'Insert', words: 'swimlane list group', look: forCharts(), entries: containerEntries },

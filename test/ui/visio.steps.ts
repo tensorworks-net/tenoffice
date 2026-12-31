@@ -119,6 +119,21 @@ export default async (trying: Trying): Promise<void> => {
   await check('one of our own', [2, 'Our server'], '[ui.document.masters.length, ui.document.masters[1].name]');
   await page.getByRole('button', { name: 'Close shapes' }).click();
 
+  // A menu row groups child commands even when its own Action cell is empty.
+  await ask(`(() => {
+    const document = app.pair(), shape = document.pages[0].shapes[0];
+    shape.sections = { ...shape.sections, Actions: { rows: {
+      Size: { cells: { Menu: { value: 'Box size' } } },
+      Small: { cells: { Menu: { value: 'Small box' }, FlyoutChild: { value: 1 }, Action: { formula: 'SETF(GetRef(Width),2)' } } },
+    } } };
+    return app.open(document);
+  })()`);
+  await click([210, 210]);
+  await act('options');
+  await flyout.getByRole('menuitem', { name: 'Box size' }).hover();
+  await flyout.getByRole('menuitemcheckbox', { name: 'Small box' }).click();
+  await check('a child command changes the selected shape', 144, 'app.frames()[0][2]');
+
   // ---- all at once ----
   await ask('app.open()');
   await act('theme');

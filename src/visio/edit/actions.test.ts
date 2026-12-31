@@ -35,6 +35,30 @@ test('a menu action and a cell edit find the original mixed-case row and do not 
   }
 });
 
+test('flyout children stay with their parent and use numeric sort keys in both save formats', async () => {
+  const item = (name: string, order: string) => ({ Menu: text(name), SortKey: text(order), Action: formula('SETF(GetRef(User.Open),0)') });
+  const child = { FlyoutChild: { value: 1 } };
+  const start = withRows({
+    Later: item('Later', '10'),
+    Group: { Menu: text('Callout St&yle'), SortKey: text('2'), BeginGroup: { value: 1 } },
+    Ten: { ...item('Ten', '10'), ...child }, Two: { ...item('Two', '2'), ...child },
+    Unsupported: { ...item('Other', '3'), ...child, Action: formula('DOCMD(1)') },
+    Hidden: { Menu: text('Hidden'), Invisible: { value: 1 } }, UnderHidden: { ...item('A', '1'), ...child },
+    Disabled: { Menu: text('Disabled'), Disabled: { value: 1 } }, UnderDisabled: { ...item('B', '1'), ...child },
+    First: item('First', '0'),
+  });
+  const flyout = { key: 'Group', label: 'Callout Style', begins: true };
+  for (const drawing of [start, await read(await write(start)), await read(await write(start, 'vdx'))]) {
+    expect(actionsOf(viewAt(drawing, at)!)).toEqual([
+      { key: 'UnderDisabled', label: 'B', off: true, flyout: { key: 'Disabled', label: 'Disabled', off: true } },
+      { key: 'First', label: 'First' }, { key: 'Two', label: 'Two', flyout }, { key: 'Ten', label: 'Ten', flyout },
+      { key: 'Later', label: 'Later' },
+    ]);
+    for (const key of ['UnderHidden', 'UnderDisabled', 'Unsupported']) expect(runAction(drawing, picked, key).ops).toEqual([]);
+    expect(viewAt(run(drawing, 'Two'), at)!.number(placeOf('Value', 'User', 'Open'))).toBe(0);
+  }
+});
+
 test('what a shape offers is in its order, with its marks, and without what only Visio can do', () => {
   const drawing = withRows({
     Two: { Menu: text('&Two'), Action: formula('SETF(GetRef(Prop.Kind),"INDEX(1,Prop.Kind.Format)")'), Checked: formula('STRSAME(Prop.Kind,"Two")'), BeginGroup: { value: 1 }, SortKey: text('b') },

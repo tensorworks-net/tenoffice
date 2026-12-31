@@ -10,12 +10,16 @@ import { INHERITED, type Cell, type VisioDocument } from '../model.ts';
 import { Place, type SheetView } from '../resolve/sheets.ts';
 import { nothing, pathTo, pickedIn, plain, putCell, type Command } from './context.ts';
 
-export interface ShapeAction {
+interface Choice {
   readonly key: string;
   readonly label: string;
   readonly on?: boolean;                   // it has a mark
   readonly off?: boolean;                  // not to be chosen as things are
   readonly begins?: boolean;               // a line stands above it
+}
+
+export interface ShapeAction extends Choice {
+  readonly flyout?: Choice;                // the parent menu, which need not have an action of its own
 }
 
 interface Setting { readonly target: CellNode; readonly value: Value; readonly fromMenu: boolean }
@@ -65,15 +69,47 @@ function formulaOf(formula?: string): Action | undefined {
   return action ?? undefined;
 }
 
-// In the order that the shape wants. `&` in a label stands before the letter that chooses it.
+interface MenuRow { readonly key: string; readonly sort: string }
+interface MenuGroup extends MenuRow { children?: MenuRow[] }
+
+// The default SortKey is zero. Some stencils also use letters, in lexical
+// order. Preserve physical row order for ties in either kind of key.
+function byKey(a: MenuRow, b: MenuRow): number {
+  const x = Number(a.sort), y = Number(b.sort);
+  if (Number.isFinite(x)) return Number.isFinite(y) ? x - y : -1;
+  return Number.isFinite(y) || a.sort > b.sort ? 1 : a.sort < b.sort ? -1 : 0;
+}
+
+// A flyout belongs to the preceding non-child row, even when that row has
+// no executable action. Group before sorting so a child cannot move menus.
 export function actionsOf(view: SheetView): ShapeAction[] {
   const cell = (key: string, name: string) => placeOf(name, 'Actions', key);
-  return view.rows('Actions').flatMap((key, i) => {
+  const groups: MenuGroup[] = [], actions: ShapeAction[] = [];
+  for (const key of view.rows('Actions')) {
+    const row = { key, sort: view.string(cell(key, 'SortKey')) }, last = groups.at(-1);
+    if (last && view.is(cell(key, 'FlyoutChild'))) (last.children ??= []).push(row);
+    else groups.push(row);
+  }
+  const choice = (key: string): Choice | undefined => {
     const label = view.string(cell(key, 'Menu')).replace(/&(.)/g, '$1').trim();
-    if (!label || view.is(cell(key, 'Invisible')) || !formulaOf(view.find(cell(key, 'Action'))?.formula)) return [];
+    if (!label || view.is(cell(key, 'Invisible'))) return undefined;
     const on = view.is(cell(key, 'Checked')), off = view.is(cell(key, 'Disabled')), begins = view.is(cell(key, 'BeginGroup'));
-    return [{ sort: view.string(cell(key, 'SortKey')), i, action: { key, label, ...(on && { on }), ...(off && { off }), ...(begins && { begins }) } }];
-  }).sort((a, b) => (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : a.i - b.i)).map(({ action }) => action);
+    return { key, label, ...(on && { on }), ...(off && { off }), ...(begins && { begins }) };
+  };
+  const runnable = (key: string) => formulaOf(view.find(cell(key, 'Action'))?.formula);
+  for (const { key, children } of groups.sort(byKey)) {
+    const item = choice(key);
+    if (!item) continue;
+    if (!children) {
+      if (runnable(key)) actions.push(item);
+      continue;
+    }
+    for (const child of children.sort(byKey)) {
+      const one = choice(child.key);
+      if (one && runnable(child.key)) actions.push({ ...one, flyout: item, ...(item.off && { off: true }) });
+    }
+  }
+  return actions;
 }
 
 // For all selected shapes that have it.
@@ -82,6 +118,10 @@ export const runAction: Command<[key: string]> = (drawing, selection, key) => {
   for (const { path, view } of pickedIn(drawing, selection)) {
     const place = placeOf('Action', 'Actions', key), found = view.find(place), run = formulaOf(found?.formula);
     if (!found || !run || view.is(placeOf('Disabled', 'Actions', key)) || view.is(placeOf('Invisible', 'Actions', key))) continue;
+    if (view.is(placeOf('FlyoutChild', 'Actions', key))) {
+      const option = actionsOf(view).find((one) => one.key.toLowerCase() === key.toLowerCase());
+      if (!option || option.off) continue;
+    }
     const scope = new Place(view, place, found.level), settings: Setting[] = [];
     try {
       // Resolve the whole command against the original drawing before writing any part of it.
