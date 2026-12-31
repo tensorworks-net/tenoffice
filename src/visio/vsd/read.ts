@@ -1,4 +1,4 @@
-// Reads Visio's binary drawings, stencils and templates of Visio 2 to 2010. container.ts finds the parts of a file, chunks.ts the
+// Reads Visio's binary drawings, stencils and templates of Visio 1 to 2010. container.ts finds the parts of a file, chunks.ts the
 // records in them, records.ts the cells in those. What is here is what the parts are: the pages, the masters, the styles, and what all of
 // them refer to by number.
 import { readCustomXml } from '../../core/document/custom-xml.ts';
@@ -32,15 +32,15 @@ import { readContents, stylesOf, type ShapeReader } from './shapes.ts';
 export const STREAM = 'VisioDocument';
 const COLORS = 0x16, OLD_FONTS = 0x18, OLD_FONT = 0x19, STYLES = 0x1a, MASTERS = 0x1d, MASTER = 0x1e, PAGES = 0x27, PAGE = 0x15, DOCUMENT = 0x31, NAMES = 0x32, NAME = 0x33, FONTS = 0xd8, FONT = 0xd7;
 const STYLE = 0x4a, DOCUMENT_SHEET = 0x4f, NAME_LIST = 0xc9, PROMPT = 0x0a, ICON = 0x23;
-const OLDEST = 2, NEWEST = 11, LONGEST_NAME = 255;
+const OLDEST = 1, NEWEST = 11, LONGEST_NAME = 255;
 
 export function read(data: Uint8Array, { onWarning: warn = () => {}, first = Infinity }: ReadOptions = {}): VisioDocument {
   const file = isCfb(data) ? readCfb(data) : undefined, stream = file ? readStream(file, STREAM) : data;
   if (!stream) throw new DamagedError('There is no drawing in the file');
   let lost = 0, told = 0;
   const container = readContainer(stream, () => { lost++; }), { version, root, open } = container;
-  if (version < OLDEST || version > NEWEST) throw new DocumentError('unsupported', `Drawings of Visio ${version < OLDEST ? 'before version 2' : `version ${version}`} cannot be read`);
-  if (version < 5 && !root.parts.length) throw new DamagedError('The parts of the drawing cannot be found');
+  if (version < OLDEST || version > NEWEST) throw new DocumentError('unsupported', `Drawings of Visio version ${version} cannot be read`);
+  if (version < 5 && (!root.parts.length || root.type !== 0x14)) throw new DamagedError('The parts of the drawing cannot be found');
   const list = (type: number, from: Part | undefined = root): Part | undefined => open(from?.parts.find((one) => one.type === type));
   // One part that is damaged takes nothing else with it. What is said of it is said once.
   const each = <T, Of>(what: string, all: Iterable<Of>, make: (one: Of) => T | undefined): T[] => {
@@ -104,6 +104,12 @@ export function read(data: Uint8Array, { onWarning: warn = () => {}, first = Inf
   });
 
   const pages = wanted ? inOrder(selected, order) : selected;
+  // Version 1 shares the early pointer and row tables. Only recognize
+  // that layout when a page or stencil master can actually be recovered.
+  if (version === 1 && !masters.some((master) => master.shapes.length)) {
+    const readable = first < 1 ? pagesInFile.size > 0 : pages.some((page) => page.shapes.length || Object.keys(page.sheet.cells).length);
+    if (!readable) throw new DocumentError('unsupported', 'There are no readable pages or masters in this Visio 1 drawing');
+  }
   const [sheet] = each('What is said about the document', root.parts.filter(({ type }) => type === DOCUMENT).slice(0, 1), (pointer): Sheet => {
     const chunk = treeAt(container, pointer)?.children.find(({ type }) => type === DOCUMENT_SHEET);
     return chunk ? readSheet(chunk, { ...sheets, inherits: false }) : { cells: {}, sections: {} };

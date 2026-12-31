@@ -1,4 +1,4 @@
-// How the binary drawings of Visio 2 to 2010 are laid out: one stream, `VisioDocument`, in which pointers lead
+// How the binary drawings of Visio 1 to 2010 are laid out: one stream, `VisioDocument`, in which pointers lead
 // to parts, and the parts of some kinds hold pointers to more. Nobody has published this format. What is here was found out by
 // comparing drawings with the same ones in Visio's later formats.
 import { DamagedError } from '../../core/error.ts';
@@ -26,7 +26,7 @@ const MOST_PARTS = 65_536, PICTURE = 0x0c;
 const EMPTY: List = { parts: [], order: [] };
 
 export interface Container {
-  readonly version: number;                // 2–5, 6 (Visio 2000 and 2002) or 11 (2003 to 2010)
+  readonly version: number;                // 1–5, 6 (Visio 2000 and 2002) or 11 (2003 to 2010)
   readonly isWide: boolean;                // texts have two bytes a letter, else one, and the font says what they mean
   readonly root: Part;
   open(pointer: Pointer | undefined): Part | undefined;

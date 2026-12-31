@@ -542,6 +542,32 @@ describe('before Visio 5', () => {
   const oldNames = part(0x32, (out) => out.u32(0xffffffff).u16(1).latin('Plan\0\0'));
   const line = (s: string): Node => part(0x0e, (out) => out.zeros(8).latin(`${s}\0`));
 
+  test('the earliest pointer tables carry page dimensions, geometry and text', async () => {
+    // libvisio 0.1.10 vsd2raw gives the same page, line and label for this
+    // stream with each of the five early version numbers.
+    const table = (type: number, rows: TestRecord[]) => part(type, oldRowsOf(rows), { format: 0x40 });
+    const pageSheet = list(0x46, [
+      table(0x68, [group(1, 0x92, { PageWidth: [IN, 11], PageHeight: [IN, 8.5], PageScale: [IN, 1], DrawingScale: [IN, 1] })]),
+      table(0x65, [record(0x83, 0, (out) => out.u16(1))]),
+    ], { data: header, format: 0x50 });
+    const shape = list(0x48, [
+      table(0x68, [group(1, 0x9b, { PinX: [IN, 2], PinY: [IN, 3], Width: [IN, 4], Height: [IN, 1] })]),
+      table(0x6c, [group(1, 0x89, {}), group(1, 0x8a, { X: [IN, 0], Y: [IN, 0] }), group(1, 0x8b, { X: [IN, 2], Y: [IN, 0] })]),
+      { ...line('Battery'), format: 0x40 },
+    ], { data: header, format: 0x50 });
+    const page = list(0x15, [pageSheet, shape], { data: Uint8Array.of(255, 255), format: 0x51 });
+    const pages = list(0x27, [page], { order: [0], format: 0x50 });
+    const data = streamOf(1, list(0x14, [pages], { format: 0x50 }));
+    const file = await openDrawing(data);
+    for (const doc of [file, await openDrawing(await write(file)), await openDrawing(await write(file, 'vdx'))]) {
+      const { sheet, shapes } = doc.pages[0]!, instance = shapes[0]!;
+      expect([sheet.cells['PageWidth']?.value, sheet.cells['PageHeight']?.value]).toEqual([11, 8.5]);
+      expect(instance.sections['Geometry1']?.rows['2']).toMatchObject({ type: 'LineTo', cells: { X: { value: 2 } } });
+      expect(shown(instance.text)).toBe('Battery');
+    }
+    expect(() => read(streamOf(1, list(0x14, [oldNames])))).toThrow('no readable pages or masters');
+  });
+
   test('a raw Visio 2 drawing with pointers to pages, styles, shapes and cells (tdf#50178)', async () => {
     const pageSheet = list(0x46, [part(0x68, oldRowsOf([group(2, 0x92, { PageWidth: [IN, 11], PageHeight: [IN, 8.5] })]))], { data: header });
     const shape = list(0x48, [part(0x68, oldRowsOf([group(2, 0x9b, PLACE)])), line('Battery')], { data: header });
@@ -590,7 +616,7 @@ describe('damaged files', () => {
   test('what is no drawing, or of a version that nobody knows, is refused', () => {
     expect(() => read(new Uint8Array(3000))).toThrow(DocumentError);
     const wrong = one(11, shape(1, [])), at = Buffer.from(wrong).indexOf('Visio (TM)');
-    for (const [version, message] of [[1, 'before version 2'], [4, 'cannot be found'], [12, 'version 12']] as const) expect(() => read(wrong.with(at + 0x1a, version))).toThrow(message);
+    for (const [version, message] of [[0, 'version 0'], [1, 'cannot be found'], [4, 'cannot be found'], [12, 'version 12']] as const) expect(() => read(wrong.with(at + 0x1a, version))).toThrow(message);
     expect(() => read(wrong.with(at, 0))).toThrow(DocumentError);
     expect(() => read(wrong.with(at + 0x24 + 11, 0xff))).toThrow('cannot be found');
   });

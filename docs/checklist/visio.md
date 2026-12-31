@@ -60,7 +60,7 @@ Omit `--fetch` for an offline run.
 - [x] A part that breaks off or leads nowhere is left out with a warning
 - [x] A small file that stands for many thousands of shapes by copies of large masters is refused
 - [~] A few cells of vsd files are not found: `Copyright` and `HelpTopic` of some shapes, dates of timelines, some connections
-- [~] Visio 2 and 3, including files outside a compound container and Traditional Chinese labels. Visio 4 and 5 preserve master order in the [UML stencils and templates](http://www.phruby.com/stencildownload.html). The 24 samples keep all 383 masters on VDX and VSDX reopen. Visio 1 still needs samples.
+- [~] Visio 2 and 3, including files outside a compound container and Traditional Chinese labels. Visio 4 and 5 preserve master order in the [UML stencils and templates](http://www.phruby.com/stencildownload.html). The 24 samples keep all 383 masters on VDX and VSDX reopen. A generated Visio 1 stream with a page, line and label matches libvisio 0.1.10. An original Visio 1 file is still needed.
 - [-] Writing vsd: vdx and vsdx can say the same
 
 ## Drawings of Excalidraw (`visio/excalidraw`, `visio/board.ts`)
