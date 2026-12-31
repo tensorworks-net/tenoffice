@@ -154,6 +154,10 @@ function checkIssue(issue: number, attachment: number, drawing: VisioDocument, l
       assert.ok(Math.abs(line.number('BeginX') - sheets.get('5')!.number('BeginX') - 0.5) < 1e-6);
       break;
     }
+    case 105432:
+      assert.equal(drawing.masters[0]!.name, 'Автоматический выключатель');
+      assert.ok(textIn(sheets.get('2986')!).startsWith('Реконструкция магазина'));
+      break;
     case 126292:
       assert.deepEqual(['7', '12', '13', '19'].map((id) => textIn(sheets.get(id)!)), [
         '1(32.12.1899) date 31.12.1899', 'Number1 with unit [cm] 1 cm', 'Number 1 with unit [cm] hidden 1', 'Number 100 with [%] unit 100%',

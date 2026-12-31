@@ -3,10 +3,10 @@
 // them refer to by number.
 import { readCustomXml } from '../../core/document/custom-xml.ts';
 import type { ReadOptions } from '../../core/document/document.ts';
-import { DOCUMENT_SUMMARY, readOleProperties, readOleThumbnail, SUMMARY } from '../../core/document/ole-properties.ts';
+import { DOCUMENT_SUMMARY, readOleCodepage, readOleProperties, readOleThumbnail, SUMMARY } from '../../core/document/ole-properties.ts';
 import { setEntry } from '../../core/entries.ts';
 import { DamagedError, DocumentError } from '../../core/error.ts';
-import { decodeBytes } from '../../core/image/charsets.ts';
+import { charsetFor, decodeCharacters } from '../../core/image/charsets.ts';
 import { isWmf } from '../../core/image/wmf-header.ts';
 import { isCfb, readCfb, readStream } from '../../core/package/cfb.ts';
 import { xml } from '../../core/package/xml.ts';
@@ -64,15 +64,18 @@ export function read(data: Uint8Array, { onWarning: warn = () => {}, first = Inf
   };
   const those = (part: Part | undefined, type: number): (readonly [number, Pointer])[] => (part?.parts ?? []).flatMap((one, i) => (one.type === type && one.length ? [[i, one] as const] : [])); // what was deleted has no length
 
-  const fonts = fontsOf(container, list(FONTS), treeAt(container, root.parts.find(({ type }) => type === OLD_FONTS)));
+  const summary = file && readStream(file, SUMMARY), documentSummary = file && readStream(file, DOCUMENT_SUMMARY);
+  // The ANSI and default font charsets use the system code page of the machine that saved the file.
+  const charset = container.isWide ? undefined : charsetFor(readOleCodepage(summary, documentSummary) ?? 0);
+  const fonts = fontsOf(container, list(FONTS), treeAt(container, root.parts.find(({ type }) => type === OLD_FONTS)), charset ?? 0);
   // Early Visio used the system double-byte encoding even for labels in a default ANSI font.
   const regional = isOld(version) && new Set([...fonts.values()].map(({ charset }) => charset).filter((value) => [128, 129, 130, 134, 136].includes(value)));
-  const fallback = regional && regional.size === 1 ? [...regional][0]! : 0, names = namesOf(container, list(NAMES), fallback);
+  const fallback = charset ?? (regional && regional.size === 1 ? [...regional][0]! : 0), names = namesOf(container, list(NAMES), fallback);
   const namesOfList = (part: Part | undefined): ReadonlyMap<number, NamedRow> => namesIn((part?.parts ?? []).flatMap((one) => (one.type === NAME_LIST || (names.isOld && one.type === EARLY_NAMES) ? treeAt(container, one) ?? [] : [])), names);
   const pageList = list(PAGES), pageNames = namesOfList(pageList), pagesInFile = new Map(those(pageList, PAGE));
   const pageName = (id: number): string | undefined => pagesInFile.has(id) ? pageNames.get(id)?.name ?? `Page-${id + 1}` : undefined;
   const sheets: SheetReader = { names: { ...names, pageName }, layouts: layoutsFor(version), scale: scalesFor(names.isOld), inherits: true, fontOf: (number) => fonts.get(number)?.name, spend: container.spend }, known = new Map<string, ReadonlyMap<string, VisioShape>>();
-  const reader: ShapeReader = { sheets, pictures: new Pictures(), masters: known, warn, charsetOf: (font) => fonts.get(font)?.charset || fallback };
+  const reader: ShapeReader = { sheets, pictures: new Pictures(), masters: known, warn, charsetOf: (font) => fontCharset(fonts.get(font)?.charset, fallback) };
 
   const styleTree = treeAt(container, root.parts.find(({ type }) => type === STYLES)), styleNames = namesIn(styleTree?.children ?? [], names);
   const styles = each('A style', (styleTree?.children ?? []).flatMap((chunk) => (chunk.type === STYLE && chunk.id !== undefined ? [[chunk.id, chunk] as const] : [])), ([id, chunk]): StyleSheet =>
@@ -85,7 +88,7 @@ export function read(data: Uint8Array, { onWarning: warn = () => {}, first = Inf
     const chunks = part.parts.flatMap((one, i) => treeAt(container, one, i) ?? []), contents = readContents(chunks, reader);
     const prompt = chunks.find(({ type, id }) => type === PROMPT && id === 2)?.data, icon = chunks.find(({ type, id }) => type === ICON && id === 1)?.data;
     const extra = icon && iconOf(icon, container.spend);
-    const header = masterHeader(part.data, names.isOld), attributes = masterAttributes(header, names.isOld, prompt && wordsIn(prompt, container.isWide));
+    const header = masterHeader(part.data, names.isOld), attributes = masterAttributes(header, names.isOld, prompt && wordsIn(prompt, container.isWide, fallback));
     known.set(String(id), byId(contents.shapes));
     return { id: String(id), ...titled(masterNames.get(id), `Master-${id}`), ...contents, ...(extra && { extra }), ...(!names.isOld && idsOf(header)), ...(attributes && { attributes }) };
   });
@@ -118,10 +121,9 @@ export function read(data: Uint8Array, { onWarning: warn = () => {}, first = Inf
   const parts = file && readCustomXml(file, DOCUMENT_PART, warn), custom = parts && Object.keys(parts).length ? { format: 'vsdx', parts } : undefined;
   const extra = more.length ? xml('vdx:VisioDocument', null, more) : undefined, kept = extra ? keepLists(extra, custom) : custom;
   if (lost > told) warn({ message: 'Some of what the drawing refers to could not be found' });
-  const summary = file && readStream(file, SUMMARY);
   const { drawing, comments } = commentsIn({
     kind: 'visio', pages: extra ? linkedPages(extra, pages) : pages, masters: inOrder(masters, masterList?.order), styles, media: reader.pictures.media,
-    properties: file ? readOleProperties(summary, readStream(file, DOCUMENT_SUMMARY)) : {},
+    properties: file ? readOleProperties(summary, documentSummary) : {},
     ...(kept && { kept }), ...(sheet && { sheet }), ...(Object.keys(colors).length > 0 && { colors }), ...(settings && { settings }),
   });
   checkCopies(drawing);
@@ -171,12 +173,12 @@ const LIST_AT = 4;
 // Names of rows, shapes, pages and masters. A drawing has thousands of them, many of which nothing refers to.
 function namesOf({ open, isWide, version }: Container, part: Part | undefined, fallback: number): Names {
   const known = new Map<number, string | undefined>();
-  if (isOld(version)) return { isWide, isOld: true, nameOf: oldNamesOf(part?.data ?? new Uint8Array(), fallback) };
+  if (isOld(version)) return { isWide, isOld: true, charset: fallback, nameOf: oldNamesOf(part?.data ?? new Uint8Array(), fallback) };
   return {
-    isWide, isOld: false,
+    isWide, isOld: false, charset: fallback,
     nameOf: (number) => {
       if (known.has(number)) return known.get(number);
-      const pointer = part?.parts[number], name = pointer?.type === NAME ? wordsIn(open(pointer)?.data.subarray(LIST_AT, LIST_AT + (LONGEST_NAME + 1) * 2) ?? new Uint8Array(), isWide).slice(0, LONGEST_NAME) : '';
+      const pointer = part?.parts[number], name = pointer?.type === NAME ? wordsIn(open(pointer)?.data.subarray(LIST_AT, LIST_AT + (LONGEST_NAME + 1) * 2) ?? new Uint8Array(), isWide, fallback).slice(0, LONGEST_NAME) : '';
       known.set(number, name || undefined);
       return name || undefined;
     },
@@ -208,7 +210,7 @@ function oldNamesOf(data: Uint8Array, fallback: number): Names['nameOf'] {
 function oldName(data: Uint8Array, charset: number): string {
   const end = data.indexOf(0), bytes = end < 0 ? data : data.subarray(0, end);
   if (charset && charset !== 2) {
-    const decoded = decodeBytes(bytes, charset).text;
+    const decoded = decodeCharacters(bytes, charset);
     if (!decoded.includes('\ufffd')) return decoded.slice(0, LONGEST_NAME);
   }
   return wordsIn(bytes, false).slice(0, LONGEST_NAME);
@@ -216,12 +218,14 @@ function oldName(data: Uint8Array, charset: number): string {
 
 interface Font { readonly name: string; readonly charset: number }
 
-function fontsOf({ open, isWide, version }: Container, part: Part | undefined, old: Chunk | undefined): ReadonlyMap<number, Font> {
+const fontCharset = (charset: number | undefined, fallback: number): number => charset && charset !== 1 ? charset : fallback;
+
+function fontsOf({ open, isWide, version }: Container, part: Part | undefined, old: Chunk | undefined, fallback: number): ReadonlyMap<number, Font> {
   const fonts = new Map<number, Font>(), put = (number: number, name: string, charset = 0): void => { if (name) fonts.set(number, { name: name.slice(0, LONGEST_NAME), charset }); };
-  for (const [i, pointer] of (part?.parts ?? []).entries()) if (pointer.type === FONT) put(i, wordsIn(open(pointer)?.data.subarray(LIST_AT) ?? new Uint8Array(), isWide));
+  for (const [i, pointer] of (part?.parts ?? []).entries()) if (pointer.type === FONT) put(i, wordsIn(open(pointer)?.data.subarray(LIST_AT) ?? new Uint8Array(), isWide, fallback));
   for (const { type, id, data } of old?.children ?? []) if (type === OLD_FONT && id !== undefined) {
     const at = isOld(version) ? 4 : 6, charset = data[2] ?? 0;
-    put(id, oldName(data.subarray(at, at + 2 * LONGEST_NAME), charset), charset);
+    put(id, oldName(data.subarray(at, at + 2 * LONGEST_NAME), fontCharset(charset, fallback)), charset);
   }
   return fonts;
 }

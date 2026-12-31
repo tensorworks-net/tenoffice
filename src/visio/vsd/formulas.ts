@@ -3,6 +3,7 @@
 // makes a formula unreadable as a whole, and then its cell has a value only.
 import { fromBase64 } from '../../core/base64.ts';
 import { entryOf } from '../../core/entries.ts';
+import { decodeCharacters } from '../../core/image/charsets.ts';
 import { readGuid } from '../../core/package/cfb.ts';
 import { UNITS as SIZES } from '../formula/units.ts';
 import { viewOf } from './container.ts';
@@ -14,6 +15,7 @@ export type NamedPoints = ReadonlyMap<number, ReadonlyMap<string, PointName>>;
 export interface Names {
   readonly isWide: boolean;                // texts have two bytes a letter
   readonly isOld: boolean;                 // through version 5: what refers to something has two bytes and not four
+  readonly charset?: number;               // default character set of the drawing before Unicode
   readonly pageName?: (id: number) => string | undefined;
   readonly sheet?: number;                 // the shape that the formula is of
   readonly points?: NamedPoints;           // by target shape, for both local and cross-shape references
@@ -267,7 +269,7 @@ export function readFormula(data: Uint8Array, names: Names): string | undefined 
       const count = token === TEXT ? data[from]! : view.getUint32(from, true), letter = names.isWide ? 2 : 1, start = from + (token === TEXT ? 1 : 4);
       at = start + (count + 1) * letter;
       // The token stores the two quotes of a literal quote. Preserve each pair and escape only stray single quotes.
-      return put(at > data.length ? undefined : `"${lettersIn(data.subarray(start, at - letter), names.isWide).replace(/""?/g, '""')}"`);
+      return put(at > data.length ? undefined : `"${lettersIn(data.subarray(start, at - letter), names.isWide, names.charset).replace(/""?/g, '""')}"`);
     }
     if (token === POINT) {
       // A point literal has a unit for each coordinate. The drawing's own length unit is implicit.
@@ -297,7 +299,7 @@ export function readFormula(data: Uint8Array, names: Names): string | undefined 
 }
 
 // What a formula comes to that is nothing but a number or a text: such cells have a value and no formula.
-export function constantIn(data: Uint8Array, names: Pick<Names, 'isWide'>): { readonly value: number | string; readonly unit?: string } | undefined {
+export function constantIn(data: Uint8Array, names: Pick<Names, 'isWide' | 'charset'>): { readonly value: number | string; readonly unit?: string } | undefined {
   const token = data[0], isAlone = (length: number): boolean => data[1 + length] === END;
   if (token === PLAIN_NUMBER && isAlone(8)) return { value: viewOf(data).getFloat64(1, true) };
   if (token === WHOLE && isAlone(2)) return { value: viewOf(data).getUint16(1, true) };
@@ -305,7 +307,7 @@ export function constantIn(data: Uint8Array, names: Pick<Names, 'isWide'>): { re
   if ((token === TEXT && data.length >= 2) || (token === LONG_TEXT && data.length >= 5)) {
     const start = token === TEXT ? 2 : 5, count = token === TEXT ? data[1]! : viewOf(data).getUint32(1, true);
     const size = names.isWide ? 2 : 1, end = start + count * size;
-    return count <= LONGEST && isAlone(end - 1 + size) ? { value: lettersIn(data.subarray(start, end), names.isWide).replaceAll('""', '"') } : undefined;
+    return count <= LONGEST && isAlone(end - 1 + size) ? { value: lettersIn(data.subarray(start, end), names.isWide, names.charset).replaceAll('""', '"') } : undefined;
   }
   const unit = token === undefined ? undefined : unitName(token);
   return unit !== undefined && isAlone(8) ? { value: viewOf(data).getFloat64(1, true), unit } : undefined;
@@ -324,5 +326,5 @@ export function curveAt(data: Uint8Array, at: number, isSpline: boolean): { read
   return { text: `${isSpline ? 'NURBS' : 'POLYLINE'}(${[...head, ...numbers].map((number) => numberText(number)).join(',')})`, end };
 }
 
-const WIDE = new TextDecoder('utf-16le'), NARROW = new TextDecoder('windows-1252');
-export const lettersIn = (data: Uint8Array, isWide: boolean): string => (isWide ? WIDE : NARROW).decode(data);
+const WIDE = new TextDecoder('utf-16le');
+export const lettersIn = (data: Uint8Array, isWide: boolean, charset = 0): string => (isWide ? WIDE.decode(data) : decodeCharacters(data, charset));

@@ -32,6 +32,12 @@ const UTF16 = 1200, UTF8 = 65001;
 
 // ---- reading ----
 
+// The Windows code page recorded by a pre-Unicode application. There may be only one of the two property sets.
+export function readOleCodepage(summary: Uint8Array | undefined, documentSummary?: Uint8Array): number | undefined {
+  const code = readSets(summary).get(SUMMARY_SET)?.value(CODEPAGE) ?? readSets(documentSummary).get(DOCUMENT_SET)?.value(CODEPAGE);
+  return typeof code === 'number' ? code & 0xffff : undefined;
+}
+
 // Either stream may be missing. A value that is damaged, or of a type that is not a single value, is left out.
 export function readOleProperties(summary: Uint8Array | undefined, documentSummary?: Uint8Array): DocumentProperties {
   const result: { -readonly [K in keyof DocumentProperties]: DocumentProperties[K] } = {};

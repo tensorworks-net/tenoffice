@@ -2,7 +2,7 @@
 // letters it counts. Fields stand in it as a letter of their own, in the order of their rows. What a field shows is not in the file, only its
 // value and how it is to be shown.
 import { entryOf } from '../../core/entries.ts';
-import { decodeBytes } from '../../core/image/charsets.ts';
+import { decodeCharacters } from '../../core/image/charsets.ts';
 import { xml, type XmlNode } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
 import { formatField } from '../formula/format.ts';
@@ -34,8 +34,8 @@ export function readShapeText(shape: Chunk, { sections }: Sheet, { isWide, isOld
       if (at > start) {
         if (isWide) nodes.push(WIDE.decode(data.subarray(start * 2, at * 2)));
         else {
-          const bytes = data.subarray(start, at), decoded = decodeBytes(bytes, charsetOf(font)).text;
-          nodes.push((isOld && decoded.includes('\ufffd') ? decodeBytes(bytes, 0).text : decoded).replaceAll(OLD_BREAK, '\u2028'));
+          const bytes = data.subarray(start, at), decoded = decodeCharacters(bytes, charsetOf(font));
+          nodes.push((isOld && decoded.includes('\ufffd') ? decodeCharacters(bytes, 0) : decoded).replaceAll(OLD_BREAK, '\u2028'));
         }
       }
       if (isField) {

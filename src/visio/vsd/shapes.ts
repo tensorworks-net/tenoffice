@@ -68,7 +68,7 @@ export function readContents(chunks: readonly Chunk[], reader: ShapeReader): She
     const { id = 0, data, children } = chunk, type = TYPES[chunk.type]!, name = names.get(id), { isOld } = reader.sheets.names, head = isOld ? HEADS.old : HEADS.usual;
     const master = idAt(data, head.master, isOld), masterShape = idAt(data, head.masterShape, isOld), isWithin = master === undefined || master === above, copied = original(reader, isWithin ? above : master, masterShape);
     const sheet = withPages(withoutMissing(chunk, readSheet(chunk, { ...reader.sheets, names: { ...sheetNames, sheet: id } }), copied, reader.sheets), units), text = readShapeText(chunk, sheet, reader.sheets.names, reader.charsetOf);
-    const image = type === 'picture' ? readImage(chunk, reader) : undefined, uniqueId = children.find((one) => one.type === UNIQUE_ID)?.data, extra = dataIn(children, reader.sheets.names.isWide);
+    const image = type === 'picture' ? readImage(chunk, reader) : undefined, uniqueId = children.find((one) => one.type === UNIQUE_ID)?.data, extra = dataIn(children, reader.sheets.names);
     append(connects, connectsOf(String(id), sheet, points));
     const inner = type === 'group' && depth < DEEPEST ? take(children.find((one) => one.type === SHAPE_LIST)).map((one) => read(one, master ?? above, depth + 1)) : undefined, mentioned = new Set(inner?.map((one) => one.masterShape));
     if (inner) reader.sheets.spend((copied?.shapes?.length ?? 0) * SHAPE);
@@ -106,8 +106,8 @@ const original = ({ masters }: ShapeReader, master: string | undefined, shape: s
 
 // Three texts that a shape can have for whatever a program wants to keep there. The model has no place for them but that of what is kept as it was.
 const DATA: Readonly<Record<number, string>> = { 0x10: 'vis:Data1', 0x11: 'vis:Data2', 0x12: 'vis:Data3' }, TEXT_AT = 2;
-const dataIn = (children: readonly Chunk[], isWide: boolean): string =>
-  children.map(({ type, data }) => (DATA[type] ? serialize(xml(DATA[type], null, wordsIn(data.subarray(TEXT_AT), isWide))) : '')).join('');
+const dataIn = (children: readonly Chunk[], { isWide, charset }: SheetReader['names']): string =>
+  children.map(({ type, data }) => (DATA[type] ? serialize(xml(DATA[type], null, wordsIn(data.subarray(TEXT_AT), isWide, charset))) : '')).join('');
 
 // ---- pictures ----
 

@@ -1,6 +1,7 @@
 // Text that is not in Unicode: in 8 bits, as WMF files, old binary documents and RTF have it, by the number of the font's
 // character set, or by the numbers of glyphs.
 import type { Fonts } from '../fonts/fonts.ts';
+import { encodingOf } from '../package/codepage.ts';
 
 export const SYMBOL = 2;
 const MAC = 77;
@@ -9,6 +10,19 @@ const ENCODINGS: Readonly<Record<number, string>> = {
   [MAC]: 'macintosh', 128: 'shift_jis', 129: 'euc-kr', 130: 'euc-kr', 134: 'gbk', 136: 'big5', 161: 'windows-1253', 162: 'windows-1254',
   163: 'windows-1258', 177: 'windows-1255', 178: 'windows-1256', 186: 'windows-1257', 204: 'windows-1251', 222: 'windows-874', 238: 'windows-1250',
 };
+const CHARSETS = new Map(Object.entries(ENCODINGS).map(([charset, encoding]) => [encoding, Number(charset)]));
+export const charsetFor = (codepage: number): number | undefined => CHARSETS.get(encodingOf(codepage));
+
+// For labels that need no mapping from characters back to byte offsets.
+const decoders = new Map<string, TextDecoder>();
+export function decodeCharacters(bytes: Uint8Array, charset: number): string {
+  if (charset === SYMBOL) return Array.from(bytes, (byte) => String.fromCharCode(byte < 32 ? byte : 0xf000 + byte)).join('');
+  const encoding = ENCODINGS[charset] ?? 'windows-1252';
+  let decoder = decoders.get(encoding);
+  if (!decoder) decoders.set(encoding, decoder = new TextDecoder(encoding));
+  return decoder.decode(bytes);
+}
+
 // In these a first byte from here on announces a second one. Shift JIS has single bytes in between.
 const TWO_BYTES = [128, 129, 130, 134, 136];
 const isLead = (byte: number, charset: number): boolean => byte > 0x80 && byte < 0xff && !(charset === 128 && byte >= 0xa0 && byte < 0xe0);
@@ -22,9 +36,8 @@ export interface DecodedText {
 }
 
 export function decodeBytes(bytes: Uint8Array, charset: number): DecodedText {
-  if (charset === SYMBOL) return { text: Array.from(bytes, (byte) => String.fromCharCode(byte < 32 ? byte : 0xf000 + byte)).join(''), from: Array.from({ length: bytes.length + 1 }, (_, i) => i) };
+  if (!TWO_BYTES.includes(charset)) return { text: decodeCharacters(bytes, charset), from: Array.from({ length: bytes.length + 1 }, (_, i) => i) };
   const decoder = new TextDecoder(ENCODINGS[charset] ?? 'windows-1252');
-  if (!TWO_BYTES.includes(charset)) return { text: decoder.decode(bytes), from: Array.from({ length: bytes.length + 1 }, (_, i) => i) };
   let text = '';
   const from: number[] = [];
   for (let at = 0; at < bytes.length; ) {

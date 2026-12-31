@@ -13,6 +13,13 @@ test('what is worked out stands before what is done with it', () => {
   expect(said((out) => text(out, 'say "x"'))).toBe('"say ""x"""');
 });
 
+test('text literals and constants use the same regional encoding as the rest of an ANSI drawing', () => {
+  const names = { ...NAMES, isWide: false, charset: 204 };
+  const bytes = bytesOf((out) => out.u8(0x60).u8(3).latin('\xcc\xe8\xf0\0').u8(0xfe));
+  expect(readFormula(bytes, names)).toBe('"Мир"');
+  expect(constantIn(bytes, names)).toEqual({ value: 'Мир' });
+});
+
 test('inch marks and other quoted text in binary tokens are already escaped', () => {
   const suffix = '\\""';
   expect(said((out) => text(width(out), suffix).u8(0x08))).toBe('Width&"\\"""');

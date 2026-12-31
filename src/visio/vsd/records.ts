@@ -185,18 +185,18 @@ export const placesIn = ({ order, children }: Chunk): ReadonlyMap<number | undef
 
 export const geometryPlaces = (shape: Chunk): ReadonlyMap<number | undefined, number> => placesIn({ ...shape, children: shape.children.filter(({ type }) => type === GEOMETRY_LIST) });
 
-export function textsIn(chunk: Chunk, isWide: boolean): Texts {
+function textsIn(chunk: Chunk, { isWide, charset }: Names): Texts {
   const texts = new Map<number, string>();
-  for (const { type, id, data } of chunk.children.find((one) => one.type === TEXTS)?.children ?? []) if (type === TEXT && id !== undefined) texts.set(id, wordsIn(data, isWide));
+  for (const { type, id, data } of chunk.children.find((one) => one.type === TEXTS)?.children ?? []) if (type === TEXT && id !== undefined) texts.set(id, wordsIn(data, isWide, charset));
   return texts;
 }
 
 // Ends at the first letter that is none.
-export const wordsIn = (data: Uint8Array, isWide: boolean): string => lettersIn(data, isWide).replace(/\0[^]*$/, '');
+export const wordsIn = (data: Uint8Array, isWide: boolean, charset = 0): string => lettersIn(data, isWide, charset).replace(/\0[^]*$/, '');
 
 // The sheet that a record begins, of a shape, a style, a page or the document.
 export function readSheet(chunk: Chunk, reader: SheetReader): Sheet {
-  const texts = textsIn(chunk, reader.names.isWide), curves = curvesIn(chunk), cells: Record<string, Cell> = {}, sections: Record<string, Section> = {}, lists = new Map<string, Record<string, Row>>(), geometries = geometryPlaces(chunk);
+  const texts = textsIn(chunk, reader.names), curves = curvesIn(chunk), cells: Record<string, Cell> = {}, sections: Record<string, Section> = {}, lists = new Map<string, Record<string, Row>>(), geometries = geometryPlaces(chunk);
   for (const list of chunk.children) {
     if (list.type === CELL_GROUPS) {
       for (const one of list.children) {

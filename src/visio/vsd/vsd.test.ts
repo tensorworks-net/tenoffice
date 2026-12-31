@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { fromBase64 } from '../../core/base64.ts';
 import type { Warning } from '../../core/document/document.ts';
+import { writeOleProperties } from '../../core/document/ole-properties.ts';
 import { DocumentError } from '../../core/error.ts';
 import { bytesOf, type Writer } from '../../core/ole/biff/bytes.ts';
 import { sniff } from '../../core/package/sniff.ts';
@@ -390,6 +391,20 @@ describe('text', () => {
     const inside = [holder(0x46, 0, [holder(0x68, 0, [group(11, 0x92, { PageScale: [IN, 1], DrawingScale: [0x45, 40] })])], head()), shape(1, [holder(0x66, 0, [field]), text(11, '\ufffc')])];
     const [{ text: found, sections }] = shapesOf(drawing(11, [stream(0x15, holder(0x15, 0, inside, (out) => { out.u32(-1 >>> 0).zeros(20); }))])) as [VisioShape];
     expect([shown(found), sections['Field']!.rows['0']!.cells['Value']!.unit]).toEqual(['180.0 cm', 'CM']);
+  });
+
+  test('a drawing code page names shapes and decodes default fonts without overriding an explicit font charset', () => {
+    const fonts = holder(0x18, 0, [0, 1, 161].map((charset, id) => record(0x19, id, (out) => { out.zeros(2).u8(charset).zeros(3).latin('Arial\0'); })));
+    const rows = holder(0x69, 0, [0, 1, 2].map((Font) => run(6, Font, 2, { Font })), undefined, [0, 1, 2]);
+    const item = shape(5, [rows, text(6, '\xcf\xf0\xe8\xe2\xcf\xf0')]);
+    const contents = page(6, [item], [record(0xc9, -1, names([1, 5]))]);
+    const data = streamOf(6, list(0x14, [stream(0x18, fonts), list(0x32, [undefined, words(6, '\xcf\xf0\xe8\xe2\xe5\xf2')]), list(0x27, [stream(0x15, contents)], { order: [0] })]));
+    for (const [name, set] of writeOleProperties({})) {
+      // In an otherwise empty property set the code page is the last value, padded to four bytes.
+      new DataView(set.buffer).setUint16(set.length - 4, 1251, true);
+      const result = shapesOf(writeCfb({ entries: [['VisioDocument', data], [name, set]] }))[0]!;
+      expect([result.name, shown(result.text)]).toEqual(['Привет', 'ПривΟπ']);
+    }
   });
 
   test('version 6 has a byte for a letter, and the font says what it means', () => {
