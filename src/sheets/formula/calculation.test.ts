@@ -95,6 +95,67 @@ test('formulas of before arrays spilled take the value of their row or column', 
   expect(bench.range('D1', 'D4')).toEqual([[10], [20], [30], ['#N/A']]);
 });
 
+test('FORMULATEXT distinguishes a spill anchor, a spill result and each cell of a fixed array', async () => {
+  const bench = await Bench.of({ Sheet1: {
+    A1: '#=SEQUENCE(3)', B1: { formula: '{11;22;33}', array: 'B1:B3' }, C1: { formula: '1', array: 'C1' },
+    D1: '#=FORMULATEXT(A1#)', E1: '#=FORMULATEXT(B1:B3)', F1: '=FORMULATEXT(C1)',
+    G1: '#=ISFORMULA(A1#)', H1: '#=ISFORMULA(B1:B3)',
+  } });
+  expect(bench.range('D1', 'E3')).toEqual([
+    ['=SEQUENCE(3)', '{={11;22;33}}'], ['#N/A', '{={11;22;33}}'], ['#N/A', '{={11;22;33}}'],
+  ]);
+  expect(bench.at('F1')).toBe('{=1}');
+  expect(bench.range('G1', 'H3')).toEqual([[true, true], [false, true], [false, true]]);
+});
+
+test('FORMULATEXT displays legacy implicit intersections where Excel puts them and keeps the stored formulas', async () => {
+  // Compared with Excel 16.0 build 20326 using Range.Formula, Formula2 and FORMULATEXT.
+  const pairs: [string, string][] = [
+    ['A1:A3', '@A1:A3'], ['(A1:A3)', '(@A1:A3)'], ['A1#', '@A1#'], ['@A1#', '@A1#'], ['-A1:A3', '-@A1:A3'],
+    ['LEN(A1:A3)', 'LEN(@A1:A3)'], ['SUM(A1:A3)', 'SUM(A1:A3)'], ['SUM(A1:A3*2)', 'SUM(@A1:A3*2)'],
+    ['SUMPRODUCT(A1:A3*2)', 'SUMPRODUCT(A1:A3*2)'], ['SUM({1,2,3}*2)', 'SUM({1,2,3}*2)'],
+    ['SUMPRODUCT(IFERROR(A1:A3,0))', 'SUMPRODUCT(IFERROR(@A1:A3,0))'],
+    ['SUMPRODUCT(IF(A1:A3>0,A1:A3,0))', 'SUMPRODUCT(IF(@A1:A3>0,A1:A3,0))'],
+    ['@(-A1:A3)', '@(-A1:A3)'], ['IFERROR(SEQUENCE(2),0)', '@IFERROR(SEQUENCE(2),0)'],
+    ['IF(A1:A3>0,A1:A3,0)', '@IF(@A1:A3>0,A1:A3,0)'], ['IFERROR(A1:A3,0)', 'IFERROR(@A1:A3,0)'],
+    ['ROW(A1:A3)', '@ROW(A1:A3)'], ['SUM(ROW(A1:A3))', 'SUM(@ROW(A1:A3))'],
+    ['ISFORMULA(A1:A3)', '@ISFORMULA(A1:A3)'], ['FORMULATEXT(A1:A3)', '@FORMULATEXT(A1:A3)'],
+    ['INDEX(A1:A3,0)', '@INDEX(A1:A3,0)'], ['INDEX(A1:A3,2)', 'INDEX(A1:A3,2)'],
+    ['SEQUENCE(3)', '@SEQUENCE(3)'], ['TRANSPOSE(A1:A3)', '@TRANSPOSE(@A1:A3)'],
+    ['A1:C3 B2:C2', '@A1:C3 B2:C2'], ['(A1,A3)', '(A1,A3)'],
+  ];
+  const cells: Record<string, string> = { A1: '#=SEQUENCE(3)' };
+  pairs.forEach(([formula], i) => {
+    cells['F' + (i + 1)] = '=' + formula;
+    cells['G' + (i + 1)] = `=FORMULATEXT(F${i + 1})`;
+  });
+  const bench = await Bench.of({ Sheet1: cells });
+  pairs.forEach(([formula, displayed], i) => {
+    expect(bench.at('G' + (i + 1)), formula).toBe('=' + displayed);
+    expect(bench.calculation.formulaAt(0, i, 5)).toBe(formula);
+  });
+});
+
+test('Excel legacy formulas intersect ranges inside TRANSPOSE and SUMPRODUCT branches at the formula row', async () => {
+  const columns = [
+    'SUM(TRANSPOSE(A1:A2))', 'SUMPRODUCT(IFERROR(A1:A2,0))', 'SUMPRODUCT(IF(A1:A2>0,A1:A2,0))',
+    'SUMPRODUCT(TRANSPOSE(A1:A2))', 'SUMPRODUCT(IF(TRUE,A1:A2,0))', 'SUM(TRANSPOSE({2;5}))',
+  ];
+  const cells: Record<string, number | string | { formula: string; array: string }> = { A1: 2, A2: 5 };
+  columns.forEach((formula, i) => {
+    const col = 'BCDEFG'[i]!;
+    for (const row of [1, 2, 3]) cells[col + row] = '=' + formula;
+    cells[col + '4'] = '#=' + formula;
+    cells[col + '5'] = { formula, array: col + '5' };
+  });
+  const excel = await Bench.of({ Sheet1: cells }), calc = await Bench.of({ Sheet1: cells }, { dialect: 'opendocument' });
+  const all = [7, 7, 7, 7, 7, 7];
+  expect(excel.range('B1', 'G5')).toEqual([
+    [2, 2, 7, 2, 7, 7], [5, 5, 7, 5, 7, 7], ['#VALUE!', 0, '#VALUE!', '#VALUE!', 7, 7], all, all,
+  ]);
+  expect(calc.range('B1', 'G5')).toEqual([all, all, all, all, all]);
+});
+
 test('omitted items in a defined array are zero on import, without changing quoted text or ragged arrays', async () => {
   const bench = await Bench.of({ Sheet1: {
     A1: { formula: 'Holes', array: 'A1:C2' }, A3: '=BadSize', A4: '=Optional', A5: '=INDEX(Explicit,1,2)',

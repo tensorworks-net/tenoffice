@@ -94,6 +94,10 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   an explicit `#N/A` like Calc. [tdf#170201](../../test/interop/sheets.ts) checks the values on both reads.
 - [x] Functions declare what they take. That decides about conversion, single values and arrays, counts of arguments and what is calculated only if it is needed
 - [x] Implicit intersection in formulas of before arrays spilled, array formulas, formulas that spill
+- [x] FORMULATEXT shows legacy implicit intersections with `@`, fixed arrays with braces, and the formula
+  only at the anchor of a dynamic spill. In older Excel formulas, TRANSPOSE and IF conditions inside
+  SUMPRODUCT still intersect references. Checked 146 text results and 139 values against generated Excel
+  16.0 build 20326 controls, plus [spill and FREQUENCY workbooks](../../test/interop/sheets-cse.ts).
 - [x] Formulas filled down share one program, and so do cells that all have the same text
 - [x] In formulas that are neither for arrays nor spill, all values of an array count (`COUNT(ABS(FREQUENCY(…)))`), but IF goes one way where a single value is wanted (`SUM(IF(FREQUENCY(…),1)*2)`), and VLOOKUP looks up
   once (`SUM(VLOOKUP(…,{2,3}))`), as in Excel's files

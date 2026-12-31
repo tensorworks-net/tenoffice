@@ -13,6 +13,10 @@ import { ascending } from './functions/series.ts';
 import { columnTotals, type Totals } from './totals.ts';
 import { type Area, areaSize, isCell, isError, Lambda, Matrix, NA, NUM, Reference, type Result, VALUE, type Value } from './values.ts';
 
+// Branch functions may return a reference unchanged. In legacy Excel formulas, their
+// conditions still intersect ranges even inside functions such as SUMPRODUCT.
+export const BRANCHES = new Set(['IF', 'IFS', 'IFERROR', 'IFNA', 'CHOOSE', 'SWITCH']);
+
 // Where a formula is calculated.
 export interface At {
   readonly book: Book;
@@ -41,7 +45,7 @@ export interface Book {
   evaluate(text: string, at: At, base?: { readonly row: number; readonly column: number }): Result; // a formula in a string, seen from `base`
   suppose(target: { readonly sheet: number; readonly row: number; readonly column: number }, inputs: readonly Area[], values: readonly Value[], at: At): Value; // what a cell would show with these values in others
   sheetIndex(name: string): number | undefined;
-  formulaAt(sheet: number, row: number, column: number): string | undefined;
+  formulaAt(sheet: number, row: number, column: number, as?: 'displayed'): string | undefined;
   hidden(sheet: number, row: number, filtered: boolean): boolean; // `filtered`: only count rows that a filter hides
 }
 

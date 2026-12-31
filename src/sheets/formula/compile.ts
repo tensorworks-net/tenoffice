@@ -13,7 +13,7 @@ import { compare, orNothing, sameText, toNumber, toText } from './coerce.ts';
 import type { Directory } from './directory.ts';
 import { isForeignFunction } from './functions/index.ts';
 import { ARITHMETIC, arithmetic, combine, COMPARISONS, crossing, each } from './operators.ts';
-import { type At, type Definition, dereference, fewestArguments, mostArguments, paramAt, type Scope } from './signature.ts';
+import { type At, BRANCHES, type Definition, dereference, fewestArguments, mostArguments, paramAt, type Scope } from './signature.ts';
 import { tableArea } from './table-area.ts';
 import { type Area, contains, intersect, isCell, isError, isTooMuch, Lambda, Matrix, NAME, NULL, NUM, REF, Reference, type Result, span, VALUE, type Value } from './values.ts';
 
@@ -58,7 +58,7 @@ export interface Context {
 // Without a node: of a formula that cannot be read.
 export function compile(node: Node | undefined, base: Base | undefined, sheet: number | undefined, array: boolean, context: Context): Program {
   if (!node) return { ...EMPTY, run: constant(NAME), foreign: true, everywhere: !base };
-  const compiler = new Compiler(base, sheet, context);
+  const compiler = new Compiler(base, sheet, context, !array && context.workbook.dialect !== 'opendocument');
   let run: Run;
   try {
     if (!array) compiler.crosses(node);
@@ -89,10 +89,12 @@ class Compiler {
   readonly #base: Base | undefined;
   readonly #sheet: number | undefined;
   readonly #context: Context;
+  #legacy: boolean;
   #locals: readonly string[] = [];
   readonly #names: DefinedName[] = [];     // being compiled, for names that mean themselves
 
-  constructor(base: Base | undefined, sheet: number | undefined, context: Context) {
+  constructor(base: Base | undefined, sheet: number | undefined, context: Context, legacy = false) {
+    this.#legacy = legacy;
     this.#base = base;
     this.#sheet = sheet;
     this.#context = context;
@@ -302,7 +304,10 @@ class Compiler {
     if (operator === '+') return array ? this.value(operand, array) : this.compile(operand, array); // N(+A1:A3) is for all of them
     if (operator === '@') {
       this.crosses(operand);
+      const legacy = this.#legacy;
+      this.#legacy = false;
       const run = this.compile(operand, true); // the first of all values, unless they are in a range
+      this.#legacy = legacy;
       return (at) => {
         const result = run({ ...at, array: true });
         return result instanceof Reference ? crossing(result, at) : result instanceof Matrix ? result.at(0, 0) : result;
@@ -419,11 +424,16 @@ class Compiler {
     this.volatile ||= definition.volatile === true;
     this.position ||= definition.position === true;
     const { reaches } = definition, places: (readonly Locate[])[] = [];
+    // TRANSPOSE in an older cell formula takes the intersecting value of a
+    // reference but all of a computed array. A fixed or spilled formula takes both in full.
+    const transpose = this.#legacy && name === 'TRANSPOSE';
+    if (this.#legacy && BRANCHES.has(name)) array = false;
     const params = node.args.map((_, i) => paramAt(definition, i));
     const args = node.args.map((arg, i) => {
       const { takes, place, refusesRanges } = params[i]!, count = this.precedents.length;
       if (place && arg.type === 'area') return this.#area(arg, name);
-      const run = takes === 'value' ? this.value(arg, array, refusesRanges) : this.compile(arg, array || takes === 'array');
+      const run = transpose ? this.value(arg, false)
+        : takes === 'value' ? this.value(arg, array, refusesRanges) : this.compile(arg, array || takes === 'array');
       if (reaches) places[i] = this.precedents.slice(count);
       if (takes !== 'value' || !ONCE.has(name) || isForAll(arg)) return run;
       if (i === 2 && arg.type === 'array' && name !== 'INDEX') return array ? run : firstValue(run); // SUMPRODUCT(VLOOKUP(1,A1:C9,{2,3}))
@@ -523,4 +533,3 @@ const isForAll = (node: Node): boolean =>
   (node.type === 'parentheses' ? isForAll(node.inner) : node.type === 'call' && /^[NT]$/i.test(node.name ?? '') && node.args.length === 1 && nameOf(node.args[0]!) === 'IF');
 const FIRST = new Set(['ROW', 'COLUMN', 'IFERROR', 'IFNA']); // and of these only what takes arrays gets more than the first: SUM(ROW(A1:A3))
 const CELL_BY_CELL = new Set(['ISBLANK', 'ISFORMULA', 'FORMULATEXT', 'TYPE']); // of all cells inside of SUMPRODUCT
-const BRANCHES = new Set(['IF', 'IFS', 'IFERROR', 'IFNA', 'CHOOSE', 'SWITCH']); // they give a range as it is

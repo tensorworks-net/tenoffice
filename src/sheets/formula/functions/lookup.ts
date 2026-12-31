@@ -218,10 +218,7 @@ export const functions: Functions = {
   }),
   FORMULATEXT: fnAt([reference], (at, { areas: [area] }) => {
     if (!area) return REF;
-    return forCells(at, area, (row, column) => {
-      const formula = at.book.formulaAt(area.sheet, row, column);
-      return formula === undefined ? NA : `=${formula}`;
-    });
+    return forCells(at, area, (row, column) => at.book.formulaAt(area.sheet, row, column, 'displayed') ?? NA);
   }, { position: true }),
 };
 

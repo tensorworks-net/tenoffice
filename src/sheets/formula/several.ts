@@ -7,7 +7,8 @@ import { sameText } from './coerce.ts';
 import type { Context as CalculationContext } from './compile.ts';
 import type { inputsOf } from './functions/index.ts';
 import { tryParse } from './parse.ts';
-import { type Param, paramAt } from './signature.ts';
+import { print } from './print.ts';
+import { BRANCHES, type Param, paramAt } from './signature.ts';
 
 type Context = CalculationContext & { readonly functionInputs?: typeof inputsOf };
 
@@ -34,6 +35,19 @@ export function isForSeveral(formula: string, sheet: number, context: Context): 
   return node !== undefined && looksAtSeveral(node, sheet, context);
 }
 
+// The formula bar in current Excel writes @ where an older cell formula picked a
+// single value. FORMULATEXT reports that view, while the stored formula is unchanged.
+export function showIntersections(formula: string, sheet: number, context: Context): string {
+  const node = tryParse(formula);
+  if (!node) return formula;
+  const marked = new Set<Node>();
+  looksAtSeveral(node, sheet, context, marked);
+  if (!marked.size) return formula;
+  const mark = (part: Node): string | undefined =>
+    marked.has(part) ? '@' + print({ ...part, before: '', after: '' }, mark) : undefined;
+  return print(node, mark);
+}
+
 const inner = (node: Node | undefined): Node | undefined =>
   (node?.type === 'parentheses' ? inner(node.inner) : node?.type === 'unary' && node.operator === '+' ? inner(node.operand) : node);
 // An argument of INDEX that says one row or column: a number, or what MATCH finds.
@@ -51,13 +65,23 @@ const isOne = (node: Node | undefined): boolean => {
   return said?.type === 'number' && said.value === 1;
 };
 
-function looksAtSeveral(node: Node, sheet: number, context: Context): boolean {
+function looksAtSeveral(node: Node, sheet: number, context: Context, marked?: Set<Node>): boolean {
   const names: Node[] = [];                // being looked at, for those that mean themselves
-  let needed = false;
+  let needed = false, explicit = false;
+  let taking: 'value' | 'range' | 'array' = 'value';
+  const mark = (part: Node, kind: Kind): void => {
+    if (!marked || explicit || names.length || taking === 'array' || (taking === 'range' && kind === 'array')) return;
+    while (part.type === 'parentheses') part = part.inner;
+    if (part.type !== 'binary' || part.operator !== ',') marked.add(part);
+  };
 
   const kindOf = (part: Node, locals: ReadonlyMap<string, Kind>): Kind => {
     const one = (inner: Node): Kind => {
-      if (kindOf(inner, locals) !== 'one') needed = true;
+      const kind = kindOf(inner, locals);
+      if (kind !== 'one') {
+        needed = true;
+        if (marked) mark(inner, kind);
+      }
       return 'one';
     };
     switch (part.type) {
@@ -66,10 +90,14 @@ function looksAtSeveral(node: Node, sheet: number, context: Context): boolean {
       case 'array': return 'array';
       case 'parentheses': return kindOf(part.inner, locals);
       case 'postfix': return part.operator === '#' ? 'range' : one(part.operand);
-      case 'unary':
+      case 'unary': {
         if (part.operator !== '@') return one(part.operand);
+        const before = explicit;
+        explicit = true;
         kindOf(part.operand, locals);
+        explicit = before;
         return 'one';
+      }
       case 'binary': {
         if (joinsPlaces(part.operator)) return 'range';
         const { first, operations } = chain(part, ({ operator }) => !joinsPlaces(operator));
@@ -113,11 +141,32 @@ function looksAtSeveral(node: Node, sheet: number, context: Context): boolean {
       needed ||= part.callee !== undefined;
       return ARRAYS.has(name) || locals.has(name.toLowerCase()) || context.directory.findName(name, sheet) !== undefined ? 'array' : 'one'; // or a LAMBDA
     }
-    const kinds = args.map((arg) => kindOf(arg, locals)), params = args.map((_, i) => paramAt(definition, i));
-    if (kinds.some((kind, i) => asksForOne(name, params[i]!, kind, i))) needed = true;
+    const outer = taking;
+    if (marked && taking === 'array' && (BRANCHES.has(name) || name === 'TRANSPOSE')) taking = 'range';
+    const params = args.map((_, i) => paramAt(definition, i));
+    const kinds = args.map((arg, i) => {
+      if (!marked) return kindOf(arg, locals);
+      // SUMPRODUCT already evaluates its arguments as arrays. SUM takes ranges, so
+      // legacy operators inside still pick one cell of a range, but keep computed arrays.
+      const before = taking, { takes } = params[i]!;
+      if (taking !== 'array' && (takes === 'range' || takes === 'array') && name !== 'TRANSPOSE') taking = takes;
+      const kind = kindOf(arg, locals);
+      taking = before;
+      return kind;
+    });
+    kinds.forEach((kind, i) => {
+      if (!asksForOne(name, params[i]!, kind, i)) return;
+      needed = true;
+      if (!marked || ((i === 1 || kind === 'array') && (name === 'IFERROR' || name === 'IFNA'))) return;
+      // These functions require a reference. It is their result that is intersected.
+      mark(name === 'FORMULATEXT' || name === 'ISFORMULA' ? part : args[i]!, kind);
+    });
+    if (marked && kinds[0] === 'array' && CHOOSING.has(name)) mark(args[0]!, 'array');
+    taking = outer;
+    if (marked && kinds[0] === 'array' && (name === 'IFERROR' || name === 'IFNA')) return 'array';
     switch (name) {
       case 'ROW': case 'COLUMN': return kinds[0] === 'range' ? 'rows' : 'one';
-      case 'CELL': needed = true; return 'one';
+      case 'CELL': needed = true; if (marked) mark(part, 'range'); return 'one';
       case 'INDEX': {
         const places = args.slice(1), isEnough = places.length > (kinds[0] === 'range' ? 0 : 1);
         return kinds[0] === 'one' || (isEnough && places.every(isOnePlace)) ? 'one' : 'range';
@@ -129,7 +178,9 @@ function looksAtSeveral(node: Node, sheet: number, context: Context): boolean {
     }
   };
 
-  return kindOf(node, new Map()) !== 'one' || needed;
+  const result = kindOf(node, new Map());
+  if (marked && result !== 'one') mark(node, result);
+  return result !== 'one' || needed;
 }
 
 // Whether a function looks at one value of what an argument gives.

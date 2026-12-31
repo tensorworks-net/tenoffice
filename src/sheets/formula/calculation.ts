@@ -30,6 +30,7 @@ import { crossing } from './operators.ts';
 import { Programs } from './programs.ts';
 import { rearranged } from './rearrange.ts';
 import { Schedule } from './schedule.ts';
+import { showIntersections } from './several.ts';
 import { roundAsShown } from './shown.ts';
 import type { At, Book, Definition } from './signature.ts';
 import { type Area, areaSize, CALC, contains, intersect, isCell, isTooMuch, Lambda, Matrix, NUM, Reference, type Result, roomFor, SPILL, VALUE, type Value } from './values.ts';
@@ -287,9 +288,13 @@ export class Calculation implements Book, Context, WhatIfHost {
     const formula = this.#formulas.in(sheet, row, column);
     return formula?.kind === 'cell' ? undefined : formula?.area;
   }
-  formulaAt(sheet: number, row: number, column: number): string | undefined {
+  formulaAt(sheet: number, row: number, column: number, as?: 'displayed'): string | undefined {
     const formula = this.#formulas.at(sheet, row, column);
-    return !formula || (formula.kind === 'spill' && formula !== this.#formulas.in(sheet, row, column)) ? undefined : textOf(formula, this.workbook);
+    if (!formula || (formula.kind === 'spill' && formula !== this.#formulas.in(sheet, row, column))) return undefined;
+    const text = textOf(formula, this.workbook);
+    if (!as) return text;
+    if (formula.kind === 'array') return `{=${text}}`;
+    return '=' + (formula.kind === 'cell' ? showIntersections(text, sheet, this) : text);
   }
   hidden(sheet: number, row: number, filtered: boolean): boolean {
     const { grid, filter, tables = [] } = this.workbook.sheets[sheet] ?? {};

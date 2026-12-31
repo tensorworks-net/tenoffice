@@ -11,7 +11,7 @@ test('Calc counts logical factors and blank single cells while Excel keeps its o
   } };
   const calc = await Bench.of(sheets, { dialect: 'opendocument' }), excel = await Bench.of(sheets);
   expect(calc.range('C1', 'C7')).toEqual([[2], [5], [2], [0], [0], [0], [5]]);
-  expect(excel.range('C1', 'C7')).toEqual([[0], [0], [0], ['#VALUE!'], ['#VALUE!'], [0], [0]]);
+  expect(excel.range('C1', 'C7')).toEqual([[0], [0], [0], ['#VALUE!'], ['#VALUE!'], [0], ['#VALUE!']]);
 });
 
 test('whole columns need no temporary arrays, even when the only error is opposite a blank', async () => {
