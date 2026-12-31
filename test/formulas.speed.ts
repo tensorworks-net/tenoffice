@@ -56,6 +56,14 @@ const CASES: Readonly<Record<string, Case>> = {
     book: () => workbookOf({ S: { A1: 4, A1000000: 3, B1: 9, C1: '=SUMPRODUCT(A1:A1000000,B1:B1000000)' } }),
     ops: () => typed(0, 0, 5), at: [0, 2], shows: 45,
   },
+  'typing under 3,000 XORs over 30,000 values': {
+    book: () => bookOf(30_000, (r) => r <= 3000 ? [`XOR($A$1:$A$30000,B${r})`] : []),
+    ops: () => typed(0, 0, 5), at: [0, 2], shows: true,
+  },
+  'typing above 10,000 running logical tests': {
+    book: () => bookOf(10_000, (r) => [`AND(A$1:A${r})`, `OR(A$1:A${r})`, `XOR(A$1:A${r})`]),
+    ops: () => typed(0, 0, 5), at: [30, 2], shows: true,
+  },
   'typing above 10,000 running counts': {
     book: () => bookOf(10_000, (r) => [`COUNT(A$1:A${r})`, `COUNTA(A$1:A${r})`, `COUNTBLANK(A$1:A${r})`]),
     ops: () => typed(0, 0, 5), at: [30, 2], shows: 31,

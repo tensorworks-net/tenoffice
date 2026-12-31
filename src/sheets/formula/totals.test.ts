@@ -89,3 +89,38 @@ test('counts also cover repeated array values and use the workbook epoch for dir
   } }, { calculation: { date1904: true } });
   expect(bench.range('B1', 'B5')).toEqual([[1048576], [1048576], [1], [1], [4]]);
 });
+
+test('logical counts include Booleans, omit text in ranges and keep error precedence through edits', async () => {
+  const bench = await Bench.of({ S: {
+    A1: 'TRUE', A64: true, A65: -2, A66: 0, A103: false, A110: '=1/0', A115: '=NA()', A190: 3,
+    B1: '=AND(A1:A65)', B2: '=OR(A66:A109)', B3: '=XOR(A1:A100)', B4: '=XOR(A1:A100,TRUE)',
+    C1: '=COUNTA(A:A)', C2: '=OR(A:A)', C3: '=AND(A:A,NA())', C4: '=XOR(A111:A200)',
+    D1: '=AND(A1:A63)', D2: '=OR((A1:A65,A110:A200))', D3: '=XOR(A1:A100,"true")', D4: '=XOR(A1:A100,A1:A100)',
+  } });
+  expect(bench.range('B1', 'D4')).toEqual([
+    [true, 8, '#VALUE!'], [false, '#DIV/0!', '#DIV/0!'], [false, '#N/A', true], [true, '#N/A', false],
+  ]);
+  await bench.set({ A65: false, A110: -1, A115: null });
+  expect(bench.range('B1', 'D4')).toEqual([
+    [false, 7, '#VALUE!'], [false, true, true], [true, '#N/A', false], [false, true, false],
+  ]);
+});
+
+test('logical functions share repeated and growing ranges, and count the unstored part of a matrix once', async () => {
+  const cells: Record<string, string | number> = {
+    F1: '#=XOR(A:A=0)', F2: '#=AND(A:A>=0)', F3: '#=OR(A:A<0)', F4: '#=XOR(A:A+1)',
+  };
+  for (let r = 1; r <= 1000; r++) {
+    cells[`A${r}`] = r % 3;
+    cells[`B${r}`] = `=XOR($A$1:$A$30000,A${r})`;
+    cells[`C${r}`] = `=AND(A$1:A${1001 - r})`;
+    cells[`D${r}`] = `=OR(A$1:A${r})`;
+    cells[`E${r}`] = `=XOR(A$1:A${r})`;
+  }
+  const calc = new Counting(workbookOf({ S: cells }));
+  await calc.finish();
+  expect([1, 2, 3, 4].map((c) => calc.value(0, 0, c))).toEqual([false, false, true, true]);
+  expect([1, 2, 3, 4].map((c) => calc.value(0, 999, c))).toEqual([false, true, true, true]);
+  expect([0, 1, 2, 3].map((r) => calc.value(0, r, 5))).toEqual([true, true, false, false]);
+  expect(calc.visits).toBeLessThan(200_000);
+});

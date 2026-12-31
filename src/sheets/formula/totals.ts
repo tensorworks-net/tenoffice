@@ -11,6 +11,8 @@ export interface Totals { readonly count: number; readonly sum: number; readonly
 const STEP = 64;
 interface PartialSum extends Totals {
   readonly row: number;
+  readonly truths: number;                // AND, OR and XOR count logical cells as well as numbers
+  readonly falsehoods: number;
   readonly occupied: number;              // COUNTA includes errors and empty strings
   readonly nonblank: number;              // COUNTBLANK treats empty strings as blanks
 }
@@ -35,34 +37,42 @@ function before({ partials, latest }: Column, row: number): PartialSum {
   return latest && partial.row < latest.row && latest.row <= row ? latest : partial;
 }
 
+// Missing cells of a closed external workbook can stand for #REF! before the first stored value.
+export function longColumn(book: Book, area: Area): boolean {
+  return area.left === area.right && area.bottom - area.top >= STEP && area.sheet < book.workbook.sheets.length;
+}
+
 export function columnCounts(book: Book, area: Area): PartialSum | undefined {
-  return area.left === area.right && area.bottom - area.top >= STEP && area.sheet < book.workbook.sheets.length
-    ? columnTotals(book, area, true) : undefined;
+  return longColumn(book, area) ? columnTotals(book, area, true) : undefined;
 }
 
 // Counts see past errors. Remember the first one for sums even if a count came first.
 export function columnTotals(book: Book, area: Area, countOnly: true): PartialSum;
-export function columnTotals(book: Book, area: Area): Totals | CellError;
-export function columnTotals(book: Book, area: Area, countOnly = false): Totals | CellError {
+export function columnTotals(book: Book, area: Area): PartialSum | CellError;
+export function columnTotals(book: Book, area: Area, countOnly = false): PartialSum | CellError {
   const { top, bottom } = area;
   // A different first row starts another series. Keep only the last few per column, even in a sliding window.
   const columns = book.remember({ ...area, top: 0, bottom: MAX_ROWS - 1 }, 'column totals', (): Column[] => []);
   let series = columns.find((one) => one.top === top);
   if (!series) {
-    series = { top, partials: [{ row: top - 1, count: 0, occupied: 0, nonblank: 0, sum: 0, last: 0, least: Infinity, greatest: -Infinity }] };
+    series = { top, partials: [{ row: top - 1, count: 0, truths: 0, falsehoods: 0, occupied: 0, nonblank: 0, sum: 0, last: 0, least: Infinity, greatest: -Infinity }] };
     if (columns.length === 4) columns.shift();
     columns.push(series);
   }
   if (!countOnly && series.failure && series.failure.row <= bottom) return series.failure.error;
   const start = before(series, bottom);
   if (start.row === bottom) return start;
-  let { sum, count, occupied, nonblank, last, least, greatest } = start;
+  let { sum, count, truths, falsehoods, occupied, nonblank, last, least, greatest } = start;
   const { partials } = series;
   let next = partials.at(-1)!.row + STEP;
   let error: CellError | undefined;
   book.each({ ...area, top: start.row + 1 }, (value, row) => {
     occupied++;
     if (value !== '') nonblank++;
+    if (typeof value === 'number' || typeof value === 'boolean') {
+      if (value) truths++;
+      else falsehoods++;
+    }
     if (typeof value === 'number') {
       count++;
       sum += value;
@@ -77,12 +87,12 @@ export function columnTotals(book: Book, area: Area, countOnly = false): Totals 
       }
     }
     if (row >= next) {
-      partials.push({ row, sum, count, occupied, nonblank, last, least, greatest });
+      partials.push({ row, sum, count, truths, falsehoods, occupied, nonblank, last, least, greatest });
       next = row + STEP;
     }
     return false;
   });
   if (error) return error;
-  series.latest = { row: bottom, sum, count, occupied, nonblank, last, least, greatest };
+  series.latest = { row: bottom, sum, count, truths, falsehoods, occupied, nonblank, last, least, greatest };
   return series.latest;
 }

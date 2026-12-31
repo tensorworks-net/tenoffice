@@ -2,31 +2,49 @@
 import type { CellError } from '../../model.ts';
 import { compare, toLogical } from '../coerce.ts';
 import { crossing } from '../operators.ts';
-import { type At, eachValue, type Functions, fn, fnAt, integer, type Lazy, lazy, logical, optional, raw, toMatrix, values, variadicAt } from '../signature.ts';
-import { hasCells, isError, Lambda, Matrix, NA, Reference, type Result, VALUE, type Value, zip } from '../values.ts';
+import { type At, type Functions, fn, fnAt, integer, type Lazy, lazy, logical, optional, raw, toMatrix, values, variadicAt } from '../signature.ts';
+import { columnTotals, longColumn } from '../totals.ts';
+import { isError, Lambda, Matrix, NA, Reference, type Result, VALUE, type Value, zip } from '../values.ts';
 
 // Text in ranges and arrays is not looked at. On its own it counts if it is TRUE or FALSE, and is passed over otherwise
 // (as in Excel 16; up to 2013 it was #VALUE!). Nothing that counts is #VALUE!.
-function truths(args: readonly Result[], at: At): boolean[] | CellError {
-  const list: boolean[] = [];
-  let inside: CellError | undefined;
-  for (const arg of args) {
-    let failure: CellError | undefined;
-    const several = hasCells(arg);
-    eachValue(arg, at, (value) => {
-      if (failure || (several && (typeof value === 'string' || value === null))) return;
-      const truth = toLogical(value);
-      if (typeof truth === 'boolean') list.push(truth);
-      else if (typeof value !== 'string') failure = truth;
-    });
-    if (failure && !several) return failure;
-    inside ??= failure;
+const combined = (decide: (truths: number, falsehoods: number) => boolean) => variadicAt([], raw, ({ book }, ...args) => {
+  let truths = 0, falsehoods = 0, inside: CellError | undefined;
+  function add(value: Value, count: number): boolean {
+    if (typeof value === 'number' || typeof value === 'boolean') {
+      if (value) truths += count;
+      else falsehoods += count;
+    } else if (isError(value)) {
+      inside ??= value;
+      return true;
+    }
+    return false;
   }
-  return inside ?? (list.length ? list : VALUE);
-}
-const combined = (decide: (truths: readonly boolean[]) => boolean) => variadicAt([], raw, (at, ...args) => {
-  const list = truths(args, at);
-  return isError(list) ? list : decide(list);
+  for (const arg of args) {
+    if (arg instanceof Reference) {
+      for (const area of arg.areas) {
+        if (inside) break;
+        if (longColumn(book, area)) {
+          const known = columnTotals(book, area);
+          if (isError(known)) inside = known;
+          else {
+            truths += known.truths;
+            falsehoods += known.falsehoods;
+          }
+        } else book.each(area, (value) => add(value, 1));
+      }
+    } else if (arg instanceof Matrix) {
+      if (inside) continue;
+      for (const value of arg.values) if (add(value, 1)) break;
+      if (!arg.isFull) add(arg.rest, arg.size - arg.values.length);
+    } else if (!(arg instanceof Lambda)) {
+      // An error passed directly takes precedence over an earlier one in a range.
+      const truth = toLogical(arg ?? null);
+      if (typeof truth === 'boolean') add(truth, 1);
+      else if (typeof arg !== 'string') return truth;
+    }
+  }
+  return inside ?? (truths + falsehoods ? decide(truths, falsehoods) : VALUE);
 });
 
 const asMatrix = (result: Result, at: At): Matrix => {
@@ -56,9 +74,9 @@ export const functions: Functions = {
   TRUE: fn([], () => true),
   FALSE: fn([], () => false),
   NOT: fn([logical], (value) => !value),
-  AND: combined((list) => list.every(Boolean)),
-  OR: combined((list) => list.some(Boolean)),
-  XOR: combined((list) => list.filter(Boolean).length % 2 === 1),
+  AND: combined((_, falsehoods) => !falsehoods),
+  OR: combined((truths) => truths > 0),
+  XOR: combined((truths) => truths % 2 === 1),
 
   IF: fnAt([values, optional(lazy), optional(lazy)], (at, condition, yes = () => true, no = () => false) => {
     if (condition instanceof Matrix) {

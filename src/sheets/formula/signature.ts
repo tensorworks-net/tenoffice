@@ -10,7 +10,7 @@ import type { CellError, Workbook } from '../model.ts';
 import type { SheetValues } from './cells.ts';
 import { toLogical, toNumber, toText } from './coerce.ts';
 import { ascending } from './functions/series.ts';
-import { columnTotals, type Totals } from './totals.ts';
+import { columnTotals, longColumn, type Totals } from './totals.ts';
 import { type Area, areaSize, isCell, isError, Lambda, Matrix, NA, NUM, Reference, type Result, VALUE, type Value } from './values.ts';
 
 // Branch functions may return a reference unchanged. In legacy Excel formulas, their
@@ -154,9 +154,7 @@ export const totals: Param<Totals> = {
   ...ordinaryTotals,
   convert: (result, at) => {
     const area = result instanceof Reference && result.areas.length === 1 ? result.areas[0] : undefined;
-    // Missing cells of a closed external workbook can stand for #REF! even before the first stored value.
-    return area && area.left === area.right && area.bottom - area.top >= LARGE && area.sheet < at.book.workbook.sheets.length
-      ? columnTotals(at.book, area) : ordinaryTotals.convert(result, at);
+    return area && longColumn(at.book, area) ? columnTotals(at.book, area) : ordinaryTotals.convert(result, at);
   },
 };
 // Those of a matrix row by row, for functions to which the order matters.
