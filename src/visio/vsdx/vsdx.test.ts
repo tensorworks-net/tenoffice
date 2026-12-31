@@ -7,6 +7,7 @@ import { createDrawing } from '../create.ts';
 import { formatText, viewAt } from '../edit/index.ts';
 import { read, VISIO_FORMATS, write } from '../files.ts';
 import type { VisioDocument } from '../model.ts';
+import { pageCount } from '../resolve/preview.ts';
 import { characterProps } from '../resolve/text.ts';
 import { cellsOf, drawingOf, PLACED, rowsOf, shapeOf } from '../testing.ts';
 
@@ -25,6 +26,20 @@ describe('files', () => {
     const masterOf = (shapes: typeof many) => [{ id: '2', name: 'Large', sheet: { cells: {}, sections: {} }, shapes: [shapeOf('1', {}, { type: 'group', shapes })] }];
     await expect(again({ ...drawing, masters: masterOf(many) })).rejects.toThrow('too many copies');
     expect((await again({ ...drawing, masters: masterOf(many.slice(0, 20)) })).pages[0]!.shapes).toHaveLength(300);
+  });
+
+  test('a preview only brings along its own background chain and comments', async () => {
+    const drawing = createDrawing({ pages: [{}, {}, {}, {}, {}] });
+    const pages = drawing.pages.map((page, i) => ({
+      ...page, ...(i >= 2 && { background: true as const }), ...(i === 0 && { behind: '3' }), ...(i === 3 && { behind: '2' }),
+    }));
+    const comments = pages.map(({ id }) => ({ id: String(Number(id) + 1), page: id, author: 'A', text: 'Note' }));
+    const data = await write({ ...drawing, pages, comments }), preview = await read(data, { first: 1 });
+    expect(preview.pages.map(({ id }) => id)).toEqual(['0', '2', '3']);
+    expect(pageCount(preview, 1)).toBe(2);
+    expect(preview.comments!.map(({ page }) => page)).toEqual(['0', '2', '3']);
+    expect((await read(data, { first: 0 })).comments).toBeUndefined();
+    expect((await read(data)).comments).toHaveLength(5);
   });
 
   test('comment threads survive replies before their parent, ignoring cycles and cross-page links', async () => {

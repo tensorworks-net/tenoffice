@@ -8,6 +8,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import { Package } from '../../core/package/opc.ts';
 import { child, decodeXml, elements, XmlError, type XmlElement } from '../../core/package/xml.ts';
 import type { Contents, DrawingSettings, Master, ShapeImage, Sheet, StyleSheet, ThemePart, VisioDocument, VisioPage, VisioShape } from '../model.ts';
+import { rememberPageCount } from '../resolve/preview.ts';
 import { isTrue, readSheet } from './cells.ts';
 import { readComments } from './comments.ts';
 import { checkCopies } from './copies.ts';
@@ -71,7 +72,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     return { ...readContents(entry, claimMaster(wanted), mastersPart!, MASTER), ...(uniqueId && { uniqueId }), ...(baseId && { baseId }) };
   });
   const pageEntries = listed(pagesPart, 'list of pages', 'vis:Page'), claimPage = numbers(pageEntries.map(({ element }) => element.attributes['ID']), 0);
-  const pages = firstOf(pageEntries, options.first).map((entry): VisioPage => {
+  const selected = firstOf(pageEntries, options.first), pages = selected.map((entry): VisioPage => {
     const { ID: wanted, Background: background, BackPage: behind } = entry.element.attributes;
     return { ...readContents(entry, claimPage(wanted), pagesPart!, PAGE), ...(isTrue(background) && { background: true }), ...(behind !== undefined && { behind }) };
   });
@@ -108,7 +109,8 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     xml: decodeXml(file.data(target)!),
   }));
 
-  const commentsPart = file.related(source, 'comments'), comments = commentsPart === undefined ? [] : readComments(load(commentsPart, 'list of comments'), keeping(commentsPart));
+  const wanted = selected === pageEntries ? undefined : new Set(pages.map(({ id }) => id));
+  const commentsPart = file.related(source, 'comments'), comments = commentsPart === undefined || wanted?.size === 0 ? [] : readComments(load(commentsPart, 'list of comments'), keeping(commentsPart), wanted);
 
   // Last, for much of this is kept by now, with the XML that refers to it
   for (const { id, type, target, external, uri } of file.relationships(source)) {
@@ -118,7 +120,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     if (!external && !MODELED_BY_FILE.has(type)) keeper.part(target, { source: '', id, type, ...(uri && { uri }) });
   }
 
-  return {
+  const drawing: VisioDocument = {
     kind: 'visio',
     pages, masters, styles,
     ...(sheet && { sheet }),
@@ -131,6 +133,8 @@ export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument
     ...(Object.keys(keeper.parts).length > 0 && { kept: { format: 'vsdx', parts: keeper.parts } }),
     ...(extra && { extra }),
   };
+  if (wanted) rememberPageCount(drawing, pageEntries.reduce((count, { element }) => count + Number(!isTrue(element.attributes['Background'])), 0));
+  return drawing;
 }
 
 const EMPTY_SHEET: Sheet = { cells: {}, sections: {} };
@@ -151,11 +155,17 @@ const loader = (file: Package, warn: (warning: Warning) => void) => (part: strin
 
 // The first pages, and those that lie behind them.
 function firstOf<E extends { readonly element: XmlElement }>(entries: readonly E[], count = Infinity): readonly E[] {
+  if (count >= entries.length) return entries;
+  if (!(count >= 1)) return [];
   const front = entries.filter(({ element }) => !isTrue(element.attributes['Background']));
   if (count >= front.length) return entries;
-  const wanted = new Set<E>(front.slice(0, count));
+  const wanted = new Set<E>(front.slice(0, count)), byId = new Map<string, E>();
+  for (const entry of entries) {
+    const id = entry.element.attributes['ID'];
+    if (id !== undefined && !byId.has(id)) byId.set(id, entry);
+  }
   for (const { element } of wanted) { // it grows as this goes on
-    const behind = element.attributes['BackPage'], back = behind !== undefined && entries.find((entry) => entry.element.attributes['ID'] === behind);
+    const behind = element.attributes['BackPage'], back = behind === undefined ? undefined : byId.get(behind);
     if (back) wanted.add(back);
   }
   return entries.filter((entry) => wanted.has(entry));

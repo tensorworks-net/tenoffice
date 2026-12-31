@@ -12,13 +12,14 @@ export const COMMENTS_PART = '/visio/comments.xml';
 const ANSWERS = 'AutoCommentType';         // the CommentID that it answers, or 0
 const LARGEST = 0xffffffff;
 
-export function readComments(root: XmlElement | undefined, keep: (element: XmlElement) => string): DrawingComment[] {
+export function readComments(root: XmlElement | undefined, keep: (element: XmlElement) => string, wanted?: ReadonlySet<string>): DrawingComment[] {
   const people = new Map(elements(child(root, 'vis:AuthorList'), 'vis:AuthorEntry').map((element) => [element.attributes['ID'], element]));
   const entries = elements(child(root, 'vis:CommentList'), 'vis:CommentEntry').filter(({ attributes }) => attributes['PageID'] !== undefined);
   const claim = numbers(entries.map(({ attributes }) => attributes['CommentID']), 1), ids = entries.map(({ attributes }) => claim(attributes['CommentID']));
   const firsts = new Map<string, string>(), all: DrawingComment[] = [], links = new Map<string, string>(), pages = new Map<string, string>();
   for (const [i, entry] of entries.entries()) {
     const { attributes } = entry, { AuthorID, PageID: page = '', ShapeID: shape, Date: date, EditDate: edited, Done: done } = attributes, id = ids[i]!, person = people.get(AuthorID), { Name: author = '', Initials: initials, ResolutionID: account } = person?.attributes ?? {};
+    if (wanted && !wanted.has(page)) continue;
     const said = attributes[ANSWERS], about = shape === undefined ? undefined : `${page} ${shape}`, first = said === undefined ? about && firsts.get(about) : said === '0' ? undefined : said;
     pages.set(id, page);
     if (first !== undefined) links.set(id, first);
