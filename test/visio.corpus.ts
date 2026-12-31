@@ -1,8 +1,7 @@
 // LibreOffice's public Visio bug attachments, pinned in interop/visio.tsv. Downloads are opt-in.
 // node test/visio.corpus.ts [--fetch] [--root directory] [--only tdf165700] [--patterns]
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { parseRgb, toHex } from '../src/core/color.ts';
@@ -11,7 +10,6 @@ import { outlineBounds } from '../src/core/drawing/geometry/path.ts';
 import { entryOf } from '../src/core/entries.ts';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import { readBmp } from '../src/core/image/dib.ts';
-import { readZip } from '../src/core/package/zip.ts';
 import type { GradientStop, PathItem } from '../src/core/paint/scene.ts';
 import { blankDrawing } from '../src/visio/blank.ts';
 import { copyShapes, holdOf, moveShapes, pasteShapes, selectShapes, settled } from '../src/visio/edit/index.ts';
@@ -27,18 +25,15 @@ import { pageSheets } from '../src/visio/resolve/sheets.ts';
 import { paragraphProps } from '../src/visio/resolve/text.ts';
 import { placement } from '../src/visio/resolve/transform.ts';
 import { LAB } from '../tools/corpus/source.ts';
+import { digest, input, type Source as Fixture } from './interop/visio-source.ts';
 
 const { values: { root = join(LAB, 'cache/visio'), only, fetch: download, patterns } } = parseArgs({ options: {
   root: { type: 'string' }, only: { type: 'string' }, fetch: { type: 'boolean' }, patterns: { type: 'boolean' },
 } });
-interface Source {
-  readonly file: string;
-  readonly hash: string;
-  readonly url: string;
+interface Source extends Fixture {
   readonly issue: number;
   readonly attachment: number;
   readonly counts?: readonly number[];
-  readonly archive?: string;
 }
 const sources: Source[] = readFileSync(new URL('./interop/visio.tsv', import.meta.url), 'utf8').trimEnd().split(/\r?\n/).map((line) => {
   const parsed = /^([a-f0-9]{64})\t(tdf(\d+)-(\d+)\.v[a-z]+)$/.exec(line);
@@ -60,27 +55,6 @@ if (patterns) {
 }
 const selected = sources.filter(({ file }) => !only || file.includes(only));
 assert.ok(selected.length, 'No matching Visio files');
-const digest = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');
-
-async function input({ hash, file, url, archive }: Source): Promise<Uint8Array> {
-  const path = join(root, file);
-  if (!existsSync(path) && download) {
-    const response = await fetch(url, { signal: AbortSignal.timeout(90_000) });
-    assert.ok(response.ok, url + ' ' + response.status);
-    let bytes = new Uint8Array(await response.arrayBuffer());
-    if (archive) {
-      assert.equal(digest(bytes), archive, 'Changed archive ' + url);
-      bytes = readZip(bytes).get(file)!.read();
-    }
-    assert.equal(digest(bytes), hash, 'Changed attachment ' + url);
-    mkdirSync(root, { recursive: true });
-    writeFileSync(path, bytes, { flag: 'wx' });
-    return bytes;
-  }
-  const bytes = readFileSync(path);
-  assert.equal(digest(bytes), hash, 'Changed fixture ' + path);
-  return bytes;
-}
 
 const fonts = fixedFonts();
 
@@ -362,7 +336,7 @@ let opened = 0, reopened = 0, failed = 0;
 for (const source of selected) {
   let stage = 'input';
   try {
-    const drawing = await read(await input(source));
+    const drawing = await read(await input(root, download, source));
     checkIssue(source.issue, source.attachment, drawing);
     const before = await inspect(drawing);
     if (source.counts) await checkPaste(drawing, source.counts);

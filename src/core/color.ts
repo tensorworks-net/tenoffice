@@ -37,6 +37,7 @@ export interface ColorContext {
   readonly placeholder?: Rgba;             // what phClr stands for
   readonly palette?: readonly string[];    // 'RRGGBB' by index
   readonly auto?: Rgba;                    // default black
+  readonly clipChanges?: boolean;         // Visio clips channels between successive transforms
 }
 
 const DEFAULT_MAP: ColorMap = { tx1: 'dk1', bg1: 'lt1', tx2: 'dk2', bg2: 'lt2' };
@@ -47,7 +48,7 @@ const DEFAULT_THEME: Readonly<Record<ThemeSlot, string>> = {
 
 export function resolveColor(color: Color, context: ColorContext = {}): Rgba {
   const base = resolveBase(color, context);
-  return color.changes?.length ? changeColor(base, color.changes) : base;
+  return color.changes?.length ? changeColor(base, color.changes, context.clipChanges) : base;
 }
 
 function resolveBase(color: ColorBase, context: ColorContext): Rgba {
@@ -61,7 +62,7 @@ function resolveBase(color: ColorBase, context: ColorContext): Rgba {
   const themed = context.theme?.[slot];
   // A theme whose colors point into the theme again would go round forever.
   if (!themed || 'theme' in themed) return parseRgb(DEFAULT_THEME[slot] ?? '000000');
-  return resolveColor(themed, { ...(context.palette && { palette: context.palette }) });
+  return resolveColor(themed, { ...(context.palette && { palette: context.palette }), ...(context.clipChanges && { clipChanges: true }) });
 }
 
 export function parseRgb(hex: string): Rgba {
@@ -131,12 +132,15 @@ const CHANGES: Readonly<Record<string, (rgb: Triple, value: number) => Triple>> 
 
 const ALPHA: Readonly<Record<string, (old: number, value: number) => number>> = { alpha: set, alphaMod: scale, alphaOff: add };
 
-function changeColor([red, green, blue, opacity]: Rgba, changes: readonly ColorChange[]): Rgba {
+function changeColor([red, green, blue, opacity]: Rgba, changes: readonly ColorChange[], clip?: boolean): Rgba {
   let rgb: Triple = [red / 255, green / 255, blue / 255];
   let alpha = opacity;
   for (const [name, value] of changes) {
     if (Object.hasOwn(ALPHA, name)) alpha = unit(entryOf(ALPHA, name)!(alpha, value));
-    else rgb = entryOf(CHANGES, name)?.(rgb, value) ?? rgb;
+    else {
+      rgb = entryOf(CHANGES, name)?.(rgb, value) ?? rgb;
+      if (clip && changes.length > 1) rgb = [unit(rgb[0]), unit(rgb[1]), unit(rgb[2])];
+    }
   }
   return [byte(rgb[0] * 255), byte(rgb[1] * 255), byte(rgb[2] * 255), alpha];
 }

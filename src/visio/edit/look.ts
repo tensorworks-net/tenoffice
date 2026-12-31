@@ -6,7 +6,7 @@ import type { Fill, GradientFill, Line } from '../../core/drawing/model.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { samePath, type Path } from '../../core/document/op.ts';
 import { placeOf } from '../formula/parse.ts';
-import { DIRECTIONS, HATCHES } from '../layout/fills.ts';
+import { DIRECTIONS, gradientRows as inheritedStops, HATCHES } from '../layout/fills.ts';
 import { STEADY } from '../layout/sketch.ts';
 import type { Cell, Row, VisioDocument } from '../model.ts';
 import { colorCell } from '../resolve/colors.ts';
@@ -119,7 +119,7 @@ export function putLook(draft: Draft<VisioDocument>, path: Path, view: SheetView
 
 export function putGradient(draft: Draft<VisioDocument>, path: Path, view: SheetView, kind: 'Fill' | 'Line', fill: GradientFill): void {
   const section = `${kind}Gradient`, rows: Record<string, Row> = { ...gradientRows(fill) };
-  for (const key of view.rows(section)) if (!entryOf(rows, key)) setEntry(rows, key, { cells: {}, deleted: true });
+  for (const key of inheritedStops(view, kind).keys) if (!entryOf(rows, key)) setEntry(rows, key, { cells: {}, deleted: true });
   draft.set([...path, 'sections', section], { rows });
 }
 

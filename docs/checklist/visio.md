@@ -27,6 +27,11 @@ Add `--patterns` for the five public pattern examples from [Vislog](https://visu
 and [John Marshall](https://johnvisiomvp.ca/wp-content/uploads/2020/05/christmaslights.zip), including a copy of each page
 into a new document and the 149 references to pattern masters after each save.
 
+Run `./dev node test/visio.native.ts --fetch` to check the [Visio 16 measurements](https://github.com/ChristopherVR/ooxml/tree/044ee20f93f7acd0179d76d3690aaa71ee8b1058/src/core/visio/__fixtures__).
+The test checks 5,676 properties of 172 shapes on opening and after saving and recalculating. It checks shared font IDs,
+saturated colors and themed gradient settings separately, and allows a one-level rounding difference on 32 of 1,288
+color transformations. The inputs are pinned in `test/interop/visio-native.tsv`. Omit `--fetch` for an offline run.
+
 ## Files (`visio/vsdx`)
 
 - [x] vsdx vstx vssx, and with macros vsdm vstm vssm, read and written, with a password too
@@ -76,6 +81,9 @@ them, and damages files; 698 public drawings and libraries came out as they went
 - [x] Formulas resolve mixed-case and translated row names, including swimlane labels. Edits through those names keep the original row. USE accepts a master GUID with or without quotes.
 - [x] Saved values and text fields update across pages and through other formulas. Page numbers and names on backgrounds follow the foreground, including number formats and universal names
 - [x] `THEMEPROP` reads Embellishment and MultiFormat from the current variant. Control formulas can use the name of their own row without a prefix
+- [x] A group member inherits scheme and variant indices through its group. Fill styles supply Quick Style selectors for lines and text too. Disabled categories inherit the next style.
+- [x] Themed gradient rows can be replaced individually. Deleted rows suppress inherited stops. A missing effect or connector scheme with index zero uses the built-in formats.
+- [~] Background colors of non-pattern fills under a manually selected hatch can depend on a built-in Visio theme missing from the package.
 - [x] A page can combine the color, effects, font and connector schemes of different theme parts. Quick style samples use the same combination. Changing a theme keeps parts in use elsewhere.
 - [x] `THEME` reads the older fixed palettes, effects and custom scheme masters. `THEMECBV` applies gradient stops to a data graphic’s color. Formulas distinguish a palette index from the fractional value for no color.
 - [x] `FONT` and `FONTTOID` resolve drawing font names. `DEPENDSON` accepts shape references and contributes zero to arithmetic.

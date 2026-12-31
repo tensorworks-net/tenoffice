@@ -49,6 +49,38 @@ describe('ready themes', () => {
 });
 
 describe('applying a theme', () => {
+  it('uses the last part of a shared scheme and rechecks the group after a member has been read', async () => {
+    const before = two(), choice = makeTheme({ name: 'Pine', colors: ['4080C0'], dark: '202428', font: 'Georgia' });
+    const drawing = done(before, applyTheme(before, undefined, choice)), part = drawing.themeParts![0]!;
+    const old = { id: 'theme1', xml: part.xml.replaceAll('Georgia', 'Courier New') };
+    const member = shapeOf('2', {
+      ColorSchemeIndex: 65534, EffectSchemeIndex: 65534, FontSchemeIndex: 65534, ConnectorSchemeIndex: 65534,
+      QuickStyleFillColor: 0, QuickStyleFillMatrix: 0, FillBkgnd: ['Themed', 'THEMEVAL()'],
+    }, { sections: { Character: { rows: { 0: { cells: cellsOf({ Font: ['Themed', 'THEMEVAL()'] }) } } } } });
+    const group = shapeOf('1', { ColorSchemeIndex: choice.number, FontSchemeIndex: choice.number, EffectSchemeIndex: choice.number }, { type: 'group', shapes: [member] });
+    const made = { ...drawing, themeParts: [old, { ...part, id: 'theme2' }], pages: [{ ...drawing.pages[0]!, shapes: [group] }] };
+    const font = placeOf('Font', 'Character', '0');
+    for (const doc of [made, await read(await write(made))]) {
+      expect(viewIn(doc, '2').string(font)).toBe('Georgia');
+      expect(viewIn(doc, '2').string('FillBkgnd')).toBe('#64707D');
+      const off = done(doc, setCell(doc, undefined, at(0), 'ColorSchemeIndex', 543210));
+      expect(themeFor(viewIn(off, '2'), 'ColorSchemeIndex')).toBeUndefined();
+      expect(viewIn(off, '2').string('FillBkgnd')).not.toBe('#64707D');
+      expect(viewIn(off, '2').string(font)).toBe('Georgia');
+    }
+  });
+
+  it('inherits line and text selectors from the first enabled fill style', () => {
+    const own = { QuickStyleLineColor: 3, QuickStyleFontMatrix: 4, SoftEdgesSize: 0.2 };
+    const styles = [
+      { id: '1', name: 'Ink', cells: cellsOf(own), sections: {} },
+      { id: '2', name: 'Pen', cells: cellsOf({ EnableFillProps: 0, QuickStyleLineColor: 7, QuickStyleFontMatrix: 1, LineWeight: 2, SoftEdgesSize: 0 }), fillStyle: '1', sections: {} },
+    ];
+    const view = viewIn(drawingOf([shapeOf('1', {}, { lineStyle: '2', fillStyle: '2', textStyle: '2' })], { styles }), '1');
+    for (const [name, value] of Object.entries(own)) expect(view.number(name)).toBe(value);
+    expect(view.number('LineWeight')).toBe(2);
+  });
+
   it('reads THEMEPROP from the selected style, a page override, or an explicit shape override', () => {
     const before = two(), drawing = done(before, applyTheme(before, undefined, theme('Citrus'), { variant: 1 }));
     const ask = (doc: VisioDocument, formula: string) => {

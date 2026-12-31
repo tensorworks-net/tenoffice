@@ -4,6 +4,8 @@ import { resolveColor, type Color, type Rgba } from '../../core/color.ts';
 import type { Fill, GradientFill, Insets } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import { placeOf } from '../formula/parse.ts';
+import { THEMED } from '../model.ts';
+import { gradientLevels } from '../resolve/cascade.ts';
 import { colorAt } from '../resolve/colors.ts';
 import type { SheetView } from '../resolve/sheets.ts';
 import { themeStops } from '../resolve/theme.ts';
@@ -23,31 +25,78 @@ export const DIRECTIONS: readonly (readonly [path: 'circle' | 'rect', x: number,
   ['circle', 1, 1], ['circle', 0, 1], ['circle', 0.5, 0.5], ['circle', 0.5, 0], ['circle', 0.5, 1], ['circle', 1, 0], ['circle', 0, 0], ['rect', 1, 1], ['rect', 0, 1], ['rect', 0.5, 0.5], ['rect', 1, 0], ['rect', 0, 0],
 ];
 
-function hasDeletions(view: SheetView, section: string): boolean {
-  return view.levels.some((level) => {
-    const own = entryOf(level.sections, section);
-    return own && (own.deleted || Object.values(own.rows).some((row) => row.deleted));
-  });
+type Kind = 'Fill' | 'Line';
+interface Stops {
+  readonly keys: readonly string[];
+  readonly themed?: GradientFill['stops'];
+  readonly deleted: boolean;
+}
+
+// A style can keep ten THEMEVAL rows ready for use even when the
+// selected format has only two stops. Merge by index, leaving unused
+// placeholders out, and respect explicit deletions on the way down.
+const selections = new WeakMap<SheetView, Partial<Record<Kind, Stops>>>();
+export function gradientRows(view: SheetView, kind: Kind): Stops {
+  let saved = selections.get(view);
+  if (!saved) selections.set(view, saved = {});
+  if (saved[kind]) return saved[kind];
+  const section = `${kind}Gradient`, levels = gradientLevels(view.levels, view.page.common.styles, kind === 'Fill' ? 'fillStyle' : 'lineStyle');
+  const themed = themeStops(view, kind), keys = new Set<string>(themed?.map((_, i) => String(i)));
+  let deleted = false;
+  for (let i = levels.length - 1; i >= 0; i--) {
+    const own = entryOf(levels[i]!.sections, section);
+    if (!own) continue;
+    if (own.deleted) {
+      keys.clear();
+      deleted = true;
+      continue;
+    }
+    for (const [key, row] of Object.entries(own.rows)) {
+      if (row.deleted) {
+        keys.delete(key);
+        deleted = true;
+      } else if (entryOf(row.cells, 'GradientStopColor')?.value === THEMED && !themed?.[Number(key)]) {
+        keys.delete(key);
+      } else keys.add(key);
+    }
+  }
+  const result = { keys: [...keys].sort((a, b) => Number(a) - Number(b)), ...(themed && { themed }), deleted };
+  saved[kind] = result;
+  return result;
 }
 
 // An explicitly emptied gradient section prevents the whole outline
 // from being drawn, including its other paint.
 export function emptyGradient(view: SheetView): boolean {
-  return (view.is('FillGradientEnabled') && hasDeletions(view, 'FillGradient') && !view.rows('FillGradient').length)
-    || (view.is('LineGradientEnabled') && hasDeletions(view, 'LineGradient') && !view.rows('LineGradient').length);
+  for (const kind of ['Fill', 'Line'] as const) if (view.is(`${kind}GradientEnabled`)) {
+    const { keys, deleted } = gradientRows(view, kind);
+    if (deleted && !keys.length) return true;
+  }
+  return false;
 }
 
-export function gradientOf(view: SheetView, kind: 'Fill' | 'Line'): GradientFill | undefined {
+export function gradientOf(view: SheetView, kind: Kind): GradientFill | undefined {
   if (!view.is(`${kind}GradientEnabled`)) return undefined;
-  const section = `${kind}Gradient`, rows = view.rows(section);
+  const section = `${kind}Gradient`, { keys, themed, deleted } = gradientRows(view, kind);
   // With no section Visio takes the stops of the style or theme, falling
   // back to white. Deleting all but one of the rows turns the paint off.
-  if (rows.length < 2 && hasDeletions(view, section)) return undefined;
-  const theirs = rows.length ? undefined : themeStops(view, kind) ?? [{ at: 0, color: WHITE }];
-  const stops = theirs ?? rows.flatMap((row) => { const color = colorAt(view, placeOf('GradientStopColor', section, row), placeOf('GradientStopColorTrans', section, row)); return color ? [{ at: view.number(placeOf('GradientStopPosition', section, row)), color }] : []; });
+  if (keys.length < 2 && deleted) return undefined;
+  const stops: GradientFill['stops'][number][] = [];
+  if (!keys.length) stops.push({ at: 0, color: WHITE });
+  for (const row of keys) {
+    const fallback = themed?.[Number(row)], through = placeOf('GradientStopColorTrans', section, row);
+    const own = colorAt(view, placeOf('GradientStopColor', section, row));
+    const base = own ?? fallback?.color;
+    if (!base) continue;
+    const clear = view.number(through, fallback?.color.changes ? 1 - resolveColor(fallback.color)[3] : 0);
+    const color: Color = clear > 0 ? { ...base, changes: [['alpha', Math.max(0, 1 - clear)]] } : base.changes ? { ...base, changes: [] } : base;
+    const at = view.number(placeOf('GradientStopPosition', section, row), fallback?.at ?? 0);
+    if (stops.length && at < stops[stops.length - 1]!.at) return undefined;
+    stops.push({ at, color });
+  }
   if (!stops.length) return undefined;
   const code = view.number(`${kind}GradientDir`), direction = DIRECTIONS[(kind === 'Line' && code === 13 ? 3 : code) - 1];
-  const common = { type: 'gradient', stops: [...stops].sort((a, b) => a.at - b.at), rotateWithShape: view.number('RotateGradientWithShape', 1) !== 0 } as const;
+  const common = { type: 'gradient', stops, rotateWithShape: view.number('RotateGradientWithShape', 1) !== 0 } as const;
   if (direction) return { ...common, path: direction[0], focus: spot(direction[1], direction[2]) };
   if (code === 13) return { ...common, path: 'shape' };
   const degrees = Math.round(view.number(`${kind}GradientAngle`) * 180 / Math.PI * 1e9) / 1e9;

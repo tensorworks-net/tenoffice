@@ -8,8 +8,10 @@ type Kind = 'lineStyle' | 'fillStyle' | 'textStyle';
 
 const words = (list: string): readonly string[] => list.split(' ');
 const LINE = words('LineWeight LineColor LinePattern Rounding BeginArrow EndArrow BeginArrowSize EndArrowSize LineCap LineColorTrans CompoundType LineGradientDir LineGradientAngle '
-  + 'LineGradientEnabled QuickStyleLineColor QuickStyleLineMatrix SketchLineWeight SketchLineChange SketchFillChange SketchEnabled SketchSeed SketchAmount');
-const TEXT = words('LeftMargin RightMargin TopMargin BottomMargin VerticalAlign TextBkgnd TextBkgndTrans DefaultTabStop TextDirection QuickStyleFontColor QuickStyleFontMatrix FontSchemeIndex');
+  + 'LineGradientEnabled SketchLineWeight SketchLineChange SketchFillChange SketchEnabled SketchSeed SketchAmount');
+const TEXT = words('LeftMargin RightMargin TopMargin BottomMargin VerticalAlign TextBkgnd TextBkgndTrans DefaultTabStop TextDirection');
+// Even the line and font Quick Style selectors belong to the fill category.
+const ENABLED = { lineStyle: 'EnableLineProps', fillStyle: 'EnableFillProps', textStyle: 'EnableTextProps' } as const;
 // All others are of fills: colors, patterns, shadows and other effects.
 const KINDS: ReadonlyMap<string, Kind> = new Map([...LINE.map((name) => [name, 'lineStyle'] as const), ...TEXT.map((name) => [name, 'textStyle'] as const)]);
 const SECTIONS: Readonly<Record<string, Kind>> = { Character: 'textStyle', Paragraph: 'textStyle', Tabs: 'textStyle', FillGradient: 'fillStyle', LineGradient: 'lineStyle' };
@@ -144,6 +146,22 @@ function styleOf(levels: Levels, kind: Kind, from = 0): string | undefined {
 
 const DEEPEST = 100;                       // styles that are based on one another
 
+// Gradient rows, unlike most shape rows, can come from an entire style
+// section. Keep precisely the order used for their individual cells.
+export function gradientLevels(levels: Levels, styles: Styles, kind: 'fillStyle' | 'lineStyle'): Levels {
+  const first = styleOf(levels, kind);
+  if (first === undefined) return levels;
+  const chain: Sheet[] = [];
+  for (let id: string | undefined = first, deep = 0; id !== undefined && deep < DEEPEST; deep++) {
+    const style = styles.get(id);
+    if (!style) break;
+    if (style.cells[ENABLED[kind]]?.value !== 0) chain.push(style);
+    if (style[kind] === id) break;
+    id = style[kind];
+  }
+  return ownStyle(levels, kind) === undefined ? [...levels, ...chain] : [levels[0]!, ...chain, ...levels.slice(1)];
+}
+
 export function findCell(levels: Levels, styles: Styles, place: CellPlace): Found | undefined {
   const first = levels[0] && cellIn(levels[0], place, false);
   if (first === 'gone') return undefined;
@@ -169,7 +187,7 @@ function inheritedCell(levels: Levels, styles: Styles, place: CellPlace, first: 
     if (!kind) return undefined;
     const inStyle: CellPlace = letters && place.row !== '0' ? { ...place, row: '0' } : place;
     for (let id = first, deep = 0; id !== undefined && deep < DEEPEST; deep++) {
-      const style = styles.get(id), found = style && take(cellIn(style, inStyle, false), -1);
+      const style = styles.get(id), found = style && style.cells[ENABLED[kind]]?.value !== 0 && take(cellIn(style, inStyle, false), -1);
       if (found) return found;
       id = style?.[kind];
     }

@@ -4,6 +4,7 @@ import type { PathItem, Scene } from '../../core/paint/scene.ts';
 import { read, write } from '../files.ts';
 import type { Section, VisioDocument } from '../model.ts';
 import { cellsOf, drawingOf, PLACED, rowsOf, shapeOf, viewIn } from '../testing.ts';
+import { gradientOf } from './fills.ts';
 import { hitTest } from './hit.ts';
 import { paintPage } from './paint.ts';
 
@@ -70,6 +71,17 @@ test('a round gradient starts at its corner, an old radial fill stretches to bot
   expect(painted(modern)[0]?.fill).toMatchObject({ type: 'radial', center: [36, 0], radius: Math.hypot(72, 72) });
   const classic = sample({ FillPattern: 40 }, { Geometry1: box, Geometry2: line });
   expect(painted(classic)[0]?.fill).toMatchObject({ type: 'radial', radius: 1, transform: [72, 0, 0, 36, 72, 36] });
+});
+
+test('a stop can override one cell of a style without erasing its neighbors', async () => {
+  const doc = sample({ FillGradientEnabled: 1 }, { Geometry1: box, FillGradient: { rows: { 0: { cells: cellsOf({ GradientStopColor: '#00FF00' }) } } } });
+  const made = { ...doc, styles: doc.styles.map((style) => style.id === '3' ? { ...style, sections: { ...style.sections, FillGradient: gradient } } : style) };
+  for (const drawing of [made, await read(await write(made))]) {
+    const fill = gradientOf(viewIn(drawing, '1'), 'Fill');
+    expect(fill?.stops).toEqual([{ at: 0, color: { rgb: '00FF00' } }, { at: 1, color: { rgb: '0000FF' } }]);
+  }
+  const crossed = sample({ FillGradientEnabled: 1 }, { Geometry1: box, FillGradient: { rows: { 0: blue, 1: red } } });
+  expect(gradientOf(viewIn(crossed, '1'), 'Fill')).toBeUndefined();
 });
 
 test('missing stops use the style, deleted ones suppress paint through both file formats', async () => {

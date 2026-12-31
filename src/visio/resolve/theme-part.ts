@@ -30,6 +30,7 @@ export interface VariantStyle { readonly fill: number; readonly line: number; re
 
 export interface Formats {
   readonly fills: readonly Fill[];
+  readonly patterns: readonly (number | undefined)[];
   readonly lines: readonly Line[];
   readonly effects: readonly EffectStyle[];
   readonly ends: readonly LineLook[];      // with one more in front, for no format
@@ -44,9 +45,10 @@ const whole = (element: XmlElement | undefined, name: string, usual = 0): number
 // A theme's pictures are not read: Visio's cells have no place for them. So what it leads to is not there.
 const NOTHING: Pick<ReadContext, 'package' | 'source' | 'media'> = { package: { relationship: () => undefined } as unknown as ReadContext['package'], source: '', media: { read: () => undefined } as unknown as ReadContext['media'] };
 
-function formatsOf(theme: Theme, looks: XmlElement | undefined, letters: XmlElement | undefined): Formats {
+function formatsOf(theme: Theme, looks: XmlElement | undefined, letters: XmlElement | undefined, fills?: XmlElement): Formats {
   return {
     fills: theme.fills, lines: theme.lines, effects: theme.effects,
+    patterns: elements(fills, 'vist:fillProps').map((one) => attribute(one, 'pattern') === undefined ? undefined : whole(one, 'pattern')),
     ends: elements(looks, 'vist:lineStyle').map((style): LineLook => {
       const line = child(style, 'vist:lineEx'), pattern = attribute(line, 'pattern');
       return { rounding: whole(line, 'rndg') / EMU, begin: whole(line, 'start'), beginSize: whole(line, 'startSize', 2), end: whole(line, 'end'), endSize: whole(line, 'endSize', 2), ...(pattern !== undefined && { pattern: Number(pattern) }) };
@@ -82,12 +84,12 @@ function read({ xml }: ThemePart): VisioTheme | undefined {
       EffectSchemeIndex: schemeOf('vist:fmtSchemeEx', index), ConnectorSchemeIndex: schemeOf('vist:fmtConnectorSchemeEx', index),
     },
     colors: theme.colors, font: theme.minor,
-    background: `#${background ? toHex(resolveColor(background, { theme: theme.colors })) : 'FFFFFF'}`,
+    background: `#${background ? toHex(resolveColor(background, { theme: theme.colors, clipChanges: true })) : 'FFFFFF'}`,
     variants: elements(extensions.get('vist:variationClrSchemeLst'), 'vist:variationClrScheme').map((one, at) => ({
       colors: elements(one).map((color) => readColor(color) ?? { rgb: '000000' }), isMonotone: ['1', 'true'].includes(attribute(one, 'monotone') ?? ''), embellishment: whole(styles[at], 'embellishment'),
       styles: elements(styles[at], 'vist:varStyle').map((style) => ({ fill: whole(style, 'fillIdx'), line: whole(style, 'lineIdx'), effect: whole(style, 'effectIdx'), font: whole(style, 'fontIdx') })),
     })),
-    shapes: formatsOf(theme, child(looks, 'vist:fmtSchemeLineStyles'), child(letters, 'vist:fontStyles')),
+    shapes: formatsOf(theme, child(looks, 'vist:fmtSchemeLineStyles'), child(letters, 'vist:fontStyles'), extensions.get('vist:fillStyles')),
     connectors: formatsOf(connectors ? readTheme({ name: 'a:theme', attributes: {}, children: [{ ...connectors, name: 'a:fmtScheme' }] }, NOTHING as ReadContext) : theme,
       child(looks, 'vist:fmtConnectorSchemeLineStyles'), child(letters, 'vist:connectorFontStyles')),
   };
@@ -104,7 +106,7 @@ export function themeOf(part: ThemePart): VisioTheme | undefined {
 // run would otherwise scan the theme parts over and over again.
 const available = new WeakMap<readonly ThemePart[], ReadonlyMap<Scheme, ReadonlyMap<number, VisioTheme>>>();
 export function schemeFrom(parts: readonly ThemePart[], scheme: Scheme, index: number): VisioTheme | undefined {
-  if (parts.length <= 1 || index < 0) return parts[0] && themeOf(parts[0]);
+  if (index < 0) return parts[0] && themeOf(parts[0]);
   let catalog = available.get(parts);
   if (!catalog) {
     const all = new Map(SCHEMES.map((name) => [name, new Map<number, VisioTheme>()]));
@@ -112,13 +114,13 @@ export function schemeFrom(parts: readonly ThemePart[], scheme: Scheme, index: n
       const theme = themeOf(part);
       if (!theme) continue;
       for (const [name, choices] of all) {
-        const key = theme.schemes[name];
-        if (!choices.has(key)) choices.set(key, theme);
+        // A later part can replace an earlier scheme under the same ID.
+        choices.set(theme.schemes[name], theme);
       }
     }
     available.set(parts, catalog = all);
   }
-  return catalog.get(scheme)?.get(index) ?? catalog.get('ThemeIndex')?.get(index) ?? themeOf(parts[0]!);
+  return catalog.get(scheme)?.get(index) ?? catalog.get('ThemeIndex')?.get(index);
 }
 
-export const rgbaIn = (color: Color, { colors }: VisioTheme, placeholder?: Rgba): Rgba => resolveColor(color, { theme: colors, ...(placeholder && { placeholder }) });
+export const rgbaIn = (color: Color, { colors }: VisioTheme, placeholder?: Rgba): Rgba => resolveColor(color, { theme: colors, clipChanges: true, ...(placeholder && { placeholder }) });
