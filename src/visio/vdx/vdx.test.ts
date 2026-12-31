@@ -51,6 +51,20 @@ describe('reading', () => {
     expect(shape!.cells).toEqual({ LinePattern: { value: 2, formula: 'Inh' }, LineColor: { value: 0 } });
   });
 
+  test('an inherited row in a group follows its parent master and keeps only differing cells', async () => {
+    const masters = `<Masters><Master ID='7'><Shapes><Shape ID='4' Type='Group'><Shapes>
+      <Shape ID='5'><XForm><Width>2</Width></XForm><Geom IX='0'><MoveTo IX='1'><X>1</X><Y>2</Y></MoveTo><LineTo IX='2'><X>3</X><Y>4</Y></LineTo></Geom></Shape>
+    </Shapes></Shape></Shapes></Master></Masters>`;
+    const copy = `<Shape ID='1' Master='7' Type='Group'><Shapes>
+      <Shape ID='2' MasterShape='5'><XForm><Width F='Inh'>2</Width></XForm><Geom IX='0'>
+        <MoveTo IX='1'><X F='Inh'>1</X><Y F='Inh'>2</Y></MoveTo><LineTo IX='2'><X F='Inh'>3</X><Y>7</Y></LineTo>
+      </Geom></Shape></Shapes></Shape>`;
+    const drawing = await read(file(masters + page(copy))), child = drawing.pages[0]!.shapes[0]!.shapes![0]!;
+    expect(child.cells).toEqual({});
+    expect(child.sections['Geometry1']!.rows).toEqual({ 2: { type: 'LineTo', cells: { Y: { value: 7 } } } });
+    expect(viewIn(drawing, '2').number('Width')).toBe(2);
+  });
+
   test('comments are of the page, by people of the document', async () => {
     const people = "<DocumentSheet><Reviewer IX='0'><Name>Ada Lovelace</Name><Initials>AL</Initials><ReviewerID>5</ReviewerID></Reviewer></DocumentSheet>";
     const { comments, pages } = await read(file(people + page('', "<Annotation IX='0'><X>1</X><Y>2</Y><ReviewerID>5</ReviewerID><Date>2009-07-06T12:00:00</Date><Comment>Too large</Comment></Annotation>")));

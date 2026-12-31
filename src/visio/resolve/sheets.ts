@@ -169,6 +169,21 @@ function keepValues(before: PageSheets, now: PageSheets): void {
 const NO_SHAPES: readonly SheetView[] = [];
 interface Copied { readonly master: Master; readonly root: SheetView | undefined }
 
+// The shape and its successive originals. Older files need this chain while reading, before there are
+// views of a page or any values to cache.
+export function shapeLevels(shape: VisioShape, masters: ReadonlyMap<string, Master>, parentMaster?: Master): { chain: readonly VisioShape[]; master: Master | undefined } {
+  const master = shape.master === undefined ? undefined : masters.get(shape.master);
+  const chain: VisioShape[] = [shape];
+  let above: Master | undefined = master ?? parentMaster, wanted = master ? (master.shapes.length === 1 ? master.shapes[0] : undefined) : shape.masterShape === undefined || !above ? undefined : shapesIn(above).get(shape.masterShape);
+  while (wanted && chain.length < DEEPEST_MASTER && !chain.includes(wanted)) {
+    chain.push(wanted);
+    const next: Master | undefined = wanted.master === undefined ? above : masters.get(wanted.master);
+    wanted = !next ? undefined : wanted.master !== undefined ? (next.shapes.length === 1 ? next.shapes[0] : undefined) : wanted.masterShape === undefined ? undefined : shapesIn(next).get(wanted.masterShape);
+    above = next;
+  }
+  return { chain, master };
+}
+
 // The views of shapes, and of those that only their master has.
 function viewsOf(page: PageSheets, shapes: readonly VisioShape[], parent: SheetView | undefined, inherited: readonly VisioShape[] | undefined): SheetView[] {
   const views: SheetView[] = [];
@@ -209,16 +224,8 @@ export class SheetView {
     this.index = index;
     this.id = shape?.id ?? '';
     if (!shape) { this.levels = levels ?? [sheet]; this.shapes = NO_SHAPES; this.copied = undefined; return; }
-    const { masters } = page.common, master = shape.master === undefined ? undefined : masters.get(shape.master);
+    const { chain, master } = shapeLevels(shape, page.common.masters, parent?.copied?.master);
     this.copied = master ? { master, root: this } : parent?.copied;
-    const chain: VisioShape[] = [shape];
-    let above: Master | undefined = this.copied?.master, wanted = master ? (master.shapes.length === 1 ? master.shapes[0] : undefined) : shape.masterShape === undefined || !above ? undefined : shapesIn(above).get(shape.masterShape);
-    while (wanted && chain.length < DEEPEST_MASTER && !chain.includes(wanted)) {
-      chain.push(wanted);
-      const next: Master | undefined = wanted.master === undefined ? above : masters.get(wanted.master);
-      wanted = !next ? undefined : wanted.master !== undefined ? (next.shapes.length === 1 ? next.shapes[0] : undefined) : wanted.masterShape === undefined ? undefined : shapesIn(next).get(wanted.masterShape);
-      above = next;
-    }
     this.levels = chain;
     const inherited = master && master.shapes.length > 1 ? master.shapes : chain[1]?.shapes;
     this.shapes = shape.shapes || inherited ? viewsOf(page, shape.shapes ?? [], this, inherited) : NO_SHAPES;
