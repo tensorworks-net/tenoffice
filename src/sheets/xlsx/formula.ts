@@ -5,6 +5,7 @@ import { entryOf } from '../../core/entries.ts';
 import { FIRST_OF_2007, FIRST_TOOLPAK, functionByName } from '../biff/functions.ts';
 import { isKnownFunction } from '../formula/functions/index.ts';
 import { calcAddresses } from '../formula/odf-address.ts';
+import { calcBeta } from '../formula/odf-beta.ts';
 import { calcDates } from '../formula/odf-dates.ts';
 import { calcWidths } from '../formula/odf-widths.ts';
 import { original, readable } from '../formula/readable.ts';
@@ -98,7 +99,7 @@ export const writeReadable = (
     readonly macros?: boolean | undefined; // whether it may have functions of macro sheets
   } = {},
 ): string => {
-  const source = place.fromOdf ? calcDates(calcWidths(calcAddresses(formula)), place.date1904) : formula;
+  const source = place.fromOdf ? calcBeta(calcDates(calcWidths(calcAddresses(formula)), place.date1904)) : formula;
   const converted = macros || place.customCalendar || place.binary || (place.date1904 === undefined && !place.fromOdf)
     ? source : excelCalendar(source, place.date1904);
   return writeFormula(readable(converted, onUnreadable, macros), place);

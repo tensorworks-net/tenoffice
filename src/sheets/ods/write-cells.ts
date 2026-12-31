@@ -16,6 +16,7 @@ import { styleFormat } from '../format.ts';
 import { runsOf } from '../xlsx/strings.ts';
 import { originalCharacters } from './characters.ts';
 import { originalCurrency } from './currency.ts';
+import { originalBeta } from '../formula/odf-beta.ts';
 import { originalFactors } from '../formula/odf-ranges.ts';
 import { forecastNames } from '../formula/forecast-names.ts';
 import { originalDatabase } from './database-criteria.ts';
@@ -35,7 +36,7 @@ interface Shown { readonly code: string | undefined; readonly kind: Kind; readon
 const CURRENCIES: Readonly<Record<string, string>> = { $: 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR', '₽': 'RUB', '₩': 'KRW', '₺': 'TRY', '₴': 'UAH', '₪': 'ILS' };
 
 function calcFormula(formula: string, wildcards: boolean): string {
-  const converted = originalMeasures(originalCurrency(originalCharacters(formula)));
+  const converted = originalMeasures(originalCurrency(originalCharacters(originalBeta(formula))));
   const typed = originalRanks(originalDatabase(originalCriteria(converted)));
   const native = forecastNames(originalFactors(typed), false);
   return wildcards ? tildes(native, false) : native;
