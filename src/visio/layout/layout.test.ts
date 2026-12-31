@@ -235,6 +235,9 @@ test('a vertical column can end just before a comma, and its squares follow the 
     return measuring(environment)(viewIn(drawingOf([shape]), '1'), width);
   };
   expect(size('日本、語', 'MS Gothic', 36 / 72).height * 72).toBeCloseTo(43.2036, 4);
+  expect(size('一二三 四五六七八九', 'MS Gothic', 90 / 72).height * 72).toBeCloseTo(64.8036, 4);
+  // Six squares and four half-width signs fit two columns in fixedFonts.
+  expect(size('○★■①→…§×±Ⅳ', 'MS Gothic', 1).height * 72).toBeCloseTo(43.2036, 4);
   expect(size('한국', 'Malgun Gothic').width * 72).toBeCloseTo(47.2536, 4); // 2 × 19.125 and a space
   expect(size('★①', 'MS Gothic').width * 72).toBeCloseTo(45.0036, 4);
 });

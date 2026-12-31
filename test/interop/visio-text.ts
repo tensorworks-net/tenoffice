@@ -9,7 +9,7 @@ import { environmentFor } from '../../src/visio/layout/environment.ts';
 import { measuring } from '../../src/visio/layout/measure.ts';
 import { shapeText } from '../../src/visio/layout/paint.ts';
 import { sizeOf } from '../../src/visio/resolve/pages.ts';
-import { pageSheets } from '../../src/visio/resolve/sheets.ts';
+import { pageSheets, type SheetView } from '../../src/visio/resolve/sheets.ts';
 import { textBody } from '../../src/visio/resolve/text.ts';
 import { officeFonts } from '../../tools/lab-fonts.ts';
 
@@ -100,21 +100,33 @@ function origins(scene: Scene, fonts: Fonts, matrix: Matrix = IDENTITY): Positio
   return result;
 }
 
+// These controls include the results of TEXTWIDTH and TEXTHEIGHT saved
+// by Visio. Calculate afresh and compare with the original XML each time.
+const measures = [placeOf('Value', 'User', 'W'), placeOf('Value', 'User', 'H')];
+function checkSize(name: string, source: SheetView, view: SheetView, scale: number): void {
+  for (const cell of measures) {
+    const wanted = Number(source.find(cell)!.cell.value), actual = view.number(cell);
+    assert.ok(Math.abs(actual - wanted) * scale < 0.01, `${name} ${cell.key} ${actual} vs ${wanted}`);
+  }
+}
+
 type Columns = Record<string, { letters: Position[] }>;
 export async function checkVertical(data: Uint8Array, expected: Columns): Promise<void> {
   const original = await read(data), environment = { fonts: officeFonts() }, controls = Object.entries(expected);
   // These signs are turned or shifted in their squares to simulate a
   // vertical variant. The PDF uses a different glyph with its own origin.
   const simple = ([letter]: Position) => !'、。「」ー，（）：〜…ァッ→'.includes(letter);
+  const measure = measuring(environment);
   let vertical = 0;
   for (const drawing of [original, await read(await write(original)), await read(await write(original, 'vdx'))]) {
     assert.equal(drawing.pages.length, controls.length);
     const paint = environmentFor(drawing, environment);
     for (const [index, page] of drawing.pages.entries()) {
       const [name, { letters }] = controls[index]!;
+      const size = sizeOf(drawing, page), view = pageSheets(drawing, page, measure).shapes[0]!;
+      checkSize(name, pageSheets(original, original.pages[index]!).shapes[0]!, view, size.scale);
       if (!letters.length) continue; // outlines only
-      const view = pageSheets(drawing, page).shapes[0]!;
-      const layout = shapeText(view, sizeOf(drawing, page), paint, undefined, [false, false])!;
+      const layout = shapeText(view, size, paint, undefined, [false, false])!;
       const placed = origins(paintText(layout, textBody(view), paint), environment.fonts);
       assert.deepEqual(placed.map(([c]) => c).sort(), letters.map(([c]) => c).sort(), name);
       for (const [c, x, y] of letters.filter(simple)) {
@@ -126,13 +138,13 @@ export async function checkVertical(data: Uint8Array, expected: Columns): Promis
     }
   }
   assert.equal(vertical, 255 * 3);
-  console.log({ vertical });
+  console.log({ vertical, measurements: controls.length * 6 });
 }
 
 type Mixed = { pages: Record<string, [word: string, x: number][][]> };
 export async function checkMixed(data: Uint8Array, { pages }: Mixed): Promise<void> {
   const original = await read(data), environment = { fonts: officeFonts() }, measure = measuring(environment);
-  const controls = Object.entries(pages), width = placeOf('Value', 'User', 'W'), height = placeOf('Value', 'User', 'H');
+  const controls = Object.entries(pages);
   let mixed = 0;
   for (const drawing of [original, await read(await write(original)), await read(await write(original, 'vdx'))]) {
     assert.equal(drawing.pages.length, controls.length);
@@ -140,10 +152,7 @@ export async function checkMixed(data: Uint8Array, { pages }: Mixed): Promise<vo
     for (const [index, page] of drawing.pages.entries()) {
       const [name, lines] = controls[index]!, size = sizeOf(drawing, page);
       const source = pageSheets(original, original.pages[index]!).shapes[0]!, view = pageSheets(drawing, page, measure).shapes[0]!;
-      for (const cell of [width, height]) {
-        const wanted = Number(source.find(cell)!.cell.value), actual = view.number(cell);
-        assert.ok(Math.abs(actual - wanted) * size.scale < 0.01, `${name} ${cell.key} ${actual} vs ${wanted}`);
-      }
+      checkSize(name, source, view, size.scale);
       const layout = shapeText(view, size, paint)!;
       const placed = origins(paintText(layout, textBody(view), paint), environment.fonts);
       let at = 0, last = -Infinity;

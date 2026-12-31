@@ -9,9 +9,9 @@ import type { LayoutInline, LayoutParagraph, ObjectPiece, TextStyle } from '../l
 import { roomOfBorder } from '../strokes.ts';
 import { bidiClassOf, bidiLevels, classInRightToLeft, hasRightToLeft, L, R } from '../unicode/bidi.ts';
 import { BIDI_CLASS } from '../unicode/data.ts';
-import { LINE_CLASS, lineBreakClassOf, MAY_BREAK } from '../unicode/line-break.ts';
+import { LINE_CLASS, lineBreakClassOf } from '../unicode/line-break.ts';
 import { isHalfWide } from '../unicode/vertical.ts';
-import { LATE_BREAK, officeBreaks } from './breaks.ts';
+import { columnBreaks, LATE_BREAK, officeBreaks } from './breaks.ts';
 import { fontExtent, isOnSlide } from './height.ts';
 import { partJoined } from './joining.ts';
 import { asShown, isSign, settingOf } from './setting.ts';
@@ -182,22 +182,9 @@ class Analyzer {
       || paragraph.inlines.some((inline) => ('shows' in inline && hasRightToLeft(inline.shows)) || ('width' in inline && inline.rtl === true));
     this.itemize(bidi ? paragraph.compatibility?.bidiLevels?.(this.text, !!baseLevel)
       ?? bidiLevels(this.text, baseLevel ? 'rtl' : 'ltr', { classOf: this.directionOf }).levels : undefined);
-    const breaks = officeBreaks(this.text, paragraph,
+    const vertical = this.vertical === 'eastAsian' && paragraph.compatibility?.verticalType && this.items.some((item) => item.upright);
+    const breaks = vertical ? columnBreaks(this.text) : officeBreaks(this.text, paragraph,
       paragraph.inlines.every((inline) => 'text' in inline && !inline.hidden) ? undefined : this.breakClassOf, this.languageAt);
-    // Visio can fill a column to its last upright square even if the next
-    // column begins with a comma. Keep combining signs with their letters.
-    if (this.vertical === 'eastAsian' && paragraph.compatibility?.verticalType) {
-      let before = -1;
-      for (const item of this.items) {
-        if (!item.upright || item.shows !== undefined) continue;
-        let at = item.start;
-        for (const letter of graphemes(this.text.slice(at, item.end))) {
-          if (at === before && !breaks[at]) breaks[at] = MAY_BREAK;
-          at += letter.length;
-          before = at;
-        }
-      }
-    }
     if (paragraph.inlines.some(({ style }) => style.fit)) this.fit(breaks);
     const pieces = this.cut(breaks);
     return {

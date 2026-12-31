@@ -101,6 +101,17 @@ function breakAtSlashes(text: string, breaks: Uint8Array): void {
   }
 }
 
+// In a Visio column, a space takes precedence over any break between
+// upright letters. A word longer than a column is split by the filler
+// at the last grapheme that fits, even before punctuation.
+export function columnBreaks(text: string): Uint8Array {
+  const breaks = new Uint8Array(text.length);
+  for (let i = 1; i < text.length; i++) {
+    if (text[i] !== ' ' && (text[i - 1] === ' ' || AFTER.test(text[i - 1]!))) breaks[i] = MAY_BREAK;
+  }
+  return breaks;
+}
+
 function afterSpaces(text: string): Uint8Array {
   const breaks = new Uint8Array(text.length);
   for (let at = text.indexOf(' '); at >= 0; at = text.indexOf(' ', at + 1)) if (at + 1 < text.length && text[at + 1] !== ' ')
