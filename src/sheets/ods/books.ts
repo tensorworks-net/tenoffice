@@ -5,6 +5,7 @@ import type { ExternalBook, Scalar } from '../model.ts';
 import type { Grid } from '../grid.ts';
 import { cellName, parseCell, prefixName } from '../refs.ts';
 import { plainValue } from '../xlsx/strings.ts';
+import { DATE_PARTS } from './date-parts.ts';
 import { fromOpenFormula } from '../formula/openformula.ts';
 
 // The table's name: 'file:///x.ods'#Sheet1
@@ -14,6 +15,7 @@ const IN_FORMULA = /"[^"]*"|(?<!')'((?:[^'[]|'')*)\[((?:[^'\]]|'')+)\]((?:[^']|'
 export class Books {
   readonly #found = new Map<string, { readonly number: number; readonly sheets: { readonly name: string; readonly cells: Record<string, Scalar> }[] }>();
   hasCellNames = false;
+  hasDateParts = false;
   readonly labels = new Set<string>();
 
   // Names are declared after the rows. As Excel does when reading ODS,
@@ -38,6 +40,7 @@ export class Books {
   // A formula of the file in our grammar.
   formula(source: string): string {
     const formula = fromOpenFormula(source.replaceAll('#ref!', '#REF!'), this.#nameOf); // so LibreOffice writes names that lead nowhere
+    this.hasDateParts ||= DATE_PARTS.test(formula);
     return source.includes("'#") ? formula.replace(IN_FORMULA, (all, folder = '', quoted?: string, after?: string, plain?: string, rest = after ?? '') => {
       const name = quoted ?? plain;
       if (name === undefined) return all;

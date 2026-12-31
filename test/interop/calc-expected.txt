@@ -17,6 +17,7 @@ array/fods/sumxmy2.fods
 array/fods/transpose.fods
 array/fods/trend.fods
 date_time/fods/datevalue.fods
+date_time/fods/day.fods
 date_time/fods/days.fods
 date_time/fods/days360.fods
 date_time/fods/daysinmonth.fods
@@ -24,6 +25,8 @@ date_time/fods/daysinyear.fods
 date_time/fods/eastersunday.fods
 date_time/fods/edate.fods
 date_time/fods/isoweeknum.fods
+date_time/fods/minute.fods
+date_time/fods/month.fods
 date_time/fods/months.fods
 date_time/fods/networkdays.fods
 date_time/fods/networkdays.intl.fods
@@ -35,6 +38,7 @@ date_time/fods/weekday.fods
 date_time/fods/weeksinyear.fods
 date_time/fods/workday.fods
 date_time/fods/workday.intl.fods
+date_time/fods/year.fods
 dynamic_array/xlsx/UnionSpillIntersectionOperatorTest.xlsx
 financial/fods/amordegrc.fods
 financial/fods/coupdaybs.fods

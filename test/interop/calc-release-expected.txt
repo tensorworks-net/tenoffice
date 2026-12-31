@@ -96,6 +96,8 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/daysinyear.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/eastersunday.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/edate.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/isoweeknum.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/minute.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/month.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/months.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/networkdays.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/networkdays.intl.fods
@@ -107,6 +109,7 @@ libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/weekday.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/weeksinyear.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/workday.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/workday.intl.fods
+libreoffice-7.3.7.2/sc/qa/unit/data/functions/date_time/fods/year.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/financial/fods/amordegrc.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/financial/fods/coupdaybs.fods
 libreoffice-7.3.7.2/sc/qa/unit/data/functions/financial/fods/coupdays.fods

@@ -1,8 +1,8 @@
 // Dates and times.
 import type { CellError } from '../../model.ts';
-import { daysInMonth, fromSerial, isLeap, LAST_DATE, now, offsetOf, timeOf, toSerial, weekday } from '../dates.ts';
-import { isDateFormat, readNumber, spacedTime } from '../input.ts';
-import { any, type At, dereference, eachValue, type Functions, fnAt, floored, integer, logical, number, omittable, optional, type Param, raw, text, toolPak } from '../signature.ts';
+import { calcTimeOf, daysInMonth, fromSerial, isLeap, LAST_DATE, now, offsetOf, timeOf, toSerial, weekday } from '../dates.ts';
+import { isDateFormat, readNumber } from '../input.ts';
+import { any, type At, dereference, eachValue, type Functions, fnAt, floored, integer, logical, number, omittable, optional, type Param, raw, scalar, text, toolPak } from '../signature.ts';
 import { toNumber } from '../coerce.ts';
 import { isError, Matrix, NA, NUM, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { days360, isBasis, yearFraction } from './daycount.ts';
@@ -39,8 +39,27 @@ function addMonths(serial: number, months: number, date1904: boolean, end = fals
   return toSerial(toYear, toMonth, end ? last : Math.min(day, last)) - offsetOf(date1904);
 }
 
-const part = (what: 'year' | 'month' | 'day') => fnAt([number], (at, serial) => (isDate(serial, at.book.date1904) ? fromSerial(serial, at.book.date1904)[what] : NUM));
-const time = (what: 'hour' | 'minute' | 'second') => fnAt([number], (at, serial) => (isDay(serial, at.book.date1904) ? timeOf(serial)[what] : NUM));
+function dateNumber({ book }: At, value: Value): number | CellError {
+  return typeof value === 'string' && book.workbook.dialect === 'opendocument'
+    ? readNumber(value, book.date1904, true)?.value ?? VALUE : toNumber(value, book.date1904);
+}
+
+const part = (what: 'year' | 'month' | 'day') => fnAt([scalar], (at, value) => {
+  const serial = dateNumber(at, value), { date1904, workbook } = at.book;
+  if (isError(serial)) return serial;
+  if (workbook.dialect !== 'opendocument') return isDate(serial, date1904) ? fromSerial(serial, date1904)[what] : NUM;
+  // Calc has neither a fictitious leap day nor a year zero. Floor before shifting the epoch to preserve a negative fraction.
+  const days = Math.floor(serial) + offsetOf(date1904) - offsetOf(true);
+  const date = fromSerial(days, true);
+  if (!Number.isFinite(date.year)) return VALUE;
+  return what === 'year' && date.year <= 0 ? date.year - 1 : date[what];
+});
+const time = (what: 'hour' | 'minute' | 'second') => fnAt([scalar], (at, value) => {
+  const serial = dateNumber(at, value);
+  if (isError(serial)) return serial;
+  if (at.book.workbook.dialect !== 'opendocument') return isDay(serial, at.book.date1904) ? timeOf(serial)[what] : NUM;
+  return calcTimeOf(serial)[what];
+});
 
 function isoWeek(serial: number, date1904: boolean): number {
   const day = Math.floor(serial);
@@ -195,11 +214,11 @@ export const functions: Functions = {
     return total < 0 || Math.max(hours, minutes, seconds) > SHORT ? NUM : (total % 86_400) / 86_400;
   }),
   DATEVALUE: fnAt([text], (at, source) => {
-    const found = readNumber(source, at.book.date1904);
+    const found = readNumber(source, at.book.date1904, at.book.workbook.dialect === 'opendocument');
     return found && isDateFormat(found.format) ? Math.floor(found.value) : VALUE; // of a time alone it is 0
   }),
   TIMEVALUE: fnAt([text], ({ book }, source) => {
-    const found = readNumber(book.workbook.dialect === 'opendocument' ? spacedTime(source) : source, book.date1904);
+    const found = readNumber(source, book.date1904, book.workbook.dialect === 'opendocument');
     return found && isDateFormat(found.format) ? Math.round(fraction(found.value) * 86_400_000) / 86_400_000 : VALUE;
   }),
   NOW: fnAt([], (at) => now(at.book.date1904), { volatile: true }),

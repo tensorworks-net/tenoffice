@@ -76,6 +76,11 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [x] A last addition that leaves next to nothing gives 0, in `+`, `-` and SUM
 - [x] Errors go through, the first one counting. Those that came later: `#SPILL!`, `#CALC!`, `#BLOCKED!`
 - [x] Dates from 1900, with its 29 February, and from 1904
+- [x] OpenDocument YEAR, MONTH, DAY, HOUR, MINUTE and SECOND count back before March 1900.
+  Calc rounds seconds without carrying them into the minute. [Apache date inputs](../../test/interop/sheets-uno.ts)
+  cover years 999, 1899, 1900 and 2001 before and after conversion to XLSX.
+- [~] The reader adapts early dates and fractional times for Excel when it can determine the input from a literal,
+  a cell or a named cell at import. A computed argument or a later edit can still encounter Excel's calendar limits.
 - [~] Dates in text are read in the American order, whatever language the workbook has
 - [-] "Transition formula evaluation" of Lotus 1-2-3 (text counts as 0, a blank is equal to a space). Files that ask for it get Excel's usual results
 

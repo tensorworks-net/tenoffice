@@ -1,6 +1,6 @@
 // Numbers as people write them: '1,234.50', '-$5', '12%', '1 1/2', '3/14/2024 1:30 PM'. Used where a formula computes with
 // text, by VALUE and DATEVALUE, and for what is typed into a cell. The language is American English.
-import { daysInMonth, toSerial } from './dates.ts';
+import { daysInMonth, offsetOf, toSerial } from './dates.ts';
 import { shiftDecimal } from './shown.ts';
 
 export interface NumberInput {
@@ -31,7 +31,7 @@ export function numberOf(text: string): number {
   }) + rest);
 }
 
-export function readNumber(text: string, date1904 = false): NumberInput | undefined {
+export function readNumber(text: string, date1904 = false, calc = false): NumberInput | undefined {
   const trimmed = text.replace(/^[ \u3000]+|(?<![ \u3000])[ \u3000]+$/g, '');
   if (trimmed === '') return undefined;
   const plain = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmed);
@@ -40,7 +40,10 @@ export function readNumber(text: string, date1904 = false): NumberInput | undefi
     return Number.isFinite(value) ? (/e/i.test(trimmed) ? { value, format: '0.00E+00' } : { value }) : undefined;
   }
   if (!/\d/.test(trimmed)) return undefined;
-  return readFormatted(trimmed) ?? readFraction(trimmed) ?? readDateTime(trimmed.replace(/(?:(?<! ) +)?([-/:]) */g, '$1'), date1904);
+  const formatted = readFormatted(trimmed) ?? readFraction(trimmed);
+  if (formatted) return formatted;
+  const date = calc ? spacedTime(trimmed).replace(/^(\d{4}-\d\d?-\d\d?)T(?=\d)/i, '$1 ') : trimmed;
+  return readDateTime(date.replace(/(?:(?<! ) +)?([-/:]) */g, '$1'), date1904, calc);
 }
 
 const FORMATTED = /^(?<sign>[+-]?)\s*(?:(?<open>\()\s*)?(?:(?<currency>[$€£¥])\s*)?(?:(?<inner>[+-])\s*)?(?!\s)(?<number>(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d*)?(?:e[+-]?\d+)?)\s*(?:(?<after>[€])\s*)?(?:(?<percent>%)\s*)?(?<close>\))?$/i;
@@ -75,7 +78,7 @@ export const spacedTime = (text: string): string =>
 
 const TIME = /(?:^|\s)(\d{1,4})(?::(\d{1,4}))?(?::(\d{1,4})(?:\.(\d*))?)?(?: +([ap]m?))?$/i;
 
-function readDateTime(text: string, date1904: boolean): NumberInput | undefined {
+function readDateTime(text: string, date1904: boolean, calc: boolean): NumberInput | undefined {
   const time = text.match(TIME);
   if (time && (time[2] !== undefined || time[5])) {
     const fraction = readTime(time);
@@ -83,10 +86,10 @@ function readDateTime(text: string, date1904: boolean): NumberInput | undefined 
     const format = time[5] ? (time[3] ? 'h:mm:ss AM/PM' : 'h:mm AM/PM') : time[3] ? 'h:mm:ss' : 'h:mm';
     const rest = text.slice(0, time.index).trim();
     if (rest === '') return { value: fraction, format: fraction >= 1 ? '[h]:mm:ss' : format };
-    const date = readDate(rest, date1904);
+    const date = readDate(rest, date1904, calc);
     return date ? { value: date.value + fraction, format: 'm/d/yyyy h:mm' } : undefined;
   }
-  return readDate(text, date1904);
+  return readDate(text, date1904, calc);
 }
 
 function readTime([, hours, minutes = '0', seconds = '0', fraction = '', half]: RegExpMatchArray): number | undefined {
@@ -120,15 +123,17 @@ const DATES: readonly (readonly [RegExp, DateReader])[] = [
   [/^(\d{4})[-/ ]([a-z]{3,9})[-/ ](\d{1,2})$/i, (p) => [Number(p[1]), monthNumber(p[2]!), Number(p[3]), 'd-mmm-yy']],
 ];
 
-function readDate(text: string, date1904: boolean): NumberInput | undefined {
+function readDate(text: string, date1904: boolean, calc: boolean): NumberInput | undefined {
   const withoutWeekday = text.replace(/^(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?,? +/i, '');
   for (const [pattern, read] of DATES) {
     const parts = withoutWeekday.match(pattern);
     if (!parts) continue;
     const [year, month, day, format] = read(parts);
-    if (month === undefined || month < 1 || month > 12 || day < 1 || year < (date1904 ? 1904 : 1900) || year > 9999) return undefined;
-    if (day > daysInMonth(year, month) && !(year === 1900 && month === 2 && day === 29)) return undefined;
-    return { value: toSerial(year, month, day, date1904), format };
+    if (month === undefined || month < 1 || month > 12 || day < 1 || year < (calc ? 1 : date1904 ? 1904 : 1900) || year > 9999) return undefined;
+    if (day > daysInMonth(year, month) && !(!calc && year === 1900 && month === 2 && day === 29)) return undefined;
+    // OpenDocument counts back continuously from the 1904 origin, without Excel's leap day.
+    const value = calc ? toSerial(year, month, day, true) + offsetOf(true) - offsetOf(date1904) : toSerial(year, month, day, date1904);
+    return { value, format };
   }
   return undefined;
 }

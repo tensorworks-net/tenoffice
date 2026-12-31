@@ -134,3 +134,27 @@ test('OpenDocument reads a compact AM or PM suffix supplied by another cell', as
   };
   expect(await results(cases, { A1: '12:00am', A2: '4PM', A3: '12Pm' }, { dialect: 'opendocument' })).toEqual(cases);
 });
+
+test('Calc dates include both sides of day zero and exclude the extra day in Excel', async () => {
+  const cases: Cases = {
+    'YEAR(-1)': 1899, 'MONTH(-1)': 12, 'DAY(-1)': 29, 'YEAR(0)': 1899, 'DAY(0)': 30, 'DAY(1)': 31,
+    'DAY(2)': 1, 'DAY(60)': 28, 'DAY(61)': 1, 'DAY(-0.0000001)': 29, 'YEAR(2958466)': 10000,
+    'YEAR(-693594)': -1, 'YEAR(-693593)': 1, 'YEAR(-1E20)': '#VALUE!', 'YEAR("1900-02-29")': '#VALUE!',
+    'DATEVALUE("1899-12-29")': -1, 'DATEVALUE("1900-02-28")': 60, 'DAY("1899-12-29T15:26:14")': 29,
+    'HOUR("1899-12-26T20:36:06.624")': 20, 'YEAR(#REF!)': '#REF!', 'HOUR(#N/A)': '#N/A',
+  };
+  expect(await results(cases, {}, { dialect: 'opendocument' })).toEqual(cases);
+  const mac: Cases = { 'DAY(-1)': 31, 'YEAR(-1)': 1903, 'DAY(0)': 1, 'YEAR(0)': 1904, 'DATEVALUE("1903-12-31")': -1 };
+  expect(await results(mac, {}, { dialect: 'opendocument', calculation: { date1904: true } })).toEqual(mac);
+});
+
+test('Calc uses the fractional day for negative times and rounds seconds without carrying into minutes', async () => {
+  const cases: Cases = {
+    'HOUR(-3.14159)': 20, 'MINUTE(-3.14159)': 36, 'SECOND(-3.14159)': 7,
+    'HOUR(-0.0000001)': 23, 'MINUTE(-0.0000001)': 59, 'SECOND(-0.0000001)': 0,
+    'HOUR("10:59:59.6")': 10, 'MINUTE("10:59:59.6")': 59, 'SECOND("10:59:59.6")': 0,
+    'HOUR(39599.999999/86400)': 10, 'HOUR(39600/86400)': 11, 'HOUR(33333+1/24)': 1,
+  };
+  expect(await results(cases, {}, { dialect: 'opendocument' })).toEqual(cases);
+  await check({ 'HOUR(-3.14159)': '#NUM!', 'HOUR("10:59:59.6")': 11, 'MINUTE("10:59:59.6")': 0 });
+});

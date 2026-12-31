@@ -634,3 +634,36 @@ test('automatic headings resolve after the grid is read and stop before their ow
   const disabled = await read({ table, before: '<table:calculation-settings table:automatic-find-labels="false"/>' });
   expect(disabled.sheets[0]!.grid.cell(1, 2)?.formula).toBe("'First'*'Second'");
 });
+
+test('early Calc dates can refer to a later sheet or defined name and keep working after the date changes', async () => {
+  const original = await read({
+    table: `<table:table-row>
+      <table:table-cell table:formula="of:=YEAR([Data.A1])"/>
+      <table:table-cell table:formula="of:=MONTH(Birth)"/>
+      <table:table-cell table:formula="of:=DAY([Data.A1])"/>
+      <table:table-cell table:formula="of:=HOUR([Data.A1])"/>
+      <table:table-cell table:formula="of:=YEAR([Data.B1])"/>
+      <table:table-cell table:formula="of:=YEAR(RAND())"/>
+      <table:table-cell table:formula="of:=&quot;YEAR(-1)&quot;"/>
+      </table:table-row>`,
+    after: `<table:table table:name="Data"><table:table-row>
+      <table:table-cell office:value-type="date" office:date-value="0999-08-20T03:12:30"/>
+      <table:table-cell office:value-type="date" office:date-value="2026-12-31"/>
+      </table:table-row></table:table>
+      <table:named-expressions><table:named-range table:name="Birth" table:cell-range-address="$Data.$A$1" table:base-cell-address="$One.$A$1"/></table:named-expressions>`,
+  });
+  for (const book of [original, await again(original)]) {
+    const { grid } = book.sheets[0]!;
+    expect([4, 5, 6].map((column) => grid.cell(0, column)?.formula)).toEqual(['YEAR(Data!B1)', 'YEAR(RAND())', '"YEAR(-1)"']);
+    const data = book.sheets[1]!;
+    for (const [serial, expected] of [
+      [undefined, [999, 8, 20, 3]], [-693594, [-1, 12, 31, 0]], [1.5, [1899, 12, 31, 12]], [60.25, [1900, 2, 28, 6]],
+      [61, [1900, 3, 1, 0]], [36585.5, [2000, 2, 29, 12]], [2958465, [9999, 12, 31, 0]],
+    ] as const) {
+      const grid = serial === undefined ? data.grid : data.grid.edited({ cells: [[0, 0, { value: serial }]] });
+      const calc = new Calculation({ ...book, sheets: [book.sheets[0]!, { ...data, grid }] }, { all: true });
+      await calc.finish();
+      expect([0, 1, 2, 3].map((column) => calc.value(0, 0, column))).toEqual(expected);
+    }
+  }
+});

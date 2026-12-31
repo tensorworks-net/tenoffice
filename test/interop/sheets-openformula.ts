@@ -11,6 +11,24 @@ const source = qa + 'unit/';
 
 export const sheetOpenFormula: readonly Example<Workbook>[] = [
   {
+    file: 'libreoffice/sc/qa/unit/data/functions/date_time/fods/hour.fods', issue: 'AOO #117989',
+    source: source + 'data/functions/date_time/fods/hour.fods#L1734', office: true,
+    title: 'HOUR extracts six-hour steps on both sides of day zero without rounding the final second up',
+    async check(book) {
+      const calc = await recalculate(book), sheet = book.sheets[1]!;
+      assert.equal(calc.value(1, 9, 0), 10);
+      // Use the time inputs of the historical Basic test with the workbook's ordinary HOUR formula.
+      assert.equal(book.sheets[2]?.name, 'AOO #117989');
+      for (let i = 0; i < 25; i++) {
+        const value = calc.value(2, i + 1, 6);
+        assert.equal(value, (i - 14) / 4);
+        const grid = sheet.grid.edited({ cells: [[9, 9, { value }]] });
+        const edited = await recalculate({ ...book, sheets: book.sheets.map((s) => s === sheet ? { ...sheet, grid } : s) });
+        assert.equal(edited.value(1, 9, 0), ((i + 2) % 4) * 6, 'G' + (i + 2));
+      }
+    },
+  },
+  {
     file: 'libreoffice/sc/qa/unit/data/functions/date_time/fods/eastersunday.fods', issue: 'Calc EASTERSUNDAY',
     source: source + 'data/functions/date_time/fods/eastersunday.fods#L718', office: true,
     title: 'EASTERSUNDAY accepts two-digit years and rejects both negative and oversized years',

@@ -1,5 +1,5 @@
 // Apache's TestFormulaDocs checks rows marked TestID and TestOK. The other workbooks in that
-// directory require StarBasic. They receive the common document checks without running macros.
+// directory use StarBasic. Check ordinary worksheet formulas independently without running macros.
 import assert from 'node:assert/strict';
 import type { Workbook } from '../../src/sheets/model.ts';
 import { recalculate } from './calc.ts';
@@ -27,6 +27,20 @@ export const excelComplex = [
 ];
 
 export const sheetUno: readonly Example<Workbook>[] = [
+  {
+    file: folder + 'StarBasicYearMonthDateHourMinuteSecondTests.ods', issue: 'Apache TestFormulaDocs dates', source, office: true,
+    title: 'Calc date and time fields before March 1900 survive conversion to Excel',
+    async check(book) {
+      const calc = await recalculate(book);
+      const fields = [1, 2, 3, 4, 5, 6];
+      assert.deepEqual([2, 3, 4, 5].map((row) => fields.map((column) => calc.value(0, row, column))), [
+        [999, 8, 20, 0, 1, 2], [1899, 12, 26, 20, 36, 7], [1900, 1, 2, 3, 23, 53], [2001, 3, 22, 15, 2, 51],
+      ]);
+      const sheet = book.sheets[0]!, grid = sheet.grid.edited({ cells: [[2, 0, { value: 36585.5 }]] });
+      const edited = await recalculate({ ...book, sheets: [{ ...sheet, grid }, ...book.sheets.slice(1)] });
+      assert.deepEqual(fields.map((column) => edited.value(0, 2, column)), [2000, 2, 29, 12, 0, 0]);
+    },
+  },
   {
     file: folder + 'DGET on formulas.ods', issue: 'Apache TestFormulaDocs DGET', source, office: true,
     title: 'All six database queries retrieve the calculated text and number fields',

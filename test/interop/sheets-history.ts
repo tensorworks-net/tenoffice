@@ -32,28 +32,42 @@ function rows(
   };
 }
 
+// A Calc formula may need a different expression to preserve the answer in Excel. Also run
+// the unmodified arguments in the XLSX workbook against their independently measured Excel 2021 values.
+function dateRows(
+  name: string, line: number, title: string, first: number, rows: readonly [argument: string, calc: Scalar, excel: Scalar][],
+): Example<Workbook> {
+  const path = 'sc/qa/unit/data/functions/date_time/fods/' + name + '.fods', fn = name.toUpperCase();
+  return {
+    file: 'libreoffice/' + path, issue: 'Excel 2021 ' + fn, source: revision + path + '#L' + line, title, office: true,
+    async check(book, stage) {
+      const sheet = book.sheets[1]!, calc = await recalculate(book);
+      for (const [i, [, expected]] of rows.entries()) {
+        const row = first + i;
+        assert.ok(sheet.grid.cell(row - 1, 0)?.formula, 'Missing formula in A' + row);
+        assert.deepEqual(calc.value(1, row - 1, 0), expected, 'A' + row);
+      }
+      if (stage !== 'office') return;
+      const grid = sheet.grid.edited({ cells: rows.map(([arg], i) => [first + i - 1, 0, { formula: fn + '(' + arg + ')' }]) });
+      const native = await recalculate({ ...book, sheets: book.sheets.map((s) => s === sheet ? { ...sheet, grid } : s) });
+      for (const [i, [, , expected]] of rows.entries())
+        assert.deepEqual(native.value(1, first + i - 1, 0), expected, 'Native Excel A' + (first + i));
+    },
+  };
+}
+
 export const sheetHistory: readonly Example<Workbook>[] = [
   rows('date_time', 'datevalue', 617, 'DATEVALUE reads Jan1, 2015 as New Year’s Day', 4, 42005),
   rows('date_time', 'isoweeknum', 681, 'ISOWEEKNUM places Jan11, 2015 in the second ISO week', 3, 2),
   rows('date_time', 'eomonth', 558, 'EOMONTH counts one month from Jan11, 2015 to the last day of February', 3, 42063),
-  rows('date_time', 'minute', 771, 'MINUTE rounds 10:11:59.6 to the next minute', 9, 12),
-  {
-    file: 'libreoffice/sc/qa/unit/data/functions/date_time/fods/timevalue.fods', issue: 'Excel 2021 TIMEVALUE',
-    source: revision + 'sc/qa/unit/data/functions/date_time/fods/timevalue.fods#L553', office: true,
-    title: 'Calc reads compact AM and PM suffixes and Excel requires a space',
-    async check(book, stage) {
-      const sheet = book.sheets[1]!, calc = await recalculate(book);
-      const times = ['12:00 am', '4 PM', '12 PM'];
-      assert.deepEqual(times.map((_, i) => sheet.grid.cell(i + 1, 0)?.formula), times.map((time) => 'TIMEVALUE("' + time + '")'));
-      assert.deepEqual(times.map((_, i) => calc.value(1, i + 1, 0)), [0, 2 / 3, 0.5]);
-      if (stage === 'office') {
-        // Independently checked in Excel 2021 with the original strings.
-        const grid = sheet.grid.edited({ cells: times.map((time, i) => [i + 1, 0, { formula: 'TIMEVALUE("' + time.replace(' ', '') + '")' }]) });
-        const native = await recalculate({ ...book, sheets: [book.sheets[0]!, { ...sheet, grid }] });
-        assert.deepEqual(times.map((_, i) => native.value(1, i + 1, 0)), [value, value, value]);
-      }
-    },
-  },
+  dateRows('minute', 771, 'At 10:11:59.6 Calc keeps minute 11 and Excel rounds up to 12', 9, [['J9', 11, 12]]),
+  dateRows('year', 559, 'Calc counts dates back through 1899 and Excel starts at serial zero', 2, [
+    ['1', 1899, 1900], ['2', 1900, 1900], ['J4', 1991, 1991], ['one', 1899, 1900], ['K5', 1899, 1900],
+    ['0', 1899, 1900], ['-1', 1899, num],
+  ]),
+  dateRows('timevalue', 553, 'Calc reads compact AM and PM suffixes and Excel requires a space', 2, [
+    ['"12:00am"', 0, value], ['"4PM"', 2 / 3, value], ['"12PM"', 0.5, value],
+  ]),
   rows('logical', 'iferror', 1995, 'IFERROR returns zero for an omitted first argument', 19, 0),
   rows('logical', 'ifna', 1969, 'IFNA returns zero for an omitted first argument', 19, 0),
   rows('mathematical', 'asinh', 2012, 'ASINH returns an error when squaring 1.4E154 overflows', 13, num),

@@ -50,6 +50,15 @@ export function timeOf(serial: number): TimeParts {
   return { hour: Math.floor(seconds / 3600), minute: Math.floor(seconds / 60) % 60, second: seconds % 60 };
 }
 
+// Calc rounds seconds in isolation. At 10:11:59.6 the minute is still 11.
+// Allow for the loss of precision when a small time of day was added to a much larger day number.
+export function calcTimeOf(serial: number): TimeParts {
+  const seconds = (serial - Math.floor(serial)) * 86_400;
+  const tolerance = Math.min(1e-5, Number.EPSILON * Math.max(1, Math.abs(serial)) * 1440);
+  const minutes = Math.floor(seconds / 60 + tolerance);
+  return { hour: Math.floor(minutes / 60) % 24, minute: minutes % 60, second: Math.round(seconds) % 60 };
+}
+
 export function now(date1904 = false): number {
   const date = new Date();
   return toSerial(date.getFullYear(), date.getMonth() + 1, date.getDate(), date1904)

@@ -72,9 +72,6 @@ export const excelFunctions: readonly Example<Workbook>[] = [
   sample('text', 'len', 1055, 'LEN counts both halves of a surrogate pair and each combining mark', {
     Sheet2: { A10: 25, A11: 4, A12: 6, A13: 6 },
   }),
-  sample('date_time', 'year', 559, 'YEAR accepts serial zero as 1900 and rejects negative serials', {
-    Sheet2: { A2: 1900, A3: 1900, A4: 1991, A5: 1900, A6: 1900, A7: 1900, A8: num },
-  }),
   sample('date_time', 'date', 730, 'DATE normalizes omitted fields and adds 1900 to years from 0 through 1899', {
     Sheet2: {
       A2: 30347, A3: 30347, A4: 30347, A5: 30316, A6: 31, A7: 30316, A8: 37410, A9: 366, A10: 397,

@@ -77,9 +77,9 @@ The issue and test sets overlap. The Python search added 77 paths and located te
 | Application | Paths | Reopens | Specific cases | Checks across stages | Attachment links |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Word | 5,823 | 9,080 | 243 | 596 | 816 |
-| Sheets | 3,658 | 6,557 | 295 | 782 | 267 |
+| Sheets | 3,658 | 6,557 | 297 | 788 | 267 |
 | Slides | 1,184 | 1,699 | 326 | 795 | 132 |
-| Total | 10,665 | 17,336 | 864 | 2,173 | 1,215 |
+| Total | 10,665 | 17,336 | 866 | 2,179 | 1,215 |
 
 Every file is checked against its SHA-256 and opened with TenOffice. Each readable input is saved and reopened in its own
 format (XLT uses XLS). Non-OOXML inputs are also saved as DOCX, XLSX or PPTX and reopened. CSV uses full numeric values
@@ -136,7 +136,7 @@ numbers and was omitted from visual scoring. Its page dimensions were checked at
 ### Package validation
 
 `--all-schemas` checks all 10,645 Office XML saves, including templates and macro-enabled formats. The faster
-`--schemas` option limits validation to the 863 packages with specific expectations. Two cases share the SORT
+`--schemas` option limits validation to the 865 packages with specific expectations. Two cases share the SORT
 workbook. Use `--examples --schemas` to run only the specific cases and expected rejections. Both modes validate
 the exact bytes reopened, then delete the staged copies. The validator isolates large packages in smaller batches.
 For worksheets larger than 32 MB it checks the complete XML stream against the schema, releasing each
@@ -172,7 +172,7 @@ use B3 of the first sheet to summarize checks in the workbook. The release run c
 results in memory and recalculates all 1,169 workbooks on import and after each save. The JSON report records the
 actual B3 values at each stage and counts workbooks returning TRUE or 1 throughout. A lost B3 formula,
 failed calculation run or change from success to failure on save blocks a release.
-[300 current workbooks](../test/interop/calc-expected.txt) and [353 older versions](../test/interop/calc-release-expected.txt)
+[304 current workbooks](../test/interop/calc-expected.txt) and [356 older versions](../test/interop/calc-release-expected.txt)
 have established agreement and must pass from the first read. The aggregate count includes two versions of
 `fake_test_file.fods`, which compare blank cells. Both are outside the required set.
 
@@ -301,6 +301,9 @@ expectation, list the archive and select rows with no examples using `jq`.
   covers ten more. The [GUI and UNO suites](https://wiki.openoffice.org/wiki/Testtool)
   supply 65 paths, with four more from [filter detection](https://github.com/apache/openoffice/tree/085a44c2023a98250ef1ad97f49ab703c89f5773/main/filter/qa/complex/filter/detection/typeDetection/documents).
   The [Writer checks](../test/interop/word-uno.ts) follow the original procedures, including inserting page-count and page-number fields.
+  The [Calc checks](../test/interop/sheets-uno.ts) read the ordinary worksheet functions in Apache's date workbook
+  without running its Basic macros. The [AOO #117989](https://issues.apache.org/ooo/show_bug.cgi?id=117989) sheet in
+  [LibreOffice's HOUR workbook](../test/interop/sheets-openformula.ts) supplies 25 more inputs across day zero.
   Additional OpenOffice issues are represented by fixtures preserved in LibreOffice.
 
 ## Updating the inventory
