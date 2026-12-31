@@ -164,6 +164,13 @@ describe('fonts from files', () => {
     expect(fonts.metrics({ family: 'Tiny', size: 10 })).toMatchObject({ ascent: 7.5, descent: 2.5, lineGap: 2.2 });
     expect(fonts.shape('A', { family: 'Tiny', size: 10, bold: true })).toMatchObject([{ bolder: true, glyphs: [{ glyph: 2 }] }]);
   });
+  test('PowerPoint rounds advances and the adjustment between letters separately', () => {
+    const fonts = fileFonts([font()]), face = { family: 'Tiny', size: 12 }, advanceSteps = 12 * 8;
+    expect(fonts.width('AV', face)).toBeCloseTo(15.84);
+    expect(fonts.width('AV', face, { advanceSteps })).toBe((67 * 2 - 8) / 8);
+    expect(fonts.width('AV', face, { advanceSteps, features: ['-kern'] })).toBe((67 * 2) / 8);
+    expect(fonts.width('AV', face)).toBeCloseTo(15.84);
+  });
   test('a missing font of Office is as wide and high as it would be', () => {
     const fonts = fileFonts([font()]), plain = fileFonts([font()], { likeOffice: false }), aptos = { family: 'Aptos', size: 100 };
     expect(fonts.resolve('Aptos')).toBe('Tiny');

@@ -153,11 +153,19 @@ class FontFiles implements FileFonts {
   });
 
   private measure(text: string, font: Font, options: TextOptions): number {
+    const steps = options.advanceSteps;
     let width = 0;
     for (const { face, glyphs } of this.shape(text, font, options)) {
       let units = 0;
-      for (const { advance } of glyphs) units += advance;
-      width += units / face.measures.unitsPerEm;
+      if (steps) {
+        // In a presentation even the kerning adjustment is rounded separately from the advance it changes.
+        const scale = steps / face.measures.unitsPerEm;
+        for (const { advance, glyph } of glyphs) {
+          const nominal = face.advance(glyph);
+          units += Math.round(nominal * scale) + Math.round((advance - nominal) * scale);
+        }
+      } else for (const { advance } of glyphs) units += advance;
+      width += units / (steps || face.measures.unitsPerEm);
     }
     return width;
   }
