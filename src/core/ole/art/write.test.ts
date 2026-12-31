@@ -11,7 +11,7 @@ import { readDrawings, type ArtHost } from './read.ts';
 import { readShape, readShapes } from './shapes.ts';
 import { closeGroup, fillGroup } from './frames.ts';
 import { DASHES } from './line.ts';
-import { bodyOf, fillOf, lineOf, NO_CENTER } from './properties-of.ts';
+import { bodyOf, fillOf, lineOf, NO_CENTER, propertiesOf } from './properties-of.ts';
 import { withoutTheme } from './themed.ts';
 import { ArtNumbers, writeDrawings, writeGroupContainer, writeSingle, type ArtWriteHost } from './write.ts';
 import { writeGraphic } from '../../drawing/ooxml/drawing.ts';
@@ -58,6 +58,20 @@ const full: Shape = {
 
 test('a shape is read as it was written', () => {
   expect(again([full]).drawings).toEqual([full]);
+});
+
+test('a binary shadow carries the old offset pair or scaled matrix even without a DrawingML copy', () => {
+  const shape = (preset: number): Shape => ({
+    type: 'shape', id: '1025', frame: FRAME, effects: { outerShadow: { preset, color: { rgb: '783215' }, blur: 0, distance: 12, direction: 0 } },
+  });
+  const props = (preset: number) => propertiesOf(shape(preset), { pictures: new ArtPictureStore({}), colors: {} }).props;
+  expect(props(13)).toMatchObject({ shadowType: 1, shadowHighlight: 0x106603f3, shadowOffsetX: 152400, shadowSecondOffsetX: 304800 });
+  expect(props(18)).toMatchObject({ shadowType: 5, pictureDblCrMod: 0x103303f3, shadowOffsetX: 152400, shadowSecondOffsetX: -152400 });
+  expect(props(7)).toMatchObject({ shadowType: 2, shadowScaleYToX: expect.closeTo(0.86603, 4), shadowScaleYToY: -0.5, shadowOriginY: 0.5 });
+  for (const preset of [11, 12, 13, 15, 16, 17, 18]) {
+    const [saved] = again([shape(preset)]).drawings;
+    expect(saved).toMatchObject({ effects: { outerShadow: { preset: preset === 18 ? 17 : preset, distance: 12, direction: 0 } } });
+  }
 });
 
 test('a large fade around a point is written as one that LibreOffice shows', () => {

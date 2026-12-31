@@ -7,6 +7,7 @@ import { parseDefinition } from '../../drawing/geometry/presets.ts';
 import { resolveGeometry } from '../../drawing/geometry/shape.ts';
 import { writeOldShape, writeOldWarp } from '../../drawing/geometry/old-shapes.ts';
 import type { Drawing, Effects, Fill, Frame, Geometry, ImageFill, Line, LineEnd, Shape, TextBody } from '../../drawing/model.ts';
+import { expandedShadow, presetOf, secondShadow } from '../../drawing/shadow.ts';
 import { isParagraph } from '../../text/text.ts';
 import { fromEmu } from '../../units.ts';
 import { sniff } from '../../image/sniff.ts';
@@ -14,7 +15,7 @@ import { pathOf } from '../addresses.ts';
 import { bytes, concat } from '../records.ts';
 import { ADJUSTMENTS, artArray, type ArtProps } from './properties.ts';
 import { DASHES as DASH_LENGTHS } from '../../drawing/paint/line.ts';
-import { ALIGNS, CAPS, COMPOUNDS, DASHES, END_SIZES, ENDS, JOINS, PATTERN_LINE } from './line.ts';
+import { ALIGNS, CAPS, COMPOUNDS, DASHES, EMBOSS, END_SIZES, ENDS, HIGHLIGHT, JOINS, PATTERN_LINE, PERSPECTIVE, PROJECTION } from './line.ts';
 import { writeDepth } from './depth.ts';
 import { BACKGROUND, EMU, PATTERN, PICTURE as PICTURE_FILL, SHADE, SHADE_CENTER, SHADE_SCALE, SHADE_SHAPE, SOLID, TEXTURE } from './fill.ts';
 import { patternBitmap } from './patterns.ts';
@@ -345,14 +346,29 @@ const endOf = (side: 'Start' | 'End', end: LineEnd | undefined): ArtProps => (!e
 });
 
 function shadowOf(shadow: NonNullable<Effects['outerShadow']>, host: Host): ArtProps {
-  const { color, blur, distance, direction, scaleX = 1, scaleY = 1, skewX = 0, skewY = 0, align = 'b' } = shadow, angle = (direction * Math.PI) / 180;
+  const { color, blur, distance, direction, scaleX = 1, scaleY = 1, skewX = 0, skewY = 0, align = 'b' } = expandedShadow(shadow), angle = (direction * Math.PI) / 180;
+  const x = fromEmu(distance * Math.cos(angle)), y = fromEmu(distance * Math.sin(angle)), preset = presetOf(shadow);
+  const base = {
+    fShadow: true, ...colorOf('shadowColor', color, host), ...opacity('shadowOpacity', color, host),
+    shadowOffsetX: x, shadowOffsetY: y, ...(blur && { shadowSoftness: fromEmu(blur) }),
+  };
+  const second = preset && secondShadow(shadow);
+  if (second) return {
+    ...base, ...(second === 2 ? { shadowType: 1 } : { shadowType: 5, pictureDblCrMod: EMBOSS }),
+    shadowHighlight: HIGHLIGHT, shadowSecondOffsetX: x * second, shadowSecondOffsetY: y * second,
+  };
+  if (preset === 11 || preset === 12 || preset === 15 || preset === 16) {
+    const sign = preset === 11 || preset === 15 ? 1 : -1;
+    return {
+      ...base, shadowType: 2, shadowScaleYToX: sign * PROJECTION, shadowScaleYToY: preset < 15 ? 1 : -1,
+      shadowOriginX: sign * -0.5, shadowOriginY: 0.5, shadowPerspectiveY: PERSPECTIVE,
+    };
+  }
   const row = ALIGNS.findIndex((names) => (names as readonly string[]).includes(align)), column = (ALIGNS[row] as readonly string[] | undefined)?.indexOf(align) ?? 1;
   const formed = scaleX !== 1 || scaleY !== 1 || skewX !== 0 || skewY !== 0, slant = (degrees: number): number => Math.tan((degrees * Math.PI) / 180);
   return {
-    fShadow: true, shadowType: formed ? 2 : 0, ...colorOf('shadowColor', color, host), ...opacity('shadowOpacity', color, host),
-    shadowOffsetX: fromEmu(distance * Math.cos(angle)), shadowOffsetY: fromEmu(distance * Math.sin(angle)),
-    ...(blur && { shadowSoftness: fromEmu(blur) }), shadowOriginX: (column - 1) / 2, shadowOriginY: ((row < 0 ? 2 : row) - 1) / 2,
-    ...(formed && { shadowScaleXToX: scaleX, shadowScaleYToY: scaleY, shadowScaleYToX: slant(skewX) * scaleY, shadowScaleXToY: slant(skewY) * scaleX }),
+    ...base, shadowType: formed ? 2 : 0, shadowOriginX: (column - 1) / 2, shadowOriginY: ((row < 0 ? 2 : row) - 1) / 2,
+    ...(formed && { shadowScaleXToX: scaleX, shadowScaleYToY: scaleY, shadowScaleYToX: slant(skewX) * Math.abs(scaleX), shadowScaleXToY: slant(skewY) * Math.abs(scaleY) }),
   };
 }
 

@@ -270,6 +270,29 @@ test('groups that go on for ever and records cut short cost only themselves', ()
   for (let length = 0; length < whole.length; length++) readDrawings(readShapes(whole.subarray(0, length)), host());
 });
 
+test('the slant of a binary shadow follows the size of the output axis, including a negative scale', () => {
+  // Two PowerPoint saves. The first has kx = 30°, the second kx = 45° and ky = -20°.
+  const shadow = (props: ArtProps) => read({ props: { fShadow: true, shadowType: 2, shadowOriginY: 0.5, ...props } }).effects!.outerShadow!;
+  expect(shadow({ shadowScaleXToX: 1.25, shadowScaleYToY: -0.5, shadowScaleYToX: 47297 / 65536 })).toMatchObject({
+    scaleX: 1.25, scaleY: -0.5, skewX: expect.closeTo(30, 2),
+  });
+  expect(shadow({ shadowScaleXToX: -1.5, shadowScaleYToX: 1.5, shadowScaleXToY: -23853 / 65536 })).toMatchObject({
+    scaleX: -1.5, skewX: 45, skewY: expect.closeTo(-20, 2),
+  });
+});
+
+test('PowerPoint recognises the old double and perspective shadows only with their original highlight and projection', () => {
+  const shadow = (props: ArtProps) => read({ props: { fShadow: true, ...props } }).effects!.outerShadow!;
+  const double = { shadowType: 5, pictureDblCrMod: 0x103303f3, shadowHighlight: 0x106603f3, shadowOffsetX: 12700, shadowOffsetY: 12700, shadowSecondOffsetX: 0, shadowSecondOffsetY: 0 };
+  expect(shadow(double)).toMatchObject({ preset: 17, distance: 1.41, direction: 45 });
+  expect(shadow({ ...double, shadowType: 1 })).toMatchObject({ preset: 13 });
+  expect(shadow({ ...double, shadowHighlight: 0xff00ff }).preset).toBeUndefined();
+  expect(shadow({ ...double, pictureDblCrMod: 0 }).preset).toBeUndefined();
+  const below = { shadowType: 2, shadowScaleYToX: -92680 / 65536, shadowScaleYToY: -1, shadowPerspectiveY: -16 / 65536, shadowOriginX: 0.5, shadowOriginY: 0.5 };
+  expect(shadow(below).preset).toBe(16);
+  expect(shadow({ ...below, shadowPerspectiveY: 0 })).toMatchObject({ scaleY: -1, skewX: expect.closeTo(-54.735, 2), align: 'br' });
+});
+
 test('what holds for all shapes does not frame, fill or shadow pictures', () => {
   const defaults = { fFilled: true, fLine: true, fShadow: true };
   const picture = read({ type: 75, props: { pib: 1 } }, { defaults });

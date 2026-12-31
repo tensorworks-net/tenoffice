@@ -5,7 +5,7 @@ import { BLACK, toHex } from '../../color.ts';
 import { entryOf } from '../../entries.ts';
 import { equal } from '../../equal.ts';
 import type { Effects, Reflection, Shadow } from '../model.ts';
-import { expandedShadow, validPreset } from '../shadow.ts';
+import { expandedShadow, presetOf, validPreset } from '../shadow.ts';
 import { readKept } from '../../package/kept.ts';
 import { attribute, child, elements, xml, type XmlElement } from '../../package/xml.ts';
 import type { Blend } from '../../paint/scene.ts';
@@ -108,8 +108,8 @@ export function writeEffects(effects: Effects, context: WriteContext): XmlElemen
 }
 
 function writeShadow(shadow: Shadow): XmlElement {
-  const { preset, color } = shadow, offset = writeOffset(shadow);
-  if (validPreset(preset) && !offset.blurRad && Object.values(writePlacement(shadow)).every((value) => value === undefined)) {
+  const { color } = shadow, offset = writeOffset(shadow), preset = presetOf(shadow);
+  if (preset !== undefined) {
     return xml('a:prstShdw', { prst: `shdw${preset}`, ...offset }, writeColor(color));
   }
   return xml('a:outerShdw', { ...offset, ...writePlacement(expandedShadow(shadow)) }, writeColor(color));

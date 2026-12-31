@@ -45,10 +45,27 @@ function readDashes({ size, count, data }: ArtArray): number[] | undefined {
 
 // ---- shadows ----
 
+// Office recognises the old presets by the precise 16.16 values of the shadow matrix, or by the highlight
+// color (shadowColor + 0x66 on each channel). An embossed shadow also requires pictureDblCrMod even on
+// plain rectangles. In both cases PowerPoint derives the second offset from the first.
+export const HIGHLIGHT = 0x106603f3, EMBOSS = 0x103303f3, PROJECTION = 92680 / 65536, PERSPECTIVE = -16 / 65536;
+
+function shadowPreset(props: ArtProps): number | undefined {
+  const { shadowType, shadowHighlight, shadowScaleYToX: shift = 0, shadowScaleYToY: y = 1 } = props;
+  if (shadowHighlight === HIGHLIGHT && shadowType === 1) return 13;
+  if (shadowHighlight === HIGHLIGHT && shadowType === 5 && props.pictureDblCrMod === EMBOSS) return 17;
+  if (shadowType === 2 && props.shadowPerspectiveY === PERSPECTIVE && !props.shadowPerspectiveX
+    && Math.abs(shift) === PROJECTION && Math.abs(y) === 1 && (props.shadowScaleXToX ?? 1) === 1 && !props.shadowScaleXToY
+    && props.shadowOriginY === 0.5 && props.shadowOriginX === (shift < 0 ? 0.5 : -0.5)) return (y > 0 ? 11 : 15) + (shift < 0 ? 1 : 0);
+  return undefined;
+}
+
 export function readShadow(props: ArtProps, { scheme }: LookContext): Effects {
   const { shadowOffsetX = 25400, shadowOffsetY = 25400, shadowOriginX = 0, shadowOriginY = 0, shadowSoftness = 0 } = props;
   const color = withOpacity(colorOf('shadowColor', props, scheme), props.shadowOpacity);
   const shadow: Shadow = { color, blur: emu(shadowSoftness), ...distance(shadowOffsetX, shadowOffsetY) };
+  const preset = shadowSoftness ? undefined : shadowPreset(props);
+  if (preset) return { outerShadow: { ...shadow, preset } };
   return { outerShadow: { ...shadow, ...scales(props), align: ALIGNS[side(shadowOriginY)]![side(shadowOriginX)]!, rotateWithShape: false } };
 }
 
@@ -60,12 +77,13 @@ function distance(x: number, y: number): { readonly distance: number; readonly d
   return { distance: round(emu(Math.hypot(x, y)), 100), direction: round((direction + 360) % 360, 100) };
 }
 
-// The matrix is a scale, and a slant that is given as angles in DrawingML.
+// PowerPoint scales each row of the matrix by the magnitude of that output axis's scale. The sign of a
+// negative scale belongs to the diagonal alone: a shadow below the shape still slants the same way.
 function scales({ shadowScaleXToX: sx = 1, shadowScaleYToX: kx = 0, shadowScaleXToY: ky = 0, shadowScaleYToY: sy = 1 }: ArtProps): Partial<Shadow> {
-  const angle = (slant: number, scale: number): number => round((Math.atan2(slant, scale || 1) * 180) / Math.PI, 100);
+  const angle = (slant: number, scale: number): number => round((Math.atan2(slant, Math.abs(scale) || 1) * 180) / Math.PI, 60000);
   return {
     ...(sx !== 1 && { scaleX: round(sx, 1000) }), ...(sy !== 1 && { scaleY: round(sy, 1000) }),
-    ...(kx && { skewX: angle(kx, sy) }), ...(ky && { skewY: angle(ky, sx) }),
+    ...(kx && { skewX: angle(kx, sx) }), ...(ky && { skewY: angle(ky, sy) }),
   };
 }
 

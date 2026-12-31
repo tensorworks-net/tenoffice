@@ -21,6 +21,12 @@ function projection(preset: number): Partial<Shadow> | undefined {
 
 export const validPreset = (n: number | undefined): n is number => n !== undefined && Number.isInteger(n) && n >= 1 && n <= 20;
 
+// A preset has no fields for a custom blur or projection. If one was added, write the full projection instead.
+export function presetOf({ preset, blur, scaleX, scaleY, skewX, skewY, align, rotateWithShape }: Shadow): number | undefined {
+  return validPreset(preset) && !blur && scaleX === undefined && scaleY === undefined && skewX === undefined && skewY === undefined
+    && align === undefined && rotateWithShape === undefined ? preset : undefined;
+}
+
 // Preset shadows stay upright, even on a flipped or rotated shape. Explicit changes take precedence.
 export const expandedShadow = (shadow: Shadow): Shadow => validPreset(shadow.preset)
   ? { rotateWithShape: false, ...projection(shadow.preset), ...shadow } : shadow;
