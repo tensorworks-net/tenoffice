@@ -22,7 +22,7 @@ test('ruler guides use the saved guide style and InfiniteLine, stay out of print
     const guides = guidesIn(drawing, page);
     expect(guides.map(({ direction, at }) => [direction, at])).toEqual([['point', [144, 180]], ['vertical', [360, 90]], ['horizontal', [126, 72]]]);
     expect(guides[2]!.id).toBe(first.ids[0]);
-    expect(guidesOn(drawing, page)).toEqual([{ direction: 'vertical', at: 360 }, { direction: 'horizontal', at: 72 }]);
+    expect(guidesOn(drawing, page)).toMatchObject([{ direction: 'point', at: [144, 180] }, { direction: 'vertical', at: 360 }, { direction: 'horizontal', at: 72 }]);
     const guide = viewIn(drawing, guides[1]!.id);
     expect(guide.shape).toMatchObject({
       type: 'guide', lineStyle: '4', textStyle: '4', fillStyle: '4',
@@ -71,7 +71,9 @@ test('oblique guides do not snap a shape to the wrong axis and locked or guarded
   expect(guidesIn(start, page).map(({ direction, movable, removable }) => [direction, movable, removable])).toEqual([
     ['point', true, false], ['horizontal', false, true], ['angled', true, true],
   ]);
-  expect(guidesOn(start, page)).toEqual([{ direction: 'horizontal', at: 396 }]);
+  expect(guidesOn(start, page)).toMatchObject([
+    { direction: 'point', at: [72, 540] }, { direction: 'horizontal', at: 396 }, { direction: 'angled', at: [72, 396], angle: -Math.PI / 3 },
+  ]);
   expect(moveGuide(start, at(1), [0, 0]).ops).toEqual([]);
   expect(deleteShapes(start, selectShapes(at(0))).ops).toEqual([]);
   expect(guidesIn(done(start, moveGuide(start, at(0), [0, 144])), page)[0]!.at).toEqual([72, 144]);

@@ -1,6 +1,7 @@
 // Snapping: what a box that is being moved or resized could be aligned with. The result says by how much to correct it,
 // and what to draw so that one sees with what it is aligned: lines, and the gaps that are now the same.
 import type { Rect } from '../../paint/scene.ts';
+import type { Point } from './transform.ts';
 
 export type Axis = 'x' | 'y';
 
@@ -26,9 +27,14 @@ export interface Snap {
   readonly gaps: readonly SnapGap[];
 }
 
+export type SnapGuide =
+  | { readonly direction: 'horizontal' | 'vertical'; readonly at: number }
+  | { readonly direction: 'point'; readonly at: Point }
+  | { readonly direction: 'angled'; readonly at: Point; readonly angle: number }; // clockwise radians
+
 export interface SnapOptions {
   readonly within?: Rect;                  // the slide: its edges and middle
-  readonly guides?: readonly { readonly direction: 'horizontal' | 'vertical'; readonly at: number }[];
+  readonly guides?: readonly SnapGuide[];
   readonly grid?: number;                  // where nothing else is near
   readonly tolerance?: number;             // in points on the page: divide by the zoom
   readonly edges?: { readonly x?: readonly number[]; readonly y?: readonly number[] }; // which parts of the box may snap: 0 its start, 0.5 its middle, 1 its end. When resizing, only the side that moves
@@ -41,7 +47,8 @@ const end = (rect: Rect, axis: Axis): number => rect[axis] + rect[EXTENT[axis]];
 const at = (rect: Rect, axis: Axis, share: number): number => rect[axis] + rect[EXTENT[axis]] * share;
 
 export function snap(box: Rect, others: readonly Rect[], options: SnapOptions = {}): Snap {
-  const dx = nearest(box, others, 'x', options), dy = nearest(box, others, 'y', options);
+  const target = options.guides?.length ? snapTogether(box, options) : undefined;
+  const dx = target?.[0] ?? nearest(box, others, 'x', options), dy = target?.[1] ?? nearest(box, others, 'y', options);
   const placed = { ...box, x: box.x + dx, y: box.y + dy }, sized = options.sizes ? { ...box, ...pulled(box, 'x', dx, options), ...pulled(box, 'y', dy, options) } : undefined;
   const gaps = (axis: Axis): SnapGap[] => (sized ? sizesOn(axis, sized, others, options) : gapsOn(axis, placed, others, options));
   return { dx, dy, lines: [...linesOn('x', placed, others, options), ...linesOn('y', placed, others, options)], gaps: [...gaps('x'), ...gaps('y')] };
@@ -69,7 +76,27 @@ function nearest(box: Rect, others: readonly Rect[], axis: Axis, options: SnapOp
   return Math.round(edge / grid) * grid - edge;
 }
 
-const guidesOn = (axis: Axis, { guides = [] }: SnapOptions): number[] => guides.flatMap((guide) => ((guide.direction === 'vertical') === (axis === 'x') ? guide.at : []));
+const guidesOn = (axis: Axis, { guides = [] }: SnapOptions): number[] => guides.flatMap((guide) => guide.direction === (axis === 'x' ? 'vertical' : 'horizontal') ? [guide.at] : []);
+
+// Guide points and oblique lines constrain both axes together. Taking one
+// coordinate independently would extend a point into two infinite lines.
+function snapTogether(box: Rect, { guides, edges, tolerance = 5 }: SnapOptions): Point | undefined {
+  let best: Point | undefined, distance = Infinity;
+  for (const guide of guides ?? []) {
+    if (guide.direction !== 'point' && guide.direction !== 'angled') continue;
+    const [x, y] = guide.at, normal = guide.direction === 'angled' ? [-Math.sin(guide.angle), Math.cos(guide.angle)] as const : undefined;
+    for (const along of edges?.x ?? EVERY) for (const down of edges?.y ?? EVERY) {
+      const dx = x - at(box, 'x', along), dy = y - at(box, 'y', down);
+      const dot = normal ? dx * normal[0] + dy * normal[1] : 0;
+      const by = normal ? Math.abs(dot) : Math.hypot(dx, dy);
+      if (by <= tolerance && by < distance) {
+        best = normal ? [normal[0] * dot, normal[1] * dot] : [dx, dy];
+        distance = by;
+      }
+    }
+  }
+  return best;
+}
 
 // ---- the same sizes ----
 

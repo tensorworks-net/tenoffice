@@ -1,5 +1,6 @@
 // Where shapes are, for the pointer: what is under it, what a line can hold on to there, and what others are aligned with.
 import { samePath, type Path } from '../../core/document/op.ts';
+import type { SnapGuide } from '../../core/drawing/edit/snap.ts';
 import { boundsOf, turn, type Point } from '../../core/drawing/edit/transform.ts';
 import type { Frame } from '../../core/drawing/model.ts';
 import type { Rect } from '../../core/paint/scene.ts';
@@ -54,12 +55,15 @@ export function pageOf(drawing: VisioDocument, page: Path): PageSize | undefined
 }
 
 // Lines that somebody has pulled from the rulers: shapes that are only there to put others against.
-export function guidesOn(drawing: VisioDocument, page: Path): { readonly direction: 'horizontal' | 'vertical'; readonly at: number }[] {
-  const lines: { direction: 'horizontal' | 'vertical'; at: number }[] = [];
-  for (const { direction, at, snap } of guidesIn(drawing, page)) {
-    if (snap && (direction === 'horizontal' || direction === 'vertical')) lines.push({ direction, at: at[direction === 'vertical' ? 0 : 1] });
+export function guidesOn(drawing: VisioDocument, page: Path): SnapGuide[] {
+  const guides: SnapGuide[] = [];
+  for (const { direction, at, angle, snap } of guidesIn(drawing, page)) {
+    if (!snap) continue;
+    if (direction === 'point') guides.push({ direction, at });
+    else if (direction === 'angled') guides.push({ direction, at, angle });
+    else guides.push({ direction, at: at[direction === 'vertical' ? 0 : 1] });
   }
-  return lines;
+  return guides;
 }
 
 // ---- what lines hold on to ----

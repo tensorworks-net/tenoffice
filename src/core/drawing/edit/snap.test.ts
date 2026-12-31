@@ -44,3 +44,18 @@ test('or becomes as wide or as high as another', () => {
   ]);
   expect(snap(box(100, 100, 78, 31), others, { edges: { x: [1], y: [0] }, tolerance: 3 })).toMatchObject({ dx: 0, dy: 0, gaps: [] });
 });
+
+test('a guide point attracts a nearby corner or center only when both coordinates meet', () => {
+  const guides = [{ direction: 'point', at: [200, 100] }] as const;
+  expect(snap(box(192, 86), [], { guides })).toMatchObject({ dx: -2, dy: 4 });
+  expect(snap(box(202, 223), [], { guides })).toMatchObject({ dx: 0, dy: 0 });
+  expect(snap(box(196, 97), [], { guides, edges: { x: [1], y: [1] } })).toMatchObject({ dx: 0, dy: 0 });
+});
+
+test('an angled guide draws the moving handle onto the nearest point on that line', () => {
+  const guides = [{ direction: 'angled', at: [15, 15], angle: Math.PI / 4 }] as const;
+  const near = snap(box(100, 104), [], { guides, edges: { x: [0], y: [0] } });
+  expect(near.dx).toBeCloseTo(2);
+  expect(near.dy).toBeCloseTo(-2);
+  expect(snap(box(15, 56), [], { guides })).toMatchObject({ dx: 0, dy: 0 });
+});
