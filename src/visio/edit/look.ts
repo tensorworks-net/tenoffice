@@ -12,7 +12,8 @@ import type { Cell, Row, VisioDocument } from '../model.ts';
 import { colorCell } from '../resolve/colors.ts';
 import { CUSTOM } from '../resolve/patterns.ts';
 import type { SheetView } from '../resolve/sheets.ts';
-import { isLocked, pickedIn, plain, putCell, setByHand, viewAt, type Command, type Picked } from './context.ts';
+import { isLocked, pickedIn, plain, putCell, viewAt, type Command, type Picked } from './context.ts';
+import { setByHand } from './redirect.ts';
 
 export interface LineEnds {                // the number of each in Visio's list, 0 for none and 4 for a plain arrow, and how large, 0 to 6
   readonly begin?: number;

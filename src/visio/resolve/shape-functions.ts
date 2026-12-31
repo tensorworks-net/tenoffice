@@ -2,6 +2,7 @@
 import { plainText } from '../../core/text/text.ts';
 import { daysOf } from '../formula/dates.ts';
 import { evaluate } from '../formula/evaluate.ts';
+import { bound } from '../formula/functions.ts';
 import { parseFormula, type CallNode, type Node } from '../formula/parse.ts';
 import { errorOf, FormulaError, integerOf, isPoint, numberOf, textOf, unknown, type Point, type Value } from '../formula/value.ts';
 import { THEMED, type StyleSheet, type VisioField, type VisioPage } from '../model.ts';
@@ -174,6 +175,12 @@ const ABOUT: ReadonlyMap<string, About> = new Map<string, About>([
     return themeCBV(sheetOf(node, place), color, numberOf(index));
   }],
 
+  ['BOUND', (node, place) => {
+    const values = node.arguments.map((argument) => argument && evaluate(argument, place));
+    // A stencil can leave the first argument blank until the first drag.
+    values[0] ??= place.view.number(place.place);
+    return bound(values, /^(?:Txt)?Angle$/i.test(place.place.cell));
+  }],
   ['RECTSECT', pathFunction], ['PATHLENGTH', pathFunction], ['POINTALONGPATH', pathFunction],
   ['NEARESTPOINTONPATH', pathFunction], ['ANGLEALONGPATH', pathFunction], ['PATHSEGMENT', pathFunction],
 

@@ -16,6 +16,7 @@ import type { SheetView } from '../resolve/sheets.ts';
 import { tabsRow } from '../vsdx/text.ts';
 import { isLocked, nothing, pickedIn, putCell, viewAt, type Command } from './context.ts';
 import { keepsLook, leavesOf } from './look.ts';
+import { setByHand } from './redirect.ts';
 
 const viewOf = (drawing: VisioDocument, path: Path): SheetView | undefined => (path.at(-1) === 'text' ? viewAt(drawing, path.slice(0, -1)) : undefined);
 
@@ -50,11 +51,11 @@ export const setTextLook: Command<[look: TextLook]> = (drawing, selection, { cha
   for (const one of leavesOf(drawing, picked)) {
     const { path, shape, view } = one, { color: _, ...colorless } = wanted ?? {}, character = wanted && keepsLook(one, picked) ? colorless : wanted; // a part that keeps its fill needs its color to be read on it
     if (isLocked(view, 'Format')) continue;
-    const put = (section: string, row: string, cells: Readonly<Record<string, Cell>>): void => { for (const [name, cell] of Object.entries(cells)) putCell(draft, path, placeOf(name, section, row), cell); };
+    const put = (section: string, row: string, cells: Readonly<Record<string, Cell>>): void => { for (const [name, cell] of Object.entries(cells)) setByHand(draft, path, view, placeOf(name, section, row), cell); };
     const rows = (section: string): readonly string[] => { const all = view.rows(section); return all.includes('0') ? all : ['0', ...all]; };
     if (character) for (const row of rows('Character')) put('Character', row, characterCells(without(character), characterProps(view, row)));
     if (paragraph) for (const row of rows('Paragraph')) put('Paragraph', row, paragraphCells(without(paragraph)));
-    if (body) for (const [name, cell] of Object.entries(bodyCells(body))) putCell(draft, path, placeOf(name), cell);
+    if (body) for (const [name, cell] of Object.entries(bodyCells(body))) setByHand(draft, path, view, name, cell);
     // What some letters say themselves would count above that
     if (!shape.text || !(character || paragraph)) continue;
     const at = [...path, 'text'], range = { path: at, from: 0, to: textLength(shape.text) }, none = (change: object): Record<string, null> => Object.fromEntries(Object.keys(change).map((key) => [key, null]));

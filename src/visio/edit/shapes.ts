@@ -75,7 +75,10 @@ export function moveEnd(drawing: VisioDocument, path: Path, end: End, to: EndPla
   const view = viewAt(drawing, path), selection = selectShapes(path);
   if (!view?.shape || !isLine(view) || isLocked(view, end)) return nothing(selection);
   const draft = new Draft(drawing);
-  if (isPlace(to)) { hold(draft, path, end, undefined); setEnd(draft, path, end, to); } else { middleOf(drawing, path.slice(0, 2), to); hold(draft, path, end, to); }
+  if (isPlace(to)) {
+    if (holdOf(view, end)) hold(draft, path, end, undefined);
+    setEnd(draft, path, end, to, view, true);
+  } else { middleOf(drawing, path.slice(0, 2), to); hold(draft, path, end, to); }
   return { ops: draft.ops, selection };
 }
 

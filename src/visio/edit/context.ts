@@ -3,7 +3,6 @@
 // this library; in the cells they are inches from the lower left.
 import type { Edit, Path } from '../../core/document/op.ts';
 import type { Draft } from '../../core/drawing/edit/draft.ts';
-import { entryOf } from '../../core/entries.ts';
 import { PLACE } from '../../core/edit/shapes/selection.ts';
 import { listOf, objectOf } from '../../core/edit/shapes/shape.ts';
 import { get } from '../../core/document/op.ts';
@@ -94,11 +93,3 @@ export function putCell(draft: Draft<VisioDocument>, sheet: Path, place: CellPla
 export const isGuarded = (view: SheetView, cell: CellPlace | string): boolean => /^\s*(?:THEME)?GUARD\s*\(/i.test(view.find(typeof cell === 'string' ? placeOf(cell) : cell)?.formula ?? '');
 // By its cells that begin with 'Lock' a shape says what is not to be done to it.
 export const isLocked = (view: SheetView, what: string): boolean => view.is(`Lock${what}`);
-
-// What somebody does by hand: a value in place of what was there, unless that is guarded. True if it is what it is to be now.
-export function setByHand(draft: Draft<VisioDocument>, path: Path, view: SheetView, name: string, cell: Cell): boolean {
-  if (isGuarded(view, name)) return false;
-  const { unit } = entryOf(view.sheet.cells, name) ?? {};
-  putCell(draft, path, placeOf(name), { ...(unit !== undefined && { unit }), ...cell });
-  return true;
-}

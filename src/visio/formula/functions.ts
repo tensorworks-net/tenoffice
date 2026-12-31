@@ -61,23 +61,41 @@ function crossing(given: Given): readonly [number, number] {
   return [x1 + along * Math.cos(a1), y1 + along * Math.sin(a1)];
 }
 
-// Inside of the ranges that count, or outside of them.
-function bound(given: Given): number {
-  const value = number(given, 0), kind = integer(given, 1), ranges: (readonly [number, number])[] = [];
-  for (let at = 2; at + 2 < given.length; at += 3) {
-    const from = number(given, at + 1), to = number(given, at + 2);
-    if (!truth(given, at)) ranges.push([Math.min(from, to), Math.max(from, to)]);
-  }
-  const isIn = ranges.some(([from, to]) => (kind === 0 ? value >= from && value <= to : value > from && value < to));
-  if (kind === 2 || !ranges.length || (kind === 0) === isIn) return value;
+// Visio compares angles after wrapping each operand into one turn. An inclusive
+// bound snaps to the nearest allowed interval. For an exclusive bound the two
+// candidates are the edges of the *union* that contains the requested value.
+export function bound(given: Given, angle = false): number {
+  const at = (index: number): number => angle ? within(number(given, index)) : number(given, index);
+  const value = at(0), kind = integer(given, 1);
+  if (kind === 2) return value;
   if (kind !== 0 && kind !== 1) throw errorOf('#VALUE!');
-  const ends = ranges.flatMap(([from, to]) => [from, to]).filter((end) => kind === 0 || !ranges.some(([from, to]) => end > from && end < to));
-  let nearest = ends[0]!;
-  for (const end of ends) {
-    const nearer = Math.abs(end - value) - Math.abs(nearest - value);
-    if (nearer < 0 || (nearer === 0 && kind === 1)) nearest = end;
+  let nearest = value, distance = Infinity;
+  const ranges: [number, number, number][] = [];
+  for (let i = 2; i + 2 < given.length; i += 3) {
+    if (truth(given, i)) continue;
+    const one = at(i + 1), two = at(i + 2), from = Math.min(one, two), to = Math.max(one, two);
+    if (kind === 1) { if (from < to) ranges.push([from, to, i]); continue; }
+    if (value >= from && value <= to) return value;
+    const end = value < from ? from : to, delta = Math.abs(value - end);
+    if (delta < distance) { nearest = end; distance = delta; }
   }
-  return nearest;
+  if (kind === 0) return nearest;
+  // Sort once, instead of testing every endpoint against every other interval.
+  // Touching intervals have a legal point in common and must stay separate.
+  ranges.sort((a, b) => a[0] - b[0]);
+  for (let i = 0; i < ranges.length;) {
+    let [left, right, start] = ranges[i++]!, finish = start;
+    while (i < ranges.length && ranges[i]![0] < right) {
+      const [from, to, index] = ranges[i++]!;
+      if (from === left) start = Math.max(start, index);
+      if (to > right || (to === right && index > finish)) { right = to; finish = index; }
+    }
+    if (left < value && value < right) {
+      const delta = (value - left) - (right - value);
+      return delta < 0 || (delta === 0 && start > finish) ? left : right;
+    }
+  }
+  return value;
 }
 
 // An ellipse with an axis at `angle` that is `ratio` times as long as the other one, stretched with the shape that it is
@@ -150,7 +168,7 @@ export const FUNCTIONS: Readonly<Record<string, PlainFunction>> = {
   MOD: legacyMod, _MOD: legacyMod,
   MODULUS: (given) => { const by = number(given, 1), value = number(given, 0); if (!by) throw errorOf('#DIV/0!'); return value - by * Math.floor(value / by); },
   MAGNITUDE: (given) => Math.hypot(number(given, 0) * number(given, 1), number(given, 2) * number(given, 3)),
-  BOUND: bound,
+  BOUND: (given) => bound(given),
   _ADD: (given) => number(given, 0) + number(given, 1), _SUB: (given) => number(given, 0) - number(given, 1), _MUL: (given) => number(given, 0) * number(given, 1),
   _UMINUS: (given) => -number(given, 0), _UPLUS: (given) => number(given, 0), _CAT: (given) => joined(text(given, 0) + text(given, 1)),
 

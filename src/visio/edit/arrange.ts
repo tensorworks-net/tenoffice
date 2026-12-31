@@ -2,7 +2,7 @@
 // go: moved by itself, it lets go of them. What is in a container goes where that goes, and callouts where their shapes go.
 import type { Edit, Path } from '../../core/document/op.ts';
 import { alignFrames, distributeFrames, type AlignTo } from '../../core/drawing/edit/align.ts';
-import { flipFrames, resizeFrames, rotateFrames, type Handle, type ResizeOptions } from '../../core/drawing/edit/arrange.ts';
+import { flipFrames, resizeFrames, rotateFrames, type Handle, type Placement, type ResizeOptions } from '../../core/drawing/edit/arrange.ts';
 import { Draft } from '../../core/drawing/edit/draft.ts';
 import type { Frame } from '../../core/drawing/model.ts';
 import type { Rect } from '../../core/paint/scene.ts';
@@ -19,7 +19,7 @@ export type { AlignTo, Handle, ResizeOptions };
 
 const pageOf = (drawing: VisioDocument, { view }: Picked) => sizeOf(drawing, view.page.contents);
 
-function rearrange(drawing: VisioDocument, selection: ShapeSelection, picked: readonly Picked[], change: (frames: readonly Frame[]) => readonly Frame[], anyway = false): Edit<ShapeSelection> {
+function rearrange(drawing: VisioDocument, selection: ShapeSelection, picked: readonly Picked[], change: (frames: readonly Frame[]) => readonly Frame[], { anyway, ...method }: Pick<Framed, 'typed' | 'handle'> & { readonly anyway?: boolean } = {}): Edit<ShapeSelection> {
   if (!picked.length) return nothing(selection);
   const draft = new Draft(drawing), ids = new Set(picked.map(({ shape }) => shape.id)), isAlone = picked.every(({ view }) => isLine(view)), carried = carriedBy(picked), all = new Set([...ids, ...Array.from(carried.keys(), ({ id }) => id)]);
   // Lines between shapes follow these and are not asked. Of one that hangs on with one end only the other end goes along
@@ -34,7 +34,7 @@ function rearrange(drawing: VisioDocument, selection: ShapeSelection, picked: re
   });
   const before = free.map((one) => frameOf(one.view, pageOf(drawing, one)));
   if (!free.length) return { ops: draft.ops, selection };
-  const after = change(before), framed: Framed[] = after.map((frame, i) => ({ path: free[i]!.path, frame, ...(free[i]!.ends && { ends: free[i]!.ends! }) }));
+  const after = change(before), framed: Framed[] = after.map((frame, i) => ({ path: free[i]!.path, frame, ...method, ...(free[i]!.ends && { ends: free[i]!.ends! }) }));
   // What only goes somewhere else takes along what is in it. What is made larger or turned does not
   for (const [i, { shape }] of free.entries()) {
     const was = before[i]!, now = after[i]!, by = [now.x - was.x, now.y - was.y] as const;
@@ -69,13 +69,13 @@ export const moveShapes: Command<[by: readonly [dx: number, dy: number]]> = (dra
 // All that is on a page, for it has other edges now. What is locked in its place goes along.
 export const moveAll = (drawing: VisioDocument, page: Path, [dx, dy]: readonly [dx: number, dy: number]): Edit<ShapeSelection> => {
   const all = selectShapes(...(contentsAt(drawing, page)?.shapes ?? []).map((_, i) => [...page, 'shapes', i]));
-  return dx || dy ? rearrange(drawing, all, pickedIn(drawing, all), (frames) => frames.map((frame) => ({ ...frame, x: frame.x + dx, y: frame.y + dy })), true) : nothing(all);
+  return dx || dy ? rearrange(drawing, all, pickedIn(drawing, all), (frames) => frames.map((frame) => ({ ...frame, x: frame.x + dx, y: frame.y + dy })), { anyway: true }) : nothing(all);
 };
 
 // By one of the eight handles of the box around them.
 export const resizeShapes: Command<[handle: Handle, by: readonly [dx: number, dy: number], options?: ResizeOptions]> = (drawing, selection, handle, by, options) => {
   const picked = pickedIn(drawing, selection).filter(({ view }) => !(isLocked(view, 'Width') && isLocked(view, 'Height')));
-  return rearrange(drawing, selection, picked, (frames) => resizeFrames(frames, handle, by, { ...options, ...(picked.some(({ view }) => isLocked(view, 'Aspect')) && { proportional: true }) }));
+  return rearrange(drawing, selection, picked, (frames) => resizeFrames(frames, handle, by, { ...options, ...(picked.some(({ view }) => isLocked(view, 'Aspect')) && { proportional: true }) }), picked.length === 1 ? { handle: options?.centered ? 'center' : handle } : {});
 };
 
 export const rotateShapes: Command<[degrees: number, options?: { readonly each?: boolean }]> = (drawing, selection, degrees, { each } = {}) =>
@@ -83,12 +83,12 @@ export const rotateShapes: Command<[degrees: number, options?: { readonly each?:
 
 export const flipShapes: Command<[direction: 'horizontal' | 'vertical']> = (drawing, selection, direction) => rearrange(drawing, selection, pickedIn(drawing, selection), (frames) => flipFrames(frames, direction));
 
-export interface ShapePlacement { readonly x?: number; readonly y?: number; readonly width?: number; readonly height?: number; readonly rotation?: number }
+export type ShapePlacement = Placement;
 // The box around them, or its size, by number. The angle is each one's own.
-export const placeShapes: Command<[to: ShapePlacement]> = (drawing, selection, { x, y, width, height, rotation }) => rearrange(drawing, selection, pickedIn(drawing, selection), (frames) => frames.map((frame) => {
-  const wide = width ?? frame.width, high = height ?? frame.height;
-  return { ...frame, x: x ?? frame.x, y: y ?? frame.y, width: wide, height: high, ...(rotation !== undefined && { rotation: ((rotation % 360) + 360) % 360 }) };
-}));
+export const placeShapes: Command<[to: ShapePlacement]> = (drawing, selection, to) => rearrange(drawing, selection, pickedIn(drawing, selection), (frames) => frames.map((frame) => ({
+  ...frame, x: to.x ?? frame.x, y: to.y ?? frame.y, width: to.width ?? frame.width, height: to.height ?? frame.height,
+  ...(to.rotation !== undefined && { rotation: ((to.rotation % 360) + 360) % 360 }),
+})), { typed: to });
 
 // To each other, or within a box, as that of the page.
 export const alignShapes: Command<[to: AlignTo, within?: Rect]> = (drawing, selection, to, within) => rearrange(drawing, selection, movable(drawing, selection), (frames) => alignFrames(frames, to, within));

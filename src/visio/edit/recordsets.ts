@@ -8,13 +8,14 @@ import { DocumentError } from '../../core/error.ts';
 import { child, elements, isElement, parseXml, writeXml, type XmlElement } from '../../core/package/xml.ts';
 import { currencyOf, currencyText, storedCurrency } from '../formula/currency.ts';
 import { daysOf } from '../formula/dates.ts';
-import { parseFormula, placeOf, type CellNode, type Node } from '../formula/parse.ts';
-import { cellValue, FormulaError } from '../formula/value.ts';
+import { placeOf } from '../formula/parse.ts';
+import { cellValue } from '../formula/value.ts';
 import type { Cell, VisioDocument } from '../model.ts';
-import { Place, type SheetView } from '../resolve/sheets.ts';
+import type { SheetView } from '../resolve/sheets.ts';
 import { ROW_ID, rowsIn } from '../vsdx/ado.ts';
 import { DOCUMENT_PART, typeOf } from '../vsdx/names.ts';
-import { nothing, pathTo, plain, putCell, viewAt } from './context.ts';
+import { nothing, pathTo, plain, viewAt } from './context.ts';
+import { setByHand } from './redirect.ts';
 
 export interface RecordsetColumn {
   readonly id: string;                     // ColumnNameID, the key in values
@@ -127,31 +128,6 @@ export function recordsetsIn(drawing: VisioDocument): Recordset[] {
   }));
 }
 
-// GUARD anywhere in the expression protects the property. SETATREF redirects the change to its
-// first argument. A quoted string containing either name means neither (MS-VSDX 2.2.10.3).
-function redirect(formula: string | undefined): CellNode | 'protected' | undefined {
-  if (!formula || !/\b(?:(?:THEME)?GUARD|SETATREF)\s*\(/i.test(formula)) return undefined;
-  const root = parseFormula(formula);
-  if (root.kind === 'error') return 'protected';
-  const stack: Node[] = [root];
-  let target: CellNode | undefined;
-  while (stack.length) {
-    const node = stack.pop()!;
-    if (node.kind === 'operation') stack.push(node.left, node.right);
-    else if (node.kind === 'negative') stack.push(node.of);
-    else if (node.kind === 'call') {
-      if (node.name === 'GUARD' || node.name === 'THEMEGUARD') return 'protected';
-      if (node.name === 'SETATREF') {
-        const first = node.arguments[0];
-        if (target || first?.kind !== 'cell') return 'protected';
-        target = first;
-      }
-      for (const arg of node.arguments) if (arg) stack.push(arg);
-    }
-  }
-  return target;
-}
-
 // ADO stores text, even for a number. The shape has its own data type (MS-VSDX 2.5.9.3).
 function propertyValue(value: string | null, field: Field, type: number, old: Cell | undefined): Cell {
   if (value === null || value === '' || ![2, 3, 5, 6, 7].includes(type)) return { value: value ?? '', unit: 'STR' };
@@ -194,27 +170,12 @@ function propertyOn(view: SheetView, { property, label }: RecordsetColumn): stri
   return known.get(label);
 }
 
-function updateProperty(draft: Draft<VisioDocument>, drawing: VisioDocument, path: Path, view: SheetView, field: Field, all: boolean, value: string | null): void {
+function updateProperty(draft: Draft<VisioDocument>, path: Path, view: SheetView, field: Field, all: boolean, value: string | null): void {
   const property = propertyOn(view, field.column);
   if (property === undefined || (!all && !view.is(placeOf('DataLinked', 'Property', property)))) return;
-  const place = placeOf('Value', 'Property', property), found = view.find(place), to = redirect(found?.formula);
-  if (to === 'protected') return;
-  const type = view.number(placeOf('Type', 'Property', property), field.type);
-  if (!to) return putCell(draft, path, place, propertyValue(value, field, type, found?.cell));
-  let other = view;
-  if (to.sheet) {
-    try { other = new Place(view, place, found!.level).sheet(to.sheet); }
-    catch (error) { if (!(error instanceof FormulaError)) throw error; return; }
-  }
-  const target = other.address(to), destination = other.find(target);
-  if (!destination || redirect(destination.formula)) return;
-  let at: Path | undefined = path;
-  if (other !== view) {
-    const page = drawing.pages.indexOf(other.page.contents);
-    at = other.sheet === drawing.sheet ? ['sheet'] : page < 0 ? undefined : other === other.page.sheet ? ['pages', page, 'sheet']
-      : other.shape && pathTo(drawing, ['pages', page], other.id);
-  }
-  if (at) putCell(draft, at, target, propertyValue(value, field, type, destination.cell));
+  const place = placeOf('Value', 'Property', property), type = view.number(placeOf('Type', 'Property', property), field.type);
+  // MS-VSDX 2.2.10.3 gives the linked value directly to the referenced property.
+  setByHand(draft, path, view, place, propertyValue(value, field, type, view.find(place)?.cell), true);
 }
 
 // The recordset index stores a separate copy of each primary key. Update only the
@@ -270,7 +231,7 @@ export function updateRecordset<S>(drawing: VisioDocument, selection: S, id: str
         const index = pages.get(page), path = index !== undefined && pathTo(drawing, ['pages', index], shape), view = path && viewAt(drawing, path);
         return view && path ? [{ path, view }] : [];
       });
-      for (const { path, view } of linked) updateProperty(draft, drawing, path, view, field, set.all, value);
+      for (const { path, view } of linked) updateProperty(draft, path, view, field, set.all, value);
     }
     if (attributes) edited.set(row, { ...row, attributes });
   }

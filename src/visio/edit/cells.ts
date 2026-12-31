@@ -9,6 +9,7 @@ import { layersOf } from '../resolve/pages.ts';
 import type { Cell, VisioDocument } from '../model.ts';
 import { pageSheets, type SheetView } from '../resolve/sheets.ts';
 import { contentsAt, isLocked, nothing, pickedIn, plain, putCell, viewAt, type Command } from './context.ts';
+import { setByHand } from './redirect.ts';
 import { leavesOf } from './look.ts';
 
 // ---- by name ----
@@ -90,7 +91,7 @@ export const setDatum: Command<[key: string, change: DatumChange]> = (drawing, s
     if (format !== undefined) put('Format', { value: format });
     if (prompt !== undefined) put('Prompt', { value: prompt });
     if (hidden !== undefined) put('Invisible', plain(hidden ? 1 : 0));
-    if (value !== undefined || isNew) put('Value', typeof value === 'number' ? { ...plain(value), ...(now === 5 && { unit: 'DATE', value: new Date(Date.UTC(1899, 11, 30) + Math.round(value * 86_400) * 1000).toISOString().slice(0, 19) }) } : { value: value ?? '', unit: 'STR' });
+    if (value !== undefined || isNew) setByHand(draft, path, view, placeOf('Value', 'Property', key), typeof value === 'number' ? { ...plain(value), ...(now === 5 && { unit: 'DATE', value: new Date(Date.UTC(1899, 11, 30) + Math.round(value * 86_400) * 1000).toISOString().slice(0, 19) }) } : { value: value ?? '', unit: 'STR' });
   }
   return { ops: draft.ops, selection };
 };

@@ -84,12 +84,23 @@ const NAME = /[\p{L}\p{M}_][\p{L}\p{M}\p{N}_]*/uy, PART = /\.([\p{L}\p{M}\p{N}_]
 const ERROR = /#(?:NULL!|DIV\/0!?|VALUE!|REF!|NAME\?|NUM!|N\/A|DIM!)/y;
 const GUID = /\{[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}\}/iy;
 
+// Edits to BOUND and SETATREF replace just one argument. Collect offsets only for those
+// edits, so the cached syntax tree for normal formula evaluation stays small.
+export interface WrittenCall {
+  readonly node: CallNode;
+  readonly from: number;
+  readonly open: number;
+  readonly end: number;
+  readonly spans: readonly (readonly [from: number, end: number])[];
+}
+
 class Parser {
   readonly #text: string;
+  readonly #calls: WrittenCall[] | undefined;
   #at = 0;
   #depth = 0;
 
-  constructor(text: string) { this.#text = text; }
+  constructor(text: string, calls?: WrittenCall[]) { this.#text = text; this.#calls = calls; if (text.startsWith('=')) this.#at++; }
 
   all(): Node {
     const node = this.#operations(0);
@@ -211,7 +222,7 @@ class Parser {
     let sheet: SheetReference | undefined;
     for (;;) {
       this.#take(SPACE);
-      const quote = this.#text[this.#at];
+      const from = this.#at, quote = this.#text[this.#at];
       const words = quote === '\'' || (sheet?.of === 'style' && quote === '"') ? [this.#quoted(quote)] : this.#words();
       const word = words[0]!, lower = word.toLowerCase();
       if (words.length === 1 && (lower === 'pages' || lower === 'masters') && this.#text[this.#at] === '[') {
@@ -230,7 +241,9 @@ class Parser {
         continue;
       }
       if (words.length === 1 && this.#text[this.#at] === '(') {
-        const call: CallNode = { kind: 'call', name: word.toUpperCase(), arguments: this.#arguments(), ...(sheet && { sheet }) };
+        const open = this.#at, spans: [number, number][] | undefined = this.#calls && [];
+        const call: CallNode = { kind: 'call', name: word.toUpperCase(), arguments: this.#arguments(spans), ...(sheet && { sheet }) };
+        if (spans) this.#calls!.push({ node: call, from, open, end: this.#at, spans });
         if (this.#text[this.#at] !== '!') return call;
         this.#at++;
         sheet = { found: call };
@@ -263,17 +276,28 @@ class Parser {
     return words;
   }
 
-  #arguments(): (Node | undefined)[] {
+  #arguments(spans?: [number, number][]): (Node | undefined)[] {
     const list: (Node | undefined)[] = [];
     this.#at++;
     if (this.#is(')')) return list;
     for (;;) {
       this.#take(SPACE);
-      const next = this.#text[this.#at];
+      const from = this.#at, next = this.#text[from];
       list.push(next === ',' || next === ')' ? undefined : this.#operations(0));
+      spans?.push([from, this.#at]);
       if (this.#is(')')) return list;
       this.#expect(',');
     }
+  }
+}
+
+// Children precede their enclosing calls. An unrecognized formula is left intact.
+export function writtenCalls(text: string): { readonly root: Node; readonly calls: readonly WrittenCall[] } | undefined {
+  const calls: WrittenCall[] = [];
+  try { return { root: new Parser(text, calls).all(), calls }; }
+  catch (error) {
+    if (!(error instanceof Error && 'code' in error)) throw error;
+    return undefined;
   }
 }
 
@@ -285,7 +309,7 @@ export function parseFormula(text: string): Node {
   let node = known.get(text);
   if (node) return node;
   try {
-    node = new Parser(text.startsWith('=') ? text.slice(1) : text).all();
+    node = new Parser(text).all();
   } catch (error) {
     if (!(error instanceof Error && 'code' in error)) throw error;
     node = { kind: 'error', code: '#NAME?' };

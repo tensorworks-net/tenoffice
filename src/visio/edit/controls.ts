@@ -7,7 +7,8 @@ import type { VisioDocument } from '../model.ts';
 import { sizeOf, type PageSize } from '../resolve/pages.ts';
 import type { SheetView } from '../resolve/sheets.ts';
 import { fromPage, toPage } from '../resolve/transform.ts';
-import { isGuarded, nothing, plain, putCell, selectShapes, viewAt, type ShapeSelection } from './context.ts';
+import { nothing, plain, selectShapes, viewAt, type ShapeSelection } from './context.ts';
+import { setByHand } from './redirect.ts';
 import { pointInDrawing, pointOnPage } from './frames.ts';
 
 export interface ControlHandle { readonly key: string; readonly at: readonly [x: number, y: number]; readonly tip: string } // `at` on the page
@@ -26,9 +27,8 @@ export function moveControl(drawing: VisioDocument, path: Path, key: string, to:
   const draft = new Draft(drawing), inside = fromPage(view, pointInDrawing(to, sizeOf(drawing, view.page.contents)));
   for (const [name, along, value] of [['X', 'Width', inside.x], ['Y', 'Height', inside.y]] as const) {
     const place = placeOf(name, 'Control', key), size = view.number(along), { formula = '' } = view.find(place) ?? {};
-    if (isGuarded(view, place)) continue;
     const isPart = size !== 0 && /\b(?:Width|Height)\b/i.test(formula); // it goes on with the shape when that is made larger
-    putCell(draft, path, place, { ...plain(value), ...(isPart && { formula: `${along}*${Math.round((value / size) * 1e6) / 1e6}` }) });
+    setByHand(draft, path, view, place, { ...plain(value), ...(isPart && { formula: `${along}*${Math.round((value / size) * 1e6) / 1e6}` }) });
   }
   return { ops: draft.ops, selection };
 }
