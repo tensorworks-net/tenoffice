@@ -20,6 +20,27 @@ test('functions with a fixed number of arguments, and those that say how many th
   expect(said((out) => out.u8(0x7a).u32(0x40ffffff))).toBeUndefined();               // which nobody knows
 });
 
+test('timeline coordinates, old angles and editable rack heights retain their formulas', () => {
+  expect(said((out) => number(number(out.u8(0xe1), 4.5, 0x41), 0.1875, 0x40))).toBe('PNT(4.5IN,0.1875)');
+  expect(said((out) => out.u8(0xe1).u8(0x41).f64(2))).toBeUndefined();
+  expect(said((out) => number(out.u8(0x75).u32(0x60000006), 2 * Math.PI, 0x51).u8(0x80).u32(0x4000003e).u8(0x80).u32(0x40000015))).toBe('DEG(_MOD(Angle,360DEG))');
+  expect(said((out) => width(out).u8(0x81).u32(0).u32(0x400000d9).u8(0x80).u32(0x400000da).u8(0x81).u32(2).u32(0x400000d8))).toBe('SETATREF(Width,SETATREFEVAL(SETATREFEXPR()))');
+  expect(said((out) => out.u8(0x80).u32(0x4000004a))).toBe('NA()');
+});
+
+test('component colors, formatted properties and multi-byte string lengths in stencils', () => {
+  const channel = (out: Writer, index: number) => out.u8(0x75).u32(0x60000011).u8(0x7a).u32(0x40000085 + index);
+  expect(said((out) => channel(channel(channel(out, 0), 1), 2).u8(0x7a).u32(0x40000083))).toBe('RGB(RED(FillForegnd),GREEN(FillForegnd),BLUE(FillForegnd))');
+  const list = Array.from({ length: 100 }, (_, i) => String(i)).join(';');
+  const bytes = bytesOf((out) => out.u8(0x69).u32(list.length).utf16(list + '\0').u8(0xfe));
+  expect(constantIn(bytes, NAMES)).toEqual({ value: list });
+  expect(readFormula(bytes, NAMES)).toBe(`"${list}"`);
+  for (const one of [bytes.subarray(0, 3), bytes.subarray(0, -3), Uint8Array.of(0x69, 255, 255, 255, 255)]) {
+    expect(constantIn(one, NAMES)).toBeUndefined();
+    expect(readFormula(one, NAMES)).toBeUndefined();
+  }
+});
+
 test('cells of rows and of other shapes', () => {
   expect(said((out) => out.u8(0x74).u32(0x60000003).u32(12))).toBe('Sheet.12!Height');
   expect(said((out) => out.u8(0x74).u32(0x60000053).u32(0))).toBe('ThePage!PageWidth');

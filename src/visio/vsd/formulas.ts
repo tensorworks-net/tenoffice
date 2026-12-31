@@ -45,7 +45,7 @@ const words = (list: string): readonly string[] => list.split(' ');
 const CELLS: Readonly<Record<number, string>> = {
   0x00: 'PinX', 0x01: 'PinY', 0x02: 'Width', 0x03: 'Height', 0x04: 'LocPinX', 0x05: 'LocPinY', 0x06: 'Angle', 0x07: 'FlipX', 0x08: 'FlipY', 0x09: 'ResizeMode', 0x0a: 'BeginX', 0x0b: 'BeginY', 0x0c: 'EndX', 0x0d: 'EndY',
   0x0e: 'LineWeight', 0x0f: 'LineColor', 0x10: 'LinePattern', 0x11: 'FillForegnd', 0x12: 'FillBkgnd', 0x13: 'FillPattern', 0x14: 'ShdwForegnd', 0x15: 'ShdwBkgnd', 0x16: 'ShdwPattern', 0x1d: 'TxtPinX', 0x1e: 'TxtPinY', 0x1f: 'TxtWidth', 0x20: 'TxtHeight', 0x21: 'TxtLocPinX',
-  0x22: 'TxtLocPinY', 0x23: 'TxtAngle', 0x28: 'ImgWidth', 0x29: 'ImgHeight', 0x2d: 'BeginArrow', 0x30: 'Rounding', 0x31: 'VerticalAlign', 0x32: 'TopMargin', 0x33: 'BottomMargin', 0x34: 'LeftMargin', 0x35: 'RightMargin', 0x42: 'LockTextEdit', 0x4c: 'TheText', 0x4e: 'EventXFMod',
+  0x22: 'TxtLocPinY', 0x23: 'TxtAngle', 0x28: 'ImgWidth', 0x29: 'ImgHeight', 0x2d: 'BeginArrow', 0x30: 'Rounding', 0x31: 'VerticalAlign', 0x32: 'TopMargin', 0x33: 'BottomMargin', 0x34: 'LeftMargin', 0x35: 'RightMargin', 0x3c: 'LockDelete', 0x42: 'LockTextEdit', 0x4c: 'TheText', 0x4e: 'EventXFMod',
   0x51: 'DrawingScale', 0x52: 'PageScale', 0x53: 'PageWidth', 0x54: 'PageHeight', 0x55: 'ShdwOffsetX', 0x56: 'ShdwOffsetY', 0x5c: 'HideText', 0x62: 'LineCap', 0x65: 'WalkPreference', 0x66: 'BegTrigger', 0x67: 'EndTrigger', 0x9e: 'TextDirection',
   0xcd: 'LineColorTrans', 0xce: 'FillForegndTrans', 0xcf: 'FillBkgndTrans', 0xd0: 'ShdwForegndTrans', 0xd1: 'ShdwBkgndTrans', 0xdd: 'ShapeShdwType', 0xde: 'ShapeShdwOffsetX', 0xdf: 'ShapeShdwOffsetY',
   0xe0: 'ShapeShdwObliqueAngle', 0xe1: 'ShapeShdwScaleFactor', 0xf5: 'DropOnPageScale',
@@ -60,7 +60,7 @@ const NAMED: Readonly<Record<number, readonly [section: string, cells: readonly 
 const CHARACTER = [...words('Font Color Style Case Pos FontScale - Size DblUnderline Overline Strikethru - - DoubleStrikethrough - - Letterspace ColorTrans'), ...Array<string>(33).fill('-'), ...words('AsianFont ComplexScriptFont LocalizeFont ComplexScriptSize - - LangID')];
 const SINGLE: Readonly<Record<number, readonly [section: string, cells: readonly string[]]>> = {
   0x03: ['Char', CHARACTER],
-  0x04: ['Para', words('IndFirst IndLeft IndRight SpLine SpBefore SpAfter HorzAlign Bullet BulletStr BulletFont LocalizeBulletFont BulletFontSize TextPosAfterBullet Flags')], 0x08: ['Fields', words('Value EditMode Format Type')],
+  0x04: ['Para', words('IndFirst IndLeft IndRight SpLine SpBefore SpAfter HorzAlign Bullet BulletStr BulletFont LocalizeBulletFont BulletFontSize TextPosAfterBullet Flags')], 0x08: ['Fields', words('Value EditMode Format Type UICat UICod UIFmt Calendar - - ObjectKind')],
 };
 const BY_PLACE = new Set([0x09, 0xf0]);     // which had no names before Visio 2003
 const WHOLE_SHAPE = 1, layouts = layoutsFor(11).cells, FIRST_GEOMETRY = 0x0a, LAST_GEOMETRY = 0xef, GEOMETRY = words('X Y A B C D E');
@@ -82,21 +82,21 @@ function cellOfRow(row: number, section: number, index: number, names: Names): s
 
 // By number: the name, and how many arguments there are if a formula does not say it.
 const FUNCTIONS: Readonly<Record<number, readonly [name: string, count: number]>> = {
-  0x08: ['SUM', 0], 0x09: ['MAX', 0], 0x0a: ['MIN', 0], 0x0b: ['PNT', 2], 0x0c: ['PNTX', 1], 0x0d: ['PNTY', 1], 0x0e: ['LOC', 1], 0x0f: ['ABS', 1], 0x11: ['SQRT', 1], 0x12: ['ATAN2', 2], 0x14: ['RAD', 1], 0x16: ['IF', 3], 0x1d: ['AND', 0], 0x1e: ['OR', 0], 0x1f: ['NOT', 1],
-  0x20: ['BITAND', 2], 0x22: ['BITXOR', 2], 0x24: ['COS', 1], 0x26: ['SIN', 1], 0x28: ['TAN', 1], 0x2d: ['TEXTWIDTH', 0], 0x2e: ['TEXTHEIGHT', 2], 0x31: ['REF', 0], 0x33: ['PAR', 1], 0x34: ['_ELLIPSE_THETA', 6], 0x35: ['_ELLIPSE_ECC', 7], 0x3c: ['NOW', 0], 0x3d: ['INT', 1], 0x3f: ['ROUND', 2],
-  0x41: ['GUARD', 1], 0x4b: ['DEFAULTEVENT', 0], 0x4c: ['OPENTEXTWIN', 0], 0x51: ['RUNADDON', 1], 0x53: ['ISERROR', 1], 0x54: ['ISERR', 1], 0x5b: ['SIGN', 0], 0x5d: ['ANG360', 1], 0x5f: ['CEILING', 0], 0x60: ['GRAVITY', 0], 0x62: ['MODULUS', 2],
-  0x70: ['_WALKGLUE', 3], 0x73: ['_XFTRIGGER', 1], 0x79: ['RUNADDONWARGS', 2], 0x7a: ['DEPENDSON', 0], 0x7c: ['FORMAT', 2], 0x7e: ['SETF', 2], 0x7f: ['LOOKUP', 0], 0x80: ['INDEX', 0], 0x82: ['DOCMD', 1], 0x83: ['RGB', 3], 0x84: ['HSL', 3], 0x88: ['HUE', 1],
-  0x89: ['SAT', 1], 0x8a: ['LUM', 1], 0x8b: ['USE', 0], 0x8c: ['DATEVALUE', 1], 0x9a: ['FORMATEX', 0], 0x9b: ['CALLTHIS', 0], 0x9c: ['HYPERLINK', 0], 0x9d: ['INTERSECTX', 6], 0x9e: ['INTERSECTY', 6], 0x9f: ['POLYLINE', 0], 0xa1: ['NURBS', 0], 0xa2: ['LOCTOLOC', 3], 0xa3: ['LOCTOPAR', 3], 0xa4: ['ANGLETOLOC', 3], 0xa5: ['ANGLETOPAR', 3], 0xa6: ['DOCCREATION', 0], 0xa8: ['DOCLASTEDIT', 0], 0xa9: ['DOCLASTSAVE', 0], 0xaa: ['PAGECOUNT', 0],
+  0x08: ['SUM', 0], 0x09: ['MAX', 0], 0x0a: ['MIN', 0], 0x0b: ['PNT', 2], 0x0c: ['PNTX', 1], 0x0d: ['PNTY', 1], 0x0e: ['LOC', 1], 0x0f: ['ABS', 1], 0x11: ['SQRT', 1], 0x12: ['ATAN2', 2], 0x14: ['RAD', 1], 0x15: ['DEG', 1], 0x16: ['IF', 3], 0x1d: ['AND', 0], 0x1e: ['OR', 0], 0x1f: ['NOT', 1],
+  0x20: ['BITAND', 2], 0x22: ['BITXOR', 2], 0x24: ['COS', 1], 0x26: ['SIN', 1], 0x28: ['TAN', 1], 0x2d: ['TEXTWIDTH', 0], 0x2e: ['TEXTHEIGHT', 2], 0x31: ['REF', 0], 0x33: ['PAR', 1], 0x34: ['_ELLIPSE_THETA', 6], 0x35: ['_ELLIPSE_ECC', 7], 0x3c: ['NOW', 0], 0x3d: ['INT', 1], 0x3e: ['_MOD', 2], 0x3f: ['ROUND', 2], 0x40: ['TRUNC', 2],
+  0x41: ['GUARD', 1], 0x4a: ['NA', 0], 0x4b: ['DEFAULTEVENT', 0], 0x4c: ['OPENTEXTWIN', 0], 0x51: ['RUNADDON', 1], 0x53: ['ISERROR', 1], 0x54: ['ISERR', 1], 0x5b: ['SIGN', 0], 0x5d: ['ANG360', 1], 0x5f: ['CEILING', 0], 0x60: ['GRAVITY', 0], 0x62: ['MODULUS', 2],
+  0x70: ['_WALKGLUE', 3], 0x73: ['_XFTRIGGER', 1], 0x79: ['RUNADDONWARGS', 2], 0x7a: ['DEPENDSON', 0], 0x7c: ['FORMAT', 2], 0x7d: ['CHAR', 1], 0x7e: ['SETF', 2], 0x7f: ['LOOKUP', 0], 0x80: ['INDEX', 0], 0x82: ['DOCMD', 1], 0x83: ['RGB', 3], 0x84: ['HSL', 3], 0x85: ['RED', 1], 0x86: ['GREEN', 1], 0x87: ['BLUE', 1], 0x88: ['HUE', 1],
+  0x89: ['SAT', 1], 0x8a: ['LUM', 1], 0x8b: ['USE', 0], 0x8c: ['DATEVALUE', 1], 0x97: ['CY', 0], 0x9a: ['FORMATEX', 0], 0x9b: ['CALLTHIS', 0], 0x9c: ['HYPERLINK', 0], 0x9d: ['INTERSECTX', 6], 0x9e: ['INTERSECTY', 6], 0x9f: ['POLYLINE', 0], 0xa1: ['NURBS', 0], 0xa2: ['LOCTOLOC', 3], 0xa3: ['LOCTOPAR', 3], 0xa4: ['ANGLETOLOC', 3], 0xa5: ['ANGLETOPAR', 3], 0xa6: ['DOCCREATION', 0], 0xa8: ['DOCLASTEDIT', 0], 0xa9: ['DOCLASTSAVE', 0], 0xaa: ['PAGECOUNT', 0],
   0xab: ['CREATOR', 0], 0xac: ['DESCRIPTION', 0], 0xad: ['DIRECTORY', 0], 0xae: ['FILENAME', 0], 0xaf: ['KEYWORDS', 0], 0xb0: ['SUBJECT', 0], 0xb1: ['TITLE', 0], 0xb2: ['MANAGER', 0], 0xb3: ['CATEGORY', 0], 0xb4: ['COMPANY', 0], 0xb8: ['PAGENUMBER', 0], 0xc1: ['MASTERNAME', 0],
-  0xc2: ['FIELDPICTURE', 1], 0xc3: ['STRSAME', 0], 0xc5: ['SHAPETEXT', 0], 0xca: ['FIND', 0], 0xd3: ['BOUND', 0], 0xd8: ['SETATREF', 0], 0xd9: ['SETATREFEXPR', 0], 0xdb: ['THEME', 1], 0xdc: ['TINT', 2], 0xdd: ['SHADE', 2], 0xde: ['TONE', 2], 0xdf: ['LUMDIFF', 2],
+  0xc2: ['FIELDPICTURE', 1], 0xc3: ['STRSAME', 0], 0xc5: ['SHAPETEXT', 0], 0xca: ['FIND', 0], 0xd3: ['BOUND', 0], 0xd8: ['SETATREF', 0], 0xd9: ['SETATREFEXPR', 0], 0xda: ['SETATREFEVAL', 1], 0xdb: ['THEME', 1], 0xdc: ['TINT', 2], 0xdd: ['SHADE', 2], 0xde: ['TONE', 2], 0xdf: ['LUMDIFF', 2],
   0xe3: ['THEMEGUARD', 1], 0xe4: ['CELLISTHEMED', 1], 0xec: ['MSOTINT', 2], 0x10f: ['THEMEVAL', 0],
 };
 
 // ---- reading ----
 
 const OPERATORS: Readonly<Record<number, string>> = { 0x03: '+', 0x04: '-', 0x05: '*', 0x06: '/', 0x07: '^', 0x08: '&', 0x09: '<', 0x0a: '<=', 0x0b: '=', 0x0c: '>=', 0x0d: '>', 0x0e: '<>' };
-const PLUS = 0x12, MINUS = 0x13, PERCENT = 0x14, TEXT = 0x60, TRUTH = 0x61, WHOLE = 0x62, CELL_OF_OTHER_ROW = 0x70, CELL_OF_ROW = 0x72, CELL_OF_OTHER = 0x74, CELL = 0x75, REFERENCE = 0x76, END_OF_IF = 0x90, AND = 0x91, OR = 0x92, ELSE = 0x93, NOTHING = 0xf0; // where a reference was to something that is gone
-const NURBS = 0x8a, POLYLINE = 0x8b, FIXED = new Set([0x7a, 0x80]), COUNTED = new Set([0x7b, 0x81]), JUMPS = new Set([0xa0, 0xa1, 0xa2, 0xa3]), PARENTHESES = 0xe4, MISSING = 0xe5, END = 0xfe;
+const PLUS = 0x12, MINUS = 0x13, PERCENT = 0x14, TEXT = 0x60, TRUTH = 0x61, WHOLE = 0x62, LONG_TEXT = 0x69, CELL_OF_OTHER_ROW = 0x70, CELL_OF_ROW = 0x72, CELL_OF_OTHER = 0x74, CELL = 0x75, REFERENCE = 0x76, END_OF_IF = 0x90, AND = 0x91, OR = 0x92, ELSE = 0x93, NOTHING = 0xf0; // where a reference was to something that is gone
+const NURBS = 0x8a, POLYLINE = 0x8b, FIXED = new Set([0x7a, 0x80]), COUNTED = new Set([0x7b, 0x81]), JUMPS = new Set([0xa0, 0xa1, 0xa2, 0xa3]), POINT = 0xe1, PARENTHESES = 0xe4, MISSING = 0xe5, END = 0xfe;
 const CELL_NUMBERS = 0x60, FUNCTION_NUMBERS = 0x40, LONGEST = 65_536;
 
 // A stencil can have hundreds of thousands of coordinates of the form Width*0.25 or Height*1. Read them
@@ -197,10 +197,21 @@ export function readFormula(data: Uint8Array, names: Names): string | undefined 
     if (token === WHOLE) { at += 2; return put(String(view.getUint16(from, true))); }
     if (token === TRUTH) { at += 1; return put(data[from] ? 'TRUE' : 'FALSE'); }
     if (token === MISSING) return put('');
-    if (token === TEXT) {
-      const count = data[from]!, letter = names.isWide ? 2 : 1;
-      at += 1 + (count + 1) * letter;
-      return put(at > data.length ? undefined : `"${lettersIn(data.subarray(from + 1, at - letter), names.isWide).replace(/"/g, '""')}"`);
+    if (token === TEXT || token === LONG_TEXT) {
+      const count = token === TEXT ? data[from]! : view.getUint32(from, true), letter = names.isWide ? 2 : 1, start = from + (token === TEXT ? 1 : 4);
+      at = start + (count + 1) * letter;
+      return put(at > data.length ? undefined : `"${lettersIn(data.subarray(start, at - letter), names.isWide).replace(/"/g, '""')}"`);
+    }
+    if (token === POINT) {
+      // A point literal has a unit for each coordinate. The drawing's own length unit is implicit.
+      const component = (at: number): string | undefined => {
+        const code = data[at]!, value = view.getFloat64(at + 1, true);
+        if (!Number.isFinite(value)) return undefined;
+        return code === PLAIN_NUMBER || unitName(code) === 'DL' ? numberText(value) : withUnit(value, code);
+      };
+      const x = component(from), y = component(from + 9);
+      at += 18;
+      return put(x !== undefined && y !== undefined ? `PNT(${x},${y})` : undefined);
     }
     return false;
   };
@@ -224,9 +235,10 @@ export function constantIn(data: Uint8Array, names: Pick<Names, 'isWide'>): { re
   if (token === PLAIN_NUMBER && isAlone(8)) return { value: viewOf(data).getFloat64(1, true) };
   if (token === WHOLE && isAlone(2)) return { value: viewOf(data).getUint16(1, true) };
   if (token === TRUTH && isAlone(1)) return { value: data[1]! };
-  if (token === TEXT && data.length > 1) {
-    const size = names.isWide ? 2 : 1, end = 2 + data[1]! * size;
-    return isAlone(end - 1 + size) ? { value: lettersIn(data.subarray(2, end), names.isWide) } : undefined;
+  if ((token === TEXT && data.length >= 2) || (token === LONG_TEXT && data.length >= 5)) {
+    const start = token === TEXT ? 2 : 5, count = token === TEXT ? data[1]! : viewOf(data).getUint32(1, true);
+    const size = names.isWide ? 2 : 1, end = start + count * size;
+    return count <= LONGEST && isAlone(end - 1 + size) ? { value: lettersIn(data.subarray(start, end), names.isWide) } : undefined;
   }
   const unit = token === undefined ? undefined : unitName(token);
   return unit !== undefined && isAlone(8) ? { value: viewOf(data).getFloat64(1, true), unit } : undefined;
