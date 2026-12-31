@@ -14,7 +14,7 @@ import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.t
 import { atCentre, projectionOf, type Projection } from './depth.ts';
 import { environmentFor, type VisioEnvironment } from './environment.ts';
 import { emptyGradient, gradientOf } from './fills.ts';
-import { boardOf, hiddenLayers, inPaintOrder, matrixOnPage, sizeOf, type PageSize } from '../resolve/pages.ts';
+import { boardOf, hiddenLayers, inPaintOrder, matrixOnPage, onLockedLayer, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { shapeText, textRect } from './paint.ts';
 import { pictureBounds } from './pictures.ts';
 
@@ -24,7 +24,10 @@ export interface Hit {
   readonly part: 'inside' | 'outline' | 'text';
   readonly offset?: number;                // 'text': the nearest place in it
 }
-export interface HitOptions { readonly tolerance?: number } // how near is on a line, in points: less when zoomed in. Default 3
+export interface HitOptions {
+  readonly tolerance?: number;             // how near is on a line, in points: less when zoomed in. Default 3
+  readonly skipLockedLayers?: boolean;     // for selecting and dragging, where a locked shape lets the pointer through
+}
 
 const pageAt = (drawing: VisioDocument, path: Path): Contents | undefined => (path[0] === 'pages' || path[0] === 'masters' ? drawing[path[0]][path[1] as number] : undefined);
 
@@ -59,13 +62,15 @@ function pathOf(view: SheetView, page: Path): Path {
 }
 
 // `page` is where it stands: ['pages', 0].
-export function hitTest(drawing: VisioDocument, page: Path, x: number, y: number, environment: VisioEnvironment, { tolerance = 3 }: HitOptions = {}): Hit | undefined {
+export function hitTest(drawing: VisioDocument, page: Path, x: number, y: number, environment: VisioEnvironment, { tolerance = 3, skipLockedLayers }: HitOptions = {}): Hit | undefined {
   const contents = pageAt(drawing, page);
   if (!contents) return undefined;
   const sheets = pageSheets(drawing, contents), size = sizeOf(drawing, contents), board = 'board' in contents && contents.board;
   let smallest: SheetView | undefined;
   for (const target of targetsOf(sheets, environment)) {
-    const { view } = target, area = target.area ??= areaOf(view, size, environment);
+    const { view } = target;
+    if (skipLockedLayers && onLockedLayer(view)) continue;
+    const area = target.area ??= areaOf(view, size, environment);
     if (!contains(area.bounds, x, y, Math.max(0, tolerance))) continue;
     const point = transformPoint(area.back, x, y), part = hitShape(area, point, tolerance, environment);
     if (part) return { path: pathOf(view, page), shape: view.id, ...part };

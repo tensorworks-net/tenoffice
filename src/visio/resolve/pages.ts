@@ -49,7 +49,31 @@ export const boardOf = ({ page: { contents } }: SheetView): VisioPage['board'] =
 export function hiddenLayers({ sheet }: PageSheets, printing = false): ReadonlySet<string> {
   return new Set(sheet.rows('Layer').filter((row) => sheet.number(placeOf('Visible', 'Layer', row), 1) === 0 || (printing && sheet.number(placeOf('Print', 'Layer', row), 1) === 0)));
 }
-export const layersOf = (view: SheetView): string[] => view.string('LayerMember').split(';').filter((one) => /^\d+$/.test(one));
+export const layersOf = (view: SheetView): string[] => view.string('LayerMember').split(';').map((id) => id.trim()).filter((one) => /^\d+$/.test(one));
+
+const locked = new WeakMap<PageSheets, ReadonlySet<string>>(), protectedShapes = new WeakMap<SheetView, boolean>();
+export function lockedLayers(page: PageSheets): ReadonlySet<string> {
+  let ids = locked.get(page);
+  if (!ids) {
+    const { sheet } = page;
+    locked.set(page, ids = new Set(sheet.rows('Layer').filter((id) => sheet.is(placeOf('Lock', 'Layer', id)))));
+  }
+  return ids;
+}
+
+// A layer lock applies to the contents of its groups. It prevents editing,
+// but does not hide the shape or change its own protection cells.
+export function onLockedLayer(view: SheetView): boolean {
+  const ids = lockedLayers(view.page);
+  if (!ids.size) return false;
+  let result = protectedShapes.get(view);
+  if (result === undefined) {
+    result = layersOf(view).some((id) => ids.has(id)) || !!view.parent && onLockedLayer(view.parent);
+    protectedShapes.set(view, result);
+  }
+  return result;
+}
+
 export function isHidden(view: SheetView, hidden: ReadonlySet<string>, printing = false): boolean {
   if (printing ? view.is('NonPrinting') : hidesMembers(view)) return true;
   if (!hidden.size) return false;

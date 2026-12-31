@@ -70,7 +70,7 @@ export class ChartPointer {
   get #grip(): number { return REACH / this.#options.zoom(); } // handles stand as far off for a finger as for a mouse
 
   #hit(drawing: VisioDocument, [x, y]: Point): Hit | undefined {
-    return hitTest(drawing, this.#options.page(), x, y, this.#options.environment(), { tolerance: (this.#reach * 4) / 5 });
+    return hitTest(drawing, this.#options.page(), x, y, this.#options.environment(), { tolerance: (this.#reach * 4) / 5, skipLockedLayers: true });
   }
 
   // ---- what is there ----

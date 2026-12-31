@@ -4,6 +4,7 @@ import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { select, typeText } from '../../core/text/edit/index.ts';
 import { plainText } from '../../core/text/text.ts';
 import { createDrawing } from '../create.ts';
+import { read, write } from '../files.ts';
 import { fillOf } from '../layout/fills.ts';
 import { measuring, sizeOf } from '../layout/index.ts';
 import type { VisioDocument, VisioField } from '../model.ts';
@@ -61,6 +62,25 @@ describe('what people keep in shapes', () => {
     expect(edit.linksOf(view(made))).toEqual([{ url: 'https://example.com/a', description: 'More' }]);
     expect(edit.linksOf(view(done(made, edit.setShapeLink(made, pick(0), null))))).toEqual([]);
     expect(() => edit.setShapeLink(start, pick(0), { url: 'javascript:alert(1)' })).toThrow(RangeError);
+  });
+
+  test('a layer lock blocks editing and joining a layer without changing individual protection cells', async () => {
+    const added = edit.addLayer(start, undefined, P, { name: 'Pipes' }), first = done(start, added);
+    const both = done(first, edit.addLayer(first, undefined, P, { name: 'Flow' }));
+    const member = done(both, edit.setShapeLayers(both, pick(0), [added.id, '1']));
+    const locked = done(member, edit.setLayer(member, undefined, P, added.id, { locked: true }));
+    for (const doc of [locked, await read(await write(locked)), await read(await write(locked, 'vdx'))]) {
+      expect(edit.locksOf(view(doc))).toEqual(edit.locksOf(view(member)));
+      expect(edit.moveShapes(doc, pick(0), [20, 0]).ops).toEqual([]);
+      expect(edit.deleteShapes(doc, pick(0)).ops).toEqual([]);
+      expect(edit.reorderShapes(doc, pick(0), 'front').ops).toEqual([]);
+      expect(edit.setLook(doc, pick(0), { line: { width: 8 } }).ops).toEqual([]);
+      expect(edit.setShapeLayers(doc, pick(0), []).ops).toEqual([]);
+      expect(edit.setShapeLayers(doc, pick(1), [added.id]).ops).toEqual([]);
+      expect(edit.openText(doc, at(0))).toBeUndefined();
+      const unlocked = done(doc, edit.setLayer(doc, undefined, P, added.id, { locked: false }));
+      expect(edit.moveShapes(unlocked, pick(0), [20, 0]).ops.length).toBeGreaterThan(0);
+    }
   });
 
   test('layers, with shapes on several', () => {

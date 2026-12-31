@@ -6,10 +6,10 @@ import { entryOf } from '../../core/entries.ts';
 import { safeLink } from '../../core/links.ts';
 import { dateText } from '../formula/dates.ts';
 import { isFormula, parseFormula, placeOf, type CellPlace } from '../formula/parse.ts';
-import { layersOf } from '../resolve/pages.ts';
+import { layersOf, lockedLayers, onLockedLayer } from '../resolve/pages.ts';
 import type { Cell, VisioDocument } from '../model.ts';
 import { pageSheets, type SheetView } from '../resolve/sheets.ts';
-import { contentsAt, isLocked, nothing, pickedIn, plain, putCell, viewAt, type Command } from './context.ts';
+import { contentsAt, nothing, pickedIn, plain, putCell, viewAt, type Command } from './context.ts';
 import { setByHand } from './redirect.ts';
 import { leavesOf } from './look.ts';
 
@@ -186,6 +186,7 @@ export function removeLayer<S>(drawing: VisioDocument, selection: S, page: Path,
 export const setShapeLayers: Command<[ids: readonly string[], how?: 'only' | 'add' | 'remove']> = (drawing, selection, ids, how = 'only') => {
   const draft = new Draft(drawing);
   for (const { path, view } of leavesOf(drawing, pickedIn(drawing, selection))) {
+    if (onLockedLayer(view) || ids.some((id) => lockedLayers(view.page).has(id))) continue;
     const own = layersOf(view), next = how === 'only' ? ids : how === 'add' ? [...new Set([...own, ...ids])] : own.filter((one) => !ids.includes(one));
     if (next.join(';') !== own.join(';')) putCell(draft, path, placeOf('LayerMember'), { value: [...next].sort((a, b) => Number(a) - Number(b)).join(';') });
   }
@@ -196,7 +197,7 @@ export const setShapeLayers: Command<[ids: readonly string[], how?: 'only' | 'ad
 
 const LOCKS = { move: ['MoveX', 'MoveY'], size: ['Width', 'Height'], aspect: ['Aspect'], rotate: ['Rotate'], delete: ['Delete'], text: ['TextEdit'], format: ['Format'], group: ['Group'], ends: ['Begin', 'End'], select: ['Select'] } as const;
 export type Lock = keyof typeof LOCKS;
-export const locksOf = (view: SheetView): Lock[] => (Object.keys(LOCKS) as Lock[]).filter((lock) => LOCKS[lock].every((what) => isLocked(view, what)));
+export const locksOf = (view: SheetView): Lock[] => (Object.keys(LOCKS) as Lock[]).filter((lock) => LOCKS[lock].every((what) => view.is(`Lock${what}`)));
 export const lockShapes: Command<[locks: readonly Lock[], on: boolean]> = (drawing, selection, locks, on) => {
   const draft = new Draft(drawing);
   for (const { path } of pickedIn(drawing, selection)) for (const lock of locks) for (const what of LOCKS[lock]) putCell(draft, path, placeOf(`Lock${what}`), plain(on ? 1 : 0));

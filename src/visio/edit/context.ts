@@ -9,6 +9,7 @@ import { get } from '../../core/document/op.ts';
 import { placeOf, type CellPlace } from '../formula/parse.ts';
 import { rounded } from '../formula/value.ts';
 import type { Cell, Contents, VisioDocument, VisioShape } from '../model.ts';
+import { onLockedLayer } from '../resolve/pages.ts';
 import { pageSheets, type SheetView } from '../resolve/sheets.ts';
 
 // Selected shapes by where they stand: ['pages', 0, 'shapes', 3], in a group followed by 'shapes', 1.
@@ -41,7 +42,7 @@ export function pickedIn(drawing: VisioDocument, { shapes }: ShapeSelection): Pi
   const paths = new Map(shapes.map(({ path }) => [path.join('/'), path]));
   const isInside = (path: Path): boolean => { for (let end = path.length - 2; end > 2; end -= 2) if (paths.has(path.slice(0, end).join('/'))) return true; return false; };
   return [...paths.values()].filter((path) => !isInside(path)).sort(byPlace)
-    .flatMap((path) => { const view = viewAt(drawing, path); return view?.shape ? [{ path, shape: view.shape, view }] : []; });
+    .flatMap((path) => { const view = viewAt(drawing, path); return view?.shape && !onLockedLayer(view) ? [{ path, shape: view.shape, view }] : []; });
 }
 function byPlace(a: Path, b: Path): number {
   for (let i = 1; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return Number(a[i]) - Number(b[i]);
@@ -92,4 +93,4 @@ export function putCell(draft: Draft<VisioDocument>, sheet: Path, place: CellPla
 
 export const isGuarded = (view: SheetView, cell: CellPlace | string): boolean => /^\s*(?:THEME)?GUARD\s*\(/i.test(view.find(typeof cell === 'string' ? placeOf(cell) : cell)?.formula ?? '');
 // By its cells that begin with 'Lock' a shape says what is not to be done to it.
-export const isLocked = (view: SheetView, what: string): boolean => view.is(`Lock${what}`);
+export const isLocked = (view: SheetView, what: string): boolean => view.is(`Lock${what}`) || onLockedLayer(view);

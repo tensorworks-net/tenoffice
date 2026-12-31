@@ -5,7 +5,7 @@ import type { PathData } from '../../core/paint/scene.ts';
 import { encodePng } from '../../core/image/png.ts';
 import { createDrawing, type NewDrawingPage, type NewShape } from '../create.ts';
 import { holdOf } from '../edit/glue.ts';
-import { groupShapes, lockShapes, moveShapes, selectShapes, setTextLook, viewAt } from '../edit/index.ts';
+import { addLayer, groupShapes, lockShapes, moveShapes, selectShapes, setLayer, setShapeLayers, setTextLook, viewAt } from '../edit/index.ts';
 import { read } from '../files.ts';
 import { toBoard } from '../board.ts';
 import { caretAt } from '../layout/index.ts';
@@ -85,6 +85,24 @@ describe('selecting', () => {
     expect(me.frame(1)).toEqual([401, 110, 100, 60]);
     me.press({ does: 'delete', back: true });
     expect(me.count).toBe(1);
+  });
+
+  test('locked layers let clicks reach shapes behind them and stay out of marquee and keyboard selection', () => {
+    const drawing = drawn({ shapes: [A, box('cover', 100, 100), B] }), layer = addLayer(drawing, undefined, path(), { name: 'Background' });
+    const withLayer = applyAll(drawing, layer.ops), members = applyAll(withLayer, setShapeLayers(withLayer, selectShapes(path(1), path(2)), [layer.id]).ops);
+    const locked = applyAll(members, setLayer(members, undefined, path(), layer.id, { locked: true }).ops);
+    const me = new Person(locked, environment);
+    me.click([110, 110]);
+    expect(me.selected).toBe('0');
+    me.click([410, 110]);
+    expect(me.selected).toBe('');
+    me.drag([[80, 80], [560, 220]]);
+    expect(me.selected).toBe('0');
+    me.press({ does: 'all' });
+    expect(me.selected).toBe('0');
+    me.other((before) => setLayer(before, undefined, path(), layer.id, { locked: false }));
+    me.press({ does: 'all' });
+    expect(me.selected).toBe('0 1 2');
   });
 
   test('what is locked against it is not selected', () => {

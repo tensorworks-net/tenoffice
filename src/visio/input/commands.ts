@@ -5,7 +5,7 @@ import { caret, isCaret, selectAll, typeText, type TextSelection } from '../../c
 import { fieldOf, isMac, typeOver, type Commands, type Input, type KeyPress, type Press } from '../../core/text/edit/input/index.ts';
 import { moveShapes } from '../edit/arrange.ts';
 import { duplicateShapes } from '../edit/clip.ts';
-import { pickedIn, selectShapes, type ShapeSelection } from '../edit/context.ts';
+import { isLocked, pickedIn, selectShapes, type ShapeSelection } from '../edit/context.ts';
 import { deleteShapes, groupShapes, ungroupShapes } from '../edit/shapes.ts';
 import { openText, setTextLook } from '../edit/text.ts';
 import type { VisioEnvironment } from '../layout/index.ts';
@@ -34,7 +34,7 @@ export function chartCommands(options: CommandOptions, pointer: ChartPointer): C
   let column: { readonly x?: number; readonly selection: TextSelection } | undefined; // that the caret keeps to from line to line
   let code: ClipboardCode | undefined, loading: Promise<ClipboardCode> | undefined;
   const load = (): Promise<ClipboardCode> => (loading ??= import('./clipboard.ts').then((all) => (code = all)).catch((problem: unknown) => { loading = undefined; throw problem; })); // without a network the next time tries again
-  const all = (drawing: VisioDocument): Path[] => standingOn(drawing, page()).filter(({ view }) => !view.is('LockSelect')).map(({ path }) => path);
+  const all = (drawing: VisioDocument): Path[] => standingOn(drawing, page()).filter(({ view }) => !isLocked(view, 'Select')).map(({ path }) => path);
 
   function open(drawing: VisioDocument, selection: ShapeSelection): ChartEdit | undefined {
     const [only, ...more] = selection.shapes;
