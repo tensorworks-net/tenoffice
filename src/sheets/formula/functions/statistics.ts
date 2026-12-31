@@ -1,9 +1,10 @@
 // Statistics on lists of numbers: averages, ranks, how lists go together, regressions. Distributions are elsewhere.
 import type { CellError } from '../../model.ts';
+import { LostValues } from '../cells.ts';
 import { arrayNumbers, type At, dereference, firstCell, type Functions, fn, floored, integer, list, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt, severalCells } from '../signature.ts';
 import { toNumber } from '../coerce.ts';
 import { columnCounts } from '../totals.ts';
-import { DIV0, eachPair, isError, Matrix, NA, NUM, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
+import { areaSize, DIV0, eachPair, isError, Matrix, NA, NUM, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { frequency } from './frequency.ts';
 import { type Grid, numbersOf, transpose } from './linear.ts';
 import { fit } from './regression.ts';
@@ -169,6 +170,7 @@ function counted(arg: Result, at: At, all: boolean): number {
     for (const area of arg.areas) {
       const known = columnCounts(at.book, area);
       if (known) count += all ? known.occupied : known.count;
+      else if (all && at.book.sheets[area.sheet] instanceof LostValues) count += areaSize(area); // even missing cells are errors
       else at.book.each(area, (value) => { if (accepts(value)) count++; });
     }
   } else if (arg instanceof Matrix) {

@@ -143,7 +143,8 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   COUNTBLANK and database functions return `#VALUE!` for a range in a closed workbook. Scalar criteria, SUM and lookups can
   still use its values. The [forum #258437 regression](../../test/interop/sheets.ts) checks the Excel errors and the counts
   calculated from the same linked cells in the OpenDocument dialect.
-- [~] A sheet of another workbook of which an xls file has no values at all is empty here. Excel has `#REF!` there, in the two files that show it
+- [x] An absent external sheet cache gives `#REF!` for missing cells in XLS, XLSX and XLSB. An empty cache gives blank cells.
+  See [the linked worksheet checks](../../src/sheets/xlsx/xlsx.test.ts) with both types of cache.
 - [x] What cannot be calculated here (functions in VBA and add-ins, databases, other workbooks that the file has no values of, formulas that cannot be read) keeps the result in the file,
   also if everything is calculated, until something it uses changes
 - [-] Functions written in VBA, add-ins, macro sheets: `#NAME?` when they do have to be calculated

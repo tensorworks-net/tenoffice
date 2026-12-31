@@ -99,7 +99,10 @@ export class LinkReader {
   }
 
   readonly handlers: Handlers = {
-    [RECORD.SupBook]: (reader) => this.#books.push(this.#readBook(reader)),
+    [RECORD.SupBook]: (reader) => {
+      this.#current = -1;
+      this.#books.push(this.#readBook(reader));
+    },
     [RECORD.ExternSheet]: (reader) => {
       if (this.#context.biff < 8) return this.#readOldTarget(reader);
       const count = Math.min(reader.u16(), Math.floor(reader.left / 6));
@@ -121,7 +124,10 @@ export class LinkReader {
       const isLost = reader.i16() < 0;
       this.#current = reader.left >= 2 ? reader.u16() : this.#targets.at(-1)?.first ?? -1;
       const sheet = this.#recent()?.sheets[this.#current];
-      if (isLost && sheet) sheet.lost = true;
+      if (sheet) {
+        if (isLost) sheet.lost = true;
+        else delete sheet.lost;
+      }
     },
     [RECORD.CRN]: (reader) => {
       const last = reader.u8(), first = reader.u8(), row = reader.u16();
@@ -241,7 +247,9 @@ export class LinkReader {
 
   // A workbook or a program that formulas number.
   #outer(kind: 'outer' | 'program', target: string, sheetNames: readonly string[], more: Pick<ExternalBook, 'kind'> = {}): Book {
-    const sheets = sheetNames.map((name) => ({ name, cells: {} }));
+    // A SupBook names all the sheets. Only an XCT supplies a cache,
+    // including an explicitly empty one with zero CRN records.
+    const sheets = sheetNames.map((name) => ({ name, cells: {}, lost: true }));
     this.#externals.push({ ...(target && { target }), sheets, names: [], ...more });
     return { kind, number: this.#externals.length, sheets, names: [] };
   }

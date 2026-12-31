@@ -18,7 +18,7 @@ import { type CellRange, MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET } from '../grid.ts';
 import type { Cell, CellValue, Scalar, Workbook } from '../model.ts';
 import { parseRange } from '../refs.ts';
 import type { Node } from './ast.ts';
-import { PENDING, type SheetValues } from './cells.ts';
+import { LostValues, PENDING, type SheetValues } from './cells.ts';
 import { type Changes, changesOf } from './changes.ts';
 import { follow, iterate, type Steps } from './circles.ts';
 import { compile, type Context } from './compile.ts';
@@ -34,7 +34,7 @@ import { Schedule } from './schedule.ts';
 import { showIntersections } from './several.ts';
 import { roundAsShown } from './shown.ts';
 import type { At, Book, Definition } from './signature.ts';
-import { type Area, areaSize, CALC, contains, intersect, isCell, isTooMuch, Lambda, Matrix, NUM, Reference, type Result, roomFor, SPILL, VALUE, type Value } from './values.ts';
+import { type Area, areaSize, CALC, contains, intersect, isCell, isTooMuch, Lambda, Matrix, NUM, REF, Reference, type Result, roomFor, SPILL, VALUE, type Value } from './values.ts';
 import { supposing, tableProgram, type WhatIfHost } from './whatif.ts';
 
 export type { CellAddress } from './moves.ts';
@@ -256,12 +256,13 @@ export class Calculation implements Book, Context, WhatIfHost {
 
   matrix(area: Area): Matrix {
     const values = this.sheets[area.sheet];
+    const rest = values instanceof LostValues ? REF : null;
     const rows = area.bottom - area.top + 1, columns = area.right - area.left + 1;
     const height = Math.min(rows, Math.max(0, (values?.rows ?? 0) - area.top)), width = Math.min(columns, Math.max(0, (values?.columns ?? 0) - area.left));
-    if (!height || !width) return new Matrix(rows, columns, [], 0, 0);
-    const list = roomFor(height, width, true).fill(null);
+    if (!height || !width) return new Matrix(rows, columns, [], 0, 0, rest);
+    const list = roomFor(height, width, true).fill(rest);
     this.each(area, (value, row, column) => void (list[(row - area.top) * width + column - area.left] = value));
-    return new Matrix(rows, columns, list, height, width);
+    return new Matrix(rows, columns, list, height, width, rest);
   }
 
   remember<T>(area: Area, what: string, make: () => T): T {

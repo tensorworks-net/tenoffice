@@ -292,6 +292,42 @@ test('Excel recognizes its calculation version and features after an unchanged X
   ]) expect(await partOf(other, part)).not.toMatch(/fileVersion|calcId=/);
 });
 
+test('an empty external cache differs from an absent one in XLS, XLSB and XLSX', async () => {
+  // Excel 16.0 build 20326 with link updates disabled. An XCT with no
+  // CRNs and an empty sheetData are both successful, empty snapshots.
+  const checks = [
+    '@A1', 'SUM(@A1:A2)', 'COUNT(@A1:A2)', 'COUNTA(@A1:A2)', 'IFERROR(@A1,42)', 'ROW(@A1)', 'COLUMN(@B1)',
+    'ISREF(@A1)', 'ISBLANK(@A1)', 'INDEX(@A1:A2,1)', 'SUMIF(@A1:A2,1)', 'COUNTBLANK(@A1:A2)', '@A2', '@B2', '@Z1',
+  ];
+  const lost = ['#REF!', '#REF!', 0, 2, 42, 1, 2, true, false, '#REF!', '#VALUE!', '#VALUE!', '#REF!', '#REF!', '#REF!'];
+  const sheets: NonNullable<Workbook['externals']>[number]['sheets'] = [
+    { name: 'Empty', cells: {} }, { name: 'Absent', cells: {}, lost: true }, { name: 'Known', cells: { A2: 20 } },
+  ];
+  const book = withGrid((grid) => sheets.forEach(({ name }, column) => checks.forEach((text, row) => {
+    grid.cell(row, column, { formula: text.replaceAll('@', '[1]' + name + '!'), value: 99 });
+  })));
+  const original = { ...book, externals: [{ target: 'source.xls', sheets }] };
+  const file = Package.read(await xlsx.write!(original)), part = '/xl/externalLinks/externalLink1.xml';
+  const xml = decodeXml(file.data(part)!);
+  expect(xml).toContain('<sheetData sheetId="1" refreshError="1"/>');
+  file.set(part, file.type(part), xml.replace('<sheetData sheetId="1" refreshError="1"/>', ''));
+  const loaded = await xlsx.read!(file.write());
+  expect(loaded.externals?.[0]?.sheets).toEqual(sheets);
+  for (const codec of [xls, xlsb, xlsx]) {
+    const copy = await codec.read!(await codec.write!(loaded));
+    expect(copy.externals?.[0]?.sheets, codec.id).toEqual(sheets);
+    const calc = new Calculation(copy, { all: true });
+    await calc.finish();
+    const results = (column: number) => checks.map((_, row) => {
+      const value = calc.value(0, row, column);
+      return typeof value === 'object' ? value.error : value;
+    });
+    expect(results(0), codec.id).toEqual([0, 0, 0, 0, 0, 1, 2, true, true, 0, '#VALUE!', '#VALUE!', 0, 0, 0]);
+    expect(results(1), codec.id).toEqual(lost);
+    expect(results(2), codec.id).toEqual([0, 20, 1, 1, 0, 1, 2, true, true, 0, '#VALUE!', '#VALUE!', 20, 0, 0]);
+  }
+});
+
 test('Excel refreshes marked cells individually on open and refreshes a whole fixed array only for aca', async () => {
   // Excel 16.0 build 20326, with each saved result set to 99 and the workbook's calcId unchanged.
   const book = await read({ sheet: `<sheetData>

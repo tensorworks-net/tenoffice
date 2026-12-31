@@ -150,7 +150,8 @@ function writeCache(records: RecordWriter, cells: Readonly<Record<string, Scalar
     if (last && last.row === cell.row && last.column === cell.column - 1) stretches.at(-1)!.push(cell);
     else stretches.push([cell]);
   }
-  if (!stretches.length) return;
+  // Zero and absent XCT records mean different things to Excel.
+  if (!stretches.length && isLost) return;
   records.record(RECORD.XCT, (out) => out.u16((isLost ? -stretches.length : stretches.length) & 0xffff).u16(sheet));
   for (const stretch of stretches) {
     records.record(RECORD.CRN, (out) => {

@@ -51,7 +51,7 @@ export function readExternal(
     sheets: sheets.map((name, i) => ({
       name,
       cells: readCells(data.get(i)),
-      ...(isYes(attribute(data.get(i), 'refreshError')) && { lost: true }),
+      ...((!data.has(i) || isYes(attribute(data.get(i), 'refreshError'))) && { lost: true }),
     })),
     ...(names.length && { names }),
     ...keepText(rest),
