@@ -12,6 +12,7 @@ import { parseFormula, placeOf, type CellNode, type Node } from '../formula/pars
 import { cellValue, FormulaError } from '../formula/value.ts';
 import type { Cell, VisioDocument } from '../model.ts';
 import { Place, type SheetView } from '../resolve/sheets.ts';
+import { ROW_ID, rowsIn } from '../vsdx/ado.ts';
 import { DOCUMENT_PART, typeOf } from '../vsdx/names.ts';
 import { nothing, pathTo, plain, putCell, viewAt } from './context.ts';
 
@@ -46,7 +47,14 @@ interface Field {
   readonly currency: number;
 }
 
+interface Index {
+  readonly path: string;
+  readonly list: XmlElement;
+  readonly set: XmlElement;
+}
+
 interface Saved {
+  readonly index: Index;
   readonly part: string;
   readonly root: XmlElement;
   readonly data: XmlElement;
@@ -58,31 +66,13 @@ interface Saved {
   readonly name: string;
 }
 
-// The schema and rowset prefixes vary, even in drawings written by Visio itself.
-const named = (node: XmlElement, name: string): boolean => node.name === name || node.name.endsWith(`:${name}`);
-const inside = (node: XmlElement | undefined, name: string): XmlElement | undefined => elements(node).find((one) => named(one, name));
-const ROW_ID = '_Visio_RowID_';
 const NAME = /^[\p{L}_][\p{L}\p{M}\p{N}_.-]*$/u;
 
-function saved(part: string, set: XmlElement, root: XmlElement): Saved | undefined {
-  const { ID: id, Name: name, RefreshOverwriteAll: overwrite } = set.attributes, data = inside(root, 'data');
-  if (!id || root.name !== 'xml' || !data) return undefined;
-  // A field called "Last name" is usually written c1, with rs:name="Last name" in its schema.
-  const aliases = new Map<string, string>();
-  for (const node of elements(inside(inside(root, 'Schema'), 'ElementType'))) {
-    const attribute = node.attributes['name'];
-    if (!attribute || !named(node, 'AttributeType')) continue;
-    const field = Object.entries(node.attributes).find(([key]) => key.endsWith(':name'))?.[1];
-    aliases.set(field ?? attribute, attribute);
-  }
-  const rows = new Map<string, XmlElement>(), rowId = aliases.get(ROW_ID) ?? 'c0';
-  for (const row of elements(data)) {
-    if (!named(row, 'row')) continue;
-    const key = entryOf(row.attributes, rowId) ?? row.attributes[ROW_ID];
-    if (key === undefined) continue;
-    if (rows.has(key)) return undefined;
-    rows.set(key, row);
-  }
+function saved(part: string, index: Index, root: XmlElement): Saved | undefined {
+  const { set } = index, { ID: id, Name: name, RefreshOverwriteAll: overwrite } = set.attributes;
+  const values = rowsIn(root);
+  if (!id || root.name !== 'xml' || !values) return undefined;
+  const { data, rows, aliases, rowId } = values;
   const fields = new Map<string, Field>(), used = new Set([rowId, ROW_ID, 'xmlns']);
   for (const { attributes } of elements(child(set, 'vis:DataColumns'), 'vis:DataColumn')) {
     const { ColumnNameID: key, Name: property, Label: label, DataType: type, Currency: currency } = attributes;
@@ -96,7 +86,7 @@ function saved(part: string, set: XmlElement, root: XmlElement): Saved | undefin
   for (const { attributes: { PageID: page, ShapeID: shape, RowID: row } } of elements(set, 'vis:RowMap')) {
     if (page && shape && row) (links.get(row) ?? links.set(row, []).get(row)!).push({ page, shape });
   }
-  return { part, root, data, rows, fields, links, id, name: name ?? id, all: overwrite === '1' || overwrite === 'true' };
+  return { index, part, root, data, rows, fields, links, id, name: name ?? id, all: overwrite === '1' || overwrite === 'true' };
 }
 
 function* stored({ kept }: VisioDocument, id?: string): Generator<Saved> {
@@ -105,16 +95,18 @@ function* stored({ kept }: VisioDocument, id?: string): Generator<Saved> {
     try { return parseXml(bytes); }
     catch (error) { if (!(error instanceof DocumentError)) throw error; return undefined; }
   };
-  for (const list of Object.values(kept.parts)) {
+  for (const [path, list] of Object.entries(kept.parts)) {
     if (list.from?.source !== DOCUMENT_PART || list.from.type !== 'recordsets') continue;
     const targets = new Map(list.relationships?.filter((link) => !link.external && link.type === 'recordset').map((link) => [link.id, link.target]));
-    for (const set of elements(parse(list.data), 'vis:DataRecordSet')) {
+    const doc = parse(list.data);
+    if (!doc) continue;
+    for (const set of elements(doc, 'vis:DataRecordSet')) {
       if (id !== undefined && set.attributes['ID'] !== id) continue;
       const rel = child(set, 'vis:Rel')?.attributes['r:id'], part = rel && targets.get(rel);
       if (!part) continue;
       const file = entryOf(kept.parts, part);
       if (file?.type !== typeOf('recordset')) continue;
-      const root = parse(file.data), one = root && saved(part, set, root);
+      const root = parse(file.data), one = root && saved(part, { path, list: doc, set }, root);
       if (one) yield one;
     }
   }
@@ -225,6 +217,30 @@ function updateProperty(draft: Draft<VisioDocument>, drawing: VisioDocument, pat
   if (at) putCell(draft, at, target, propertyValue(value, field, type, destination.cell));
 }
 
+// The recordset index stores a separate copy of each primary key. Update only the
+// edited fields of linked rows. Other keys may have been formatted by the data source.
+function updateKeys(draft: Draft<VisioDocument>, saved: Saved, edited: ReadonlyMap<XmlElement, XmlElement>): void {
+  const { path, list, set } = saved.index;
+  let changed = false;
+  const keys = set.children.map((key) => {
+    if (!isElement(key) || key.name !== 'vis:PrimaryKey') return key;
+    const field = saved.fields.get(key.attributes['ColumnNameID'] ?? '');
+    if (!field) return key;
+    return { ...key, children: key.children.map((node) => {
+      if (!isElement(node) || node.name !== 'vis:RowKeyValue') return node;
+      const before = saved.rows.get(node.attributes['RowID'] ?? ''), after = before && edited.get(before);
+      if (!before || !after) return node;
+      const next = entryOf(after.attributes, field.attribute);
+      if (entryOf(before.attributes, field.attribute) === next) return node;
+      changed = true;
+      return { ...node, attributes: { ...node.attributes, Value: next ?? 'Null' } };
+    }) };
+  });
+  if (!changed) return;
+  const updated = { ...list, children: list.children.map((one) => one === set ? { ...set, children: keys } : one) };
+  draft.set(['kept', 'parts', path, 'data'], new TextEncoder().encode(writeXml(updated)));
+}
+
 /**
  * Change saved rows by ID without contacting a data source. Keys in values are ColumnNameIDs.
  * A null clears a field. Text is literal, dates are ISO strings. Pass the returned edit through
@@ -239,7 +255,7 @@ export function updateRecordset<S>(drawing: VisioDocument, selection: S, id: str
     const row = set.rows.get(change.id);
     if (!row) throw new RangeError(`No row ${change.id} in recordset ${id}`);
     const previous = edited.get(row) ?? row;
-    let attributes: Record<string, string> | undefined;
+    let attributes: Record<string, string> | undefined, linked: { path: Path; view: SheetView }[] | undefined;
     for (const [key, supplied] of Object.entries(change.values)) {
       const field = set.fields.get(key);
       if (!field) throw new RangeError(`No field ${key} in recordset ${id}`);
@@ -250,10 +266,11 @@ export function updateRecordset<S>(drawing: VisioDocument, selection: S, id: str
       attributes ??= { ...previous.attributes };
       if (value === null) delete attributes[field.attribute];
       else setEntry(attributes, field.attribute, value);
-      for (const { page, shape } of set.links.get(change.id) ?? []) {
+      linked ??= (set.links.get(change.id) ?? []).flatMap(({ page, shape }) => {
         const index = pages.get(page), path = index !== undefined && pathTo(drawing, ['pages', index], shape), view = path && viewAt(drawing, path);
-        if (view && path) updateProperty(draft, drawing, path, view, field, set.all, value);
-      }
+        return view && path ? [{ path, view }] : [];
+      });
+      for (const { path, view } of linked) updateProperty(draft, drawing, path, view, field, set.all, value);
     }
     if (attributes) edited.set(row, { ...row, attributes });
   }
@@ -261,5 +278,6 @@ export function updateRecordset<S>(drawing: VisioDocument, selection: S, id: str
   const data = { ...set.data, children: set.data.children.map((node) => isElement(node) ? edited.get(node) ?? node : node) };
   const root = { ...set.root, children: set.root.children.map((node) => node === set.data ? data : node) };
   draft.set(['kept', 'parts', set.part, 'data'], new TextEncoder().encode(writeXml(root)));
+  updateKeys(draft, set, edited);
   return { ops: draft.ops, selection };
 }

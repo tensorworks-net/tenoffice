@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { Package } from '../../core/package/opc.ts';
+import { child, elements, parseXml } from '../../core/package/xml.ts';
 import { read, write } from '../files.ts';
 import { placeOf } from '../formula/parse.ts';
 import type { VisioDocument } from '../model.ts';
@@ -141,4 +142,26 @@ test('saved row text is converted to the type of each shape property', async () 
   }
   expect(() => updateRecordset(doc, undefined, '17', [{ id: '8', values: { Started: '2023-02-29' } }])).toThrow(RangeError);
   expect(() => updateRecordset(doc, undefined, '17', [{ id: '8', values: { Color: 'a\0b' } }])).toThrow(RangeError);
+});
+
+test('each primary key column stores one value per linked row, including nulls, after conversion and edits', async () => {
+  const source = new TextDecoder().decode(sample()).replace('</vx:DataColumns>',
+    '</vx:DataColumns><vx:PrimaryKey>Unit cost</vx:PrimaryKey><vx:PrimaryKey>Color</vx:PrimaryKey>');
+  const editor = editDrawing(await read(new TextEncoder().encode(source))), before = editor.document;
+  const keys = (doc: VisioDocument) => {
+    const root = parseXml(doc.kept!.parts['/visio/data/recordsets.xml']!.data);
+    return elements(child(root, 'vis:DataRecordSet'), 'vis:PrimaryKey').map((key) =>
+      [key.attributes['ColumnNameID'], elements(key, 'vis:RowKeyValue').map((one) => one.attributes)]);
+  };
+  expect(keys(before)).toEqual([['Unit cost', [{ RowID: '8', Value: '7' }]], ['Color', [{ RowID: '8', Value: 'blue' }]]]);
+  const change = updateRecordset(before, undefined, '17', [
+    { id: '8', values: { 'Unit cost': 12, Color: null } }, { id: '3', values: { Color: 'unlinked' } },
+  ]);
+  editor.apply(settled(before, change).ops);
+  const after = editor.document;
+  for (const doc of [after, await read(await write(after)), await read(await write(after, 'vdx'))]) {
+    expect(keys(doc)).toEqual([['Unit cost', [{ RowID: '8', Value: '12' }]], ['Color', [{ RowID: '8', Value: 'Null' }]]]);
+  }
+  editor.undo();
+  expect(keys(editor.document)).toEqual(keys(before));
 });

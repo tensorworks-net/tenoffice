@@ -5,8 +5,9 @@ import type { KeptPart, OfficeDocument } from '../../core/document/document.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { DocumentError } from '../../core/error.ts';
 import { child, elements, isElement, parseXml, textContent, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
-import { languageId } from '../languages.ts';
+import { languageId, languageTag } from '../languages.ts';
 import type { Row, VisioPage, VisioShape } from '../model.ts';
+import { withRowKeys } from '../vsdx/ado.ts';
 import { DOCUMENT_PART, relationshipOf, typeOf } from '../vsdx/names.ts';
 import { WINDOWS } from '../vsdx/windows.ts';
 import { localName } from './cells.ts';
@@ -65,7 +66,17 @@ export function keepLists(root: XmlElement, kept: Kept): Kept {
         return xml('vis:PrimaryKey', { ...node.attributes, ColumnNameID: textContent(node) });
       }
       if (name.includes(':')) return node;
-      return { ...node, name: `vis:${name}`, children: node.children.map((child) => isElement(child) ? inPackage(child, node) : child) };
+      if (name === 'DataColumn' && /^\d+$/.test(node.attributes['LangID'] ?? '')) {
+        const tag = languageTag(Number(node.attributes['LangID']), 'Property');
+        if (tag) node = { ...node, attributes: { ...node.attributes, LangID: tag } };
+      }
+      const converted = { ...node, name: `vis:${name}`, children: node.children.map((child) => isElement(child) ? inPackage(child, node) : child) };
+      if (name === 'DataRecordSet' && child(converted, 'vis:PrimaryKey')) {
+        const ado = elements(node).find((one) => localName(one.name) === 'ADOData');
+        const rows = elements(ado).find((one) => localName(one.name) === 'xml');
+        if (rows) return withRowKeys(converted, rows);
+      }
+      return converted;
     };
     const from = { source: DOCUMENT_PART, id: `rId${type}`, type, uri: relationshipOf(type) };
     setEntry(files, type === 'windows' ? WINDOWS : type === 'validation' ? VALIDATION : `${DIRECTORY}${type}.xml`, {

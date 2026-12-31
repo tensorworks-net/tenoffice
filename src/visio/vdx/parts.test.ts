@@ -36,7 +36,10 @@ test('legacy recordsets become package parts with independent ADO rows and retai
     expect(record.name).toBe('xml');
     expect(record.attributes['xmlns:z']).toBe('#RowsetSchema');
     expect(child(child(record, 'rs:data'), 'z:row')?.attributes['Name']).toBe(`R & D ${17 + i}`);
-    expect(child(row, 'vis:PrimaryKey')?.attributes['ColumnNameID']).toBe('Name');
+    expect(child(child(row, 'vis:DataColumns'), 'vis:DataColumn')?.attributes['LangID']).toBe('en-US');
+    const key = child(row, 'vis:PrimaryKey');
+    expect(key?.attributes['ColumnNameID']).toBe('Name');
+    expect(child(key, 'vis:RowKeyValue')?.attributes).toEqual({ RowID: '1', Value: `R & D ${17 + i}` });
     expect(child(row, 'vis:RowMap')?.attributes).toEqual({ PageID: '9', RowID: '1', ShapeID: String(7 + i) });
   }
   for (const doc of [input, await read(saved)]) {
@@ -46,6 +49,7 @@ test('legacy recordsets become package parts with independent ADO rows and retai
     for (const [i, row] of copies.entries()) {
       const body = child(child(row, 'vx:ADOData'), 'vdx:xml');
       expect(child(child(body, 'rs:data'), 'z:row')?.attributes['Name']).toBe(`R & D ${17 + i}`);
+      expect(child(child(row, 'vx:DataColumns'), 'vx:DataColumn')?.attributes['LangID']).toBe('1033');
       expect(textContent(child(row, 'vx:PrimaryKey')!)).toBe('Name');
       expect(child(row, 'vx:RowMap')?.attributes['ShapeID']).toBe(String(7 + i));
     }
