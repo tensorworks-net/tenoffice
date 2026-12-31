@@ -106,6 +106,22 @@ test('soft edges of a group apply to its own outline and leave its members sharp
   expect(outer).not.toHaveProperty('effects');
 });
 
+test('a clear pen contributes to a sharp shadow only with no fill or a fully opaque fill', () => {
+  const body = (fill: number, transparency: number, blur: number) => {
+    const doc = drawingOf([shapeOf('1', {
+      ...settings, LinePattern: 1, LineColorTrans: 1, ShdwForegnd: '#ff0000', ShdwForegndTrans: 0.5,
+      FillPattern: fill, FillForegndTrans: transparency, ShapeShdwBlur: blur,
+    }, { sections })]);
+    const [group] = paintPage(doc, doc.pages[0]!, environment);
+    return group?.type === 'group' && group.items;
+  };
+  const pen = { stroke: { paint: { color: [255, 0, 0, 1] } } }, offset = { opacity: 0.5, transform: [1, 0, 0, 1, 9, 18] };
+  expect(body(0, 0, 0)).toMatchObject([{ ...offset, items: [pen] }]);
+  expect(body(1, 0, 0)).toMatchObject([{ ...offset, items: [{ fill: { color: [255, 0, 0, 1] } }, pen] }, { type: 'path' }]);
+  expect(body(1, 0.5, 0)).toMatchObject([{ effects: [{ type: 'shadow' }], items: [{ type: 'path' }] }]);
+  expect(body(0, 0, 0.25)).toBeFalsy();
+});
+
 test('a label without an outline casts a shadow only in the unconditional mode', () => {
   const label = (mode: number) => shapeOf('1', { ...settings, ShapeShdwShow: mode }, { text: richText('Label') });
   expect([0, 1, 2].map((mode) => shadows(drawingOf([label(mode)])).length)).toEqual([0, 0, 1]);

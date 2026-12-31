@@ -144,7 +144,7 @@ function strokeOf(view: SheetView, environment: DrawingEnvironment, outlines: re
   const width = Math.max(0, view.number('LineWeight') * INCH), cap = (['round', 'butt', 'square'] as const)[view.number('LineCap')] ?? 'round', dash = dashOf(pattern, Math.max(width, 0.25), cap);
   const gradient = gradientOf(view, 'Line');
   const paint = gradient ? lineGradient(view, gradient, outlines, width, cap, linear, environment, heads) : view.is('LineGradientEnabled') ? undefined : solid(lineColorOf(view));
-  if (!paint || paint.type === 'solid' && !paint.color[3]) return undefined;
+  if (!paint) return undefined;
   return { paint, width, cap, join: cap === 'round' ? 'round' : 'miter', miterLimit: 2, ...(dash && { dash }) };
 }
 
@@ -191,7 +191,20 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
   const image = picture(view, page, outlines);
   if (image) items.push(image);
   const face = items.length;
-  const stroke = strokeOf(view, environment, outlines, linear);
+  let stroke = strokeOf(view, environment, outlines, linear);
+  // A completely clear pen can still have a sharp shadow. In that case
+  // draw the silhouette directly so the pen never shows on the original.
+  const clear = stroke?.paint.type === 'solid' && !stroke.paint.color[3];
+  if (clear && stroke) {
+    const kind = view.number('ShapeShdwType');
+    const direct = shadow && !solid && !hand && !image && kind !== 3 && (!kind || !view.is('ShapeShdwBlur'))
+      && !view.is('GlowSize') && !view.is('SoftEdgesSize') && !view.is('LineGradientEnabled') && !view.is('FillGradientEnabled')
+      && (!inside.length || view.number('FillPattern') === 1 && !view.is('FillForegndTrans'));
+    if (direct) {
+      const [r, g, b] = see(view, 'ShdwForegnd', 'ShdwForegndTrans');
+      stroke = { ...stroke, paint: { type: 'solid', color: [r, g, b, 1] } };
+    } else stroke = undefined;
+  }
   if (stroke && onBoard) items.push(...linesOnBoard(view, outlines, stroke, hand));
   else if (stroke) {
     const begin = view.number('BeginArrow'), end = view.number('EndArrow'), compound = view.number('CompoundType'), over = jumps.get(view.id);
@@ -213,6 +226,14 @@ function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean, 
       const line = pattern ? patternedLine(jumped, stroke, page, pattern) : sectionLines(jumped, stroke, compound, rounded);
       items.push(...(hand ? sketched(line, hand) : line));
     }
+  }
+  if (clear && stroke && items.length > face) {
+    const cast = shadowOf(view, page, linear, items), body = items.slice(0, face);
+    if (cast?.type !== 'shadow') return body;
+    const behind = items.slice(face);
+    if (face) behind.unshift({ type: 'path', path: inside, rule: 'evenodd', fill: stroke.paint });
+    const shift = translation(cast.dx, cast.dy);
+    return [{ type: 'group', transform: cast.transform ? multiply(shift, cast.transform) : shift, opacity: cast.color[3], items: behind }, ...body];
   }
   let painted = items;
   if (solid) {
