@@ -215,6 +215,18 @@ test('nothing in it is only for Word', async () => {
   expect(text).not.toContain('mso-');
 });
 
+test('print styles preserve separate widow and orphan counts, including where Writer allows one line alone', async () => {
+  const html = await page(documentOf(paragraph('a', { widows: 3, orphans: 0 }), paragraph('b', { widowControl: false })));
+  const doc = read(html), [a, b] = doc.body.blocks.filter(isParagraph).map(({ props }) => resolveParagraph(doc, props).props);
+  expect(a).toMatchObject({ widowControl: true, widows: 3, orphans: 1 });
+  expect(b?.widowControl).toBe(false);
+  const inherited = read('<div style="widows:4"><p style="orphans:3">a<p style="widows:0;orphans:1.5">b</div>');
+  const [c, d] = inherited.body.blocks.filter(isParagraph).map(({ props }) => resolveParagraph(inherited, props).props);
+  expect(c).toMatchObject({ widows: 4, orphans: 3 });
+  expect(d?.widows).toBe(4);
+  expect(d?.orphans).not.toBe(1.5);
+});
+
 // ---- mails ----
 
 const mail = async (document: WordDocument, onWarning?: (warning: { readonly message: string }) => void): Promise<string> => new TextDecoder().decode(await write(document, { for: 'mail', ...(onWarning && { onWarning }) }));

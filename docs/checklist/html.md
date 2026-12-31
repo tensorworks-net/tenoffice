@@ -28,6 +28,7 @@ the page in Chromium. `test/pasted.strict.ts` lets Chromium parse what we write:
 - [x] Characters: fonts, sizes, colors, bold and so on, underlines and their styles, spacing, capitals, sub- and superscript, highlighting, language, direction
 - [x] Hebrew, Arabic, Thai and the like get the marks that Word knows them by, with the signs and digits in them; without, Word 2021 has `(12)!` at the wrong end. So do Markdown, EPUB and plain text
 - [x] Blocks: indents, spacing that meets, alignment, line spacing, borders, shading, keeping together. What is around several paragraphs is on each
+- [x] CSS `widows` and `orphans` are counted separately when printing. A single line may stand alone where Word or Writer allows it.
 - [x] Lists: numbers of all kinds, start, values, reversed, signs given as text (`'Article 2. '`, `'第三章'`) with the number that is in them, lists in lists, items that are further in than others. Numbers look like their item
 - [x] Tables: cells over several columns and rows, widths, borders, padding, head rows, captions, tables in tables, tables beside text
 - [x] Links and the places they lead to, the top of the page (`#`) too; one that may not be followed is text that looks the same. Pictures (`data:`, of the archive, SVG), floating pictures, ruby, MathML, check boxes

@@ -177,6 +177,10 @@ export class BlockWriter {
     const css: Css = {
       ...own, ...margins(before, outside(props, 'End', page), after, outside(props, 'Start', page) - inset, props.rtl), ...boxCss(props, page), ...(props.pageBreakBefore && { 'page-break-before': 'always' }), ...(props.keepWithNext && heading === undefined && { 'page-break-after': 'avoid' }),
       ...(props.keepLines && { 'page-break-inside': 'avoid' }),
+      ...(props.widowControl === false ? { widows: '1', orphans: '1' } : {
+        ...(props.widows !== undefined && { widows: String(Math.max(1, props.widows)) }),
+        ...(props.orphans !== undefined && { orphans: String(Math.max(1, props.orphans)) }),
+      }),
     };
     const nodes = content.write(inlines, paragraph, { around: { ...usual, ...own } });
     // A paragraph without anything in it would have no height.

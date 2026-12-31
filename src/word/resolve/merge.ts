@@ -31,9 +31,9 @@ export function mergeParagraph(below: ParagraphProps, above: ParagraphProps | un
   if (isEmpty(below)) return above;
   // Writer can override one minimum and inherit the other. Word's single switch resets both.
   if (above.widows !== undefined || above.orphans !== undefined) {
-    const usual = below.widowControl && below.widows === undefined && below.orphans === undefined ? 2 : 0;
+    const usual = below.widowControl === undefined || below.widows !== undefined || below.orphans !== undefined ? undefined : below.widowControl ? 2 : 0;
     const widows = above.widows ?? below.widows ?? usual, orphans = above.orphans ?? below.orphans ?? usual;
-    above = { ...above, widows, orphans, widowControl: Math.max(widows, orphans) > 1 };
+    if (widows !== undefined && orphans !== undefined) above = { ...above, widows, orphans, widowControl: Math.max(widows, orphans) > 1 };
   } else if (above.widowControl !== undefined && (below.widows !== undefined || below.orphans !== undefined)) {
     const { widows: _, orphans: __, ...other } = below;
     below = other;

@@ -211,6 +211,13 @@ export function paragraphOf(own: Style, isRtl = false): ParagraphProps {
   if (isAvoided(own['page-break-after'] ?? own['break-after'])) props.keepWithNext = true;
   if (isAvoided(own['page-break-inside'] ?? own['break-inside'])) props.keepLines = true;
   if (own['mso-pagination'] !== undefined) props.widowControl = own['mso-pagination'].includes('widow-orphan');
+  else if (own.widows !== undefined || own.orphans !== undefined) {
+    for (const key of ['widows', 'orphans'] as const) {
+      const count = Number(own[key]);
+      if (Number.isSafeInteger(count) && count > 0 && /^\+?\d+$/.test(own[key]!)) props[key] = count;
+    }
+    if (props.widows !== undefined || props.orphans !== undefined) props.widowControl = Math.max(props.widows ?? 2, props.orphans ?? 2) > 1;
+  }
   if (own['mso-pagination']?.includes('lines-together')) props.keepLines = true;
   if (own['mso-add-space'] !== undefined) props.contextualSpacing = true;
   const outline = /^level(\d)$/.exec(own['mso-outline-level'] ?? '')?.[1], tabs = tabsOf(own['tab-stops']);
