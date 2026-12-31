@@ -8,7 +8,7 @@ import type { Path } from '../../core/document/op.ts';
 import { plainText } from '../../core/text/text.ts';
 import { IDENTITY, multiply, type Matrix } from '../../core/paint/scene.ts';
 import { placeOf } from '../formula/parse.ts';
-import type { VisioDocument, VisioPage } from '../model.ts';
+import type { Connect, VisioDocument, VisioPage } from '../model.ts';
 import { hiddenLayers, isHidden, matrixOf, sizeOf, type PageSize } from '../resolve/pages.ts';
 import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { environmentFor, type VisioEnvironment } from './environment.ts';
@@ -36,6 +36,7 @@ class Reader {
   readonly #environment: ReturnType<typeof environmentFor>;
   readonly #hidden: ReadonlySet<string>;
   readonly #words: AccessWords;
+  readonly #ends = new Map<string, Connect[]>();
 
   constructor(drawing: VisioDocument, page: VisioPage, environment: VisioEnvironment, words: AccessWords) {
     this.#page = page;
@@ -44,27 +45,28 @@ class Reader {
     this.#environment = environmentFor(drawing, environment);
     this.#hidden = hiddenLayers(this.#sheets);
     this.#words = words;
+    for (const end of page.connects ?? []) {
+      const list = this.#ends.get(end.from);
+      if (list) list.push(end); else this.#ends.set(end.from, [end]);
+    }
   }
 
   page(index: number): AccessNode {
     const { width, height } = this.#size;
-    return { role: 'page', name: this.#page.name ?? this.#words.page(`${index + 1}`), path: ['pages', index], box: { x: 0, y: 0, width, height }, rtl: false, children: this.#shapes(this.#sheets.shapes, this.#page.shapes.map(({ id }) => id)) };
+    return { role: 'page', name: this.#page.name ?? this.#words.page(`${index + 1}`), path: ['pages', index], box: { x: 0, y: 0, width, height }, rtl: false, children: this.#shapes(this.#sheets.shapes) };
   }
 
-  // `ids`: of those that the page has itself. What only a master has is part of what is around it.
-  #shapes(views: readonly SheetView[], ids: readonly string[]): AccessNode[] {
-    return views.flatMap((view) => {
-      const at = ids.indexOf(view.id);
-      return this.#shape(view, at < 0 ? undefined : ['shapes', at]) ?? [];
-    });
+  // What only a master has is part of what is around it.
+  #shapes(views: readonly SheetView[]): AccessNode[] {
+    return views.flatMap((view) => this.#shape(view, view.index === undefined ? undefined : ['shapes', view.index]) ?? []);
   }
 
   #shape(view: SheetView, path: Path | undefined): AccessNode | undefined {
-    if (isHidden(view, this.#hidden)) return undefined;
-    const matrix = matrixOf(view, this.#size), width = view.number('Width') * this.#size.scale, height = view.number('Height') * this.#size.scale, name = this.#nameOf(view), children = this.#shapes(view.shapes, (view.shape?.shapes ?? []).map(({ id }) => id));
+    if (view.type === 'guide' || isHidden(view, this.#hidden)) return undefined;
+    const matrix = matrixOf(view, this.#size), width = view.number('Width') * this.#size.scale, height = view.number('Height') * this.#size.scale, name = this.#nameOf(view), children = this.#shapes(view.shapes);
     const key = [this.#size.scale, this.#environment, this.#words, name, path?.at(-1), width, height, ...matrix, ...children], known = shapes.get(view.identity);
     if (known && isSame(known.key, key)) return known.node;
-    const text = this.#text(view), at = { ...(path && { path }), ...placed(matrix, { width: Math.abs(width), height: Math.abs(height) }) }, all = [...children, ...(text ? [text] : [])];
+    const text = view.type === 'group' && !view.number('DisplayMode', 2) ? undefined : this.#text(view), at = { ...(path && { path }), ...placed(matrix, { width: Math.abs(width), height: Math.abs(height) }) }, all = [...children, ...(text ? [text] : [])];
     const role = view.type === 'picture' ? 'picture' : 'group', node: AccessNode = all.length ? { role, ...(name && { name }), ...at, children: all } : { role: 'picture', name: name ?? this.#thing(view), ...at };
     shapes.set(view.identity, { key, node });
     return node;
@@ -77,7 +79,9 @@ class Reader {
 
   // Of a line that holds on to something, from what to what. Elsewhere the text says it all.
   #nameOf(view: SheetView): string | undefined {
-    const ends = (this.#page.connects ?? []).filter(({ from }) => from === view.id), to = (cell: string): string => {
+    const ends = this.#ends.get(view.id);
+    if (!ends) return undefined;
+    const to = (cell: string): string => {
       const other = ends.find(({ fromCell }) => fromCell === cell), held = other && this.#sheets.get(other.to), said = held?.text ? inShort(plainText(held.text), 40) : '';
       return held ? said || this.#thing(held) : '';
     };

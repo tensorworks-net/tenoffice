@@ -5,7 +5,7 @@ import { transformPath } from '../../core/drawing/geometry/transform.ts';
 import { invertMatrix, transformPoint, type Item, type PathCommand, type PathData, type Stroke } from '../../core/paint/scene.ts';
 import { isBoard } from '../board.ts';
 import { outlinesOf } from '../resolve/geometry.ts';
-import { INCH, isHidden, matrixOnPage, type PageSize } from '../resolve/pages.ts';
+import { INCH, inPaintOrder, matrixOnPage, type PageSize } from '../resolve/pages.ts';
 import type { PageSheets, SheetView } from '../resolve/sheets.ts';
 
 type Point = readonly [x: number, y: number];
@@ -25,14 +25,14 @@ const WIDE = 0.125, FACTOR = 2 / 3;        // inches between lines, and what par
 interface Piece { readonly line: Line; readonly a: Point; readonly b: Point; readonly isFirst: boolean; readonly isLast: boolean }
 interface Line { readonly view: SheetView; readonly order: number; readonly code: number; readonly pieces: readonly Piece[]; readonly isStraight: boolean }
 
-const NONE: ReadonlyMap<string, Jumps> = new Map(), known = new WeakMap<PageSheets, { readonly hidden: ReadonlySet<string>; readonly jumps: ReadonlyMap<string, Jumps> }>();
+const NONE: ReadonlyMap<string, Jumps> = new Map(), known = new WeakMap<PageSheets, { readonly hidden: ReadonlySet<string>; readonly printing: boolean; readonly jumps: ReadonlyMap<string, Jumps> }>();
 
 // By the ids of the lines that jump.
-export function jumpsOn(sheets: PageSheets, page: PageSize, hidden: ReadonlySet<string>): ReadonlyMap<string, Jumps> {
+export function jumpsOn(sheets: PageSheets, page: PageSize, hidden: ReadonlySet<string>, printing = false): ReadonlyMap<string, Jumps> {
   const before = known.get(sheets);
-  if (before?.hidden === hidden) return before.jumps;
-  const jumps = findJumps(sheets, page, hidden);
-  known.set(sheets, { hidden, jumps });
+  if (before?.hidden === hidden && before.printing === printing) return before.jumps;
+  const jumps = findJumps(sheets, page, hidden, printing);
+  known.set(sheets, { hidden, printing, jumps });
   return jumps;
 }
 
@@ -46,38 +46,60 @@ function waysOnPage(view: SheetView, page: PageSize): Ends {
   return ways;
 }
 
-function findJumps(sheets: PageSheets, page: PageSize, hidden: ReadonlySet<string>): ReadonlyMap<string, Jumps> {
+function findJumps(sheets: PageSheets, page: PageSize, hidden: ReadonlySet<string>, printing: boolean): ReadonlyMap<string, Jumps> {
   const { sheet, contents } = sheets, pageCode = sheet.number('LineJumpCode', ACROSS), lines: Line[] = [];
   if (isBoard(contents)) return NONE;
-  let order = 0;
-  for (const view of sheets.all()) {
-    order++;
-    if (view.number('ObjType') !== 2 || !view.number('LinePattern', 1) || isHidden(view, hidden)) continue;
-    const pieces: Piece[] = [], ways = waysOnPage(view, page), line: Line = { view, order, code: view.number('ConLineJumpCode'), pieces, isStraight: ways.every(({ isStraight }) => isStraight) };
+  const add = (view: SheetView): void => {
+    if (view.number('ObjType') !== 2 || !view.number('LinePattern', 1) || view.number('LineColorTrans') >= 1) return;
+    const pieces: Piece[] = [], ways = waysOnPage(view, page);
+    const line: Line = { view, order: lines.length, code: view.number('ConLineJumpCode'), pieces, isStraight: ways.every(({ isStraight }) => isStraight) };
     for (const { points } of ways) for (let i = 1; i < points.length; i++) pieces.push({ line, a: points[i - 1]!, b: points[i]!, isFirst: i === 1, isLast: i === points.length - 1 });
     lines.push(line);
-  }
+  };
+  inPaintOrder(sheets, hidden, printing, add);
   if (lines.length < 2 || (!pageCode && lines.every(({ code }) => code !== ALWAYS && code !== OTHER))) return NONE;
   // Those that begin or end in one place go their ways from there, and meet on it
   const ends = new Map(lines.map((line) => [line, line.pieces.flatMap(({ a, b, isFirst, isLast }) => [...(isFirst ? [a] : []), ...(isLast ? [b] : [])])]));
   const meet = (one: Line, two: Line): boolean => ends.get(one)!.some(([x, y]) => ends.get(two)!.some(([p, q]) => Math.abs(x - p) < 1 && Math.abs(y - q) < 1));
   const found = new Map<Line, { readonly at: Point; readonly piece: Piece }[]>();
-  // From left to right, each with those that it still lies beside
-  let open: Piece[] = [];
-  for (const piece of lines.flatMap(({ pieces }) => pieces).sort((one, two) => left(one) - left(two))) {
-    const from = left(piece);
-    open = open.filter((one) => right(one) > from - 0.01);
+  // Sweep along the axis with fewer pieces overlapping on average. On a wiring diagram a left-to-right
+  // sweep can keep thousands of parallel horizontal wires active together, each compared with every other one.
+  const pieces = lines.flatMap(({ pieces }) => pieces);
+  const axis = overlap(pieces, 0) <= overlap(pieces, 1) ? 0 : 1, otherAxis = axis === 0 ? 1 : 0;
+  const open: Piece[] = [];
+  for (const piece of pieces.sort((one, two) => low(one, axis) - low(two, axis))) {
+    const from = low(piece, axis) - 0.01, start = low(piece, otherAxis) - 0.01, end = high(piece, otherAxis) + 0.01;
+    let kept = 0;
     for (const other of open) {
-      const at = other.line === piece.line ? undefined : crossing(piece, other), over = at && jumper(piece, other, pageCode);
-      if (at && over?.line.isStraight && !meet(piece.line, other.line)) { const all = found.get(over.line); if (all) all.push({ at, piece: over }); else found.set(over.line, [{ at, piece: over }]); }
+      if (high(other, axis) < from) continue;
+      open[kept++] = other;
+      if (other.line === piece.line || high(other, otherAxis) < start || low(other, otherAxis) > end) continue;
+      const at = crossing(piece, other), over = at && jumper(piece, other, pageCode);
+      if (at && over?.line.isStraight && !meet(piece.line, other.line)) {
+        const all = found.get(over.line), spot = { at, piece: over };
+        if (all) all.push(spot); else found.set(over.line, [spot]);
+      }
     }
+    open.length = kept;
     open.push(piece);
   }
   const all = new Map<string, Jumps>();
   for (const [{ view }, places] of found) all.set(view.id, jumpsOf(view, places, page));
   return all;
 }
-const left = ({ a, b }: Piece): number => Math.min(a[0], b[0]), right = ({ a, b }: Piece): number => Math.max(a[0], b[0]);
+
+const low = ({ a, b }: Piece, axis: 0 | 1): number => Math.min(a[axis], b[axis]);
+const high = ({ a, b }: Piece, axis: 0 | 1): number => Math.max(a[axis], b[axis]);
+function overlap(pieces: readonly Piece[], axis: 0 | 1): number {
+  let from = Infinity, to = -Infinity, total = 0;
+  for (const piece of pieces) {
+    const start = low(piece, axis), end = high(piece, axis);
+    from = Math.min(from, start);
+    to = Math.max(to, end);
+    total += end - start;
+  }
+  return to > from ? total / (to - from) : Infinity;
+}
 
 const AT_END = 2;                          // points from the end of a line, where the two rather meet than cross
 function crossing(one: Piece, two: Piece): Point | undefined {

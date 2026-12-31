@@ -39,9 +39,9 @@ export function viewAt(drawing: VisioDocument, path: Path, anew = false): SheetV
 
 // The selected shapes that there are, from the back to the front, without those whose group is selected as well.
 export function pickedIn(drawing: VisioDocument, { shapes }: ShapeSelection): Picked[] {
-  const paths = shapes.map(({ path }) => path), keys = new Set(paths.map((path) => path.join('/')));
-  const isInside = (path: Path): boolean => { for (let end = path.length - 2; end > 2; end -= 2) if (keys.has(path.slice(0, end).join('/'))) return true; return false; };
-  return paths.filter((path, i) => !isInside(path) && paths.findIndex((other) => other.join('/') === path.join('/')) === i).sort(byPlace)
+  const paths = new Map(shapes.map(({ path }) => [path.join('/'), path]));
+  const isInside = (path: Path): boolean => { for (let end = path.length - 2; end > 2; end -= 2) if (paths.has(path.slice(0, end).join('/'))) return true; return false; };
+  return [...paths.values()].filter((path) => !isInside(path)).sort(byPlace)
     .flatMap((path) => { const view = viewAt(drawing, path); return view?.shape ? [{ path, shape: view.shape, view }] : []; });
 }
 function byPlace(a: Path, b: Path): number {

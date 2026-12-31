@@ -1,32 +1,32 @@
 // Where shapes are, for the pointer: what is under it, what a line can hold on to there, and what others are aligned with.
-import type { Path } from '../../core/document/op.ts';
+import { samePath, type Path } from '../../core/document/op.ts';
 import { boundsOf, turn, type Point } from '../../core/drawing/edit/transform.ts';
 import type { Frame } from '../../core/drawing/model.ts';
 import type { Rect } from '../../core/paint/scene.ts';
 import { contentsAt, pathTo, type ShapeSelection } from '../edit/context.ts';
 import { frameOf, isLine } from '../edit/frames.ts';
 import { sitesOf, type EndPlace, type Site } from '../edit/glue.ts';
-import type { Contents, VisioDocument } from '../model.ts';
+import type { VisioDocument } from '../model.ts';
 import { hiddenLayers, isHidden, sizeOf, type PageSize } from '../resolve/pages.ts';
-import { pageSheets, type SheetView } from '../resolve/sheets.ts';
+import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 
 export interface Standing { readonly path: Path; readonly view: SheetView; readonly frame: Frame; readonly box: Rect; readonly isLine: boolean }
 
-const known = new WeakMap<Contents, { readonly drawing: VisioDocument; readonly all: readonly Standing[] }>();
+const known = new WeakMap<PageSheets, { readonly page: Path; readonly all: readonly Standing[] }>();
 
 // The shapes of a page that are in no group and can be seen, from the back to the front.
 export function standingOn(drawing: VisioDocument, page: Path): readonly Standing[] {
   const contents = contentsAt(drawing, page);
   if (!contents) return [];
-  const before = known.get(contents);
-  if (before && (before.drawing === drawing || before.drawing.masters === drawing.masters)) return before.all;
-  const sheets = pageSheets(drawing, contents), size = sizeOf(drawing, contents), hidden = hiddenLayers(sheets), all: Standing[] = [];
-  for (const [i, view] of sheets.shapes.entries()) {
-    if (isHidden(view, hidden) || view.type === 'guide') continue;
+  const sheets = pageSheets(drawing, contents), before = known.get(sheets);
+  if (before && samePath(before.page, page)) return before.all;
+  const size = sizeOf(drawing, contents), hidden = hiddenLayers(sheets), all: Standing[] = [];
+  for (const view of sheets.shapes) {
+    if (view.index === undefined || isHidden(view, hidden) || view.type === 'guide') continue;
     const frame = frameOf(view, size);
-    all.push({ path: [...page, 'shapes', i], view, frame, box: boundsOf(frame), isLine: isLine(view) });
+    all.push({ path: [...page, 'shapes', view.index], view, frame, box: boundsOf(frame), isLine: isLine(view) });
   }
-  known.set(contents, { drawing, all });
+  known.set(sheets, { page, all });
   return all;
 }
 
@@ -48,9 +48,29 @@ export function guidesOn(drawing: VisioDocument, page: Path): { readonly directi
 
 // ---- what lines hold on to ----
 
-function* everyView(views: readonly SheetView[]): Generator<SheetView> { for (const view of views) { yield view; yield* everyView(view.shapes); } }
+interface Candidate { readonly view: SheetView; readonly frame: Frame; readonly area: number }
+const candidates = new WeakMap<PageSheets, readonly Candidate[]>();
+function holdableShapes(sheets: PageSheets, size: PageSize): readonly Candidate[] {
+  const known = candidates.get(sheets);
+  if (known) return known;
+  const all: Candidate[] = [], hidden = hiddenLayers(sheets);
+  const visit = (views: readonly SheetView[]): void => {
+    for (const view of views) {
+      if (view.index === undefined || view.type === 'guide' || isHidden(view, hidden)) continue;
+      if (!isLine(view)) {
+        const frame = frameOf(view, size);
+        all.push({ view, frame, area: frame.width * frame.height });
+      }
+      if (view.shapes.length) visit(view.shapes);
+    }
+  };
+  visit(sheets.shapes);
+  candidates.set(sheets, all);
+  return all;
+}
 
 const reaches = ({ x, y, width, height, rotation = 0 }: Frame, [px, py]: Point, by: number): boolean => {
+  if (!rotation) return px >= x - by && px <= x + width + by && py >= y - by && py <= y + height + by;
   const [dx, dy] = turn([px - x - width / 2, py - y - height / 2], -rotation);
   return Math.abs(dx) <= width / 2 + by && Math.abs(dy) <= height / 2 + by;
 };
@@ -61,12 +81,10 @@ export interface Holdable { readonly path: Path; readonly view: SheetView; reado
 export function holdableAt(drawing: VisioDocument, page: Path, at: Point, tolerance: number, except?: string): Holdable | undefined {
   const contents = contentsAt(drawing, page);
   if (!contents) return undefined;
-  const sheets = pageSheets(drawing, contents), size = sizeOf(drawing, contents), hidden = hiddenLayers(sheets);
-  let best: { readonly view: SheetView; readonly frame: Frame; readonly area: number } | undefined;
-  for (const view of everyView(sheets.shapes)) {
-    if (view.id === except || view.type === 'guide' || isHidden(view, hidden) || isLine(view) || view.id.includes('.')) continue;
-    const frame = frameOf(view, size), area = frame.width * frame.height;
-    if (reaches(frame, at, tolerance) && (!best || area <= best.area)) best = { view, frame, area };
+  const sheets = pageSheets(drawing, contents), size = sizeOf(drawing, contents);
+  let best: Candidate | undefined;
+  for (const one of holdableShapes(sheets, size)) {
+    if (one.view.id !== except && (!best || one.area <= best.area) && reaches(one.frame, at, tolerance)) best = one;
   }
   const path = best && pathTo(drawing, page, best.view.id);
   return best && path && { path, view: best.view, frame: best.frame, sites: sitesOf(best.view, size) };

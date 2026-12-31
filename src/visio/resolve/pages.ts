@@ -50,6 +50,20 @@ export function hiddenLayers({ sheet }: PageSheets, printing = false): ReadonlyS
 export const layersOf = (view: SheetView): string[] => view.string('LayerMember').split(';').filter((one) => /^\d+$/.test(one));
 export const isHidden = (view: SheetView, hidden: ReadonlySet<string>): boolean => { const own = hidden.size ? layersOf(view) : []; return own.length > 0 && own.every((layer) => hidden.has(layer)); };
 
+// Walk in paint order. A group's own drawing can sit behind its members, sit above them, or be hidden.
+export function inPaintOrder(sheets: PageSheets, hidden: ReadonlySet<string>, printing: boolean, add: (view: SheetView) => void): void {
+  const visit = (views: readonly SheetView[]): void => {
+    for (const view of views) {
+      if (view.type === 'guide' || isHidden(view, hidden) || (printing && view.is('NonPrinting'))) continue;
+      const mode = view.type === 'group' ? view.number('DisplayMode', 2) : 1;
+      if (mode === 1) add(view);
+      if (view.shapes.length) visit(view.shapes);
+      if (mode && mode !== 1) add(view);
+    }
+  };
+  visit(sheets.shapes);
+}
+
 // ---- fields ----
 
 // What a field shows: what it was saved with, or, where its value is another one now, that.

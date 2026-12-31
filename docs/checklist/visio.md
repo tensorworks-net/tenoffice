@@ -6,6 +6,8 @@ sheet of cells with values and formulas, for these are what makes a connector fo
 Beside the tests of each part, `visio/edit/edit.fuzz.test.ts` tries all commands at random, alone and by two people at once, and
 `visio/edit/fits.fuzz.test.ts` what strangers may send. `test/ui.browser.ts visio` works with the
 interface in three browsers, as somebody would with the mouse, the keys and fingers.
+Run `./dev node tools/bench/visio.ts 3000` to time repainting, moving the pointer, finding glue targets, selecting
+shapes and checking parallel connectors for jumps on large drawings.
 
 ## Files (`visio/vsdx`)
 

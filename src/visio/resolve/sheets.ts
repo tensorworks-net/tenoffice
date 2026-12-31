@@ -155,7 +155,10 @@ interface Copied { readonly master: Master; readonly root: SheetView | undefined
 
 // The views of shapes, and of those that only their master has.
 function viewsOf(page: PageSheets, shapes: readonly VisioShape[], parent: SheetView | undefined, inherited: readonly VisioShape[] | undefined): SheetView[] {
-  const views = shapes.filter(({ deleted }) => !deleted).map((shape) => new SheetView(page, shape, undefined, shape, parent));
+  const views: SheetView[] = [];
+  for (const [index, shape] of shapes.entries()) {
+    if (!shape.deleted) views.push(new SheetView(page, shape, undefined, shape, parent, index));
+  }
   if (inherited?.length) {
     const mentioned = new Set(shapes.map(({ masterShape }) => masterShape));
     for (const { id, type, deleted } of inherited) {
@@ -171,6 +174,7 @@ export class SheetView {
   readonly sheet: Sheet;
   readonly shape: VisioShape | undefined;
   readonly parent: SheetView | undefined;
+  readonly index: number | undefined;      // in the original list including deletions. Absent for a shape only its master has
   readonly levels: Levels;
   readonly copied: Copied | undefined;     // the master that this, or the group it is in, is a copy of
   readonly shapes: readonly SheetView[];   // of a group
@@ -179,11 +183,12 @@ export class SheetView {
   #values = new Map<string, Value | FormulaError | undefined>();
   readonly #busy = new Set<string>();
 
-  constructor(page: PageSheets, sheet: Sheet, levels?: Levels, shape?: VisioShape, parent?: SheetView) {
+  constructor(page: PageSheets, sheet: Sheet, levels?: Levels, shape?: VisioShape, parent?: SheetView, index?: number) {
     this.page = page;
     this.sheet = sheet;
     this.shape = shape;
     this.parent = parent;
+    this.index = index;
     this.id = shape?.id ?? '';
     if (!shape) { this.levels = levels ?? [sheet]; this.shapes = []; this.copied = undefined; return; }
     const { masters } = page.common, master = shape.master === undefined ? undefined : masters.get(shape.master);

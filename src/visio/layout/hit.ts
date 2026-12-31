@@ -2,17 +2,18 @@
 // is hit anywhere inside of its outline, one without a fill only near its line or on its text, and shapes in front hide
 // those behind. On a board, where most have no fill, the inside of the smallest one is hit as well if nothing else is there.
 import { get, type Path, type TextPosition } from '../../core/document/op.ts';
-import { distanceTo, flatten, isInside, type Polyline } from '../../core/drawing/geometry/path.ts';
+import { distanceTo, flatten, isInside, type Point, type Polyline } from '../../core/drawing/geometry/path.ts';
 import { intoText, type TextLayout } from '../../core/drawing/paint/text.ts';
+import { inflate, NOWHERE, pointBounds, transformRect, union } from '../../core/paint/bounds.ts';
 import { invertMatrix, multiply, transformPoint, type Matrix, type Rect } from '../../core/paint/scene.ts';
 import * as lines from '../../core/text/layout.ts';
 import type { TextRange } from '../../core/text/edit/index.ts';
 import type { Contents, VisioDocument, VisioShape } from '../model.ts';
 import { outlinesOf } from '../resolve/geometry.ts';
-import { pageSheets, type SheetView } from '../resolve/sheets.ts';
+import { pageSheets, type PageSheets, type SheetView } from '../resolve/sheets.ts';
 import { environmentFor, type VisioEnvironment } from './environment.ts';
-import { hiddenLayers, isHidden, matrixOnPage, sizeOf, type PageSize } from '../resolve/pages.ts';
-import { shapeText } from './paint.ts';
+import { hiddenLayers, inPaintOrder, matrixOnPage, sizeOf, type PageSize } from '../resolve/pages.ts';
+import { shapeText, textRect } from './paint.ts';
 
 export interface Hit {
   readonly path: Path;                     // of the shape: ['pages', 0, 'shapes', 3, 'shapes', 1]. The group it is in is at the path without the last two
@@ -24,57 +25,101 @@ export interface HitOptions { readonly tolerance?: number } // how near is on a 
 
 const pageAt = (drawing: VisioDocument, path: Path): Contents | undefined => (path[0] === 'pages' || path[0] === 'masters' ? drawing[path[0]][path[1] as number] : undefined);
 
+// The order is the reverse of painting. Keep it with the page, but only flatten outlines and measure text as far
+// back as the pointer has reached. A group's own drawing may be behind its members, in front, or hidden altogether.
+interface Target { readonly view: SheetView; area?: Area }
+interface Area {
+  readonly back: Matrix;
+  readonly bounds: Rect;
+  readonly outlines: Outlines;
+  readonly layout?: TextLayout;
+  readonly letters?: Rect;
+  readonly picture?: Rect;
+}
+const targets = new WeakMap<PageSheets, { readonly environment: VisioEnvironment; readonly all: readonly Target[] }>();
+function targetsOf(sheets: PageSheets, environment: VisioEnvironment): readonly Target[] {
+  const known = targets.get(sheets);
+  if (known?.environment === environment) return known.all;
+  const all: Target[] = [], hidden = hiddenLayers(sheets);
+  inPaintOrder(sheets, hidden, false, (view) => all.push({ view }));
+  all.reverse();
+  targets.set(sheets, { environment, all });
+  return all;
+}
+
+// Only the winner needs a path. An inherited shape is reached through its enclosing master instance.
+function pathOf(view: SheetView, page: Path): Path {
+  const parent = view.parent ? pathOf(view.parent, page) : page;
+  return view.index === undefined ? parent : [...parent, 'shapes', view.index];
+}
+
 // `page` is where it stands: ['pages', 0].
 export function hitTest(drawing: VisioDocument, page: Path, x: number, y: number, environment: VisioEnvironment, { tolerance = 3 }: HitOptions = {}): Hit | undefined {
   const contents = pageAt(drawing, page);
   if (!contents) return undefined;
-  const sheets = pageSheets(drawing, contents), size = sizeOf(drawing, contents), hidden = hiddenLayers(sheets), own = environmentFor(drawing, environment);
-  const find = (views: readonly SheetView[], shapes: readonly VisioShape[], path: Path): Hit | undefined => {
-    for (let i = views.length - 1; i >= 0; i--) {
-      const view = views[i]!, index = shapes.findIndex(({ id }) => id === view.id), at = index < 0 ? undefined : [...path, 'shapes', index];
-      if (isHidden(view, hidden)) continue;
-      const hit = find(view.shapes, view.shape?.shapes ?? [], at ?? path) ?? hitShape(view, x, y, size, tolerance, () => shapeText(view, size, own), environment);
-      if (hit) return { path: at ?? path, ...hit };
+  const sheets = pageSheets(drawing, contents), size = sizeOf(drawing, contents), board = 'board' in contents && contents.board;
+  let smallest: SheetView | undefined;
+  for (const target of targetsOf(sheets, environment)) {
+    const { view } = target, area = target.area ??= areaOf(view, size, environment);
+    if (!contains(area.bounds, x, y, Math.max(0, tolerance))) continue;
+    const point = transformPoint(area.back, x, y), part = hitShape(area, point, tolerance, environment);
+    if (part) return { path: pathOf(view, page), shape: view.id, ...part };
+    if (board && !view.parent && (!smallest || boxArea(view) < boxArea(smallest)) && isInside(area.outlines.hollow, point, 'evenodd')) smallest = view;
+  }
+  return smallest && { path: pathOf(smallest, page), shape: smallest.id, part: 'inside' };
+}
+
+const boxArea = (view: SheetView): number => Math.abs(view.number('Width') * view.number('Height'));
+const contains = (box: Rect, x: number, y: number, by = 0): boolean =>
+  x >= box.x - by && x <= box.x + box.width + by && y >= box.y - by && y <= box.y + box.height + by;
+
+interface Outlines {
+  readonly scale: number;
+  readonly inside: readonly Polyline[];
+  readonly hollow: readonly Polyline[];
+  readonly along: readonly Polyline[];
+  readonly halfWidth: number;
+  readonly bounds: Rect;
+}
+const flat = new WeakMap<object, Outlines>();
+function linesOf(view: SheetView, { scale }: PageSize): Outlines {
+  const known = flat.get(view.identity);
+  if (known?.scale === scale) return known;
+  const inside: Polyline[] = [], hollow: Polyline[] = [], along: Polyline[] = [];
+  const filled = view.is('FillPattern'), lined = view.number('LinePattern', 1) && view.number('LineColorTrans') < 1;
+  const halfWidth = Math.max(0, view.number('LineWeight') * 36);
+  let bounds = NOWHERE;
+  for (const outline of outlinesOf(view, scale)) {
+    for (const line of flatten(outline.path, 0.25)) {
+      // A path without a closing edge casts no fill, even when the shape has one.
+      if (outline.filled && line.closed) (filled ? inside : hollow).push(line);
+      if (lined && outline.lined) along.push(line);
+      bounds = union(bounds, pointBounds(line.points));
     }
-    return undefined;
-  };
-  const hit = find(sheets.shapes, contents.shapes, page);
-  if (hit || !('board' in contents) || !contents.board) return hit;
-  const around = sheets.shapes.filter((view) => !isHidden(view, hidden) && isInside(linesOf(view, size).hollow, transformPoint(invertMatrix(matrixOnPage(view, size)), x, y), 'evenodd'));
-  const smallest = around.reduce<SheetView | undefined>((least, view) => (least && areaOf(least) < areaOf(view) ? least : view), undefined), index = smallest ? contents.shapes.findIndex(({ id }) => id === smallest.id) : -1;
-  return smallest && index >= 0 ? { path: [...page, 'shapes', index], shape: smallest.id, part: 'inside' } : undefined;
-}
-
-const areaOf = (view: SheetView): number => Math.abs(view.number('Width') * view.number('Height'));
-
-const flat = new WeakMap<object, { readonly scale: number; readonly inside: readonly Polyline[]; readonly hollow: readonly Polyline[]; readonly along: readonly Polyline[] }>();
-function linesOf(view: SheetView, { scale }: PageSize) {
-  let known = flat.get(view.identity);
-  if (known?.scale !== scale) {
-    const outlines = outlinesOf(view, scale), of = (which: 'filled' | 'lined'): readonly Polyline[] => outlines.filter((one) => one[which]).flatMap(({ path }) => flatten(path, 0.25)), isPainted = view.is('FillPattern') || view.is('FillGradientEnabled');
-    flat.set(view.identity, known = { scale, inside: isPainted ? of('filled') : [], hollow: isPainted ? [] : of('filled'), along: of('lined') });
   }
-  return known;
+  const result = { scale, inside, hollow, along, halfWidth, bounds: inflate(bounds, halfWidth) };
+  flat.set(view.identity, result);
+  return result;
 }
 
-function hitShape(view: SheetView, x: number, y: number, page: PageSize, tolerance: number, textOf: () => TextLayout | undefined, { fonts }: VisioEnvironment): Omit<Hit, 'path'> | undefined {
-  const matrix = matrixOnPage(view, page), point = transformPoint(invertMatrix(matrix), x, y), { inside, along } = linesOf(view, page), width = view.number('LineWeight') * 72;
-  const near = along.length > 0 && distanceTo(along, point) <= tolerance + width / 2;
-  const layout = textOf(), rect = layout && textRect(layout);
-  if (layout && rect) {
-    const [u, v] = transformPoint(invertMatrix(layout.matrix), ...point);
-    if (u >= rect.x && u <= rect.x + rect.width && v >= rect.y && v <= rect.y + rect.height && !(near && !isInside(inside, point, 'evenodd'))) return { shape: view.id, part: 'text', offset: lines.blockOffsetAt(layout.block, ...transformPoint(intoText(layout), ...point), fonts).offset };
+function areaOf(view: SheetView, page: PageSize, environment: VisioEnvironment): Area {
+  const matrix = matrixOnPage(view, page), outlines = linesOf(view, page);
+  const layout = shapeText(view, page, environmentFor(view.page.common.drawing, environment)), letters = layout && textRect(layout);
+  const picture = view.type === 'picture' ? { x: 0, y: 0, width: view.number('Width') * page.scale, height: view.number('Height') * page.scale } : undefined;
+  let bounds = outlines.bounds;
+  if (picture) bounds = union(bounds, picture);
+  if (layout && letters) bounds = union(bounds, transformRect(layout.matrix, letters));
+  return { back: invertMatrix(matrix), bounds: transformRect(matrix, bounds), outlines, layout, letters, picture };
+}
+
+function hitShape({ outlines, layout, letters, picture }: Area, point: Point, tolerance: number, { fonts }: VisioEnvironment): Omit<Hit, 'path' | 'shape'> | undefined {
+  const { inside, along, halfWidth } = outlines, near = along.length > 0 && distanceTo(along, point) <= tolerance + halfWidth;
+  if (layout && letters) {
+    const [x, y] = transformPoint(intoText(layout), ...point);
+    if (contains(letters, x, y) && !(near && !isInside(inside, point, 'evenodd'))) return { part: 'text', offset: lines.blockOffsetAt(layout.block, x, y, fonts).offset };
   }
-  if (near) return { shape: view.id, part: 'outline' };
-  const box = view.type === 'picture' && point[0] >= 0 && point[1] >= 0 && point[0] <= view.number('Width') * page.scale && point[1] <= view.number('Height') * page.scale;
-  return box || isInside(inside, point, 'evenodd') ? { shape: view.id, part: 'inside' } : undefined;
-}
-
-function textRect({ block }: TextLayout): Rect | undefined {
-  const all = block.parts.flatMap(({ x, y, lines: own }) => own.map((line) => ({ left: x + line.x, right: x + line.x + line.width, top: y + line.top, bottom: y + line.top + line.height })));
-  if (!all.length || block.transform) return undefined;
-  const x = Math.min(...all.map(({ left }) => left)), y = Math.min(...all.map(({ top }) => top));
-  return { x, y, width: Math.max(...all.map(({ right }) => right)) - x, height: Math.max(...all.map(({ bottom }) => bottom)) - y };
+  if (near) return { part: 'outline' };
+  return (picture && contains(picture, ...point)) || isInside(inside, point, 'evenodd') ? { part: 'inside' } : undefined;
 }
 
 // ---- texts ----

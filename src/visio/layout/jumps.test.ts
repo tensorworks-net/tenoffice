@@ -42,3 +42,12 @@ test('lines that meet at a shape do not jump', () => {
   const drawing = createDrawing({ pages: [{ width: 300, height: 300, shapes: [box('left', 10, 130), box('right', 250, 130), box('top', 130, 10)], lines: [{ from: 'left', to: 'right' }, { from: 'left', to: 'right' }] }] });
   expect(scene(drawing).slice(3).map(kinds).every((kind) => !kind.includes('C'))).toBe(true);
 });
+
+test('a line does not jump over a transparent connector or one left off the printed page', () => {
+  const change = (cell: string) => done(crossed, edit.setCell(crossed, undefined, ['pages', 0, 'shapes', 5], cell, 1));
+  expect(lines(change('LineColorTrans'))[0]).toBe('ML');
+  const unprinted = change('NonPrinting');
+  expect(lines(unprinted)).toEqual(['MLCCL', 'ML']);
+  expect(paintPage(unprinted, unprinted.pages[0]!, { ...environment, printing: true }).slice(4).map(kinds)).toEqual(['ML']);
+  expect(lines(unprinted)).toEqual(['MLCCL', 'ML']);
+});

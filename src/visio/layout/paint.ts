@@ -7,6 +7,7 @@ import { lineItems } from '../../core/drawing/paint/outline.ts';
 import { layoutText, paintText, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { outlineBounds } from '../../core/drawing/geometry/path.ts';
 import { safeLink } from '../../core/links.ts';
+import { transformRect } from '../../core/paint/bounds.ts';
 import { IDENTITY, invertMatrix, multiply, rectPath, solid, translation, type Effect, type GroupItem, type Item, type Matrix, type PathData, type Rect, type Scene, type Stroke } from '../../core/paint/scene.ts';
 import type { RichText } from '../../core/text/text.ts';
 import { placeOf } from '../formula/parse.ts';
@@ -216,16 +217,31 @@ function text(view: SheetView, { page, environment, front }: Around, flips: Arou
   return [...(behind ? [behind] : []), ...scene];
 }
 
+// The extent of the lines in the text box, including the turn of a vertical block.
+export function textRect({ block }: TextLayout): Rect | undefined {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const { x, y, lines } of block.parts) for (const line of lines) {
+    left = Math.min(left, x + line.x);
+    right = Math.max(right, x + line.x + line.width);
+    top = Math.min(top, y + line.top);
+    bottom = Math.max(bottom, y + line.top + line.height);
+  }
+  if (!(right >= left && bottom >= top)) return undefined;
+  const box = { x: left, y: top, width: right - left, height: bottom - top };
+  return block.transform ? transformRect(block.transform, box) : box;
+}
+
 // The color behind letters goes as far as their lines do.
-function behindText(view: SheetView, { block, matrix }: TextLayout): Item | undefined {
+function behindText(view: SheetView, layout: TextLayout): Item | undefined {
   const value = view.value('TextBkgnd');
-  if (isOnBoard(view) && view.value('BeginX') !== undefined) return undefined; // there is a gap in the line
+  if (isOnBoard(view) && view.value('BeginX') !== undefined) return undefined;
   if (value === undefined || value === 0 || value === '' || value === 255) return undefined;
-  const color = typeof value === 'number' ? resolveColor({ rgb: drawingColor(view.page.common.drawing, value - 1).slice(1) }) : see(view, 'TextBkgnd', 'TextBkgndTrans'), lines = block.parts.flatMap(({ x, y, lines: own }) => own.map((line) => ({ left: x + line.x, right: x + line.x + line.width, top: y + line.top, bottom: y + line.top + line.height })));
-  if (!color || !lines.length || block.transform) return undefined;
-  const left = Math.min(...lines.map((line) => line.left)), right = Math.max(...lines.map((line) => line.right)), top = Math.min(...lines.map((line) => line.top)), bottom = Math.max(...lines.map((line) => line.bottom));
-  const [red, green, blue] = color;
-  return right > left ? { type: 'group', transform: matrix, items: [{ type: 'path', path: rectPath({ x: left - 1, y: top, width: right - left + 2, height: bottom - top }), fill: solid([red, green, blue, Math.max(0, 1 - view.number('TextBkgndTrans'))]) }] } : undefined;
+  const box = textRect(layout);
+  if (!box || !box.width) return undefined;
+  const [red, green, blue] = typeof value === 'number' ? resolveColor({ rgb: drawingColor(view.page.common.drawing, value - 1).slice(1) }) : see(view, 'TextBkgnd', 'TextBkgndTrans');
+  const bounds = layout.block.transform ? { ...box, y: box.y - 1, height: box.height + 2 } : { ...box, x: box.x - 1, width: box.width + 2 };
+  const fill = solid([red, green, blue, Math.max(0, 1 - view.number('TextBkgndTrans'))]);
+  return { type: 'group', transform: layout.matrix, items: [{ type: 'path', path: rectPath(bounds), fill }] };
 }
 
 // ---- pages ----
@@ -241,19 +257,28 @@ function hiddenOn(sheets: PageSheets, printing: boolean): ReadonlySet<string> {
 // The shapes of one page, without what lies behind it.
 export function paintContents(drawing: VisioDocument, contents: Contents, environment: VisioEnvironment, front?: VisioPage): Scene {
   const sheets = pageSheets(drawing, contents), { printing = false } = environment, page = sizeOf(drawing, contents), hidden = hiddenOn(sheets, printing);
-  const around: Around = { drawing, page, environment: environmentFor(drawing, environment), hidden, printing, front, turned: IDENTITY, mirrored: [false, false], deep: 0, jumps: jumpsOn(sheets, page, hidden) };
+  const around: Around = { drawing, page, environment: environmentFor(drawing, environment), hidden, printing, front, turned: IDENTITY, mirrored: [false, false], deep: 0, jumps: jumpsOn(sheets, page, hidden, printing) };
   const isCut = hasFrames(sheets);
   return sheets.shapes.flatMap((view) => { const item = paintShape(view, around); return item ? [isCut ? cutToFrame(item, view, around.page) : item] : []; });
 }
 
+// Scrolling, zooming and changing the selection all ask for the same page, including the same backgrounds.
+// A PageSheets belongs to just one document snapshot, so an edit on another page starts a new scene too.
+const scenes = new WeakMap<PageSheets, WeakMap<VisioEnvironment, Scene>>();
 export function paintPage(drawing: VisioDocument, page: Contents, environment: VisioEnvironment): Scene {
-  const { height } = sizeOf(drawing, page);
-  return [
+  const sheets = pageSheets(drawing, page);
+  let painted = scenes.get(sheets);
+  if (!painted) scenes.set(sheets, painted = new WeakMap());
+  const known = painted.get(environment);
+  if (known) return known;
+  const { height } = sizeOf(drawing, page), scene = [
     ...pagesBehind(drawing, page).flatMap((one): Item[] => { // they stand on the same lower left corner
       const items = paintContents(drawing, one, environment, page as VisioPage), down = height - sizeOf(drawing, one).height;
       return items.length ? [{ type: 'group', items, source: 'background', tag: { role: 'Artifact' }, ...(down && { transform: translation(0, down) }) }] : [];
     }),
     ...paintContents(drawing, page, environment),
   ];
+  painted.set(environment, scene);
+  return scene;
 }
 
