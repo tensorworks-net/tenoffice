@@ -439,7 +439,10 @@ export class SheetView {
         if (!(error instanceof FormulaError)) throw error;
       }
     }
-    return value;
+    // The XML reader keeps spellings like 1.50 and 1E-12 for a
+    // lossless save. Formulas compare measured cells numerically even
+    // when both operands needed their original spelling.
+    return unit && (unit === 'NUM' || unitNamed(unit)) ? toNumber(value) ?? value : value;
   }
 
   // ---- the past ----

@@ -79,6 +79,20 @@ test('fields show values in the unit that the cell has, areas as well, and count
   expect(field(9, undefined, '000', 'PAGECOUNT()')).toBe('001');
 });
 
+test('numeric units keep their original spelling in the file and compare as numbers in the sheet', () => {
+  const shape = shapeOf('1', {}, { cells: {
+    Width: { value: '2.50', unit: 'MM' }, Height: { value: '1.00E+1', unit: 'IN' },
+    Angle: { value: '-6.033476669664584E-15', unit: 'DA' }, TxtWidth: { formula: 'IF(Width<Height,Width,Height)' },
+    PinX: { value: '007', unit: 'NUM' }, TheText: { value: '007', unit: 'STR' },
+  } });
+  const view = viewIn(drawingOf([shape]), '1');
+  expect(view.value('TxtWidth')).toBe(2.5);
+  expect(view.value('Angle')).toBe(-6.033476669664584e-15);
+  expect(view.value('PinX')).toBe(7);
+  expect(view.value('TheText')).toBe('007');
+  expect(view.sheet.cells['Width']!.value).toBe('2.50');
+});
+
 test('a control row may refer to its own coordinates by name, without masking ordinary cells', () => {
   const handle = (name: string) => ({ cells: cellsOf({ X: 3, Y: 4, DynX: [0, name], DynY: [0, name + '.Y'] }) });
   const shape = shapeOf('1', PLACED, { sections: { Control: { rows: { TextPosition: handle('TextPosition'), Width: handle('Width') } } } });
