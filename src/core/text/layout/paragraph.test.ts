@@ -20,6 +20,14 @@ const edges = ({ lines }: ParagraphLayout) => lines.map(({ x, width }) => [x, x 
 const places = (result: ParagraphLayout, line = 0) =>
   result.lines[line]!.fragments.filter(({ text }) => text?.trim()).map(({ text, x }) => [text!.trimEnd(), x]);
 
+test('Writer grids can start text at the edge of each cell or limit cells to East Asian text', () => {
+  const inGrid = (more: Partial<LayoutParagraph['grid']>) => places(layout('中a文', 100, { grid: { pitch: 20, characters: 16, ...more } }));
+  expect(inGrid({})).toEqual([['中', 3], ['a', 21.5], ['文', 35]]);
+  expect(inGrid({ snap: false })).toEqual([['中', 0], ['a', 16], ['文', 32]]);
+  expect(inGrid({ onlyEastAsian: true })).toEqual([['中', 3], ['a', 16], ['文', 24]]);
+  expect(inGrid({ onlyEastAsian: true, snap: false })).toEqual([['中', 0], ['a', 16], ['文', 21]]);
+});
+
 describe('breaking lines', () => {
   test('words that do not fit go to the next line, spaces hang at the end', () => {
     const result = layout('one two three four', 40);

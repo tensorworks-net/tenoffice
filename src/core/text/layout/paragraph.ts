@@ -67,7 +67,7 @@ function shortened(paragraph: LayoutParagraph): LayoutParagraph {
 function withWholeUnits(paragraph: LayoutParagraph, width: number): LayoutParagraph {
   const { grid } = paragraph;
   if (!grid?.fills || !grid.characters || !(width < NO_LIMIT)) return paragraph;
-  return { ...paragraph, grid: { pitch: grid.pitch, characters: width / Math.max(1, Math.floor(width / grid.characters + 0.001)) } };
+  return { ...paragraph, grid: { ...grid, characters: width / Math.max(1, Math.floor(width / grid.characters + 0.001)) } };
 }
 
 // Where a paragraph begins that has page or column breaks before anything else: behind them, on the new page. There it has its
@@ -440,8 +440,9 @@ class ParagraphLayouter {
       const extra = spread && i >= spread.from && i !== spread.last && !hangs
         ? this.spreadOver(item, start, end, spread) : undefined;
       const inUnit = item.unit ? this.besideLetter(item, start, end, width) : 0;
-      const lead = inUnit / 2 + placed[i]!.x - (i ? placed[i - 1]!.x + placed[i - 1]!.width : from);
-      const part = this.partOf(item, start, end, width - inUnit / 2 + (extra?.width ?? 0), hangs ? baseLevel : item.level,
+      const inset = inUnit && this.paragraph.grid?.snap !== false ? inUnit / 2 : 0;
+      const lead = inset + placed[i]!.x - (i ? placed[i - 1]!.x + placed[i - 1]!.width : from);
+      const part = this.partOf(item, start, end, width - inset + (extra?.width ?? 0), hangs ? baseLevel : item.level,
         inUnit ? { width: 0, spacing: inUnit } : extra, tab);
       list.push({ ...part, ...(hangs && !filled.ends && { fragment: { ...part.fragment, hangs } }), ...(Math.abs(lead) > 0.001 && { lead }) });
       if (placed[stop - 1]!.hyphen) {

@@ -89,8 +89,11 @@ export class Filler {
   }
 
   fill(from: Cursor, options: FillOptions): Filled {
-    const filled = this.fillLine(from, options), unit = this.paragraph.grid?.characters;
-    if (unit) return { ...filled, placed: centered(filled.placed, unit, options.start, filled.ends ? 'ends' : this.goesOnAt(filled.next) ? 'goesOn' : undefined) };
+    const filled = this.fillLine(from, options), grid = this.paragraph.grid;
+    if (grid?.characters) {
+      if (grid.snap === false || grid.onlyEastAsian) return filled;
+      return { ...filled, placed: centered(filled.placed, grid.characters, options.start, filled.ends ? 'ends' : this.goesOnAt(filled.next) ? 'goesOn' : undefined) };
+    }
     return filled.tight === undefined ? filled : this.tightened(filled, filled.tight);
   }
 
@@ -133,7 +136,7 @@ export class Filler {
       const width = piece.width + (previous?.item === item ? piece.join : 0);
       const frame = frameOf(item);
       x += previous ? piece.gap : frame;
-      if (unit && previous && previous.item.eastAsian !== item.eastAsian) x = start + Math.ceil((x - start) / unit - 0.01) * unit;
+      if (unit && previous && previous.item.eastAsian !== item.eastAsian && !this.paragraph.grid?.onlyEastAsian) x = start + Math.ceil((x - start) / unit - 0.01) * unit;
       if (piece.space || item.kind === 'mark' || x + width + frame + spaceThatStays(pieces[index + 1]) <= limit - between * item.style.size + TOLERANCE) {
         if (piece.space && kept) between += kept;
         placed.push({ piece, index, x, width });
