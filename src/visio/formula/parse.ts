@@ -81,6 +81,7 @@ const WORDS: Readonly<Record<string, Operator>> = { _EQ_: '=', _NE_: '<>', _LT_:
 
 const SPACE = /\s*/y, NUMBER = /(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/y, UNIT = /\s*([A-Za-z_]{1,5}(?![\w.!(])|[%"'°])/y;
 const NAME = /[\p{L}\p{M}_][\p{L}\p{M}\p{N}_]*/uy, PART = /\.([\p{L}\p{M}\p{N}_]+)/uy, OPERATOR = /<=|>=|<>|[-^*/+&<>=]/y, INDEX = /\[\s*(\d{1,9})\s*\]/y;
+const POWER = /\^(-?\d{1,3})(?![.\w])/y;
 const ERROR = /#(?:NULL!|DIV\/0!?|VALUE!|REF!|NAME\?|NUM!|N\/A|DIM!)/y;
 const GUID = /\{[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}\}/iy;
 
@@ -210,6 +211,14 @@ class Parser {
       if (currency) return { kind: 'value', value: currency, unit: 'CY' };
       this.#at = from;
       return { kind: 'value', value: number };
+    }
+    // An attached integer exponent belongs to the unit. (2FT)^2 squares
+    // the entire expression, while 2FT^2 denotes two square feet.
+    if (this.#text[this.#at] === '^') {
+      const at = this.#at, power = this.#take(POWER)?.[1];
+      const powered = power && unitOf(`${unitName(unit)}^${power}`);
+      if (powered) return { kind: 'value', value: number * powered.size, unit: unitName(powered) };
+      this.#at = at;
     }
     let value = number * unit.size, compound: string | undefined;
     if (unit === UNITS['FT'] || unit === UNITS['P'] || unit === UNITS['C'] || name === '°') {

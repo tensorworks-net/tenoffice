@@ -6,7 +6,6 @@ import type { Draft } from '../../core/drawing/edit/draft.ts';
 import { entryOf } from '../../core/entries.ts';
 import { inlineLength, isParagraph, type RichText } from '../../core/text/text.ts';
 import { placeOf, type CellPlace } from '../formula/parse.ts';
-import { unitInFile } from '../formula/units.ts';
 import { cellValue, isCurrency, textOf, type Value } from '../formula/value.ts';
 import { INHERITED, NO_FORMULA, type Cell, type Contents, type VisioDocument, type VisioField } from '../model.ts';
 import { fieldText } from '../resolve/pages.ts';
@@ -60,7 +59,7 @@ function sayAnew(draft: Draft<VisioDocument>, page: Path, now: PageSheets, past:
       const isUntouched = own !== undefined && old?.find(cell)?.cell === own;
       const was = (own?.value !== undefined || isUntouched) && old ? old.value(cell) : own ? own.value : old ? old.value(cell) : inherited(view, cell);
       if (isSame(was, value) && (!variableUnit(cell) || view.unit(cell) === (old ? old.unit(cell) : view.find(cell)?.cell.unit))) continue;
-      const unit = isCurrency(value) ? 'CY' : unitInFile(view.unit(cell)), type = cell.section === undefined || cell.row === undefined ? undefined : view.rowType(cell.section, cell.row);
+      const unit = isCurrency(value) ? 'CY' : view.unit(cell), type = cell.section === undefined || cell.row === undefined ? undefined : view.rowType(cell.section, cell.row);
       putCell(draft, path, cell, { value: cellValue(value, unit), ...(unit !== undefined && { unit }), formula: own ? own.formula ?? NO_FORMULA : INHERITED }, type);
       if (cell.section === 'Field' && (cell.cell === 'Value' || cell.cell === 'Format') && cell.row !== undefined) fields.add(cell.row);
     }

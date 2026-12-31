@@ -5,7 +5,7 @@ import type { Draft } from '../../core/drawing/edit/draft.ts';
 import { daysOf } from '../formula/dates.ts';
 import { evaluate } from '../formula/evaluate.ts';
 import { parseFormula, placeOf, writtenCalls, type CellNode, type CellPlace, type WrittenCall } from '../formula/parse.ts';
-import { unitNamed } from '../formula/units.ts';
+import { measurementInFile, unitNamed } from '../formula/units.ts';
 import { cellValue, FormulaError, rounded, textOf } from '../formula/value.ts';
 import type { Cell, VisioDocument } from '../model.ts';
 import { Place, type SheetView } from '../resolve/sheets.ts';
@@ -42,6 +42,7 @@ function written({ value, formula, unit }: Cell, place: CellPlace): string {
     if (unit === 'CY') return value;
     return `"${value.replaceAll('"', '""')}"`;
   }
+  if (unit?.includes('^')) return String(measurementInFile(value ?? 0, unit));
   const measure = unitNamed(unit), dimension = measure?.dimension;
   if (measure && unit && /^(?:IN|FT|MM|CM|M|PT|RAD|DEG|ED|EH|EM|ES|EW|PER)$/.test(unit)) return `${rounded((value ?? 0) / measure.size)}${unit === 'PER' ? '%' : unit}`;
   if (dimension === 'angle' || place.cell === 'Angle' || place.cell === 'TxtAngle') return `${rounded((value ?? 0) * 180 / Math.PI)}DEG`;

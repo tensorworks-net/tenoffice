@@ -22,6 +22,17 @@ const label = (formula: string, value: string | number, format = '@'): VisioShap
 });
 const shown = (drawing: VisioDocument, index: number) => (embedAt(drawing.pages[index]!.shapes[0]!.text!, 0) as VisioField).text;
 
+it('keeps square units after a dependent dimension is edited and the drawing is reopened', async () => {
+  const area = shapeOf('1', {}, { cells: { Width: { value: 12, unit: 'FT' }, Height: { value: 36, unit: 'FT' } },
+    sections: { User: { rows: { Area: { cells: { Value: { value: 432, unit: 'FT^2', formula: 'Width*Height' } } } } } } });
+  const before = drawingOf([area]), after = done(before, setCell(before, undefined, ['pages', 0, 'shapes', 0], 'Width', 24));
+  for (const doc of [after, await read(await write(after, 'vdx')), await read(await write(after, 'vsdx'))]) {
+    const view = sheets(doc).get('1')!, cell = cellNamed('User.Area');
+    expect(view.find(cell)?.cell).toMatchObject({ value: 864, unit: 'FT^2', formula: 'Width*Height' });
+    expect(view.number(cell)).toBe(864);
+  }
+});
+
 it('changes fonts selected by name and preserves the result in both Visio XML formats', async () => {
   const first = shapeOf('1', { ...PLACED, Other: [9, 'FONTTOID("Arial")'] }, { sections: {
     User: { rows: { Face: { cells: cellsOf({ Value: 'Calibri' }) } } },

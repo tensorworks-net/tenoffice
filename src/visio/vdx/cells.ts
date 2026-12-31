@@ -4,7 +4,7 @@
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { elements, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import { languageId, languageTag } from '../languages.ts';
-import { unitInFile } from '../formula/units.ts';
+import { measurementInFile, multiDimensional, unitInFile } from '../formula/units.ts';
 import { INHERITED, NO_FORMULA, type Cell, type Cells, type Row, type Section, type Sheet } from '../model.ts';
 import { isTrue, readValue } from '../vsdx/cells.ts';
 import { sectionKey } from '../vsdx/names.ts';
@@ -37,11 +37,13 @@ function readCell(element: XmlElement, name: string, { fonts }: SheetReader, sec
     ? section === 'Field' && name === 'Value' && unit === undefined
     : formula !== NO_FORMULA && (formula === INHERITED || unit !== 'STR'));
   const cell: { value?: number | string; unit?: string; formula?: string; error?: string } = {};
-  if (!isOpen) {
+  const measurement = unit === 'MULTIDIM' ? multiDimensional(text) : undefined;
+  if (measurement) cell.value = measurement.value;
+  else if (!isOpen) {
     const value = readValue(text, unit), named = typeof value !== 'number' ? undefined : FONT_CELLS.has(name) ? fonts.get(String(value)) : LANGUAGE_CELLS.has(name) ? languageTag(value, section) : undefined;
     cell.value = named ?? value;
   }
-  if (unit !== undefined) cell.unit = unit;
+  if (unit !== undefined) cell.unit = measurement?.unit ?? unit;
   if (formula !== undefined) cell.formula = formula;
   if (error !== undefined) cell.error = error;
   return cell;
@@ -141,7 +143,7 @@ const LATER = /\b(?:THEME\w*|HUE\w*|SAT\w*|LUM\w*|TINT|TONE|SHADE|BLEND|MSOTINT|
 function writeCell(name: string, { value, unit, formula, error }: Cell, writer: SheetWriter, prefix: Prefix = 'vdx', plain = false): XmlElement {
   const number = typeof value !== 'string' || value === '' ? value : FONT_CELLS.has(name) ? writer.font(value) : LANGUAGE_CELLS.has(name) ? languageId(value) ?? value : value;
   const isMissing = number === '' && formula !== INHERITED && unit !== 'STR';
-  return xml(`${prefix}:${name}`, { V: isMissing ? MISSING : undefined, Unit: unitInFile(unit), F: plain ? undefined : formula, Err: error }, number === undefined || number === '' ? undefined : String(number));
+  return xml(`${prefix}:${name}`, { V: isMissing ? MISSING : undefined, Unit: unitInFile(unit), F: plain ? undefined : formula, Err: error }, number === undefined || number === '' ? undefined : String(measurementInFile(number, unit)));
 }
 
 const has = (cells: Cells, name: string): Cell | undefined => entryOf(cells, name);

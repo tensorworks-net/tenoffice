@@ -4,6 +4,7 @@ import { entryOf } from '../../core/entries.ts';
 export type Dimension = 'length' | 'area' | 'angle' | 'time' | 'part' | 'currency';
 
 export interface Unit {
+  readonly powered?: string;             // a derived unit such as FT^2
   readonly dimension: Dimension;
   readonly size: number;                   // of one, in inches or square ones, radians, days or as a fraction of 1
   readonly shown: string;                  // behind a number: '3 mm'
@@ -27,13 +28,47 @@ export const UNITS: Readonly<Record<string, Unit>> = {
   PER: { dimension: 'part', size: 0.01, shown: '%' },
 };
 
-// The one of a cell. That of other areas and of volumes has a power, 'CM^2', which files do not have a name for.
+const POWER = /^([A-Z_]{1,4})\^(-?\d{1,3})$/;
+
+// A product carries the display unit as well as the power. The number in the
+// model, including a number imported from binary Visio, remains in internal units.
 export function unitNamed(name = ''): Unit | undefined {
   if (!name.includes('^')) return entryOf(UNITS, name);
-  const [base = '', power] = name.split('^'), unit = entryOf(UNITS, base);
-  return unit && power ? { ...unit, size: unit.size ** Number(power), shown: `${unit.shown}^${power}` } : unit;
+  const [, base, power] = POWER.exec(name) ?? [], unit = base && entryOf(UNITS, base);
+  if (!unit || !power) return undefined;
+  const size = unit.size ** Number(power);
+  if (!Number.isFinite(size) || !size) return undefined;
+  return { ...unit, powered: name, size, shown: `${unit.shown}^${power}` };
 }
-export const unitInFile = (name: string | undefined): string | undefined => (name?.includes('^') ? undefined : name);
+
+// MS-VSDX 2.5.4.29 PtgNumMultiDim. In XML the value includes the unit,
+// e.g. V="100FT^2" U="MULTIDIM" represents 14,400 square inches.
+const BASES = new Set('DEG DA RAD DATE ED EH EM ES EW CM DL FT IN KM MM MI NM YD DP DE DT PT'.split(' '));
+const MULTIDIM = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?)\s*([A-Za-z]{1,4}\^-?\d{1,3})$/;
+function poweredUnit(name: string): Unit | undefined {
+  return BASES.has(name.slice(0, name.indexOf('^'))) ? unitNamed(name) : undefined;
+}
+
+export function multiDimensional(text: string): { readonly value: number; readonly unit: string } | undefined {
+  const [, number, suffix] = MULTIDIM.exec(text.trim()) ?? [], unit = suffix?.toUpperCase();
+  const scale = unit && poweredUnit(unit);
+  if (!scale) return undefined;
+  const value = Number(number) * scale.size;
+  return Number.isFinite(value) ? { value, unit } : undefined;
+}
+
+export function unitInFile(name: string | undefined): string | undefined {
+  if (!name?.includes('^')) return name;
+  return poweredUnit(name) ? 'MULTIDIM' : undefined;
+}
+
+export function measurementInFile(value: number | string | undefined, unit: string | undefined): number | string | undefined {
+  if (!unit?.includes('^') || value === undefined || value === '') return value;
+  const scale = poweredUnit(unit);
+  if (!scale) return value;
+  const written = Number(value) / scale.size;
+  return Number.isFinite(written) ? `${Number(written.toPrecision(15))}${unit}` : value;
+}
 
 // What people and FORMATEX write for them besides.
 const OTHERS: Readonly<Record<string, string>> = {
@@ -45,12 +80,13 @@ const OTHERS: Readonly<Record<string, string>> = {
 
 export function unitOf(name: string): Unit | undefined {
   const upper = name.trim().toUpperCase();
-  if (upper.startsWith('SQ ')) return unitNamed(`${upper.slice(3)}^2`);
+  if (upper.includes('^')) return unitNamed(upper.replace('.^', '^'));
+  if (upper.startsWith('SQ ') || upper.startsWith('SQ. ')) return unitNamed(`${upper.slice(upper.indexOf(' ') + 1).replace(/\.$/, '')}^2`);
   return entryOf(UNITS, upper) ?? entryOf(UNITS, entryOf(OTHERS, upper) ?? '');
 }
 
 const names = new Map(Object.entries(UNITS).map(([name, unit]) => [unit, name]));
-export const unitName = (unit: Unit): string => names.get(unit)!;
+export const unitName = (unit: Unit): string => unit.powered ?? names.get(unit)!;
 
 // Callers asking only for the number need not carry its display unit through a calculation.
 export interface ResultUnit { name?: string | undefined }
@@ -73,7 +109,13 @@ function measurement(text: string, inches = false, result?: ResultUnit): number 
 
 // The number in a text, with its unit if it has one. Nothing else may be in it.
 export function toNumber(text: string, result?: ResultUnit): number | undefined {
-  const clean = text.trim(), simple = measurement(clean, false, result);
+  const clean = text.trim();
+  if (clean.includes('^')) {
+    const dimensional = multiDimensional(clean);
+    if (result && dimensional) result.name = dimensional.unit;
+    return dimensional?.value;
+  }
+  const simple = measurement(clean, false, result);
   if (simple !== undefined) return simple;
   const feet = FEET.exec(clean);
   if (!feet) return /^true$/i.test(clean) ? 1 : /^false$/i.test(clean) ? 0 : undefined;

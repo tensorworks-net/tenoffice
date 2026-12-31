@@ -2,7 +2,7 @@
 // shapes.
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
-import { unitInFile } from '../formula/units.ts';
+import { measurementInFile, multiDimensional, unitInFile } from '../formula/units.ts';
 import { languageTag } from '../languages.ts';
 import type { Cell, Cells, Row, Section, Sheet } from '../model.ts';
 import { sectionKey, sectionName } from './names.ts';
@@ -22,12 +22,14 @@ export function readValue(text: string, unit: string | undefined): number | stri
 function readCell({ attributes }: XmlElement): Cell {
   const { V: value, U: unit, F: formula, E: error } = attributes;
   const cell: { value?: number | string; unit?: string; formula?: string; error?: string } = {};
-  if (value !== undefined) {
+  const measurement = unit === 'MULTIDIM' && value ? multiDimensional(value) : undefined;
+  if (measurement) cell.value = measurement.value;
+  else if (value !== undefined) {
     // Some producers use the old numeric LCID even in the newer XML.
     const language = (attributes['N'] === 'LangID' || attributes['N'] === 'DocLangID') && /^\d{1,5}$/.test(value);
     cell.value = (language ? languageTag(Number(value)) : undefined) ?? readValue(value, unit);
   }
-  if (unit !== undefined) cell.unit = unit;
+  if (unit !== undefined) cell.unit = measurement?.unit ?? unit;
   if (formula !== undefined) cell.formula = formula;
   if (error !== undefined) cell.error = error;
   return cell;
@@ -94,7 +96,7 @@ const NOTHING: ReadonlySet<string> = new Set();
 // ---- writing ----
 
 const writeCells = (cells: Cells): XmlElement[] => Object.entries(cells).map(([name, { value, unit, formula, error }]) =>
-  xml('vis:Cell', { N: name, V: value, U: unitInFile(unit), E: error, F: formula }));
+  xml('vis:Cell', { N: name, V: measurementInFile(value, unit), U: unitInFile(unit), E: error, F: formula }));
 
 // A row that is known by a name has that for its key; numbers are those of rows without one, or with one besides.
 const isNumber = (key: string): boolean => /^\d+$/.test(key);

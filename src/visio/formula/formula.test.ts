@@ -255,12 +255,20 @@ test('units by any of their names', () => {
   expect(unitOf('constructor')).toBeUndefined();
 });
 
-test('units of areas, which only the binary files name', () => {
+test('units of areas, from XML and binary files', () => {
   expect(unitNamed('AC')!.size).toBeCloseTo(43_560 * 144);
   expect(unitNamed('CM^2')).toMatchObject({ size: expect.closeTo(1 / 2.54 ** 2, 9) });
   expect([unitNamed('constructor'), unitNamed('X^2'), unitNamed()]).toEqual([undefined, undefined, undefined]);
-  expect([unitInFile('CM^2'), unitInFile('CM')]).toEqual([undefined, 'CM']);
+  expect([unitInFile('CM^2'), unitInFile('CM')]).toEqual(['MULTIDIM', 'CM']);
   expect(formatValue(6_272_640, '0 u', { unit: unitNamed('AC') })).toBe('1 acre');
+  near('2FT^2', 288);
+  near('(2FT)^2', 576);
+  near('3 ft^3', 5184);
+  near('144FT^-2', 1);
+  expect(toNumber('2.5e1 cm^2')).toBeCloseTo(25 / 2.54 ** 2);
+  expect(toNumber('1.5FT^999')).toBeUndefined();
+  expect(worth('FORMAT(3FT^2,"0 u")')).toBe('3 ft.^2');
+  expect(formatValue(288, '<,SQ. FT.>0.0 u')).toBe('2.0 ft.^2');
 });
 
 test('values as fields show them', () => {
