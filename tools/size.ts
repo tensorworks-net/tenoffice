@@ -76,7 +76,7 @@ export function partsOf(metafile: Metafile, files: readonly string[]): [director
 
 if (import.meta.main) {
   const { values: { why, parts, only }, positionals: wanted } = parseArgs({ allowPositionals: true, options: { why: { type: 'string' }, parts: { type: 'boolean' }, only: { type: 'string' } } });
-  const kilobytes = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`.padStart(10);
+  const kilobytes = (bytes: number) => `${(bytes / 1000).toFixed(1)} KB`.padStart(10);
   console.log(`${'entry point'.padEnd(34)}${'at once'.padStart(10)}${'later'.padStart(10)}`);
   for (const entry of wanted.length ? wanted : entryPoints()) {
     try {
