@@ -13,6 +13,7 @@ import { headOf } from '../layout/heads.ts';
 import type { VisioField } from '../model.ts';
 import { colorAt } from '../resolve/colors.ts';
 import { outlinesOf } from '../resolve/geometry.ts';
+import { defaultLink } from '../resolve/links.ts';
 import { fieldText, type PageSize } from '../resolve/pages.ts';
 import { isContainer } from '../resolve/relations.ts';
 import type { SheetView } from '../resolve/sheets.ts';
@@ -83,9 +84,8 @@ function roundness(view: SheetView, kind: Kind, isCurved: boolean): Json {
 }
 
 function linkOf(view: SheetView): string | null {
-  const [row] = view.rows('Hyperlink');
-  if (row === undefined) return null;
-  return view.string(placeOf('Address', 'Hyperlink', row)) || (view.string(placeOf('SubAddress', 'Hyperlink', row)) && `#${view.string(placeOf('SubAddress', 'Hyperlink', row))}`) || null;
+  const link = defaultLink(view);
+  return link?.url ?? (link?.page ? `#${link.page}` : null);
 }
 export const commonOf = (view: SheetView): Props => ({ link: linkOf(view), locked: view.is('LockMoveX') && view.is('LockMoveY') });
 

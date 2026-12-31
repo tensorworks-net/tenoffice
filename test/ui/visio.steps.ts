@@ -164,6 +164,28 @@ export default async (trying: Trying): Promise<void> => {
   await flyout.getByRole('menuitemcheckbox', { name: 'Small box' }).click();
   await check('a child command changes the selected shape', 144, 'app.frames()[0][2]');
 
+  // The shortcut menu and the default action can lead to different pages.
+  await ask(`(() => {
+    const document = app.pair(), first = document.pages[0], shape = first.shapes[0];
+    shape.sections = { ...shape.sections, Hyperlink: { rows: {
+      Main: { cells: { Description: { value: 'Back to start' }, SubAddress: { value: first.name }, SortKey: { value: '10' } } },
+      Hidden: { cells: { Description: { value: 'Hidden link' }, SubAddress: { value: 'Destination/Sea' }, Default: { value: 1 }, Invisible: { value: 1 } } },
+      Other: { cells: { Description: { value: 'More notes' }, SubAddress: { value: 'Notes' }, SortKey: { value: '2' } } },
+    } } };
+    document.pages = [first, { ...first, id: '9', name: 'Map', universalName: 'Destination', shapes: [{ ...first.shapes[1], name: 'Sea' }] },
+      { ...first, id: '10', name: 'Notes', shapes: [] }];
+    return app.open(document);
+  })()`);
+  await keyboard.down('Control');
+  await click([210, 210]);
+  await keyboard.up('Control');
+  await check('a Ctrl-click follows the default link to a shape on the renamed page', 1, 'ui.index');
+  await tabs.nth(0).click();
+  await click([210, 210], { button: 'right' });
+  await check('the menu shows visible hyperlinks by sort key', ['More notes', 'Back to start'], `[...document.querySelectorAll('.to-flyout [role=menuitem]')].map(x => x.textContent.trim()).filter(t => ['More notes', 'Back to start', 'Hidden link'].includes(t))`);
+  await flyout.getByRole('menuitem', { name: 'More notes' }).click();
+  await check('the chosen hyperlink opens its own page', 2, 'ui.index');
+
   // ---- all at once ----
   await ask('app.open()');
   await act('theme');

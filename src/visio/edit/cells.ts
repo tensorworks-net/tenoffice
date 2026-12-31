@@ -7,6 +7,7 @@ import { safeLink } from '../../core/links.ts';
 import { dateText } from '../formula/dates.ts';
 import { isFormula, parseFormula, placeOf, type CellPlace } from '../formula/parse.ts';
 import { layerColor, layerTransparency, NO_LAYER_COLOR } from '../resolve/layers.ts';
+import { defaultLinkRow, type ShapeLink } from '../resolve/links.ts';
 import { layersOf, lockedLayers, onLockedLayer } from '../resolve/pages.ts';
 import type { Cell, VisioDocument } from '../model.ts';
 import { pageSheets, type SheetView } from '../resolve/sheets.ts';
@@ -119,19 +120,14 @@ export const removeDatum: Command<[key: string]> = (drawing, selection, key) => 
 
 // ---- links ----
 
-export interface ShapeLink { readonly url?: string; readonly page?: string; readonly description?: string } // `page`: its name
-export function linksOf(view: SheetView): ShapeLink[] {
-  return view.rows('Hyperlink').map((row) => {
-    const at = (cell: string): string => view.string(placeOf(cell, 'Hyperlink', row)), url = safeLink(at('Address')), page = at('SubAddress'), description = at('Description');
-    return { ...(url && { url }), ...(page && { page }), ...(description && { description }) };
-  });
-}
-// In place of the first one that the shape has.
+export { linksOf, type ShapeLink } from '../resolve/links.ts';
+
+// In place of the default link, or the first one when none is marked.
 export const setShapeLink: Command<[link: ShapeLink | null]> = (drawing, selection, link) => {
   if (link?.url !== undefined && !safeLink(link.url)) throw new RangeError('This address cannot be linked to');
   const draft = new Draft(drawing);
   for (const { path, view } of pickedIn(drawing, selection)) {
-    const [first] = view.rows('Hyperlink'), row = first ?? 'Row_1', at = [...path, 'sections', 'Hyperlink', 'rows', row];
+    const first = defaultLinkRow(view), row = first ?? 'Row_1', at = [...path, 'sections', 'Hyperlink', 'rows', row];
     if (link) for (const [cell, value] of [['Description', link.description], ['Address', link.url], ['SubAddress', link.page]] as const) putCell(draft, path, placeOf(cell, 'Hyperlink', row), { value: value ?? '' });
     else if (first !== undefined) { const isMasters = view.levels.slice(1).some(({ sections: { Hyperlink: section } }) => section && entryOf(section.rows, first)); if (isMasters && draft.get(at.slice(0, -2)) === undefined) draft.set(at.slice(0, -2), { rows: {} }); draft.set(at, isMasters ? { cells: {}, deleted: true } : undefined); }
   }

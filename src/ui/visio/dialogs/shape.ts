@@ -1,7 +1,8 @@
 // What is said of a shape by number or by name: where it stands and how large it is, and where a click on it leads.
-import { frameOf, isLine, linksOf, placeShapes, setShapeLink } from '../../../visio/edit/index.ts';
+import { frameOf, isLine, placeShapes, setShapeLink } from '../../../visio/edit/index.ts';
 import { around } from '../../../core/drawing/edit/arrange.ts';
 import { sizeOfPage } from '../../../visio/input/index.ts';
+import { defaultLink } from '../../../visio/resolve/links.ts';
 import { safeLink } from '../../../core/links.ts';
 import { ask } from '../../kit/form.ts';
 import { urlOf } from '../../text/links.ts';
@@ -28,12 +29,15 @@ export async function placeByNumber(ui: ChartUi): Promise<void> {
 export async function linkShape(ui: ChartUi): Promise<void> {
   const [first] = ui.picked;
   if (!first) return;
-  const [now] = linksOf(first.view), { pages } = ui.document;
+  const now = defaultLink(first.view), { pages } = ui.document;
+  const options = pages.map((page, i) => [page.name, nameOf(page, i)] as const);
+  if (now?.page && !now.url && !pages.some((page) => page.name === now.page)) options.push([now.page, now.page]);
   const given = await ask(ui.kit, 'Link', { fields: {
-    url: { kind: 'text', label: 'Address', value: now?.url ?? '', hint: 'https://' }, page: { kind: 'choice', label: 'Or a page of this drawing', value: now?.url ? '' : now?.page ?? '', options: [['', 'None'], ...pages.map((page, i) => [page.name, nameOf(page, i)] as const)] },
+    url: { kind: 'text', label: 'Address', value: now?.url ?? '', hint: 'https://' }, page: { kind: 'choice', label: 'Or a page of this drawing', value: now?.url ? '' : now?.page ?? '', options: [['', 'None'], ...options] },
     description: { kind: 'text', label: 'Description', value: now?.description ?? '' },
   }, check: ({ url }) => (url.trim() && !safeLink(urlOf(url)) ? 'This address cannot be linked to' : undefined) });
   if (!given) return;
-  const url = given.url.trim() && urlOf(given.url), description = given.description.trim();
-  ui.shapes((document, selection) => setShapeLink(document, selection, url || given.page ? { ...(url ? { url } : { page: given.page }), ...(description && { description }) } : null));
+  const address = given.url.trim(), url = address && (now?.url === address ? address : urlOf(address)), description = given.description.trim();
+  const page = url ? (url === now?.url ? now.page : undefined) : given.page;
+  ui.shapes((document, selection) => setShapeLink(document, selection, url || page ? { ...(url && { url }), ...(page && { page }), ...(description && { description }) } : null));
 }

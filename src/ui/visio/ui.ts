@@ -16,13 +16,15 @@ import type { CharacterProps, ParagraphProps } from '../../core/text/properties.
 import type { TextContext } from '../../core/text/edit/context.ts';
 import { boundsOf } from '../../core/drawing/edit/transform.ts';
 import {
-  editDrawing, endsOf, formatParagraphs, formatText, formattingOf, frameOf, isLine, layersIn, linksOf, lockShapes, locksOf, lookOf, pathTo, pickedIn, setLook, setRoute, setTextLook, TEXT, toggleText, viewAt,
+  editDrawing, endsOf, formatParagraphs, formatText, formattingOf, frameOf, isLine, layersIn, lockShapes, locksOf, lookOf, pathTo, pickedIn, setLook, setRoute, setTextLook, TEXT, toggleText, viewAt,
   type LookNow, type NewLine, type NewShape, type Picked, type Route, type ShapeLink, type ShapeLook, type ShapeSelection,
 } from '../../visio/edit/index.ts';
 import { allTexts, chartInput, isText, NOTHING, onShapes, onText, shapesIn, sizeOfPage, selectableOn, type ChartCommand, type ChartInput, type ChartSelection, type ChartTool } from '../../visio/input/index.ts';
 import { withDrawn } from '../../visio/input/drawn.ts';
 import { hitTest, type Caret } from '../../visio/layout/index.ts';
 import type { VisioDocument, VisioPage } from '../../visio/model.ts';
+import { defaultLink, localTarget } from '../../visio/resolve/links.ts';
+import { pageSheets } from '../../visio/resolve/sheets.ts';
 import { type Palette, paletteOf, SHADES } from '../kit/colors.ts';
 import type { Option } from '../kit/control.ts';
 import { setStyle } from '../kit/dom.ts';
@@ -414,7 +416,7 @@ export class ChartUi implements TextUi, Zoomed, Over {
     }
   }
   // Where a shape stands, in points on the page.
-  boxOf({ view }: Picked): Rect {
+  boxOf({ view }: Pick<Picked, 'view'>): Rect {
     const page = sizeOfPage(this.document, [...this.path])!;
     if (!isLine(view)) return boundsOf(frameOf(view, page));
     const [[x, y], [right, bottom]] = endsOf(view, page);
@@ -488,14 +490,23 @@ export class ChartUi implements TextUi, Zoomed, Over {
   #isSeen([x, y]: Point): boolean { const { seen } = this.view; return x >= seen.x && y >= seen.y && x <= seen.x + seen.width && y <= seen.y + seen.height; }
   #linkAt(event: MouseEvent): ShapeLink | undefined {
     const hit = this.#hit(event);
-    for (let path = hit?.path; path && path.length >= 4; path = path.slice(0, -2)) { const view = viewAt(this.document, path), [link] = view ? linksOf(view) : []; if (link) return link; }
+    for (let path = hit?.path; path && path.length >= 4; path = path.slice(0, -2)) {
+      const view = viewAt(this.document, path), link = view && defaultLink(view);
+      if (link?.url || link?.page) return link;
+    }
     return undefined;
   }
   #follow(event: MouseEvent): void { const link = this.#linkAt(event); if (link) this.follow(link); }
   follow({ url, page }: ShapeLink): void {
-    const to = page === undefined ? -1 : this.document.pages.findIndex(({ name }) => name === page);
-    if (to >= 0) this.go(to);
-    else openUrl(url, this.options);
+    if (url) { openUrl(url, this.options); return; }
+    const target = page && localTarget(this.document.pages, page);
+    if (!target) return;
+    this.go(target.page);
+    const sheet = this.sheet;
+    if (!target.shape || !sheet) return;
+    const sheets = pageSheets(this.document, sheet), id = /^Sheet\.(\d+)$/i.exec(target.shape)?.[1];
+    const view = sheets.named(target.shape) ?? (id && sheets.get(id));
+    if (view) this.bring(this.boxOf({ view }));
   }
 
   // What the other button is pressed on is selected, unless it is already: the menu is for that.
@@ -506,7 +517,7 @@ export class ChartUi implements TextUi, Zoomed, Over {
     if (hit && own.some(({ path }) => path.every((key, i) => key === hit.path[i]))) return;
     this.input.select(hit ? { shapes: [{ path: hit.path.slice(0, 4) }] } : NOTHING);
   }
-  openMenu(event: MouseEvent): void { this.shell.openMenu(event, menuAt(this)); }
+  openMenu(event: MouseEvent): void { this.shell.openMenu(event, menuAt(this, this.isReadOnly ? this.#hit(event)?.path : undefined)); }
 
   // As it is to be saved. Nothing has to be entered or worked out before that, as in a workbook.
   finish(): boolean { return true; }

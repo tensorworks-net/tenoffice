@@ -6,7 +6,6 @@ import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts
 import { fillItem } from '../../core/drawing/paint/fill.ts';
 import { layoutText, paintText, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { outlineBounds } from '../../core/drawing/geometry/path.ts';
-import { safeLink } from '../../core/links.ts';
 import { transformRect } from '../../core/paint/bounds.ts';
 import { IDENTITY, multiply, rectPath, solid, translation, type Effect, type GroupItem, type Item, type Matrix, type PathData, type Rect, type Scene, type Stroke } from '../../core/paint/scene.ts';
 import type { RichText } from '../../core/text/text.ts';
@@ -16,6 +15,7 @@ import type { Contents, VisioDocument, VisioField, VisioPage, VisioShape } from 
 import { findCell } from '../resolve/cascade.ts';
 import { colorAt, drawingColor } from '../resolve/colors.ts';
 import { filledArea, outlinesOf, type Outline } from '../resolve/geometry.ts';
+import { defaultLink, localTarget } from '../resolve/links.ts';
 import { boardOf, fieldText, heightOf, hiddenByLayer, hiddenLayers, hiddenWithMembers, INCH, matrixFrom, matrixOf, matrixOnPage, pagesBehind, sizeOf, type PageSize, type Printing } from '../resolve/pages.ts';
 import { CUSTOM, patternIn, type PatternCell } from '../resolve/patterns.ts';
 import { pictureIds } from '../resolve/pictures.ts';
@@ -150,10 +150,11 @@ function freshShape(view: SheetView, around: Around): GroupItem | undefined {
 }
 
 function linkOf(view: SheetView, bounds: Rect): GroupItem['link'] {
-  const [row] = view.rows('Hyperlink');
-  if (row === undefined) return undefined;
-  const url = safeLink(view.string(placeOf('Address', 'Hyperlink', row))), within = view.string(placeOf('SubAddress', 'Hyperlink', row));
-  return url ? { url, bounds } : within ? { anchor: within.split('/')[0]!, bounds } : undefined;
+  const link = defaultLink(view);
+  if (link?.url) return { url: link.url, bounds };
+  if (!link?.page) return undefined;
+  const { pages } = view.page.common.drawing, target = localTarget(pages, link.page);
+  return { anchor: target ? pages[target.page]!.name : link.page.split('/')[0]!, bounds };
 }
 
 // ---- its outlines ----
