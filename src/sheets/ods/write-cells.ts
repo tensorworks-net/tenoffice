@@ -21,6 +21,7 @@ import { forecastNames } from '../formula/forecast-names.ts';
 import { originalDatabase } from './database-criteria.ts';
 import { originalCriteria } from './numeric-criteria.ts';
 import { originalRanks } from './percent-rank.ts';
+import { tildes } from './tilde.ts';
 import { originalMeasures } from './units.ts';
 import { toOpenFormula, type FormulaPlace } from './formulas.ts';
 import { hrefOf } from './links.ts';
@@ -33,10 +34,11 @@ interface Shown { readonly code: string | undefined; readonly kind: Kind; readon
 
 const CURRENCIES: Readonly<Record<string, string>> = { $: 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR', '₽': 'RUB', '₩': 'KRW', '₺': 'TRY', '₴': 'UAH', '₪': 'ILS' };
 
-function calcFormula(formula: string): string {
+function calcFormula(formula: string, wildcards: boolean): string {
   const converted = originalMeasures(originalCurrency(originalCharacters(formula)));
   const typed = originalRanks(originalDatabase(originalCriteria(converted)));
-  return forecastNames(originalFactors(typed), false);
+  const native = forecastNames(originalFactors(typed), false);
+  return wildcards ? tildes(native, false) : native;
 }
 
 function shownAs(code: string | undefined): Shown {
@@ -64,6 +66,7 @@ export interface CellTarget {
   readonly formats: FormatWriter;
   readonly links: ReadonlyMap<string, Hyperlink>; // by the cell
   readonly arrays: readonly CellRange[];
+  readonly wildcards?: boolean;
   readonly seeFormula?: ((formula: string, cached: boolean) => void) | undefined;
 }
 
@@ -97,7 +100,7 @@ export class CellWriter {
     const { formula, array } = cell, value = cell.picture && formula === undefined ? undefined : cell.value, link = isTyped(cell) ? this.#linkAt(row, column) : undefined, script = isTyped(cell) ? this.#scriptOf(cell.format) : undefined, table = this.#dataTable(cell, row, column);
     let attributes = '', content = '';
     if (formula !== undefined || table) {
-      const source = formula && calcFormula(formula);
+      const source = formula && calcFormula(formula, this.#target.wildcards === true);
       const text = table ?? toOpenFormula(source!, { ...this.#place, row, column });
       this.#target.seeFormula?.(text, value !== undefined);
       attributes += ` table:formula="${escapeAttribute(text)}"`;

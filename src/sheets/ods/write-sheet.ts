@@ -26,6 +26,7 @@ const MOST_LINKS = 10_000;                 // cells of one range that are given 
 
 export interface SheetTarget {
   readonly workbook: Workbook;
+  readonly wildcards: boolean;
   readonly seeFormula?: CellTarget['seeFormula'];
   readonly drawing: OdfTarget;
   readonly formats: FormatWriter;
@@ -37,7 +38,7 @@ export function writeSheet(sheet: Sheet, target: SheetTarget): XmlElement {
   const { workbook, drawing, formats } = target, { book, out } = drawing, { name, defaults } = sheet, index = workbook.sheets.indexOf(sheet), rgb = out.rgb.bind(out), hex = (color: NonNullable<Sheet['tabColor']>): string => `#${rgb(color).toLowerCase()}`;
   const merges = (sheet.merges ?? []).flatMap((range) => parseRange(range) ?? []).filter(({ top, left, bottom, right }) => bottom > top || right > left), { links, grid } = linksOf(sheet, merges, out);
   const widths = widthsIn(workbook);
-  const cells = new CellWriter({ workbook, sheet: index, book, formats, links, arrays: arraysOf(grid), seeFormula: target.seeFormula }), places = new Places(sheet, widths), { held, shapes } = writeDrawings(sheet, workbook, drawing, places, cells);
+  const cells = new CellWriter({ workbook, sheet: index, book, formats, links, arrays: arraysOf(grid), wildcards: target.wildcards, seeFormula: target.seeFormula }), places = new Places(sheet, widths), { held, shapes } = writeDrawings(sheet, workbook, drawing, places, cells);
   const titles = titlesOf(workbook.names, sheet);
   const rowHeight = defaults?.rowHeight ?? 15, usualWidth = widths.usual(defaults), columnBreaks = new Set(sheet.page?.columnBreaks);
 

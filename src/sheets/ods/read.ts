@@ -170,11 +170,12 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
   }, books);
   const labeled = withLabels(book, body, books.labels);
   const settings = child(body, 'table:calculation-settings')?.attributes;
-  const regex = settings?.['table:use-wildcards'] !== 'true' && settings?.['table:use-regular-expressions'] !== 'false';
+  const wildcards = settings?.['table:use-wildcards'] === 'true';
+  const regex = !wildcards && settings?.['table:use-regular-expressions'] !== 'false';
   const partial = settings?.['table:search-criteria-must-apply-to-whole-cell'] === 'false';
   const sensitive = settings?.['table:case-sensitive'] !== 'false';
   const typed = books.usesTypedInputs || books.emptyArrays.size || partial
-    ? withTypedInputs(labeled, { regex, partial, sensitive, emptyArrays: books.emptyArrays }) : labeled;
+    ? withTypedInputs(labeled, { regex, wildcards, partial, sensitive, emptyArrays: books.emptyArrays }) : labeled;
   return withPivots(typed, child(body, 'table:data-pilot-tables'));
 }
 

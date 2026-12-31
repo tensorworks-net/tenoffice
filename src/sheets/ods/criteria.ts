@@ -52,6 +52,7 @@ function partialCount(key: string | number, cells: string, regex: boolean): stri
 
 export interface SearchSettings {
   readonly regex: boolean;
+  readonly wildcards: boolean;
   readonly partial: boolean;
   readonly sensitive: boolean;
   readonly emptyArrays: ReadonlySet<string>;

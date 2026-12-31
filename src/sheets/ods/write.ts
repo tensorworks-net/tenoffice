@@ -50,6 +50,7 @@ export async function write(workbook: Workbook, { kind, flat }: OdsKind, { passw
 
   const declared = [...elements(keptPart(workbook, 'office:declarations'))], kept = (name: string): XmlElement | undefined => declared.find((element) => element.name === name);
   const settings = kept('table:calculation-settings');
+  const wildcards = !fromOdf || settings?.attributes['table:use-wildcards'] === 'true';
   // With automatic label lookup, Calc initially treats the first local LET
   // name as a heading and displays zero until a full recalculation. Disable
   // this default only if an uncached formula needs local names and no label
@@ -68,7 +69,7 @@ export async function write(workbook: Workbook, { kind, flat }: OdsKind, { passw
     });
     const master = !fromOdf || saysMoreThanBreaks(sheet.page) ? `PageStyle_${sheet.name}` : undefined;
     if (master !== undefined) masters.push(writePage(sheet.page, master, { book: out.master, rgb, font: (font) => formats.text(font), size: styleFormat(workbook.styles).font?.size }));
-    return writeSheet(sheet, { workbook, drawing, formats, validations, seeFormula, master: master && encodeName(master) } satisfies SheetTarget);
+    return writeSheet(sheet, { workbook, drawing, formats, validations, wildcards, seeFormula, master: master && encodeName(master) } satisfies SheetTarget);
   });
 
   const pivots = sheets.flatMap(({ name: sheet, pivots: own = [] }) => own.flatMap((pivot) => {

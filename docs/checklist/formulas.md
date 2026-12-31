@@ -221,9 +221,11 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   DCOUNT and DCOUNTA distinguish omitted arguments from references to empty cells
 - [x] In arrays, AVERAGEA counts text as zero while MINA, MAXA, STDEVA, STDEVPA, VARA and VARPA skip it.
   These functions all count text in cell ranges as zero
+- [x] In wildcard mode, literal criteria and exact lookups follow Calc’s tilde escapes, including a
+  final tilde. [tdf#171682](https://bugs.documentfoundation.org/show_bug.cgi?id=171682), [tests](../../src/sheets/ods/ods.test.ts)
 - [x] Excel’s original lookup functions, conditional aggregates and SEARCH limit search keys to 255
   UTF-16 code units. FIND, XMATCH and XLOOKUP accept longer strings. [Tests](../../src/sheets/formula/functions/lookup.test.ts)
-- [x] Long wildcard patterns work in approximate text searches, lookups and find-and-replace
+- [x] Long wildcard patterns work in XMATCH, XLOOKUP and find-and-replace
   without exhausting the regular expression stack. [Editor tests](../../src/sheets/edit/find.test.ts)
 - [x] In mixed Calc ranges, COUNTIF and two-argument SUMIF apply numeric comparisons to TRUE and FALSE as 1 and 0.
   A numeric COUNTIF key ignores numeric strings. Text keys also count their literal spelling, so `"01"` and

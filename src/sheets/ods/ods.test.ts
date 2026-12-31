@@ -1086,3 +1086,17 @@ test('Calc criteria stay editable and only unchanged conversions become native o
     expect([edited.value(0, 0, 3), edited.value(0, 1, 0)]).toEqual([3, 2]);
   }
 });
+
+// tdf#171682. Calc consumes a tilde before a letter as well as before * or ?.
+// With no other character after it, the last tilde matches itself.
+test('wildcard criteria, MATCH and SEARCH preserve Calc escapes through Excel', async () => {
+  const data = ['~', '~~', '~~~', 'a', '~a', 'a~', 'ab', 'a~b', 'a~~b', 'a*', 'A', 'a*~'];
+  await checkCounts([...data, ...data.map((_, i) => 2 ** i)], [
+    '=COUNTIF([.A1:.A12];"~a")', '=COUNTIFS([.A1:.A12];"a*~")', '=COUNTIF([.A1:.A12];"?~")',
+    '=SUMIF([.A1:.A12];"a~~b";[.A13:.A24])', '=SUMIF([.A1:.A12];"a~b";[.A13:.A24])',
+    '=SUMIF([.A1:.A12];"~~~~";[.A13:.A24])', '=SUMIFS([.A13:.A24];[.A1:.A12];"a~~b")',
+    '=MATCH("~";[.A1:.A12];0)', '=MATCH("a*~";[.A1:.A12];0)', '=SEARCH("~";"a~b")', '=SEARCH("~~~";"a~~b")',
+    '=IFERROR(SEARCH("~";"missing");-1)', '=LEN("~a")',
+  ], [2, 2, 2, 128, 64, 2, 128, 1, 6, 2, 2, -1, 2], 'table:use-wildcards="true" table:use-regular-expressions="false"');
+  await checkCounts(data, ['=COUNTIF([.A1:.A12];"~a")'], [1], 'table:use-regular-expressions="true"');
+});
