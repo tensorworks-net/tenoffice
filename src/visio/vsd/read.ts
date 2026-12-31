@@ -67,7 +67,9 @@ export function read(data: Uint8Array, { onWarning: warn = () => {}, first = Inf
   const regional = isOld(version) && new Set([...fonts.values()].map(({ charset }) => charset).filter((value) => [128, 129, 130, 134, 136].includes(value)));
   const fallback = regional && regional.size === 1 ? [...regional][0]! : 0, names = namesOf(container, list(NAMES), fallback);
   const namesOfList = (part: Part | undefined): ReadonlyMap<number, NamedRow> => namesIn((part?.parts ?? []).flatMap((one) => (one.type === NAME_LIST || (names.isOld && one.type === EARLY_NAMES) ? treeAt(container, one) ?? [] : [])), names);
-  const sheets: SheetReader = { names, layouts: layoutsFor(version), scale: scalesFor(names.isOld), inherits: true, fontOf: (number) => fonts.get(number)?.name, spend: container.spend }, known = new Map<string, ReadonlyMap<string, VisioShape>>();
+  const pageList = list(PAGES), pageNames = namesOfList(pageList), pagesInFile = new Map(those(pageList, PAGE));
+  const pageName = (id: number): string | undefined => pagesInFile.has(id) ? pageNames.get(id)?.name ?? `Page-${id + 1}` : undefined;
+  const sheets: SheetReader = { names: { ...names, pageName }, layouts: layoutsFor(version), scale: scalesFor(names.isOld), inherits: true, fontOf: (number) => fonts.get(number)?.name, spend: container.spend }, known = new Map<string, ReadonlyMap<string, VisioShape>>();
   const reader: ShapeReader = { sheets, pictures: new Pictures(), masters: known, warn, charsetOf: (font) => fonts.get(font)?.charset || fallback };
 
   const styleTree = treeAt(container, root.parts.find(({ type }) => type === STYLES)), styleNames = namesIn(styleTree?.children ?? [], names);
@@ -87,7 +89,7 @@ export function read(data: Uint8Array, { onWarning: warn = () => {}, first = Inf
   });
 
   // Those that only lie behind others are not in the order.
-  const pageList = list(PAGES), pageNames = namesOfList(pageList), pagesInFile = new Map(those(pageList, PAGE)), front = new Set(pageList?.order.filter((id) => pagesInFile.has(id)));
+  const front = new Set(pageList?.order.filter((id) => pagesInFile.has(id)));
   // For a preview, the set grows as each page names its background. A set also bounds a cycle of backgrounds.
   const order = [...front, ...[...pagesInFile.keys()].filter((id) => !front.has(id))];
   const wanted = first >= 1 && first >= front.size ? undefined : new Set(order.slice(0, Math.max(0, first)));

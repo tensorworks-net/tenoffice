@@ -46,6 +46,22 @@ describe('pages and shapes', () => {
     expect([masters, warnings]).toEqual([[], []]);
   });
 
+  test('callouts and their targets keep both sides of their relationships', async () => {
+    const linked = (id: number, kind: number, other: number) => {
+      const relationships = formula((out) => out.u8(0x62).u16(kind)
+        .u8(0x76).u16(0x400).u32(0).u32(other).u32(0xffffffff).u16(0xffff).u8(0)
+        .u8(0x81).u32(2).u32(0x4000007a).u8(0x81).u32(1).u32(0x40000008));
+      return shape(id, [holder(0x68, 0, [group(11, 0xbf, {}, { Relationships: relationships })])]);
+    };
+    const drawing = read(one(11, linked(1, 3, 15), linked(15, 6, 1)));
+    for (const copy of [drawing, await openDrawing(await write(drawing)), await openDrawing(await write(drawing, 'vdx'))]) {
+      expect(copy.pages[0]!.shapes.map((shape) => shape.cells['Relationships'])).toEqual([
+        { value: 0, formula: 'SUM(DEPENDSON(3,Sheet.15!SheetRef()))' },
+        { value: 0, formula: 'SUM(DEPENDSON(6,Sheet.1!SheetRef()))' },
+      ]);
+    }
+  });
+
   test('a small one with nothing but texts, of either kind', () => {
     for (const version of [6, 11] as const) expect(shapesOf(drawingWith(version, ['Pump', 'Tank'])).map(({ text, cells }) => [plainText(text!).trim(), cells['PinY']?.value])).toEqual([['Pump', 9], ['Tank', 7.5]]);
   });

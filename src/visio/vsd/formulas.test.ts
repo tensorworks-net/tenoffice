@@ -157,3 +157,28 @@ test('damaged formulas are none', () => {
   expect(readFormula(Uint8Array.of(0x05, 0xfe), NAMES)).toBeUndefined();
   expect(readFormula(new Uint8Array(70_000).fill(0x93), NAMES)).toBeUndefined();
 });
+
+test('legacy theme, list and callout formulas keep their original arguments', () => {
+  const fixed = (out: Writer, fn: number) => out.u8(0x80).u32(0x40000000 + fn);
+  const args = (out: Writer, fn: number, n: number) => out.u8(0x81).u32(n).u32(0x40000000 + fn);
+  const path = (out: Writer) => out.u8(0x72).u32(0).u8(11).u8(4).u8(0xc0);
+  expect(said((out) => fixed(fixed(text(out, 'LatinFont'), 0xdb).u8(0x62).u16(4), 0xe5).u8(3)))
+    .toBe('THEME("LatinFont")+THEMERESTORE(4)');
+  expect(said((out) => fixed(number(number(number(number(number(out, 1), 2), 1), -7), 0), 0x61))).toBe('RECTSECT(1,2,1,-7,0)');
+  expect(said((out) => args(args(text(width(out), 'Offset'), 0xe7, 1), 0xe6, 2))).toBe('EVALCELL(Width,ARG("Offset"))');
+  expect(said((out) => args(args(path(out), 0xee, 1), 0xf5, 1))).toBe('LISTORDER(PATHLENGTH(Geometry2.Path))');
+  expect(said((out) => args(fixed(number(number(path(path(out)), 2), 3), 0xf1), 0xef, 2)))
+    .toBe('POINTALONGPATH(Geometry2.Path,NEARESTPOINTONPATH(Geometry2.Path,2,3))');
+  expect(said((out) => fixed(text(out.u8(0xeb), 'AAAAAPMAAED/////AgAAAAEBAP//////'), 0xe3))).toBe('THEMEGUARD(LISTSHEETREF()!LineColor)');
+  expect(said((out) => text(out.u8(0xeb), 'AAAAAPMAAECiAAAAAgAAAAEBAAD/////'))).toBe('Sheet.162!LISTSHEETREF()!LineColor');
+  expect(said((out) => out.u8(0x75).u32(0x60000048))).toBe('LockFromGroupFormat');
+  expect(said((out) => fixed(number(number(out, 4), 2), 0x21))).toBe('BITOR(4,2)');
+  expect(said((out) => args(number(text(out, 'Abc'), 2), 0xcb, 2))).toBe('LEFT("Abc",2)');
+});
+
+test('a page argument to PAGENAME belongs before the function, including when its name needs quoting', () => {
+  const page = (out: Writer) => out.u8(0x76).u16(2).u32(5).u32(0).u32(0xffffffff).u16(0xffff).u8(0xc0).u8(0x7b).u32(1).u32(0x400000b7);
+  expect(said(page, { ...NAMES, pageName: (id) => id === 5 ? 'Data Center' : undefined })).toBe('Pages[Data Center]!ThePage!PAGENAME()');
+  expect(said(page, { ...NAMES, pageName: () => 'A] "B"' })).toBe('Pages["A] ""B"""]!ThePage!PAGENAME()');
+  expect(said(page)).toBeUndefined();
+});

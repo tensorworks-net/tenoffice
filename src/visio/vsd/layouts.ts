@@ -46,7 +46,7 @@ const CELLS: Table = {
   0xbc: [39, 43, 'OutputFormat:b0 LockPreview:f1.0 -1 AddMarkup:f1.2 ViewMarkup:f1.3 -4 PreviewQuality:b2 PreviewScope:b3 -8 DocLangID:w5'],
   0xbd: [41, 45, 'Gamma:n0 Contrast:p8 Brightness:p10 Sharpen:p12 Blur:p14 Denoise:p16 Transparency'],
   0xbe: [21, 25, 'SelectMode:b0 DisplayMode:b1 IsDropTarget:f2.0 IsSnapTarget:f2.1 IsTextEditTarget:f2.2 DontMoveChildren:f2.3'],
-  0xbf: [32, 38, 'ShapePermeableX:f0.0 ShapePermeableY:f0.1 ShapePermeablePlace:f0.2 -5 ShapeFixedCode:b1 ShapePlowCode:b2 ShapeRouteStyle:b3 ShapePlaceStyle:b4 ConFixedCode:b5 ConLineJumpCode:b6 ConLineJumpStyle:b7 -1 '
+  0xbf: [32, 38, 'ShapePermeableX:f0.0 ShapePermeableY:f0.1 ShapePermeablePlace:f0.2 Relationships -4 ShapeFixedCode:b1 ShapePlowCode:b2 ShapeRouteStyle:b3 ShapePlaceStyle:b4 ConFixedCode:b5 ConLineJumpCode:b6 ConLineJumpStyle:b7 -1 '
     + 'ConLineJumpDirX:b9 ConLineJumpDirY:b10 ShapePlaceFlip:b11 ConLineRouteExt:b12 ShapeSplit:b13 ShapeSplittable:b14'],
   0xc0: [138, 144, 'ResizePage:f0.0 EnableGrid:f0.1 DynamicsOff:f0.2 CtrlAsInput:f0.3 AvoidPageBreaks:f0.4 -3 PlaceStyle:b1 RouteStyle:b2 PlaceDepth:b3 PlowCode:b4 LineJumpCode:b5 LineJumpStyle:b6 PageLineJumpDirX:b7 '
     + 'PageLineJumpDirY:b8 LineToNodeX:d9 LineToNodeY:d18 BlockSizeX:d27 BlockSizeY:d36 AvenueSizeX:d45 AvenueSizeY:d54 LineToLineX:d63 LineToLineY:d72 LineJumpFactorX:n81 LineJumpFactorY:n89 LineAdjustFrom:b97 '

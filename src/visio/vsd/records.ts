@@ -39,7 +39,7 @@ function textAt(which: number, texts: Texts): Value {
 
 const hexAt = (view: DataView, at: number): string => [0, 1, 2].map((i) => view.getUint8(at + i).toString(16).padStart(2, '0')).join('');
 
-function valueAt({ kind, at, bit }: Field, view: DataView, texts: Texts, isOld: boolean, formula?: string): Value {
+function valueAt({ kind, at, bit, cell }: Field, view: DataView, texts: Texts, isOld: boolean, formula?: string): Value {
   if (kind === 'd') {
     const unit = view.getUint8(at);
     if (unit === CURRENCY) {
@@ -67,7 +67,8 @@ function valueAt({ kind, at, bit }: Field, view: DataView, texts: Texts, isOld: 
   if (kind === 't') return { value: view.getUint8(at) / 255 };
   if (kind === 'f') return { value: view.getUint8(at) >> bit & 1 };
   if (kind === 'y') return { value: view.getUint8(at) ? 1 : 0 };
-  if (kind === 'x') return NOTHING;
+  // Shape relationships are a sum of DEPENDSON calls, each of which is false (MS-VSDX 2.5.3.34).
+  if (kind === 'x') return cell === 'Relationships' && formula ? { value: 0 } : NOTHING;
   const index = view.getUint8(at);
   return { value: index === OWN_COLOR ? `#${hexAt(view, at + 1)}` : index };
 }
