@@ -140,15 +140,7 @@ export function withOfficeAxes(plot: Plot): Plot {
 
 // Office does not open a file in which a c:bubbleChart has a c:bubble3D of its own, although the schema allows it: its series say it.
 export function writePlot(plot: Plot, series: readonly Series[], axis: (id: string) => string, context: WriteContext): XmlElement {
-  // The stock format requires exactly three or four visible line series. A line chart keeps the same series,
-  // high-low lines and up-down bars when there are fewer or more (LibreOffice testEmptyCharts.odt).
-  if (plot.type === 'stock') {
-    const count = series.filter((one) => one.plot === plot.id && !one.hidden).length;
-    if (count < 3 || count > 4) {
-      context.warn?.({ message: 'Stock charts without three or four visible series are saved as line charts' });
-      plot = { ...plot, type: 'line' };
-    }
-  }
+  // Excel writes and reopens stock charts with zero to six series even though CT_StockChart specifies three or four.
   const [name, { children }] = Object.entries(KINDS).find(([, kind]) => kind.type === plot.type && !kind.threeD === !plot.threeD)
     ?? Object.entries(KINDS).find(([, kind]) => kind.type === plot.type)!;
   const placed = <T extends { readonly labels?: DataLabels }>(one: T): T => (one.labels ? { ...one, labels: placeable(one.labels, plot) } : one);
