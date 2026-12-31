@@ -14,6 +14,7 @@ import { DocumentError } from '../../core/error.ts';
 import { createWorkbook } from '../create.ts';
 import type { KeptPart } from '../../core/document/document.ts';
 import { GridBuilder, MAX_COLUMNS } from '../grid.ts';
+import { cellName } from '../refs.ts';
 import type { CellFont, ConditionalFormat, Sheet, Workbook } from '../model.ts';
 import { strictXls } from '../../../test/strict/xls.ts';
 import { xls } from './index.ts';
@@ -68,6 +69,37 @@ test('values of every kind', async () => {
   const values = [1, 80.5, 1 / 3, -7, 1e300, 'text', 'žluťoučký', '', true, false, { error: '#N/A' }] as const;
   const { grid } = await sheetAgain((grid) => values.forEach((value, i) => grid.cell(i, 0, { value })));
   expect(values.map((_, i) => grid.cell(i, 0)?.value)).toEqual(values.map((value) => value));
+});
+
+test('more than 32,767 external rows and long Unicode rows keep the cache sign and every cell', async () => {
+  // Excel 16.0 build 20326 reads both XCT blocks for the same sheet with link updates disabled.
+  const cells = Object.fromEntries(Array.from({ length: 33_000 }, (_, i) => ['A' + (i + 1), i + 1]));
+  const text = Object.fromEntries(Array.from({ length: 255 }, (_, i) => [cellName(0, i + 1), 'ř'.repeat(250) + i]));
+  const cached = { ...cells, ...text };
+  const sheets = [{ name: 'Found', cells: cached }, { name: 'Missing', cells: cached, lost: true }];
+  const data = await xls.write!(book(() => {}, {}, { externals: [{ target: 'source.xls', sheets }] }));
+  const records = new Records(readStream(readCfb(data), 'Workbook')!), counts = [];
+  let remaining = 0;
+  while (records.move() && records.type !== RECORD.EOF) {
+    if (records.type === RECORD.XCT) {
+      expect(remaining).toBe(0);
+      const n = records.reader().i16();
+      counts.push(n);
+      remaining = Math.abs(n);
+    } else if (records.type === RECORD.CRN) remaining--;
+  }
+  expect(remaining).toBe(0);
+  expect(counts).toEqual([32767, 248, -32767, -248]);
+  const copy = await xls.read!(data);
+  expect(copy.externals?.[0]?.sheets.map(({ lost }) => lost)).toEqual([undefined, true]);
+  for (const sheet of copy.externals![0]!.sheets) {
+    expect(Object.keys(sheet.cells)).toHaveLength(33_255);
+    expect(sheet.cells.A1).toBe(1);
+    expect(sheet.cells.A32767).toBe(32767);
+    expect(sheet.cells.A32768).toBe(32768);
+    expect(sheet.cells.A33000).toBe(33000);
+    expect(sheet.cells.IV1).toBe('ř'.repeat(250) + 254);
+  }
 });
 
 test('texts longer than a record, in both widths', async () => {

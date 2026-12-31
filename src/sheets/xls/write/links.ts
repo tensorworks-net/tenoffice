@@ -1,6 +1,7 @@
 // What formulas refer to beyond their own sheet, as BIFF8 stores it: other sheets and workbooks, names, and functions that
 // Excel 97 did not have.
 import { child } from '../../../core/package/xml.ts';
+import { entryOf } from '../../../core/entries.ts';
 import type { ExternalBook, Scalar, Sheet, Workbook } from '../../model.ts';
 import { parseArea, parseCell, parseRange, sameName } from '../../refs.ts';
 import { parseExtra } from '../../xlsx/extra.ts';
@@ -13,7 +14,7 @@ import type { Tokens, WriteFormulaOptions } from '../../biff/formula/write.ts';
 import { errorCode } from '../../../core/ole/biff/values.ts';
 import { BUILTIN_NAMES } from '../names.ts';
 import { writePath } from '../paths.ts';
-import { RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
+import { MOST, RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
 import { writeCharacters, writeLong, writeShort } from '../../../core/ole/biff/text.ts';
 import type { Losses } from './losses.ts';
 import { future } from './styles.ts';
@@ -140,25 +141,40 @@ function writePlace(out: Writer, formula: string | undefined, sheets: OuterBook[
 // The values that cells of another workbook had: a record for each stretch of a row. A count below zero says that the sheet
 // was not found the last time.
 function writeCache(records: RecordWriter, cells: Readonly<Record<string, Scalar>>, sheet: number, isLost = false): void {
-  const known = Object.entries(cells).flatMap(([name, value]) => {
+  const known: { row: number; column: number; value: Scalar }[] = [];
+  for (const name of Object.keys(cells)) {
     const at = parseCell(name);
-    return at && at.row < 0x10000 && at.column < 0x100 ? [{ ...at, value }] : [];
-  }).sort((a, b) => a.row - b.row || a.column - b.column);
-  const stretches: (typeof known)[] = [];
-  for (const cell of known) {
-    const last = stretches.at(-1)?.at(-1);
-    if (last && last.row === cell.row && last.column === cell.column - 1) stretches.at(-1)!.push(cell);
-    else stretches.push([cell]);
+    if (at && at.row < 0x10000 && at.column < 0x100) known.push({ row: at.row, column: at.column, value: entryOf(cells, name)! });
   }
   // Zero and absent XCT records mean different things to Excel.
-  if (!stretches.length && isLost) return;
-  records.record(RECORD.XCT, (out) => out.u16((isLost ? -stretches.length : stretches.length) & 0xffff).u16(sheet));
-  for (const stretch of stretches) {
-    records.record(RECORD.CRN, (out) => {
-      out.u8(stretch.at(-1)!.column).u8(stretch[0]!.column).u16(stretch[0]!.row);
-      for (const { value } of stretch) writeScalar(out, value);
-    });
-  }
+  if (!known.length && isLost) return;
+  known.sort((a, b) => a.row - b.row || a.column - b.column);
+  let start = 0;
+  do {
+    // ccrn is signed. Start another XCT for the same sheet before the sign would flip.
+    const countAt = records.out.length + 4;
+    records.record(RECORD.XCT, (out) => out.u16(0).u16(sheet));
+    let count = 0;
+    while (start < known.length && count < 0x7fff) {
+      const { row, column } = known[start]!;
+      // End the stretch before a Continue could split a Unicode string without a width flag.
+      let end = start, room = MOST - 4;
+      while (end < known.length) {
+        const cell = known[end]!, value = cell.value;
+        if (cell.row !== row || cell.column !== column + end - start) break;
+        room -= typeof value === 'string' ? 4 + Math.min(value.length, 255) * 2 : 9;
+        if (room < 0) break;
+        end++;
+      }
+      records.record(RECORD.CRN, (out) => {
+        out.u8(known[end - 1]!.column).u8(column).u16(row);
+        for (let i = start; i < end; i++) writeScalar(out, known[i]!.value);
+      });
+      start = end;
+      count++;
+    }
+    records.out.setU16(countAt, isLost ? -count : count);
+  } while (start < known.length);
 }
 
 function writeScalar(out: Writer, value: Scalar): void {
