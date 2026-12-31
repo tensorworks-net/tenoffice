@@ -33,9 +33,10 @@ export const UNSEEN = { geometry: { preset: 'rect' }, fill: { type: 'none' }, li
 // In diagrams text has a place that is not that of its shape. Other shapes know no such thing: it gets a box of its own.
 export function textApart(drawing: Drawing): Drawing[] {
   if (drawing.type !== 'shape' || !drawing.textFrame || !drawing.text) return [drawing];
-  const { text, body, listStyle, textFrame, ...shape } = drawing, { style, frame } = shape, { rotation = 0, ...place } = textFrame;
+  const { text, body, listStyle, textFrame, textFlow, ...shape } = drawing, { style, frame } = shape, { rotation = 0, ...place } = textFrame;
   const box: Shape = {
-    type: 'shape', id: `${drawing.id}:text`, textBox: true, frame: { ...place, rotation: (rotation + (frame?.rotation ?? 0)) % 360 }, ...UNSEEN, text, ...(body && { body }), ...(listStyle && { listStyle }), ...(style && { style }),
+    type: 'shape', id: `${drawing.id}:text`, textBox: true, frame: { ...place, rotation: (rotation + (frame?.rotation ?? 0)) % 360 }, ...UNSEEN, text,
+    ...(body && { body }), ...(listStyle && { listStyle }), ...(style && { style }), ...(textFlow && { textFlow }),
   };
   return [shape, box];
 }

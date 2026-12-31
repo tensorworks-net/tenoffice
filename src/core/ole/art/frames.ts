@@ -65,6 +65,6 @@ function fittedGroup(group: Group, scaleX: number, scaleY: number): Group {
 
 // The same for a group that stands for something with a box of its own, a chart or a diagram: the box stays.
 export function fillGroup(group: Group): Group {
-  const apart = { ...group, children: group.children.flatMap(textApart) }, filled = withRoom(apart, boxOf);
-  return filled === apart ? group : filled;
+  const children = group.children.flatMap(textApart);
+  return withRoom(children.length === group.children.length ? group : { ...group, children }, boxOf);
 }

@@ -32,11 +32,13 @@ interface Placed {
   readonly at: number;
   readonly drawing: InlineDrawing;
 }
+type Flow = Map<number, Shape>;
 interface Part {
   readonly name: 'main' | 'headers';
   readonly boxes: 'textBoxes' | 'headerTextBoxes';
   readonly placed: Placed[];
   readonly texts: { readonly start: number; readonly of: Drawing }[];
+  readonly flows: Map<string, Flow>; // the main text and headers have independent text box stories
 }
 
 export interface WrittenDrawings {
@@ -56,12 +58,11 @@ export class DrawingWriter implements DrawingsWriter {
   readonly #isLocked: boolean;             // the file gets a password
   readonly #pictures: ArtPictureStore;
   readonly #parts: readonly Part[] = [
-    { name: 'main', boxes: 'textBoxes', placed: [], texts: [] }, { name: 'headers', boxes: 'headerTextBoxes', placed: [], texts: [] },
+    { name: 'main', boxes: 'textBoxes', placed: [], texts: [], flows: new Map() }, { name: 'headers', boxes: 'headerTextBoxes', placed: [], texts: [], flows: new Map() },
   ];
-  readonly #texts = new Map<Drawing, number>(); // the number of the text in a shape
+  readonly #texts = new Map<Drawing, number>(); // lTxid: which text a shape has (high word) and which part of it (low word)
   readonly #shapeNumbers = new Map<Drawing, number>(); // Word often gives every child in a group the same source id
-  readonly #flows = new Map<string, Shape[]>(); // shapes that share a text, by what part of it is in them
-  readonly #flowOf = new Map<Drawing, Shape[]>(); // two can have the same id, if a box was copied
+  readonly #flowOf = new Map<Drawing, Flow>(); // two can have the same id, if a box was copied
   readonly #newer = new Map<Drawing, Drawing>(); // what shapes were drawn for
   readonly #ids = new Set<string>();
   #inline = 0;
@@ -129,52 +130,52 @@ export class DrawingWriter implements DrawingsWriter {
   floating(given: InlineDrawing, { story, at }: Place): void {
     const inline = lessInsets(given), part = this.#parts.find(({ name }) => name === story)!, { id } = inline.drawing;
     // A header may be that of several sections, and is written for each of them.
-    const own = this.#ids.has(id) ? { ...structuredClone(inline.drawing), id: `${id} ${this.#ids.size}` } : inline.drawing, drawing = asOlder(withLetters(this.#document, own), this.#environment, this.#document.media, this.writer!.context.lost);
+    const own = this.#ids.has(id) ? { ...inline.drawing, id: `${id} ${this.#ids.size}` } : inline.drawing;
+    const older = asOlder(withLetters(this.#document, own), this.#environment, this.#document.media, this.writer!.context.lost), drawing = this.#write(part, older);
     this.#ids.add(drawing.id);
-    if (drawing !== own) this.#newer.set(drawing, own);
+    if (older !== own) this.#newer.set(drawing, own);
     part.placed.push({ at, drawing: { ...inline, drawing } });
-    this.#write(part, drawing);
   }
-  #write(part: Part, drawing: Drawing): void {
-    if (drawing.type === 'group') for (const child of drawing.children) this.#write(part, child);
+  #write(part: Part, drawing: Drawing): Drawing {
+    if (drawing.type === 'group') {
+      const { children } = drawing, written = children.map((child) => this.#write(part, child));
+      return written.some((child, i) => child !== children[i]) ? { ...drawing, children: written } : drawing;
+    }
+    // Even the very same shape used twice in a group gets a text record for each occurrence.
+    if (this.#texts.has(drawing) || this.#flowOf.has(drawing)) drawing = { ...drawing };
     if (drawing.type === 'object' && drawing.data) this.#text(part, drawing, embedded(drawing));
-    if (drawing.type !== 'shape') return;
+    if (drawing.type !== 'shape') return drawing;
     const { textFlow: flow } = drawing;
-    if (flow) {
-      const known = this.#flows.get(flow.id), shapes = known && !known[flow.part] ? known : [];
-      shapes[flow.part] = drawing;
-      this.#flows.set(flow.id, shapes);
+    if (flow && flow.part >= 0) {
+      const known = part.flows.get(flow.id), shapes = known && !known.has(flow.part) ? known : new Map<number, Shape>();
+      shapes.set(flow.part, drawing);
+      part.flows.set(flow.id, shapes);
       this.#flowOf.set(drawing, shapes);
     }
     const text = !flow?.part && !isWordArt(drawing) && withStyleColor(drawing, this.#document);
     if (text) this.#text(part, drawing, text);
+    return drawing;
   }
   #text(part: Part, of: Drawing, text: RichText): void {
     part.texts.push({ start: this.writer!.stories[part.boxes].length, of });
-    this.#texts.set(of, part.texts.length);
+    this.#texts.set(of, part.texts.length * 0x10000);
     this.writer!.write(part.boxes, text);
     this.writer!.guard(part.boxes);
-  }
-
-  // The text of a shape and which part of it, as one number.
-  #textOf(drawing: Drawing): number | undefined {
-    const shapes = this.#flowOf.get(drawing), text = this.#texts.get(shapes?.[0] ?? drawing);
-    return text === undefined ? undefined : text * 0x10000 + (shapes?.indexOf(drawing as Shape) ?? 0);
   }
 
   finish(picturesAt: number, background?: Fill): WrittenDrawings {
     if (!background && this.#parts.every(({ placed }) => !placed.length)) return { pictures: new Uint8Array(), places: [], boxes: [], breaks: [] };
     const drawn = new Bytes(), places: (Uint8Array | undefined)[] = [], boxes: (Uint8Array | undefined)[] = [], breaks: (Uint8Array | undefined)[] = [];
-    const following = this.#following(), numbers = new ArtNumbers();
+    const numbers = new ArtNumbers();
     this.#parts.forEach((part, index) => {
-      const { placed, texts, name } = part, { container, ids } = this.#draw(part, { pictures: this.#pictures, numbers, following }, index === 0 ? background : undefined);
+      const { placed, texts, name } = part, { container, ids } = this.#draw(part, numbers, index === 0 ? background : undefined);
       drawn.u8(index).bytes(container);
       const idOf = (shape: Drawing): number => this.#shapeNumbers.get(shape) ?? ids.get(shape.id) ?? 0, story = this.writer!.stories[name];
       if (placed.length) places[index] = writePlc([...placed.map(({ at }) => at), story.length], placed.map(({ drawing }) => spa(drawing, idOf(drawing.drawing), index === 1)));
       if (!texts.length) return;
       const { length } = this.writer!.stories[part.boxes], positions = [...texts.map(({ start }) => start), length - 1, length];
       boxes[index] = writePlc(positions, [
-        ...texts.map(({ of }) => new Bytes().u32(this.#flowOf.get(of)?.length ?? 1, 0).u16(0).u32(NONE, idOf(of), 0).take()), new Bytes().u32(0, 0).u16(1).u32(NONE, 0, 0).take(),
+        ...texts.map(({ of }) => new Bytes().u32(this.#flowOf.get(of)?.size ?? 1, 0).u16(0).u32(NONE, idOf(of), 0).take()), new Bytes().u32(0, 0).u16(1).u32(NONE, 0, 0).take(),
       ]);
       breaks[index] = writePlc(positions, [...texts.map((_, i) => new Bytes().u16(i, 0, 0).take()), new Bytes().u16(0xffff, 0, 0).take()]);
     });
@@ -182,11 +183,14 @@ export class DrawingWriter implements DrawingsWriter {
     return { group: new Bytes().bytes(container).bytes(drawn.take()).take(), pictures: pictures ?? new Uint8Array(), places, boxes, breaks };
   }
 
-  #draw({ placed }: Part, { following, ...shared }: Pick<ArtWriteHost, 'pictures' | 'numbers'> & { readonly following: ReadonlyMap<Drawing, number> }, background?: Fill): WrittenDrawing {
+  #draw({ placed, texts }: Part, numbers: ArtNumbers, background?: Fill): WrittenDrawing {
+    // What is later in here is on top, wherever in the text it is anchored.
+    const upwards = placed.map(({ drawing }) => drawing).sort((a, b) => (a.anchor?.z ?? 0) - (b.anchor?.z ?? 0)).map(({ drawing }) => drawing);
+    const following = this.#following(texts, numbers, upwards);
     const anchors = new Map(placed.map(({ drawing }, index) => [drawing.drawing, { drawing, index }])), host: ArtWriteHost = {
-      ...shared, colors: this.#colors, theme: this.#document.theme, replace: asPicture,
+      pictures: this.#pictures, numbers, colors: this.#colors, theme: this.#document.theme, replace: asPicture,
       records: (drawing, _, isChild, id) => {
-        const text = this.#textOf(drawing);
+        const text = this.#texts.get(drawing);
         if (!isChild || text !== undefined) this.#shapeNumbers.set(drawing, id);
         return [
           ...(isChild ? [] : [writeRecord(CLIENT_ANCHOR, bytes('u4', anchors.get(drawing)?.index ?? 0))]), writeRecord(CLIENT_DATA, bytes('u4', 1)),
@@ -194,23 +198,30 @@ export class DrawingWriter implements DrawingsWriter {
         ];
       },
       props: (drawing) => {
-        const text = this.#textOf(drawing), own = anchors.get(drawing)?.drawing, next = following.get(drawing);
-        const beside = own && besideShape(this.#newer.get(drawing) ?? drawing, this.#document.media, (shape) => { const number = this.#textOf(shape); return number && number >>> 16; }, true, this.#plain);
+        const text = this.#texts.get(drawing), own = anchors.get(drawing)?.drawing, next = following.get(drawing);
+        const beside = own && besideShape(this.#newer.get(drawing) ?? drawing, this.#document.media, (shape) => this.#texts.get(shape), true, this.#plain);
         return { ...linkProps(drawing), ...(text !== undefined && { lTxid: text }), ...(next && { hspNext: next }), ...(own && anchorProps(own)), ...(beside && { metroBlob: beside }) };
       },
     };
-    // What is later in here is on top, wherever in the text it is anchored.
-    const upwards = placed.map(({ drawing }) => drawing).sort((a, b) => (a.anchor?.z ?? 0) - (b.anchor?.z ?? 0));
-    return writeDrawings(upwards.map(({ drawing }) => drawing), host, background && fillOf(background, host));
+    return writeDrawings(upwards, host, background && fillOf(background, host));
   }
 
-  // The number of the shape that the text goes on in. Numbers are given while drawing, so that is done once for them alone.
-  #following(): ReadonlyMap<Drawing, number> {
-    const chains = [...new Set(this.#flowOf.values())].filter(({ length }) => length > 1), following = new Map<Drawing, number>();
-    if (!chains.length) return following;
-    const shared = { pictures: this.#store(), numbers: new ArtNumbers(), following };
-    const ids = this.#parts.flatMap((part) => [...this.#draw(part, shared).ids]), numbers = new Map(ids);
-    for (const chain of chains) chain.forEach((shape, part) => { const next = chain[part + 1]; if (next) following.set(shape, this.#shapeNumbers.get(next) ?? numbers.get(next.id) ?? 0); });
+  // Recover the order even if shapes were deleted or moved. Word counts the boxes consecutively from zero.
+  #following(texts: Part['texts'], numbers: ArtNumbers, drawings: readonly Drawing[]): ReadonlyMap<Drawing, number> {
+    const following = new Map<Drawing, number>();
+    let ids: ReadonlyMap<Drawing, number> | undefined;
+    for (const { of } of texts) {
+      const flow = this.#flowOf.get(of);
+      if (!flow || flow.size < 2) continue;
+      ids ??= numbers.upcoming(drawings);
+      let previous = of, text = this.#texts.get(of)!;
+      for (const [part, next] of [...flow].sort(([a], [b]) => a - b)) {
+        if (!part) continue;
+        following.set(previous, ids.get(next)!);
+        this.#texts.set(next, ++text);
+        previous = next;
+      }
+    }
     return following;
   }
 }

@@ -183,6 +183,21 @@ test('a group that stands for a chart keeps its box, which a shape fills that is
   expect(fillGroup(filled)).toEqual(filled);
 });
 
+test('the upcoming shape numbers include a new cluster for a background and the extra shapes in a group', () => {
+  const numbers = new ArtNumbers(), first = numbers.drawing();
+  for (let i = 0; i < 1024; i++) first.next();
+  first.next(false); // a background gets a number even though it does not count towards the shape total
+  const label: Shape = { type: 'shape', id: '0', frame: FRAME, text: richText('label'), textFrame: FRAME };
+  const target: Shape = { type: 'shape', id: '0', frame: FRAME };
+  const nested: Group = { type: 'group', id: '0', frame: FRAME, inner: FRAME, children: [target] };
+  const group: Group = { ...nested, children: [label, nested], background: { fill: { type: 'solid', color: { rgb: 'FF0000' } } } };
+  expect(fillGroup(group).children).toMatchObject([{}, { textBox: true, text: label.text }, nested]);
+  const ids = numbers.upcoming([group]), actual = new Map<Drawing, number>();
+  writeDrawings([group], { numbers, pictures: new ArtPictureStore({}), colors: {}, records: (drawing, _, __, id) => { actual.set(drawing, id); return []; } });
+  expect(ids.get(target)).toBe(3 * 1024 + 6);
+  expect(ids.get(target)).toBe(actual.get(target));
+});
+
 test('text is turned by its body, whether or not that says how lines run', () => {
   expect(bodyOf({ rotation: 90, direction: 'horizontal' }).txflTextFlow).toBe(3);
   expect(bodyOf({ direction: 'horizontal' }).txflTextFlow).toBe(0);

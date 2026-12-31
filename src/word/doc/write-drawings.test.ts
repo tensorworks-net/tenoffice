@@ -99,6 +99,17 @@ it('keeps every text box attached to its own shape when a group repeats id zero 
   const [box] = inlines(trip([paragraph([embed({ type: 'drawing', drawing: group, anchor })])]));
   expect(box!.embed).toMatchObject({ drawing: { type: 'group', children: labels.map((label) => ({ text: { blocks: [{ content: [{ text: label }] }] } })) } });
 });
+it('gives repeated shapes separate records and keeps a label even when it fits the group exactly', () => {
+  const frame = { x: 0, y: 0, width: 200, height: 40 }, shape = { type: 'shape', id: '0', frame, geometry: { preset: 'rect' }, text: text('label') };
+  const effects = { glow: { radius: 5, color: { rgb: 'FFFF00' } } };
+  const group = { type: 'group', id: 'g', frame, inner: frame, children: [{ ...shape, effects, textFrame: frame, textFlow: { id: 'f', part: 0 } }, shape, shape] };
+  const anchor = { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'none' };
+  const next = { type: 'shape', id: 'next', frame, geometry: shape.geometry, textFlow: { id: 'f', part: 1 } };
+  const [box, end] = inlines(trip([paragraph([embed({ type: 'drawing', drawing: group, anchor }), embed({ type: 'drawing', drawing: next, anchor })])]));
+  const label = { text: { blocks: [{ content: [{ text: 'label' }] }] } };
+  expect(box!.embed).toMatchObject({ drawing: { type: 'group', children: [{ effects }, { ...label, textFlow: { part: 0 } }, label, label] } });
+  expect(end!.embed).toMatchObject({ drawing: { textFlow: { part: 1 } } });
+});
 it('writes shapes on their side, of a size that depends on the page, and letters one can see through', () => {
   const anchor = { x: { relativeTo: 'column', offset: 50 }, y: { relativeTo: 'paragraph', offset: 90 }, wrap: 'none', width: { relativeTo: 'margin', percent: 0.5 }, height: { relativeTo: 'page', percent: 0.25 } };
   const color = { rgb: 'C0C0C0', changes: [['alpha', 0.5]] }, shape = {
@@ -170,6 +181,19 @@ it('writes shapes that share a text', () => {
   const made = inlines(trip([paragraph([box('2', 1), box('1', 0)])])).map((own) => (own.embed as unknown as { drawing: { textFlow: { id: string; part: number }; text?: RichText } }).drawing);
   expect(made.map(({ textFlow, text: own }) => [textFlow.part, own && words(own)])).toEqual([[1, undefined], [0, ['shared']]]);
   expect(made[0]!.textFlow.id).toBe(made[1]!.textFlow.id);
+});
+it('links the surviving boxes consecutively in reading order without crossing between the text and headers', () => {
+  const frame = { x: 0, y: 0, width: 100, height: 40 }, geometry = { preset: 'rect' };
+  const box = (id: string, part: number, z: number): Inline => embed({
+    type: 'drawing', drawing: { type: 'shape', id, frame, geometry, textFlow: { id: 'flow', part }, ...(part === 0 && { text: text('start') }) },
+    anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'none', z },
+  });
+  const doc = trip([paragraph([box('a', 0, 1), box('c', 65535, 0), box('b', 7, 2)])], {
+    section: { ...createDocument().section, headers: { default: 'h' } }, headers: { h: text(paragraph([box('d', 1, 0)])) },
+  });
+  expect(inlines(doc).map(({ embed: made }) => (made as InlineDrawing).drawing)).toMatchObject([{ textFlow: { part: 0 } }, { textFlow: { part: 2 } }, { textFlow: { part: 1 } }]);
+  const [header] = Object.values(doc.headers);
+  expect((header!.blocks[0] as Paragraph).content[0]!.embed).not.toHaveProperty('drawing.textFlow');
 });
 it('takes a box that is its own next one, as Word writes them, for one alone', () => {
   const box = (id: string, part: number): Inline => embed({

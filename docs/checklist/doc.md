@@ -111,7 +111,8 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Shapes in the line: their field with a drawing in it, and a picture with nothing in it that keeps the room
 - [x] Groups with room around their children, which old groups cannot have: a shape that is not seen keeps it, and is left out again when read
 - [x] Child shapes with the same ID still refer to their own text boxes after conversion from DOCX (`tdf66039`, `tdf147126`, `tdf147199`).
-- [x] Text in shapes, and shapes that share a text
+- [x] Text in shapes, including labels positioned separately from their outlines and copies of the same shape in a group
+- [x] Linked boxes in the main text and headers are numbered independently. Deleting an intermediate box keeps the remaining links in order. The writer determines their shape numbers without encoding pictures and drawings a second time.
 - [x] OLE objects with their data, picture and program, as package too (also of programs we do not know), in the text and beside it, also where Word 95 has the picture only in the object's storage. Those of Microsoft Graph are read as charts as well
 - [x] Links of floating pictures and shapes, also in groups; in a line of text they are a HYPERLINK field around the picture
 - [x] Documents that are only linked are a LINK field with their picture, as Word has it

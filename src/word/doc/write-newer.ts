@@ -2,6 +2,7 @@
 // its shape is given it. What a drawing really is stands beside it as DrawingML ([MS-ODRAW] 2.3.4.44, metroBlob), as
 // Word itself does since 2007, which goes by that and not by the shapes.
 import type { Media } from '../../core/document/document.ts';
+import { textApart } from '../../core/drawing/backdrop.ts';
 import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import { diagramShapes } from '../../core/drawing/diagram/index.ts';
 import { writeOldWarp } from '../../core/drawing/geometry/old-shapes.ts';
@@ -36,7 +37,9 @@ function grouped(shape: Shape): Shape | Group {
 }
 function shrunk<D extends Drawing>(drawing: D): D {
   if (drawing.type === 'group') {
-    const children = drawing.children.map(shrunk);
+    // Word's DrawingML also needs a separate shape for a label. Make the box before the two representations
+    // diverge, so it is the very same shape that holds the text in each.
+    const children = drawing.children.flatMap((child) => textApart(shrunk(child)));
     return children.some((child, i) => child !== drawing.children[i]) ? { ...drawing, children } : drawing;
   }
   if (drawing.type !== 'shape' || !drawing.frame || !drawing.body || drawing.body.fromWordArt || !isWordArt(drawing)) return drawing;
@@ -82,9 +85,9 @@ export function withStyleColor({ style, text }: Shape, document: WordDocument): 
 
 const PART = { part: '/drs/e2oDoc.xml', type: 'application/vnd.ms-office.DrsE2oDoc+xml', relationship: 'graphicFrameDoc', uri: 'http://schemas.microsoft.com/office/2006/relationships/graphicFrameDoc' };
 
-// Undefined where the shape says all there is, and with WordArt, whose text only it says. `textOf` gives the number of the
-// text in a shape, for that is not repeated. `hasLine`: a picture has the line around it that it should have. `plain` puts
-// into a drawing what a file without a theme could not say.
+// Undefined where the shape says all there is, and with WordArt, whose text only it says. `textOf` gives the text and part
+// numbers together (lTxid), for text is not repeated. `hasLine`: a picture has the line around it that it should have.
+// `plain` puts into a drawing what a file without a theme could not say.
 export function besideShape(drawing: Drawing, media: Readonly<Record<string, Media>>, textOf: (shape: Shape) => number | undefined, hasLine = true, plain = (one: Drawing) => one): Uint8Array | undefined {
   if (hasOwnText(drawing, textOf) || drawing.type === 'object' || (drawing.type === 'picture' && hasLine && !drawing.effects && !drawing.scene3d && !drawing.style && !drawing.image.changes?.length)) return undefined;
   return writePart(PART, media, (context) => {
@@ -99,8 +102,8 @@ const hasOwnText = (drawing: Drawing, textOf: (shape: Shape) => number | undefin
 function numbered(drawing: Drawing, textOf: (shape: Shape) => number | undefined): Drawing {
   if (drawing.type === 'group') return { ...drawing, children: drawing.children.map((child) => numbered(child, textOf)) };
   if (drawing.type !== 'shape') return drawing;
-  const { textFlow, ...shape } = drawing, number = textOf(drawing);
-  return { ...shape, ...(number !== undefined && { textFlow: { id: String(number), part: textFlow?.part ?? 0 } }) };
+  const { textFlow: _, ...shape } = drawing, number = textOf(drawing);
+  return { ...shape, ...(number !== undefined && { textFlow: { id: String(number >>> 16), part: number & 0xffff } }) };
 }
 
 const withoutTexts = (element: XmlElement): XmlElement =>

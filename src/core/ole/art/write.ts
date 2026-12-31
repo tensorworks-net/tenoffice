@@ -41,12 +41,26 @@ export interface ArtWriteHost {
 // ---- numbers of shapes ----
 
 const CLUSTER = 1024;
+const members = (group: Group): Drawing[] => withBackdrop(group).flatMap(textApart);
 
 // Shapes are numbered through the whole file, in clusters of 1024 of which each belongs to one drawing.
 export class ArtNumbers {
   readonly #clusters: { readonly drawing: number; used: number }[] = [];
   #shapes = 0;
   #drawings = 0;
+
+  // Word links text boxes by the number of the next shape, even if it lies further up in the drawing. Where the
+  // host's replacements keep the same tree, the numbers follow the patriarch in order through all groups.
+  upcoming(drawings: readonly Drawing[]): ReadonlyMap<Drawing, number> {
+    const ids = new Map<Drawing, number>();
+    let last = (this.#clusters.length + 1) * CLUSTER;
+    const visit = (drawing: Drawing): void => {
+      ids.set(drawing, ++last);
+      if (drawing.type === 'group') members(drawing).forEach(visit);
+    };
+    drawings.forEach(visit);
+    return ids;
+  }
 
   // The numbers for a new drawing.
   drawing(): DrawingNumbers {
@@ -185,7 +199,7 @@ function writeGroup(group: Group, given: Drawing, frame: Frame, id: number, writ
     child && writeAnchor(anchor), ...host.records(given, anchor, child, id),
   ]);
   const within: Writing = { ...writing, ...(metro && { described: true }), ...(group.fill && group.fill.type !== 'group' && { groupFill: group.fill }) };
-  return writeContainer(SPGR_CONTAINER, [own, ...withBackdrop(group).flatMap(textApart).map((each) => writeOne(each, within, true))]);
+  return writeContainer(SPGR_CONTAINER, [own, ...members(group).map((each) => writeOne(each, within, true))]);
 }
 
 // What came after Office 97 goes into a table of its own, for older versions stop at properties they do not know. Word has
