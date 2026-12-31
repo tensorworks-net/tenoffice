@@ -8,6 +8,7 @@ import { DocumentError } from '../../../core/error.ts';
 import { findStorage, isCfb, readCfb, readStream, type CfbStorage, type CfbStream } from '../../../core/package/cfb.ts';
 import { openWorkbook, readEncryptedSummary, type OpenWorkbook, type Rc4Cipher } from '../../../core/package/crypto/binary.ts';
 import { equal } from '../../../core/equal.ts';
+import { xlsRecalcIds } from '../../excel-version.ts';
 import type { CalculationSettings, CellFormat, CellValue, PivotCache, Sheet, Workbook } from '../../model.ts';
 import { cellFontsOf, noteCellFonts, withFonts } from '../../fonts.ts';
 import { HeaderPictureReader } from '../header-pictures.ts';
@@ -39,10 +40,10 @@ export function readWorkbook(data: Uint8Array, options: ReadOptions = {}): Workb
   const decrypt = openWorkbook(stream, options.password);
   const inside = storage && decrypt ? withOpenPivots(storage, decrypt) : storage;
   const [summary, more] = storage ? summariesOf(storage, decrypt?.cipher) : [];
-  return {
-    ...new WorkbookReader(decrypt ? decrypt(stream) : stream, inside, data.length, options, readMacroSignature(more)).read(),
-    properties: readOleProperties(summary, more),
-  };
+  const reader = new WorkbookReader(decrypt ? decrypt(stream) : stream, inside, data.length, options, readMacroSignature(more));
+  const book = { ...reader.read(), properties: readOleProperties(summary, more) };
+  if (reader.recalcId) xlsRecalcIds.set(book, reader.recalcId);
+  return book;
 }
 
 // The data of pivot tables is encrypted as the workbook is.
@@ -76,6 +77,7 @@ const STATES = [undefined, 'hidden', 'veryHidden'] as const;
 const MODULE_TYPE = 6;
 
 class WorkbookReader {
+  recalcId: number | undefined;
   readonly #records: Records;
   readonly #context: Context;
   readonly #sheetNames: string[] = [];
@@ -181,6 +183,7 @@ class WorkbookReader {
     [RECORD.Date1904]: (reader) => { if (reader.u16() === 1) this.#calculation.date1904 = true; },
     [RECORD.CalcPrecision]: (reader) => { if (reader.u16() === 0) this.#calculation.precisionAsDisplayed = true; },
     [RECORD.ForceFullCalculation]: (reader) => { if (reader.skip(12).u32()) this.#calculation.fullOnLoad = true; },
+    [RECORD.RecalcId]: (reader) => { this.recalcId = reader.skip(4).u32(); },
     [RECORD.Window1]: (reader) => { if (this.#context.biff >= 5) this.#active = reader.skip(10).u16(); },
     [RECORD.Protect]: (reader) => { if (reader.u16()) this.#protection.structure = true; },
     [RECORD.WinProtect]: (reader) => { if (reader.u16()) this.#protection.windows = true; },

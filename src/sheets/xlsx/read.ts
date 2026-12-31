@@ -12,6 +12,7 @@ import { Package } from '../../core/package/opc.ts';
 import {
   attribute, child, decodeXml, elements, scanXml, serialize, textContent, writeXml, xml, type XmlElement, type XmlNode,
 } from '../../core/package/xml.ts';
+import { savedByExcel } from '../excel-version.ts';
 import type { CalculationSettings, CellValue, DefinedName, ExternalBook, PivotCache, Sheet, Workbook } from '../model.ts';
 import { rangeName, parseRange } from '../refs.ts';
 import { readSheet as readCells, type CellSink } from './cells.ts';
@@ -271,9 +272,10 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
   const peoplePart = file.related(part, 'person'),
     peopleRoot = load('people', peoplePart),
     people = peopleRoot && readPeople(peopleRoot);
+  const calcPr = child(workbook, 'x:calcPr'), fileVersion = child(workbook, 'x:fileVersion');
   const calculation: CalculationSettings = {
     ...(date1904 && { date1904 }),
-    ...readFields(child(workbook, 'x:calcPr'), CALCULATION),
+    ...readFields(calcPr, CALCULATION),
   };
   const lock = child(workbook, 'x:workbookProtection');
   const [view, ...views] = listed('x:bookViews', 'x:workbookView'); // of further windows
@@ -320,7 +322,7 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
       ...tables.map((one) => one.extra ?? ''),
     ]),
   ].some((kept) => /[dD]xfId=/.test(kept));
-  return {
+  const result: Workbook = {
     kind: 'sheets', sheets: withColumns(read),
     names: readNames(listed('x:definedNames', 'x:definedName'), read, date1904).filter((one) => !isNameOfCache(one, slicerCaches)),
     styles: styles.styles,
@@ -346,6 +348,12 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
     ...(Object.keys(keeper.parts).length && { kept: { format: source.format, parts: keeper.parts } }),
     ...(extra && { extra }),
   };
+  const calcId = Number(attribute(calcPr, 'calcId'));
+  if (fileVersion && attribute(fileVersion, 'appName') === 'xl' && isYes(attribute(calcPr, 'calcCompleted') ?? '1')
+      && Number.isInteger(calcId) && calcId > 0 && calcId <= 0xffffffff) {
+    savedByExcel.set(result, { fileVersion, calcId });
+  }
+  return result;
 }
 
 // The active sheet is always selected.

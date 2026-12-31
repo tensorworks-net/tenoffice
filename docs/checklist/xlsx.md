@@ -37,7 +37,9 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 - [x] Calculation settings, 1904 dates, active sheet, protection of structure and windows
 - [x] External links with their last values and names, DDE and OLE links
 - [~] Several windows: the first is modeled, the views of the others kept
-- [-] File version, the folder the file was in, file sharing data that only Excel uses
+- [x] On an unchanged Excel workbook we keep the original `fileVersion` and `calcId` together. Edits drop the pair,
+  so Excel checks the results again. The calculation feature list survives conversion between XLSX and XLSB.
+- [-] The folder the file was in, file sharing data that only Excel uses
 
 ## Cells (§18.3)
 

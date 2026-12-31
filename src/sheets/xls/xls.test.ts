@@ -22,7 +22,7 @@ import { xlsm, xlsx } from '../xlsx/index.ts';
 import { keptRecords, Qsif, Qsir, renumberFont, withFont } from './kept.ts';
 import { RecordKeeper } from './read/kept.ts';
 import { codeNameOf, codeNameXml, MACROS, macrosOf, macroSignatureOf } from './macros.ts';
-import { RECORD, Records, RecordWriter } from '../../core/ole/biff/records.ts';
+import { GLOBALS, RECORD, Records, RecordWriter, WORKSHEET, writeBof } from '../../core/ole/biff/records.ts';
 import { UNICODE } from '../../core/ole/biff/text.ts';
 
 // Written and read again; what is written has to be as the specification demands.
@@ -42,6 +42,27 @@ const recordsOf = (file: Uint8Array): number[] => {
   while (records.move()) found.push(records.type);
   return found;
 };
+
+test('an untouched XLS keeps Excel’s RecalcId, but a newly edited workbook cannot reuse it', async () => {
+  const source = new RecordWriter(), version = 0xeea35; // Excel 16.0 build 20326
+  writeBof(source, GLOBALS);
+  const offset = source.out.length + 4;
+  source.record(RECORD.BoundSheet, (out) => out.u32(0).u16(0).u8(3).u8(0).latin('One'));
+  source.record(RECORD.RecalcId, (out) => out.u16(RECORD.RecalcId).u16(0).u32(version));
+  source.record(RECORD.EOF);
+  source.out.setU32(offset, source.out.length);
+  writeBof(source, WORKSHEET);
+  source.record(RECORD.EOF);
+  const loaded = await xls.read!(source.out.copy());
+  const file = await xls.write!(loaded);
+  expect(strictXls(file)).toEqual([]);
+  const records = new Records(readStream(readCfb(file), 'Workbook')!), ids = [];
+  while (records.move()) if (records.type === RECORD.RecalcId) ids.push(records.reader().skip(4).u32());
+  expect(ids).toEqual([version]);
+  const sheet = loaded.sheets[0]!;
+  const edited = { ...loaded, sheets: [{ ...sheet, grid: sheet.grid.edited({ cells: [[0, 0, { value: 5 }]] }) }] };
+  expect(recordsOf(await xls.write!(edited))).not.toContain(RECORD.RecalcId);
+});
 
 test('values of every kind', async () => {
   const values = [1, 80.5, 1 / 3, -7, 1e300, 'text', 'žluťoučký', '', true, false, { error: '#N/A' }] as const;

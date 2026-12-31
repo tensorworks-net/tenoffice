@@ -262,6 +262,36 @@ test('an array formula that spills says so in the metadata', async () => {
   expect(await partOf(book, '/xl/metadata.xml')).toContain('XLDAPR');
 });
 
+test('Excel recognizes its calculation version and features after an unchanged XLSX or XLSB save', async () => {
+  // The source version and feature list are from Excel 16.0 build 20326.
+  const version = '<fileVersion appName="xl" lastEdited="7" lowestEdited="7" rupBuild="30326"/>';
+  const features = '<extLst><ext uri="{B58B0392-4F1F-4190-BB64-5DF3571DCE5F}" xmlns:xcalcf="http://schemas.microsoft.com/office/spreadsheetml/2018/calcfeatures">'
+    + '<xcalcf:calcFeatures><xcalcf:feature name="microsoft.com:RD"/><xcalcf:feature name="microsoft.com:LET_WF"/></xcalcf:calcFeatures></ext></extLst>';
+  const part = '/xl/workbook.xml';
+  const source = async (settings: string, before = version) => {
+    const file = Package.read(pack({ workbook: settings + features }));
+    file.set(part, file.type(part), decodeXml(file.data(part)!).replace('<sheets>', before + '<sheets>'));
+    return xlsx.read!(file.write());
+  };
+  const saved = await source('<calcPr calcId="191029"/>');
+  for (const codec of [xlsx, xlsb]) {
+    const copy = await codec.read!(await codec.write!(saved));
+    const xml = await partOf(copy, part);
+    expect(xml, codec.id).toContain('<fileVersion appName="xl"');
+    expect(xml).toContain('rupBuild="30326"');
+    expect(xml).toContain('calcId="191029"');
+    expect(xml).toContain('name="microsoft.com:RD"');
+    expect(xml).toContain('name="microsoft.com:LET_WF"');
+    const first = copy.sheets[0]!;
+    const changed = { ...copy, sheets: [{ ...first, grid: first.grid.edited({ cells: [[0, 0, { value: 42 }]] }) }] };
+    expect(await partOf(changed, part)).not.toMatch(/fileVersion|calcId=/);
+  }
+  for (const other of [
+    await source('<calcPr calcId="191029" calcCompleted="0"/>'), await source('<calcPr/>'),
+    await source('<calcPr calcId="191029"/>', ''), await source('<calcPr calcId="191029"/>', '<fileVersion appName="other"/>'),
+  ]) expect(await partOf(other, part)).not.toMatch(/fileVersion|calcId=/);
+});
+
 test('Excel refreshes marked cells individually on open and refreshes a whole fixed array only for aca', async () => {
   // Excel 16.0 build 20326, with each saved result set to 99 and the workbook's calcId unchanged.
   const book = await read({ sheet: `<sheetData>

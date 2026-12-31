@@ -7,6 +7,7 @@ import { writeHiddenProperties } from '../../../core/ole/encrypted-summary.ts';
 import { writeCfb, type CfbSource } from '../../../core/package/cfb.ts';
 import { newRc4, sealWorkbook } from '../../../core/package/crypto/binary.ts';
 import { ArtNumbers, ArtPictureStore, writeGroupContainer } from '../../../core/ole/art/index.ts';
+import { xlsRecalcIds } from '../../excel-version.ts';
 import { GridBuilder } from '../../grid.ts';
 import type { SheetTable, Workbook } from '../../model.ts';
 import { writeEmbedded } from '../embedded.ts';
@@ -49,7 +50,7 @@ function whole(workbook: Workbook, losses: Losses): Workbook {
 export function writeWorkbook(given: Workbook, { password, onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
   const losses = new Losses(), workbook = whole(inDigits(given), losses), lock = password ? newRc4(password) : undefined;
   const embedded: [name: string, content: CfbSource][] = [];
-  const { stream, storages, pivotStreams } = writeStream(workbook, losses, lock?.header, (data, program) => {
+  const { stream, storages, pivotStreams } = writeStream(workbook, losses, lock?.header, xlsRecalcIds.get(given), (data, program) => {
     embedded.push([`MBD${(embedded.length + 1).toString(16).toUpperCase().padStart(8, '0')}`, writeEmbedded(data, program)]);
     return embedded.length;
   });
@@ -74,7 +75,7 @@ export function writeWorkbook(given: Workbook, { password, onWarning }: WriteOpt
 
 // `encryption` says how the stream is going to be encrypted.
 function writeStream(
-  workbook: Workbook, losses: Losses, encryption: Uint8Array | undefined, embed: SheetTarget['embed'],
+  workbook: Workbook, losses: Losses, encryption: Uint8Array | undefined, recalcId: number | undefined, embed: SheetTarget['embed'],
 ): { readonly stream: Uint8Array; readonly storages: CfbSource['entries']; readonly pivotStreams: PivotStreams } {
   const { sheets, activeSheet = 0, calculation, protection } = workbook;
   const palette = new Palette(workbook), styles = new StyleTable(workbook, palette, losses), strings = new StringTable();
@@ -154,6 +155,7 @@ function writeStream(
   if (sheets.some(({ drawings, comments, filter }) => drawings?.length || comments?.length || filter)) {
     records.pieces(RECORD.MsoDrawingGroup, writeGroupContainer({ numbers, pictures }, { defaults: ART_DEFAULTS }).container);
   }
+  if (recalcId) records.record(RECORD.RecalcId, (out) => out.u16(RECORD.RecalcId).u16(0).u32(recalcId));
   strings.write(records);
   kept.write(records, 'connections');
   writeThemeRecord(records, workbook);

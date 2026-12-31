@@ -37,7 +37,8 @@ A rule is there if Excel's own files keep it (`test/xls-strict.corpus.ts --by "M
 - [~] Several windows: the first
 - [x] The theme that Excel 2007 puts beside the palette. Without one, colors and fonts are those of 2003
 - [x] Palette of 56 colors: those a workbook needs take places that are not used; if there is no room the nearest, and Excel 2007 and later read the exact one from the additions
-- [-] What only a program needs that has the file open: `RecalcId`, `BookExt`, `Compat12`, `CrErr`, `OleObjectSize`, `Template`, `Intl`, `WriteProtect`, `DocRoute`, functions' groups
+- [x] `RecalcId` survives an unchanged XLS save. An edit drops the old calculation engine identifier so Excel checks cached results again.
+- [-] What only a program needs that has the file open: `BookExt`, `Compat12`, `CrErr`, `OleObjectSize`, `Template`, `Intl`, `WriteProtect`, `DocRoute`, functions' groups
 
 ## Cells (2.2.1)
 

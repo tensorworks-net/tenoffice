@@ -33,6 +33,7 @@ import { cachePart, MODEL_PREFIX, PEOPLE_URI, SHEETS, sheetPart, tablePart, TYPE
 import { withHiddenRest } from '../hidden-rest.ts';
 import { restoreCodes, restoreFonts } from './codes.ts';
 import { completed, writePivotCache } from './pivot-cache-write.ts';
+import { savedByExcel } from '../excel-version.ts';
 import { CALCULATION, FILTER_NAME, NAME, PROTECTION } from './read.ts';
 import { writeSheet } from './sheet-write.ts';
 import { withQueries } from './queries.ts';
@@ -366,7 +367,7 @@ export async function writePackage(
 
   const places = { sheet: (id: string) => numbers.get(id), table: (id: string) => tableNumbers.get(id) };
   const cacheLists = slicers.lists(caches, slicers.writeCaches(file, workbookPart, target, places));
-  const { calculation, protection } = workbook,
+  const { calculation, protection } = workbook, saved = savedByExcel.get(given),
     calculating = writeFields(calculation, CALCULATION),
     definedNames = [...writeNames(workbook, macros, onUnreadable), ...slicers.names];
   target.put(
@@ -375,6 +376,7 @@ export async function writePackage(
       sorted(
         xml(
           'x:workbook', null,
+          saved?.fileVersion,
           xml('x:workbookPr', { date1904: calculation.date1904 }),
           protection && mergeExtra(xml('x:workbookProtection', writeFields(protection, PROTECTION)), protection.extra),
           xml('x:bookViews', null, xml('x:workbookView', { activeTab: activeSheet || undefined })),
@@ -391,7 +393,7 @@ export async function writePackage(
           ),
           externals.length > 0 && xml('x:externalReferences', null, externals),
           definedNames.length > 0 && xml('x:definedNames', null, definedNames),
-          xml('x:calcPr', calculating),
+          xml('x:calcPr', saved ? { ...calculating, calcId: saved.calcId } : calculating),
           cacheLists.pivots,
           writeExtensions(cacheLists.extensions),
         ),
