@@ -1,6 +1,7 @@
 // Writes a SpreadsheetML file. An xlsb has the same parts in a binary form, so how an element becomes a part is said by a
 // `PartTarget`.
 import * as charts from '../../core/chart/chartml/part.ts';
+import { customXmlOf, type CustomXmlItem } from '../../core/document/custom-xml.ts';
 import type { KeptPart, Warning } from '../../core/document/document.ts';
 import { separateKeptParts, writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
@@ -423,7 +424,7 @@ const EMBEDDED =
   /\.spreadsheetml\.(?:sheet|template)$|^application\/vnd\.ms-excel\.(?:sheet|template|addin)\.(?:binary\.)?macroEnabled(?:\.12)?$/i;
 
 // Of the parts that were kept, those that this kind of file can have. The parts that xlsb writes in binary are of use to
-// that alone, and the other way around. An xls has nothing for them but its macros, which are the same everywhere.
+// that alone, and the other way around. Macros and custom XML can also come from an xls.
 function keptParts(
   { kept }: Workbook,
   extension: 'xml' | 'bin',
@@ -432,7 +433,17 @@ function keptParts(
 ): Record<string, KeptPart> {
   if (!kept) return {};
   if (kept.format !== 'xlsx' && kept.format !== 'xlsb') {
-    return Object.fromEntries(Object.entries(kept.parts).filter(([, { type, from }]) => macros && from && MACROS.test(type)));
+    // XLS keeps the original storage paths for a save back to XLS. Pair the streams only when converting.
+    const items = new Map<string, CustomXmlItem>(), projects: [string, KeptPart][] = [];
+    for (const [name, part] of Object.entries(kept.parts)) {
+      if (macros && part.from && MACROS.test(part.type)) projects.push([name, part]);
+      const match = kept.format === 'xls' && /^MsoDataStore\/([^/]+)\/(Item|Properties)$/i.exec(name);
+      if (match) {
+        const field = match[2]!.toLowerCase() === 'item' ? 'data' : 'properties';
+        items.set(match[1]!, { ...items.get(match[1]!), [field]: part.data });
+      }
+    }
+    return { ...customXmlOf(items.values(), WORKBOOK, onWarning), ...Object.fromEntries(projects) };
   }
   const isOther = kept.format !== (extension === 'xml' ? 'xlsx' : 'xlsb');
   const isOfOther = (type: string): boolean => isOther && !EMBEDDED.test(type) && PARTS_OF_ONE.test(type);

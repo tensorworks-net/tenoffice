@@ -27,6 +27,7 @@ const LOSSES = {
   slicers: 'Slicers, which this format does not have',
   pivots: 'Pivot tables, of which only the cells are written',
   replies: 'Replies to comments, written as part of a note',
+  customXml: 'Custom XML data stores that can be read without the workbook password',
   macros: 'Macros, which are not encrypted in this format: they can be read without the password',
   signatures: 'Signatures of macros by later versions of Office, which this format does not have',
 } as const;

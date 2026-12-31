@@ -2,6 +2,7 @@
 // stands in front of them (texts, formats, names) is known only then.
 import type { WriteOptions } from '../../../core/document/document.ts';
 import { writeOleProperties } from '../../../core/document/ole-properties.ts';
+import { writeCustomXml } from '../../../core/document/write-custom-xml.ts';
 import { writeHiddenProperties } from '../../../core/ole/encrypted-summary.ts';
 import { writeCfb, type CfbSource } from '../../../core/package/cfb.ts';
 import { newRc4, sealWorkbook } from '../../../core/package/crypto/binary.ts';
@@ -53,6 +54,9 @@ export function writeWorkbook(given: Workbook, { password, onWarning }: WriteOpt
     return embedded.length;
   });
   const { kept, properties } = workbook, macros = macrosOf(kept), signature = macros && macroSignatureOf(kept);
+  // Native XLS storages are already included, with their original stream names.
+  const customXml = kept?.format === 'xls' ? [] : writeCustomXml(kept);
+  if (lock && (customXml.length || Object.keys(kept?.parts ?? {}).some((name) => name.startsWith('MsoDataStore/')))) losses.add('customXml');
   if (lock && macros) losses.add('macros');
   if (macros && hasNewerSignature(kept)) losses.add('signatures');
   if (onWarning) losses.tell(onWarning);
@@ -62,7 +66,7 @@ export function writeWorkbook(given: Workbook, { password, onWarning }: WriteOpt
   return writeCfb({
     clsid: EXCEL,
     entries: [
-      ['Workbook', seal(stream)], ...embedded, ...storages, ...summaries,
+      ['Workbook', seal(stream)], ...embedded, ...storages, ...customXml, ...summaries,
       ...(pivots.length ? [[STORAGE[8], { entries: pivots }] as const] : []),
     ],
   });
