@@ -138,14 +138,31 @@ function patternFor(view: SheetView, name: PatternCell, around: Around, color: R
 const COMPOUNDS = [undefined, 'double', 'thickThin', 'thinThick', 'triple'] as const;
 
 // Only what is closed is filled. Outlines that lie in one another make holes.
-const closedParts = (path: PathData): PathData => { const parts: PathData[number][] = []; let from = 0; for (const [i, command] of path.entries()) { if (command[0] === 'M') from = i; if (command[0] === 'Z') parts.push(...path.slice(from, i + 1)); } return parts; };
+function closedParts(outlines: readonly Outline[], clip = false): PathData {
+  const parts: PathData[number][] = [];
+  for (const { path, filled } of outlines) {
+    if (!clip && !filled) continue;
+    let from = 0;
+    for (let i = 0; i < path.length; i++) {
+      const kind = path[i]![0];
+      if (kind === 'M') from = i;
+      if (kind !== 'Z') continue;
+      // A single closed contour can be shared with the outline. A polyline
+      // can contain many more points than fit in an argument list.
+      if (outlines.length === 1 && !from && i === path.length - 1) return path;
+      for (; from <= i; from++) parts.push(path[from]!);
+    }
+  }
+  return parts;
+}
 
 function body(view: SheetView, around: Around, linear: Matrix, shadow: boolean): Item[] {
   const { page, environment, jumps } = around;
   const outlines = outlinesOf(view, page.scale), width = view.number('Width') * page.scale, height = view.number('Height') * page.scale, items: Item[] = [];
-  const all = outlines.flatMap(({ path }) => path), box: Rect = width > 0 && height > 0 ? { x: 0, y: 0, width, height } : all.length ? outlineBounds(all) : { x: 0, y: 0, width: 0, height: 0 };
-  const hand = handOf(view, box, page.scale, outlines.some(({ path }) => path.some(([kind]) => kind === 'C'))), onBoard = hand && isOnBoard(view);
-  const inside = onBoard ? insideOf(outlines, hand) : outlines.filter(({ filled }) => filled).flatMap(({ path }) => closedParts(path)), hatching = onBoard && inside.length ? hatchingOf(view, inside, hand) : undefined;
+  const box: Rect = width > 0 && height > 0 ? { x: 0, y: 0, width, height } : outlines.length
+    ? outlineBounds(outlines.length === 1 ? outlines[0]!.path : outlines.flatMap(({ path }) => path)) : { x: 0, y: 0, width: 0, height: 0 };
+  const hand = handOf(view, box, page.scale, outlines), onBoard = hand && isOnBoard(view);
+  const inside = onBoard ? insideOf(outlines, hand) : view.is('FillPattern') ? closedParts(outlines) : [], hatching = onBoard && inside.length ? hatchingOf(view, inside, hand) : undefined;
   if (hatching) items.push(...hatching);
   else if (inside.length) {
     const custom = view.number('FillPattern') === CUSTOM && patternFor(view, 'FillPattern', around, see(view, 'FillBkgnd', 'FillBkgndTrans'));
@@ -188,7 +205,7 @@ function picture(view: SheetView, { scale }: PageSize, outlines: readonly Outlin
   const bounds = { x: view.number('ImgOffsetX') * scale, y: (height - view.number('ImgOffsetY') - high) * scale, width: wide * scale, height: high * scale }, clear = view.number('Transparency');
   if (!(bounds.width > 0 && bounds.height > 0)) return [];
   const brightness = view.number('Brightness', 0.5), contrast = view.number('Contrast', 0.5), changed = brightness !== 0.5 || contrast !== 0.5;
-  const clip = outlines.flatMap(({ path }) => closedParts(path));
+  const clip = closedParts(outlines, true);
   return [{ type: 'group', clip: clip.length ? clip : rectPath({ x: 0, y: 0, width: width * scale, height: height * scale }), items: [{
     type: 'image', image: media, bounds, ...(clear > 0 && { opacity: Math.max(0, 1 - clear) }), ...(changed && { filters: [{ type: 'luminance', brightness: brightness * 2 - 1, contrast: contrast * 2 - 1 }] }),
   }] }];

@@ -17,6 +17,28 @@ const said = (drawing: VisioDocument, index = 0): string => itemsOf(drawing, ind
 const BOX = { x: 100, y: 50, width: 100, height: 40 };
 
 describe('painting', () => {
+  test('a large closed POLYLINE can be filled and rounded without spreading its points as arguments', () => {
+    const curve = 'POLYLINE(1,1,' + '1,0,1,1,0,1,2,1,'.repeat(31) + '1,0,1,1,0,1)';
+    const row = ['PolylineTo', { X: 1, Y: 0.5, A: curve }] as const, count = 1024;
+    const sections = { Geometry1: rowsOf(['MoveTo', { X: 0, Y: 0 }], ...Array.from({ length: count }, () => row), ['LineTo', { X: 0, Y: 0 }]) };
+    for (const Rounding of [0, 0.05]) {
+      const drawing = drawingOf([shapeOf('1', { ...PLACED, Rounding }, { sections })]);
+      const [inside, outside] = itemsOf(drawing).filter((item) => item.type === 'path');
+      expect(inside?.path.length).toBe(count * 128 * (Rounding ? 2 : 1) + 3);
+      expect(inside?.path.at(-1)).toEqual(['Z']);
+      expect(inside?.path).toBe(outside?.path);
+    }
+  });
+
+  test('open runs are stroked but left out of a compound fill and its holes', () => {
+    const line = [['MoveTo', { X: 0, Y: 1 }], ['LineTo', { X: 2, Y: 1 }]] as const;
+    const triangle = (x: number) => [['MoveTo', { X: x, Y: 0 }], ['LineTo', { X: x + 0.25, Y: 1 }], ['LineTo', { X: x + 0.5, Y: 0 }], ['LineTo', { X: x, Y: 0 }]] as const;
+    const sections = { Geometry1: rowsOf(...line, ...triangle(0), ...line, ...triangle(1), ...line), Geometry2: rowsOf(...line, ...triangle(1.5)) };
+    const [fill, ...lines] = itemsOf(drawingOf([shapeOf('1', PLACED, { sections })])).filter((item) => item.type === 'path');
+    expect(fill?.path.map(([kind]) => kind).join('')).toEqual('MLLLZ'.repeat(3));
+    expect(lines.map((item) => item.path.length)).toEqual([16, 7]);
+  });
+
   test('a shape stands where it was put, with its fill, its line and its text', () => {
     const drawing = createDrawing({ pages: [{ width: 400, height: 300, shapes: [{ ...BOX, text: 'Pump', look: { fill: { type: 'solid', color: { rgb: '336699' } }, line: { width: 3 } } }] }] }), [page] = [...pages(drawing, environment)];
     expect([page!.width, page!.height]).toEqual([400, 300]);

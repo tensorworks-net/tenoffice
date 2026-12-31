@@ -29,9 +29,10 @@ const ROUGHEST = 4;                        // more is of no use to anybody
 export const roughnessOf = (view: SheetView): number => (view.is('SketchEnabled') ? Math.max(0, Math.min(ROUGHEST, view.number('SketchAmount', STEADY) / STEADY)) : 0);
 
 // Who draws a shape of this size. Small ones are drawn with more care, or nobody could tell what they are.
-export function handOf(view: SheetView, { width, height }: Rect, scale: number, isRound: boolean): Hand | undefined {
+export function handOf(view: SheetView, { width, height }: Rect, scale: number, outlines: readonly Outline[]): Hand | undefined {
   const onBoard = isOnBoard(view), rough = roughnessOf(view);
   if (!onBoard && !rough) return undefined;
+  const isRound = outlines.some(({ path }) => path.some(([kind]) => kind === 'C'));
   const unit = (0.75 * scale) / INCH, least = Math.min(width, height) / unit, most = Math.max(width, height) / unit, isLarge = (least >= 20 && most >= 50) || (least >= 15 && isRound) || (view.value('BeginX') !== undefined && most >= 50);
   return { roughness: isLarge ? rough : rough / (most < 10 ? 3 : 2), seed: view.number('SketchSeed') || seedOf(view.id), unit };
 }

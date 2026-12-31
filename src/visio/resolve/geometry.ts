@@ -42,7 +42,7 @@ class Pen {
   line(to: Point): void {
     if (this.isClosed && isNear(to, this.at)) return; // once more to where it was closed
     this.#begin();
-    this.path.push(['L', ...this.#to(to)]);
+    this.path.push(['L', to.x * this.#size, (this.#height - to.y) * this.#size]);
     this.at = to;
   }
   curve(first: Point, second: Point, to: Point): void {
@@ -203,8 +203,9 @@ function pathOf(view: SheetView, section: string, width: number, height: number,
         break;
       }
       case 'PolylineTo': {
-        const curve = view.value(placeOf('A', section, row)), [xIn = 1, yIn = 1, ...rest] = curve !== undefined && isCurve(curve) ? curve.numbers : [];
-        for (let i = 0; i + 1 < rest.length; i += 2) pen.line({ x: rest[i]! * (xIn ? 1 : width), y: rest[i + 1]! * (yIn ? 1 : height) });
+        const curve = view.value(placeOf('A', section, row)), values = curve !== undefined && isCurve(curve) ? curve.numbers : [];
+        const x = values[0] ? 1 : width, y = values[1] ? 1 : height;
+        for (let i = 2; i + 1 < values.length; i += 2) pen.line({ x: values[i]! * x, y: values[i + 1]! * y });
         pen.line(to);
         break;
       }
@@ -218,7 +219,7 @@ function pathOf(view: SheetView, section: string, width: number, height: number,
 
 // ---- round corners ----
 
-type Spot = readonly [number, number];
+type Vertex = Extract<PathCommand, readonly ['M' | 'L', number, number]>;
 const ROUND = 0.5523;                      // of the way to a corner: where the points of a curve stand that is nearly a quarter of a circle
 
 // On a board the corners of a shape take no more than a quarter of each side, and always as much, however pointed they are.
@@ -227,29 +228,33 @@ function withRoundCorners(path: readonly PathCommand[], radius: number, onBoard:
   for (let from = 0; from < path.length;) {
     let to = from + 1;
     while (to < path.length && path[to]![0] !== 'M') to++;
-    const part = path.slice(from, to), isStraight = part.length > 2 && part.every(([name]) => name === 'M' || name === 'L' || name === 'Z');
-    if (isStraight) out.push(...rounded(part, radius, onBoard)); else out.push(...part);
+    const part = from === 0 && to === path.length ? path : path.slice(from, to);
+    const roundedPart = part.length > 2 && part.every(([name]) => name === 'M' || name === 'L' || name === 'Z') ? rounded(part, radius, onBoard) : part;
+    if (part === path) return roundedPart;
+    for (const command of roundedPart) out.push(command);
     from = to;
   }
   return out;
 }
 
-function rounded(part: readonly PathCommand[], radius: number, onBoard: boolean): PathCommand[] {
-  const isClosed = part.at(-1)![0] === 'Z', spots = part.filter(([name]) => name !== 'Z').map(([, x, y]) => [x, y] as Spot);
-  if (isClosed && spots.length > 1 && Math.hypot(spots[0]![0] - spots.at(-1)![0], spots[0]![1] - spots.at(-1)![1]) < 1e-4) spots.pop();
-  const count = spots.length, out: PathCommand[] = [];
-  if (count < 3) return [...part];
+function rounded(part: PathData, radius: number, onBoard: boolean): PathData {
+  const isClosed = part.at(-1)![0] === 'Z', spots = part as readonly Vertex[];
+  let count = spots.length - (isClosed ? 1 : 0);
+  if (isClosed && count > 1 && Math.hypot(spots[0]![1] - spots[count - 1]![1], spots[0]![2] - spots[count - 1]![2]) < 1e-4) count--;
+  if (count < 3) return part;
+  const out: PathCommand[] = [], share = onBoard && isClosed ? 4 : 2;
   const corner = (index: number): void => {
     const before = spots[(index + count - 1) % count]!, at = spots[index]!, after = spots[(index + 1) % count]!;
-    const a = Math.hypot(before[0] - at[0], before[1] - at[1]), b = Math.hypot(after[0] - at[0], after[1] - at[1]);
-    const angle = Math.acos(Math.max(-1, Math.min(1, ((before[0] - at[0]) * (after[0] - at[0]) + (before[1] - at[1]) * (after[1] - at[1])) / (a * b || 1))));
-    const share = onBoard && isClosed ? 4 : 2, cut = Math.min(onBoard ? radius : radius / Math.max(Math.tan(angle / 2), 1e-3), a / share, b / share), toward = (end: Spot, long: number, by: number): Spot => [at[0] + (end[0] - at[0]) / (long || 1) * by, at[1] + (end[1] - at[1]) / (long || 1) * by];
-    const start = toward(before, a, cut), stop = toward(after, b, cut);
-    out.push([out.length ? 'L' : 'M', ...start], ['C', ...toward(before, a, cut * (1 - ROUND)), ...toward(after, b, cut * (1 - ROUND)), ...stop]);
+    const x = at[1], y = at[2], ax = before[1] - x, ay = before[2] - y, bx = after[1] - x, by = after[2] - y;
+    const a = Math.hypot(ax, ay), b = Math.hypot(bx, by), cosine = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (a * b || 1)));
+    const cut = Math.min(onBoard ? radius : radius / Math.max(Math.tan(Math.acos(cosine) / 2), 1e-3), a / share, b / share);
+    const start = cut / (a || 1), stop = cut / (b || 1), first = start * (1 - ROUND), last = stop * (1 - ROUND);
+    out.push([out.length ? 'L' : 'M', x + ax * start, y + ay * start],
+      ['C', x + ax * first, y + ay * first, x + bx * last, y + by * last, x + bx * stop, y + by * stop]);
   };
   if (isClosed) { for (let i = 0; i < count; i++) corner(i); out.push(['Z']); return out; }
-  out.push(['M', ...spots[0]!]);
+  out.push(spots[0]!);
   for (let i = 1; i < count - 1; i++) corner(i);
-  out.push(['L', ...spots.at(-1)!]);
+  out.push(spots[count - 1]!);
   return out;
 }
