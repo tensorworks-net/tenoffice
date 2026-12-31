@@ -1,7 +1,7 @@
 // How the interface looks: panels of square buttons over the page, the menus of which are filled with one color and go on from the
 // button that opened them. A host gives it its own colors with `--tenoffice-…`, those listed first below.
 const LIGHT = { canvas: '#e3e6eb', surface: '#eef0f3', hover: '#cfd4dc', line: '#cdd2da', ink: '#141821', muted: '#5d6573', accent: '#2c5bd6', flyout: '#1f2a3d', lit: '#2d3b54' };
-const DARK: typeof LIGHT = { canvas: '#131619', surface: '#1c2026', hover: '#262b33', line: '#2b3139', ink: '#e6e9ee', muted: '#949dab', accent: '#8cb0ff', flyout: '#1d3a8c', lit: '#2847a3' };
+const DARK: typeof LIGHT = { canvas: '#131619', surface: '#1c2026', hover: '#262b33', line: '#2b3139', ink: '#e6e9ee', muted: '#949dab', accent: '#8cb0ff', flyout: '#24324b', lit: '#334564' };
 const colors = (of: typeof LIGHT): string => Object.entries(of).map(([name, color]) => `--to-${name}: var(--tenoffice-${name}, ${color});`).join(' ');
 
 // The rows of a menu or a list that have a color now: those that are on, and those that the pointer or the keys are at.
