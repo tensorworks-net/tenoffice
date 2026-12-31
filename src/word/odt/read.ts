@@ -31,12 +31,20 @@ import { StyleReader, TEXT } from './styles.ts';
 
 const MOST_REPEATED = 20_000;              // cells of tables. Writer itself writes every row and cell with something in it
 
+// Writer's built-in frame style. A text box with no style or one the file does not define uses it, as does
+// a frame based on 'Frame' without its definition (tdf118058). An automatic style with no parent is a shape.
+const USUAL_STYLES = xml('office:styles', {}, xml('style:style', { 'style:name': 'Frame', 'style:family': 'graphic' },
+  xml('style:graphic-properties', {
+    'fo:margin': '5.7pt', 'style:wrap': 'parallel', 'style:vertical-pos': 'top', 'style:vertical-rel': 'paragraph-content',
+    'style:horizontal-pos': 'center', 'style:horizontal-rel': 'paragraph-content', 'draw:fill': 'none', 'fo:padding': '4.25pt', 'fo:border': '0.06pt solid #000000',
+  })));
+
 export const read = async (data: Uint8Array, options: ReadOptions = {}): Promise<WordDocument> => readFile(await OdfFile.open(data, options), options);
 
 export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument {
   const body = file.section('content.xml', 'office:body'), root = child(body, 'office:text') ?? child(body, 'office:global') ?? (file.kind.startsWith('text') ? xml('office:text') : undefined);
   if (!root) throw new DocumentError('unsupported', 'There is no text in the file');
-  const { content, master } = OdfStyles.read(file), media = new OdfMediaReader(), counts = new Map<string, number>(), configuration = readConfiguration(file), warn = onlyOnce(options);
+  const { content, master } = OdfStyles.read(file, USUAL_STYLES), media = new OdfMediaReader(), counts = new Map<string, number>(), configuration = readConfiguration(file), warn = onlyOnce(options);
   const styleNamed = (name: string | undefined): string | undefined => (name && content.find('text', name) ? looks.content.idOf('text', name) : undefined);
   const lists = new ListBook({ file, styles: content, media, characterStyle: styleNamed });
   const { hyphenation, compatibility } = readHyphenation(file);

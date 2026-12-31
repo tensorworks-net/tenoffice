@@ -125,6 +125,7 @@ Written is ODF 1.3 with LibreOffice's extensions in their own namespaces, for th
 - [x] Drawings are placed by the paragraph's text or by the space above it, whichever the file says, also in the older way of counting; aligned with their margins, and with all of a paragraph's
   height; in the area of the text, of the header or of the footer if they are to stay with their text (`style:flow-with-text`)
 - [x] Drawings that stand in the line go below the baseline as far as they say
+- [x] A text box with a missing style uses Writer's built-in `Frame` margins, padding, outline and alignment. Automatic graphics without a parent keep their own positions.
 - [x] What documents of Word have and OpenDocument has no words for is said when they are saved (`word/odt/losses.ts`)
 - [x] Linked text frames (`draw:chain-next-name`) share their text in link order, including links across pages in OpenOffice's trifold brochure and within groups (`tdf73499`). A final frame with a minimum height can grow to fit the rest.
 - [x] Writer inherits and applies `fo:widows` and `fo:orphans` separately at each break. The trifold brochure retains all 1,981 words when saved and reopened in LibreOffice.

@@ -61,8 +61,10 @@ export function readDrawing(element: XmlElement, input: OdfInput): Drawing | und
 const keepDrawing = (element: XmlElement, { styles }: OdfInput): string =>
   keepElement({ ...element, attributes: Object.fromEntries(Object.entries(element.attributes).filter(([name]) => !/^(svg:(x|y|width|height)|draw:(name|id|z-index|transform|display)|xml:id|text:anchor-.*)$/.test(name))) }, styles);
 
-export function styleOf({ attributes }: XmlElement, { styles, usualStyle }: Pick<OdfInput, 'styles' | 'usualStyle'>): OdfStyle | undefined {
-  const own = styles.find('presentation', attributes['presentation:style-name']) ?? styles.find('graphic', attributes['draw:style-name']);
+export function styleOf(element: XmlElement, { styles, usualStyle, framesText, depth }: Pick<OdfInput, 'styles' | 'usualStyle' | 'framesText' | 'depth'>): OdfStyle | undefined {
+  const { attributes } = element;
+  const own = styles.find('presentation', attributes['presentation:style-name']) ?? styles.find('graphic', attributes['draw:style-name'])
+    ?? (framesText && !depth && element.name === 'draw:frame' && child(element, 'draw:text-box') ? styles.find('graphic', 'Frame') : undefined);
   if (!usualStyle || styles.chain(own).some(({ automatic }) => !automatic)) return own;
   const base = usualStyle(own?.family === 'presentation' ? attributes['presentation:class'] : undefined);
   return base ? styles.over(base, own) : own;

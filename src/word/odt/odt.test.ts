@@ -85,6 +85,20 @@ test('columns of the frame and of a section inside it remain separate (tdf#15672
   }
 });
 
+test('a missing text frame style uses Writer’s Frame, while an automatic graphic without a parent keeps its coordinates (tdf#118058)', async () => {
+  const frame = (style: string): string => `<draw:frame draw:name="${style}" draw:style-name="${style}" text:anchor-type="paragraph" svg:x="7pt" svg:y="9pt" svg:width="90pt" svg:height="35pt"><draw:text-box><text:p>text</text:p></draw:text-box></draw:frame>`;
+  const automatic = '<style:style style:family="graphic" style:name="parent" style:parent-style-name="Frame"/><style:style style:family="graphic" style:name="empty"/>';
+  const document = await flat('<text:p>' + frame('missing') + frame('parent') + frame('empty') + '</text:p>', { automatic });
+  for (const current of [document, await again(document)]) {
+    const [one, two, free] = embedsIn(paragraphs(current)[0]) as InlineDrawing[];
+    for (const box of [one, two]) {
+      expect(box).toMatchObject({ anchor: { x: { align: 'center' }, y: { align: 'top' } }, margin: { left: 5.7, right: 5.7 },
+        drawing: { body: { insetTop: 4.25, insetRight: 4.25 }, line: { fill: { type: 'solid' } } } });
+    }
+    expect(free).toMatchObject({ anchor: { x: { offset: 7 }, y: { offset: 9 } } });
+  }
+});
+
 test('dangling links, cycles, duplicate targets and occupied frames never hide a text', async () => {
   const frame = (name: string, next = '', content = ''): string => `<draw:frame draw:name="${name}" svg:width="50pt" svg:height="20pt"><draw:text-box draw:chain-next-name="${next}"><text:p>${content}</text:p></draw:text-box></draw:frame>`;
   const document = await flat('<text:p>' + frame('one', 'two', 'one') + frame('two', 'missing', 'two') + frame('a', 'b') + frame('b', 'a')
