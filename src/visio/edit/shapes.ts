@@ -155,6 +155,13 @@ function boxAround(draft: Draft<VisioDocument>, path: Path, master: Master, fram
 export const deleteShapes: Command = (drawing, selection) => {
   // A container goes with what is in it, and a shape with its callouts
   const draft = new Draft(drawing), own = pickedIn(drawing, selection).filter(({ view }) => !isLocked(view, 'Delete')), picked = withContents(drawing, own).filter(({ view }) => !isLocked(view, 'Delete'));
+  removePicked(draft, picked);
+  return { ops: draft.ops, selection: { shapes: [] } };
+};
+
+// Removing a layer supplies its own precise list. Expanding it to include
+// callouts or the contents of containers could delete shapes on other layers.
+export function removePicked(draft: Draft<VisioDocument>, picked: readonly Picked[]): void {
   const pages = new Map<string, { readonly page: Path; readonly gone: Set<string> }>();
   for (const { path, shape, view } of picked.toReversed()) {
     const page = path.slice(0, 2), key = page.join('/'), { gone } = pages.get(key) ?? { gone: new Set<string>() }, list = path.slice(0, -1);
@@ -171,8 +178,7 @@ export const deleteShapes: Command = (drawing, selection) => {
     }
   }
   for (const { page, gone } of pages.values()) letGo(draft, page, gone);
-  return { ops: draft.ops, selection: { shapes: [] } };
-};
+}
 
 // ---- order ----
 

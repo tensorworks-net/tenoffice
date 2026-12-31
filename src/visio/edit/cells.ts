@@ -10,9 +10,10 @@ import { layerColor, layerTransparency, NO_LAYER_COLOR } from '../resolve/layers
 import { layersOf, lockedLayers, onLockedLayer } from '../resolve/pages.ts';
 import type { Cell, VisioDocument } from '../model.ts';
 import { pageSheets, type SheetView } from '../resolve/sheets.ts';
-import { contentsAt, nothing, pickedIn, plain, putCell, viewAt, type Command } from './context.ts';
+import { contentsAt, isLocked, nothing, pickedIn, plain, putCell, viewAt, type Command, type Picked } from './context.ts';
 import { setByHand } from './redirect.ts';
 import { leavesOf } from './look.ts';
+import { removePicked } from './shapes.ts';
 
 // ---- by name ----
 
@@ -190,13 +191,29 @@ export function setLayer<S>(drawing: VisioDocument, selection: S, page: Path, id
   return { ops: draft.ops, selection };
 }
 
-// The shapes that are on it stay, on the other layers that they are on or on none.
-export function removeLayer<S>(drawing: VisioDocument, selection: S, page: Path, id: string): Edit<S> {
-  const contents = contentsAt(drawing, page), draft = new Draft(drawing);
+// Layer.Delete(0) keeps the shapes. With deletion explicitly requested only
+// shapes exclusive to that layer go, never shared or protected members.
+export function removeLayer<S>(drawing: VisioDocument, selection: S, page: Path, id: string, deleteExclusive = false): Edit<S> {
+  const contents = contentsAt(drawing, page);
   if (!contents) return nothing(selection);
+  const sheets = pageSheets(drawing, contents);
+  if (!sheets.sheet.rows('Layer').includes(id) || lockedLayers(sheets).has(id)) return nothing(selection);
+  const draft = new Draft(drawing), gone: Picked[] = [];
+  const visit = (view: SheetView, parent: Path, mayDelete: boolean): boolean => {
+    if (view.index === undefined || !view.shape) return false;
+    const path = [...parent, 'shapes', view.index], own = layersOf(view), start = gone.length;
+    const allowed = mayDelete && !isLocked(view, 'Delete');
+    let remove = allowed && own.length > 0 && own.every((one) => one === id);
+    for (const child of view.shapes) if (!visit(child, path, allowed)) remove = false;
+    if (remove) {
+      gone.length = start; // one removal of the whole group covers its children
+      gone.push({ view, shape: view.shape, path });
+    } else if (own.includes(id)) putCell(draft, path, placeOf('LayerMember'), { value: own.filter((one) => one !== id).join(';') });
+    return remove;
+  };
+  for (const view of sheets.shapes) visit(view, page, deleteExclusive);
   draft.set([...page, 'sheet', 'sections', 'Layer', 'rows', id], undefined);
-  const all = contents.shapes.map((shape, i) => ({ path: [...page, 'shapes', i], shape, view: pageSheets(drawing, contents).get(shape.id)! })).filter(({ view }) => view);
-  for (const { path, view } of leavesOf(drawing, all)) { const own = layersOf(view); if (own.includes(id)) putCell(draft, path, placeOf('LayerMember'), { value: own.filter((one) => one !== id).join(';') }); }
+  if (gone.length) removePicked(draft, gone);
   return { ops: draft.ops, selection };
 }
 

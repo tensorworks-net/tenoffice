@@ -240,6 +240,45 @@ describe('elsewhere', () => {
     expect(way(pasted, 0)).toEqual(way(joined, 2));
   });
 
+  test('deleting a layer can remove just its exclusive shapes without orphaning lines', async () => {
+    let doc = done(joined, edit.addLayer(joined, undefined, P, { name: 'Old' }));
+    doc = done(doc, edit.addLayer(doc, undefined, P, { name: 'Current' }));
+    doc = done(doc, edit.setShapeLayers(doc, pick(0, 1), ['0']));
+    doc = done(doc, edit.setShapeLayers(doc, pick(1), ['1'], 'add'));
+    const kept = done(doc, edit.removeLayer(doc, undefined, P, '0'));
+    expect(kept.pages[0]!.shapes).toHaveLength(3);
+    const removed = done(doc, edit.removeLayer(doc, undefined, P, '0', true));
+    for (const saved of [removed, await read(await write(removed)), await read(await write(removed, 'vdx'))]) {
+      const page = saved.pages[0]!;
+      expect(page.shapes.map(({ id }) => id)).toEqual(doc.pages[0]!.shapes.slice(1).map(({ id }) => id));
+      expect(edit.viewAt(saved, at(0))!.string('LayerMember')).toBe('1');
+      expect(page.connects?.map(({ to }) => to)).toEqual([page.shapes[0]!.id]);
+    }
+    const locked = done(doc, edit.setLayer(doc, undefined, P, '0', { locked: true }));
+    expect(edit.removeLayer(locked, undefined, P, '0', true).ops).toEqual([]);
+    const protectedShape = done(doc, edit.lockShapes(doc, pick(0), ['delete'], true));
+    expect(done(protectedShape, edit.removeLayer(protectedShape, undefined, P, '0', true)).pages[0]!.shapes).toHaveLength(3);
+  });
+
+  test('removing a group layer preserves shared children and independent callouts', () => {
+    const grouped = done(two, edit.groupShapes(two, pick(0, 1)));
+    let doc = done(grouped, edit.addLayer(grouped, undefined, P, { name: 'Old' }));
+    doc = done(doc, edit.addLayer(doc, undefined, P, { name: 'Current' }));
+    doc = done(doc, edit.setShapeLayers(doc, pick(0), ['0']));
+    const all = done(doc, edit.removeLayer(doc, undefined, P, '0', true));
+    expect(all.pages[0]!.shapes).toEqual([]);
+    doc = done(doc, edit.setShapeLayers(doc, edit.selectShapes(at(0, 1)), ['1'], 'add'));
+    const saved = done(doc, edit.removeLayer(doc, undefined, P, '0', true));
+    expect(saved.pages[0]!.shapes[0]!.shapes).toHaveLength(1);
+    expect(edit.viewAt(saved, at(0, 0))!.string('LayerMember')).toBe('1');
+    let annotated = done(two, edit.addLayer(two, undefined, P, { name: 'Old' }));
+    annotated = done(annotated, edit.setShapeLayers(annotated, pick(0), ['0']));
+    annotated = done(annotated, edit.addCallout(annotated, at(0), { text: 'Keep this' }));
+    const less = done(annotated, edit.removeLayer(annotated, undefined, P, '0', true));
+    expect(less.pages[0]!.shapes).toHaveLength(2);
+    expect(edit.targetOf(edit.viewAt(less, at(1))!)).toBeUndefined();
+  });
+
   test('all active unlocked layers take new shapes, lines, pictures, containers and callouts', async () => {
     let drawing = two;
     for (const name of ['Pipes', 'Plan', 'Drawing']) drawing = done(drawing, edit.addLayer(drawing, undefined, P, { name, active: true, locked: name === 'Plan' }));
