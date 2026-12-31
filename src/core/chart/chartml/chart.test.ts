@@ -273,6 +273,9 @@ test('labels are not said to be where Excel does not know them, for it takes the
   }, media: {} }).xml.match(/dLblPos val="\w+"/g)?.join(' ');
   expect([placed('bar', 'top', 'clustered'), placed('bar', 'outsideEnd', 'stacked'), placed('area', 'top')]).toEqual([undefined, undefined, undefined]);
   expect([placed('bar', 'outsideEnd', 'clustered'), placed('line', 'top')]).toEqual(['dLblPos val="outEnd" dLblPos val="outEnd"', 'dLblPos val="t" dLblPos val="t"']);
+  // In OnlyOffice's row_height_nil.xlsx the column grouping is 'standard'. Excel treats it as clustered.
+  expect(placed('bar', 'outsideEnd', 'standard')).toBe('dLblPos val="outEnd" dLblPos val="outEnd"');
+  expect(placed('bar', 'outsideEnd', 'percentStacked')).toBeUndefined();
 });
 
 test('Excel 3D pies keep plot, series and slice label positions, while 3D columns have none', () => {
