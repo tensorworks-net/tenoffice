@@ -268,6 +268,12 @@ function encodeAddress(address: string): string {
   // OpenOffice puts the archive's URL in the authority of a package link. Literal colons there would introduce a port.
   const archive = /^(vnd\.sun\.star\.pkg:\/\/)([^/?#]*:[^/?#]*)/i.exec(uri);
   if (archive) return archive[1]! + archive[2]!.replaceAll(':', '%3A') + uri.slice(archive[0].length);
+  // Only the last @ in an authority separates the host. Earlier ones are part of the user information.
+  const authority = uri.includes('@') && /^(?:[a-z][a-z0-9+.\-]*:)?\/\/[^/?#]*/i.exec(uri)?.[0];
+  if (authority && authority.indexOf('@') !== authority.lastIndexOf('@')) {
+    const host = authority.lastIndexOf('@');
+    return uri.slice(0, host).replaceAll('@', '%40') + uri.slice(host);
+  }
   // Old Mac chart links use colons between folders. If the first segment
   // has a colon but no scheme, make the relative path explicit (RFC 3986 §4.2).
   return /^[^:/?#]*:/.test(uri) && !/^[a-z][a-z0-9+.\-]*:/i.test(uri) ? './' + uri : uri;

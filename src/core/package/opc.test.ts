@@ -23,6 +23,17 @@ test('addresses have no spaces, which Office takes for damage', () => {
   expect(Package.read(pack.write()).relationships('/a.xml').map(({ target }) => target)).toEqual(['https://example.com/power%20cut.gif', 'file:///C:\\My%20files\\a.doc', '?a=[1]']);
 });
 
+test('only the last @ separates the host, leaving paths and mail addresses alone', () => { // 888246.rtf
+  const pack = new Package();
+  pack.set('/a.xml', 'application/xml', '<x/>');
+  const rest = ['https://a@b.test:9000/path@a.org?copy=b@c', 'mailto:a@b.org,c@d.org'];
+  for (const target of ['http://user@site or more@host.test/', '//x@y@z@host.test/x@y', ...rest])
+    pack.relate('/a.xml', 'hyperlink', target, { external: true });
+  expect(Package.read(pack.write()).relationships('/a.xml').map(({ target }) => target)).toEqual([
+    'http://user%40site%20or%20more@host.test/', '//x%40y%40z@host.test/x@y', ...rest,
+  ]);
+});
+
 test('OpenOffice package image links escape the colons in the archive URL exactly once', () => {
   const pack = new Package();
   pack.set('/a.xml', 'application/xml', '<x/>');
