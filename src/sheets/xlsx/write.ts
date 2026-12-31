@@ -34,7 +34,7 @@ import { withHiddenRest } from '../hidden-rest.ts';
 import { restoreCodes, restoreFonts } from './codes.ts';
 import { completed, writePivotCache } from './pivot-cache-write.ts';
 import { savedByExcel } from '../excel-version.ts';
-import { CALCULATION, FILTER_NAME, NAME, PROTECTION } from './read.ts';
+import { CALCULATION, COMPATIBILITY, COMPATIBILITY_URI, FILTER_NAME, NAME, PROTECTION } from './read.ts';
 import { writeSheet } from './sheet-write.ts';
 import { withQueries } from './queries.ts';
 import { externalObject } from './objects.ts';
@@ -374,6 +374,10 @@ export async function writePackage(
   const cacheLists = slicers.lists(caches, slicers.writeCaches(file, workbookPart, target, places));
   const { calculation, protection } = workbook, saved = savedByExcel.get(given),
     calculating = writeFields(calculation, CALCULATION),
+    // OpenFormula counts code points in LEN, MID and REPLACE. Select the
+    // matching Excel behavior without rewriting formulas or their references.
+    compatibility = workbook.dialect === 'opendocument' && calculation.compatibilityVersion === undefined
+      ? { ...calculation, compatibilityVersion: 2 } : calculation,
     definedNames = [...writeNames(workbook, macros, onUnreadable), ...slicers.names];
   target.put(
     file, workbookPart, type,
@@ -400,7 +404,11 @@ export async function writePackage(
           definedNames.length > 0 && xml('x:definedNames', null, definedNames),
           xml('x:calcPr', saved ? { ...calculating, calcId: saved.calcId } : calculating),
           cacheLists.pivots,
-          writeExtensions(cacheLists.extensions),
+          writeExtensions([
+            ...cacheLists.extensions,
+            [COMPATIBILITY_URI, compatibility.compatibilityVersion !== undefined
+              && xml('xlwcv:version', writeFields(compatibility, COMPATIBILITY))],
+          ]),
         ),
       ),
       extra,

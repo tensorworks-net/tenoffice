@@ -242,7 +242,9 @@ const EDITED: Shape = { is: NEVER.is, at: (key) => (key === 'rows' ? LINES_IN(RO
 const ONE_SHEET: Shape = { is: (value) => value === undefined || SHEET.is(value), at: (key) => (key === 'grid' ? EDITED : SHEET.at!(key)) };
 const SHEETS: Shape = { is: NEVER.is, at: (key) => (key === '*' ? ONE_SHEET : undefined) };
 
-const CALCULATION = objectOf<CalculationSettings>({}, { mode: WORD, maxIterations: NUMBER, maxChange: NUMBER, decimals: NUMBER });
+const CALCULATION = objectOf<CalculationSettings>({}, {
+  mode: WORD, maxIterations: NUMBER, maxChange: NUMBER, decimals: NUMBER, compatibilityVersion: COUNT, warnBelowVersion: COUNT,
+});
 const BOOK = objectOf<Omit<Workbook, 'kind'>>({
   ...DOCUMENT, sheets: SHEETS as never, theme: THEMED, calculation: CALCULATION,
   names: listOf(objectOf<DefinedName>({ name: TEXT, formula: TEXT }, { sheet: TEXT, comment: TEXT, extra: KEPT })),

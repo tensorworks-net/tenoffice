@@ -29,6 +29,34 @@ function sample(group: string, name: string, line: number, title: string, sheets
   };
 }
 
+// Generated Excel 16.0 build 20326 controls in both compatibility versions.
+// Calc and version 2 count code points in these examples. Older workbooks
+// preserve either half of a surrogate pair when a formula splits it.
+function unicode(
+  name: string, line: number, title: string, rows: readonly [row: number, points: Scalar, units: Scalar][],
+): Example<Workbook> {
+  const path = 'sc/qa/unit/data/functions/text/fods/' + name + '.fods';
+  return {
+    file: 'libreoffice/' + path, source: revision + path + '#L' + line, issue: 'Excel Compatibility Versions ' + name.toUpperCase(),
+    title, office: true,
+    async check(book, stage) {
+      const calc = await recalculate(book), sheet = book.sheets[1]!;
+      assert.equal(sheet.name, 'Sheet2');
+      for (const [row, expected] of rows) {
+        const cell = sheet.grid.cell(row - 1, 0);
+        assert.ok(cell?.formula?.startsWith(name.toUpperCase() + '('), 'Missing formula in A' + row);
+        if (stage === 'read') assert.deepEqual(cell?.value, expected, 'Calc cache A' + row);
+        assert.deepEqual(calc.value(1, row - 1, 0), expected, 'A' + row);
+      }
+      if (stage !== 'office') return;
+      assert.equal(book.calculation.compatibilityVersion, 2);
+      const old = await recalculate({ ...book, calculation: { ...book.calculation, compatibilityVersion: 1 } });
+      for (const [row, , expected] of rows)
+        assert.deepEqual(old.value(1, row - 1, 0), expected, 'Excel Version 1 A' + row);
+    },
+  };
+}
+
 export const excelFunctions: readonly Example<Workbook>[] = [
   sample('financial', 'pv', 2145, 'The 24-month annuity differs from the stored value after rounding to 12 places', {
     Sheet2: { C10: false },
@@ -63,12 +91,19 @@ export const excelFunctions: readonly Example<Workbook>[] = [
     },
     tdf113211: { B2: num, B3: num, B4: num, B5: num, B6: num },
   }),
-  sample('text', 'find', 1127, 'FIND is case-sensitive and returns positions in UTF-16 code units', {
-    Sheet2: { A16: { error: '#VALUE!' }, A17: 3, A18: 4, A19: 10, A20: 4, A21: 5 },
-  }),
-  sample('text', 'len', 1055, 'LEN counts both halves of a surrogate pair and each combining mark', {
-    Sheet2: { A10: 25, A11: 4, A12: 6, A13: 6 },
-  }),
+  unicode('find', 1127, 'FIND is case-sensitive and locates characters after surrogate pairs', [
+    [16, { error: '#VALUE!' }, { error: '#VALUE!' }], [17, 3, 3], [18, 3, 4], [19, 8, 10], [20, 4, 4], [21, 3, 5],
+  ]),
+  unicode('len', 1055, 'LEN counts combining marks separately in both Excel compatibility versions', [
+    [10, 16, 25], [11, 3, 4], [12, 4, 6], [13, 6, 6],
+  ]),
+  unicode('mid', 950, 'MID extracts whole supplementary characters in Calc and Excel Version 2', [
+    [8, 'b😂', 'b\ud83d'], [10, '𧌒𧀬', '𧌒'], [12, '𝖍𝖙𝖚', '𝖈\ud835'],
+  ]),
+  unicode('replace', 1044, 'REPLACE counts both the offset and the deletion in characters', [
+    [12, 'B😂xXx😂d', 'B\ud83dxXxc😂d'], [13, 'BxXxc😂d', 'BxXx\ude02c😂d'],
+    [17, 'B😂xXxc😂d', 'B\ud83dxXx\ude02c😂d'], [21, 'xYx😂d', 'xYxc😂d'],
+  ]),
   sample('date_time', 'datedif', 1981, 'DATEDIF in YD mode borrows days from the month before the end date across leap years', {
     Sheet2: { A88: 0, A90: 2, A97: 323 },
   }),

@@ -10,6 +10,32 @@ test('parts of text', () => check({
   'EXACT("Word","word")': false, 'REPT("ab",3)': 'ababab', 'REPT("a",32768)': '#VALUE!',
 }));
 
+test('Excel compatibility versions and Calc count surrogate pairs in their own text functions', async () => {
+  const cells = { A1: 'A😂B', A2: '😂😂B', A3: 'a\u0301B' };
+  const all = {
+    'LEFT(A1,2)': 'A😂', 'RIGHT(A1,2)': '😂B', 'RIGHT(A2,2)': '😂B', 'RIGHT(A2,0)': '',
+    'LEN(A3)': 3, 'LENB(A1)': 4, 'FINDB("B",A1)': 4, 'SEARCHB("B",A1)': 4, 'SEARCH("??B",A1)': 2,
+  };
+  const old = {
+    ...all, 'LEN(A1)': 4, 'MID(A1,2,1)': '\ud83d', 'REPLACE(A1,2,1,"!")': 'A!\ude02B',
+    'FIND("B",A1)': 4, 'SEARCH("b",A1)': 4, 'SEARCH("?B",A1)': 3, 'FIND("",A1)': 1,
+  };
+  const points = {
+    ...all, 'LEN(A1)': 3, 'MID(A1,2,1)': '😂', 'REPLACE(A1,2,1,"!")': 'A!B', 'REPLACE(A1,3,0,"!")': 'A😂!B',
+    'FIND("B",A1)': 3, 'SEARCH("b",A1)': 3, 'SEARCH("?B",A1)': '#VALUE!',
+  };
+  const modern = {
+    ...points, 'FIND("",A1)': 1, 'SEARCH("",A1)': 1, 'FIND("B",A1,4)': '#VALUE!', 'SEARCH("b",A1,4)': '#VALUE!',
+  };
+  const calc = {
+    ...points, 'FIND("",A1)': '#VALUE!', 'SEARCH("",A1)': '#VALUE!', 'FIND("B",A1,4)': 3, 'SEARCH("b",A1,4)': 3,
+  };
+  await check(old, cells);
+  expect(await results(old, cells, { calculation: { compatibilityVersion: 1 } })).toEqual(old);
+  expect(await results(modern, cells, { calculation: { compatibilityVersion: 2 } })).toEqual(modern);
+  expect(await results(calc, cells, { dialect: 'opendocument' })).toEqual(calc);
+});
+
 test('PROPER capitalizes a lowercased dotted I while UPPER preserves it', () => check({
   'PROPER("İıi")': 'Iıi', 'UPPER("İ")': 'İ', 'PROPER("ẞ")': 'ẞ',
 }));

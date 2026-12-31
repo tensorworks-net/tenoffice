@@ -34,6 +34,8 @@ export interface Workbook extends OfficeDocument {
 
 export interface CalculationSettings {
   readonly date1904?: boolean;
+  readonly compatibilityVersion?: number; // Excel version 2 counts Unicode code points in text functions
+  readonly warnBelowVersion?: number;      // minimum compatibility version Excel should open without a warning
   readonly mode?: 'automatic' | 'automaticExceptTables' | 'manual';
   readonly iterate?: boolean;
   readonly maxIterations?: number;

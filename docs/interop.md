@@ -77,9 +77,9 @@ The issue and test sets overlap. The Python search added 77 paths and located te
 | Application | Paths | Reopens | Specific cases | Checks across stages | Attachment links |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Word | 5,823 | 9,080 | 252 | 619 | 816 |
-| Sheets | 3,658 | 6,557 | 316 | 842 | 267 |
+| Sheets | 3,658 | 6,557 | 318 | 848 | 267 |
 | Slides | 1,184 | 1,699 | 326 | 795 | 132 |
-| Total | 10,665 | 17,336 | 894 | 2,256 | 1,215 |
+| Total | 10,665 | 17,336 | 896 | 2,262 | 1,215 |
 
 Every file is checked against its SHA-256 and opened with TenOffice. Each readable input is saved and reopened in its own
 format (XLT uses XLS). Non-OOXML inputs are also saved as DOCX, XLSX or PPTX and reopened. CSV uses full numeric values
@@ -138,7 +138,7 @@ numbers and was omitted from visual scoring. Its page dimensions were checked at
 ### Package validation
 
 `--all-schemas` checks all 10,645 Office XML saves, including templates and macro-enabled formats. The faster
-`--schemas` option limits validation to the 893 packages with specific expectations. Two cases share the SORT
+`--schemas` option limits validation to the 895 packages with specific expectations. Two cases share the SORT
 workbook. Use `--examples --schemas` to run only the specific cases and expected rejections. Both modes validate
 the exact bytes reopened, then delete the staged copies. The validator isolates large packages in smaller batches.
 For worksheets larger than 32 MB it checks the complete XML stream against the schema, releasing each
@@ -174,13 +174,15 @@ use B3 of the first sheet to summarize checks in the workbook. The release run c
 results in memory and recalculates all 1,169 workbooks on import and after each save. The JSON report records the
 actual B3 values at each stage and counts workbooks returning TRUE or 1 throughout. A lost B3 formula,
 failed calculation run or change from success to failure on save blocks a release.
-[367 current workbooks](../test/interop/calc-expected.txt) and [434 older versions](../test/interop/calc-release-expected.txt)
+[371 current workbooks](../test/interop/calc-expected.txt) and [438 older versions](../test/interop/calc-release-expected.txt)
 have established agreement and must pass from the first read. The aggregate count includes two versions of
 `fake_test_file.fods`, which compare blank cells. Both are outside the required set.
 
 The [array cases](../test/interop/sheets-arrays.ts) also check 814 individual Boolean results across 20 workbooks,
 including formulas with Calc's infix AND syntax. The [Excel cases](../test/interop/sheets-excel.ts) and
-[add-in cases](../test/interop/sheets-addin.ts) record results verified in generated workbooks in Excel 2021.
+[add-in cases](../test/interop/sheets-addin.ts) record results verified in generated Excel workbooks.
+The Unicode tests compare 17 results from current Calc with both [Excel compatibility versions](https://support.microsoft.com/en-us/excel/compatibility-versions)
+in Excel 16.0 build 20326. For example, `LEN("A😂B")` gives 4 in Version 1 and 3 in Version 2.
 The add-in tests check both the converted formula and the unchanged Excel expression on the original data.
 For instance, Calc's matrix `BIN2DEC(G1:G2)` gives 7 and 5 for 111 and 101. Excel returns `#VALUE!`
 unless the range is passed as values, as in `BIN2DEC(+G1:G2)`.
@@ -210,8 +212,8 @@ with Calc, including on initial import. This diagnostic intentionally reports di
 regular expressions, dates before 1900 or conventions that differ from Excel. The aggregate only covers the cells
 the author's formula references. A passing B3 cannot establish that every calculation agrees.
 
-The latest run returned TRUE throughout on 803 workbooks. For the other 366 the first result was FALSE
-in 252, `#NUM!` in 52, `#VALUE!` in 22, `#N/A` in 16, `#NAME?` in 11, `#REF!` in 6,
+The latest run returned TRUE throughout on 811 workbooks. For the other 358 the first result was FALSE
+in 247, `#NUM!` in 49, `#VALUE!` in 22, `#N/A` in 16, `#NAME?` in 11, `#REF!` in 6,
 `#DIV/0!` in 6 and `#CALC!` in 1.
 The workbook-level JSON includes the result for every stage. Review these differences against Excel before
 changing formula behavior.

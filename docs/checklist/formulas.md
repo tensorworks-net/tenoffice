@@ -78,6 +78,13 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
   Excel displays empty text in place of the NUL returned by Calc's CHAR(0) and UNICHAR(0).
 - [x] Calc ASC and JIS preserve spaces and the Japanese kana width rules. XLSX uses DBCS for JIS and
   an explicit substitution for ASC’s horizontal bar. Excel's own width conversion depends on the locale.
+- [x] [Excel Compatibility Version 2](https://support.microsoft.com/en-us/excel/compatibility-versions) counts Unicode code points in
+  LEN, MID, REPLACE, FIND and SEARCH. Earlier workbooks keep UTF-16 positions. Calc takes a UTF-16 start
+  for FIND and SEARCH and returns a character position. OpenDocument exports select Version 2 for Excel.
+  [Tests for both versions](../../test/interop/sheets-excel.ts) include surrogate pairs and combining marks.
+  Excel 16.0 build 20326 matched all 924 generated controls. Both the selected version and the
+  [warning threshold](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/294f537a-8085-415a-82ad-979e2912c316)
+  survive XLSX and XLSB saves.
 - [x] Calc ADDRESS and INDIRECT use dotted A1 addresses. Literal ranges and sheet prefixes joined to ADDRESS
   also work in XLSX. [tdf#131455 and tdf#141914](../../test/interop/sheets-openformula.ts) cover the saved files.
 - [~] INDIRECT can also get a dotted address from another cell in ODS. Excel needs an exclamation mark in that cell.

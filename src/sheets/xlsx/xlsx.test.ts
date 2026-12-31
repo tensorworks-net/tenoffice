@@ -60,6 +60,20 @@ const cells = (sheet: Sheet): (readonly [number, number, Cell])[] =>
 const rows = (sheet: Sheet): (readonly [number, number, RowInfo])[] =>
   [...sheet.grid.rows()].map(([at, count, info]) => [at, count, info]);
 
+test.each([1, 2])('Excel Compatibility Version %i and its warning threshold survive XML and binary workbooks', async (version) => {
+  const sheet = '<sheetData><row r="1"><c r="A1" t="str"><v>A😂B</v></c><c r="B1"><f>LEN(A1)</f></c></row></sheetData>';
+  const workbook = '<extLst><ext xmlns:new="http://schemas.microsoft.com/office/spreadsheetml/2024/workbookCompatibilityVersion" '
+    + `uri="{D14903EA-33C4-47F7-8F05-3474C54BE107}"><new:version warnBelowVersion="1" setVersion="${version}"/></ext></extLst>`;
+  const book = await read({ sheet, workbook });
+  for (const codec of [xlsx, xlsb]) {
+    const copy = await codec.read!(await codec.write!(book));
+    expect(copy.calculation).toMatchObject({ compatibilityVersion: version, warnBelowVersion: 1 });
+    const calc = new Calculation(copy, { all: true });
+    await calc.finish();
+    expect(calc.value(0, 0, 1)).toBe(version === 1 ? 4 : 3);
+  }
+});
+
 test('an older Excel add-in called Concat stays distinct from the built-in, even after recalculation', async () => {
   const sheet = '<sheetData><row r="1"><c r="A1"><v>3</v></c>'
     + '<c r="B1" t="e"><f>Concat("C",A1,"QueryPage")</f><v>#VALUE!</v></c>'

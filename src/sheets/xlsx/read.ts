@@ -48,6 +48,11 @@ const XML_SOURCE: PartSource = {
   sheet: (file, part, cells) => readCells(file.text(part), cells),
 };
 
+export const COMPATIBILITY_URI = '{D14903EA-33C4-47F7-8F05-3474C54BE107}';
+export const COMPATIBILITY: Fields<CalculationSettings> = {
+  compatibilityVersion: ['setVersion', integer],
+  warnBelowVersion: ['warnBelowVersion', unless(integer, 0)],
+};
 export const CALCULATION: Fields<CalculationSettings> = {
   mode: [
     'calcMode',
@@ -74,7 +79,7 @@ export const FILTER_NAME = '_xlnm._FilterDatabase';
 
 const KNOWN: Known = {
   attributes: ['conformance'],
-  extensions: inCapitals(IN_WORKBOOK),
+  extensions: [...inCapitals(IN_WORKBOOK), COMPATIBILITY_URI],
   children: {
     'x:fileVersion': true,
     'x:workbookPr': { attributes: ['date1904', 'dateCompatibility'] },
@@ -294,6 +299,7 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
   const calculation: CalculationSettings = {
     ...(date1904 && { date1904 }),
     ...readFields(calcPr, CALCULATION),
+    ...readFields(child(extension(workbook, COMPATIBILITY_URI), 'xlwcv:version'), COMPATIBILITY),
   };
   const lock = child(workbook, 'x:workbookProtection');
   const [view, ...views] = listed('x:bookViews', 'x:workbookView'); // of further windows

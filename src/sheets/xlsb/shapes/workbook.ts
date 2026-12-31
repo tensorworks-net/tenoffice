@@ -120,4 +120,8 @@ export const WORKBOOK: readonly Shape[] = [
   one(2076, 'x14:slicerCache', [header({ rel: 'r:id' })], { inside: 'x15:slicerCaches' }),
   many(5095, 5096, 'xcalcf:calcFeatures', [], { uri: '{B58B0392-4F1F-4190-BB64-5DF3571DCE5F}', version: 0x1100 }),
   one(5097, 'xcalcf:feature', [skip(4), text('name')], { inside: 'xcalcf:calcFeatures' }),
+  // Excel 16.0 writes the required version first (zero when no formula needs it), then the selected one.
+  one(5135, 'xlwcv:version', [skip(4), u32('warnBelowVersion'), u32('setVersion')], {
+    uri: '{D14903EA-33C4-47F7-8F05-3474C54BE107}', version: 0x2004d,
+  }),
 ];

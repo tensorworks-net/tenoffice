@@ -1,4 +1,4 @@
-// Text functions. Characters are counted as Excel does, in UTF-16.
+// Text functions. Older Excel workbooks count UTF-16 units in five functions.
 import type { CellError } from '../../model.ts';
 import { parseNumberCode, sectionFor } from '../../number/code.ts';
 import { formatValue } from '../../number/format.ts';
@@ -18,6 +18,38 @@ const LONGEST = 32_767;
 const fitting = (result: string): string | CellError => (result.length > LONGEST ? VALUE : result);
 const joining = (result: string): string | CellError => (result.length > LONGEST ? CALC : result);
 
+// Excel Compatibility Version 2 and Calc count code points. Work with offsets
+// into the original string so LEFT and RIGHT need no array of all its letters.
+const DOUBLE = /[\ud800-\udbff]/;
+const version2 = ({ book }: At): boolean => (book.workbook.calculation.compatibilityVersion ?? 1) >= 2;
+const countsPoints = (at: At): boolean => at.book.workbook.dialect === 'opendocument' || version2(at);
+function lengthOf(source: string, end = source.length): number {
+  let count = end;
+  if (DOUBLE.test(source)) for (let i = 0; i < end; i++) if (source.codePointAt(i)! > 0xffff) {
+    count--;
+    i++;
+  }
+  return count;
+}
+function offset(source: string, count: number, from = 0): number {
+  let end = from + count;
+  if (DOUBLE.test(source)) for (let i = from; i < end && i < source.length; i++) if (source.codePointAt(i)! > 0xffff) {
+    end++;
+    i++;
+  }
+  return end;
+}
+function right(source: string, count = 1): string | CellError {
+  if (count < 0) return VALUE;
+  let start = source.length - count;
+  if (start < 1) return source;
+  if (DOUBLE.test(source)) for (let i = source.length - 1; i >= start && i > 0; i--) if (source.codePointAt(i - 1)! > 0xffff) {
+    start--;
+    i--;
+  }
+  return source.slice(Math.max(0, start));
+}
+
 // ---- finding ----
 
 const find = (wanted: string, source: string, start = 1): number | CellError => {
@@ -26,8 +58,18 @@ const find = (wanted: string, source: string, start = 1): number | CellError => 
 };
 const search = (at: At, wanted: string, source: string, start = 1): number | CellError => {
   if (start < 1 || start > source.length || longKey(wanted, at)) return VALUE;
-  const index = /[*?~]/.test(wanted) ? source.slice(start - 1).search(wildcards(wanted, false)) : source.toLowerCase().indexOf(wanted.toLowerCase(), start - 1) - start + 1;
+  const index = /[*?~]/.test(wanted) ? source.slice(start - 1).search(wildcards(wanted, false, 'is')) : source.toLowerCase().indexOf(wanted.toLowerCase(), start - 1) - start + 1;
   return index < 0 ? VALUE : index + start;
+};
+const position = (fold: boolean) => (at: At, wanted: string, source: string, start = 1): number | CellError => {
+  const calc = at.book.workbook.dialect === 'opendocument';
+  if (calc && !wanted) return VALUE;
+  // Calc starts at a UTF-16 offset, even though it reports a code point index.
+  const first = !calc && version2(at) && start > 1 ? offset(source, start - 1) + 1 : start;
+  const found = fold ? search(at, wanted, source, first) : find(wanted, source, first);
+  if (typeof found !== 'number' || found === 1 || !countsPoints(at)) return found;
+  // A wildcard can match only the second half of a pair. It has no character index.
+  return source.codePointAt(found - 2)! > 0xffff ? VALUE : lengthOf(source, found - 1) + 1;
 };
 
 // ---- bytes: characters of East Asian writing count as two ----
@@ -95,7 +137,6 @@ function digitsOf(value: number, decimals: number): [whole: string, fraction?: s
   return [digits.replace('.', '').padEnd(Number(power) + 1, '0'), '0'.repeat(decimals)];
 }
 
-const DOUBLE = /[\ud800-\udbff]/;
 function fixed(value: number, digits: number, plain: boolean): string {
   const rounded = roundTo(value, digits);
   const [whole, fraction] = digitsOf(Math.abs(rounded), Math.min(100, Math.max(0, digits)));
@@ -217,18 +258,22 @@ const dollar = fn([number, optional(integer)], (value, digits = 2) => {
 });
 
 export const functions: Functions = {
-  LEN: fn([text], (source) => source.length),
-  // These do not take a character apart that is two in a text, as MID does.
-  LEFT: fn([text, optional(integer)], (source, count = 1) => (count < 0 ? VALUE : DOUBLE.test(source) ? [...source].slice(0, count).join('') : source.slice(0, count))),
-  RIGHT: fn([text, optional(integer)], (source, count = 1) => (count < 0 ? VALUE : count === 0 ? '' : DOUBLE.test(source) ? [...source].slice(-count).join('') : source.slice(-count))),
-  MID: fn([text, integer, integer], (source, start, count) => (start < 1 || count < 0 || count >= 2 ** 31 ? VALUE : source.slice(start - 1, start - 1 + count))),
+  LEN: fnAt([text], (at, source) => countsPoints(at) ? lengthOf(source) : source.length),
+  LEFT: fn([text, optional(integer)], (source, count = 1) => count < 0 ? VALUE : source.slice(0, offset(source, count))),
+  RIGHT: fn([text, optional(integer)], right),
+  MID: fnAt([text, integer, integer], (at, source, start, count) => {
+    if (start < 1 || count < 0 || count >= 2 ** 31) return VALUE;
+    if (!countsPoints(at)) return source.slice(start - 1, start - 1 + count);
+    const from = offset(source, start - 1);
+    return source.slice(from, offset(source, count, from));
+  }),
   LENB: fn([text], bytesOf),
   LEFTB: fn([text, optional(integer)], (source, count = 1) => (count < 0 ? VALUE : byteSlice(source, 0, count))),
   RIGHTB: fn([text, optional(integer)], (source, count = 1) => (count < 0 ? VALUE : byteSlice(source, Math.max(0, bytesOf(source) - count), bytesOf(source)))),
   MIDB: fn([text, integer, integer], (source, start, count) => (start < 1 || count < 0 ? VALUE : byteSlice(source, start - 1, start - 1 + count))),
 
-  FIND: fn([text, text, optional(integer)], find),
-  SEARCH: fnAt([text, text, optional(integer)], search),
+  FIND: fnAt([text, text, optional(integer)], position(false)),
+  SEARCH: fnAt([text, text, optional(integer)], position(true)),
   FINDB: fn([text, text, optional(integer)], (wanted, source, start = 1) => {
     const place = start < 1 ? VALUE : find(wanted, source, charactersIn(source, start - 1) + 1);
     return typeof place === 'number' ? bytesOf(source.slice(0, place - 1)) + 1 : place;
@@ -237,8 +282,11 @@ export const functions: Functions = {
     const place = start < 1 ? VALUE : search(at, wanted, source, charactersIn(source, start - 1) + 1);
     return typeof place === 'number' ? bytesOf(source.slice(0, place - 1)) + 1 : place;
   }),
-  REPLACE: fn([text, integer, integer, text], (source, start, count, other) =>
-    (start < 1 || count < 0 || start > LONGEST || count > LONGEST ? VALUE : fitting(source.slice(0, start - 1) + other + source.slice(start - 1 + count)))),
+  REPLACE: fnAt([text, integer, integer, text], (at, source, start, count, other) => {
+    if (start < 1 || count < 0 || start > LONGEST || count > LONGEST) return VALUE;
+    const points = countsPoints(at), from = points ? offset(source, start - 1) : start - 1;
+    return fitting(source.slice(0, from) + other + source.slice(points ? offset(source, count, from) : from + count));
+  }),
   REPLACEB: fn([text, integer, integer, text], (source, start, count, other) =>
     (start < 1 || count < 0 ? VALUE : byteSlice(source, 0, start - 1) + other + byteSlice(source, start - 1 + count, Math.max(start - 1 + count, bytesOf(source))))),
   SUBSTITUTE: fn([text, text, text, optional(noLogical(integer))], (source, old, other, instance) => {

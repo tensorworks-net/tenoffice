@@ -116,6 +116,7 @@ export const namespaces: Readonly<Record<string, string>> = {
   xlrd2: MS + 'spreadsheetml/2017/richdata2',
   xlrdwi: MS + 'spreadsheetml/2020/richdatawebimage',
   xlrvrel: MS + 'spreadsheetml/2022/richvaluerel',
+  xlwcv: MS + 'spreadsheetml/2024/workbookCompatibilityVersion',
   xltc: MS + 'spreadsheetml/2018/threadedcomments',
   xm: MS + 'excel/2006/main',
   xr: MS + 'spreadsheetml/2014/revision',
