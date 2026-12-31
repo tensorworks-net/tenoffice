@@ -80,6 +80,21 @@ test('sections within such a file stay, its last one does not count', async () =
   expect(last.width).toBe(400);
 });
 
+test('headers on the same section combine and later headers retain their section number', async () => {
+  const section = (id: string, left: number) => `<w:sectPr><w:headerReference w:type="default" r:id="${id}"/><w:pgMar w:left="${left}"/></w:sectPr>`;
+  const header = (text: string) => `<w:hdr>${p(text)}</w:hdr>`;
+  const imported = bytes(p('inside', section('header', 720)) + p('second'), {}, { header: header('inserted') });
+  const file = await open(p('above') + chunk('a') + p('below', section('header', 1440)) + p('next') + section('header2', 1440),
+    { a: [DOCX, imported] }, { header: header('main'), header2: header('later') });
+  for (const doc of [file, readPackage(written(file))]) {
+    expect(Object.keys(doc.headers)).toHaveLength(2);
+    const sections = doc.body.blocks.flatMap((block) => isParagraph(block) && block.props.section ? [block.props.section as SectionProps] : []);
+    expect(sections.map(({ marginLeft }) => marginLeft)).toEqual([72, 72]);
+    expect(sections.map(({ headers }) => textsOf(doc.headers[headers!.default!]!))).toEqual([['main', '', 'inserted'], ['later']]);
+    expect(doc.section.headers).toBeUndefined();
+  }
+});
+
 test('in cells and headers too, but without what cannot stand there', async () => {
   const data = bytes(`${p('one', '<w:sectPr/>')}${p('two')}`, {});
   const file = fileWith(`<w:tbl><w:tr><w:tc>${chunk('a')}<w:p/></w:tc></w:tr></w:tbl>${p('x', '<w:sectPr><w:headerReference w:type="default" r:id="header"/></w:sectPr>')}`, { a: [DOCX, data] }, { header: `<w:hdr>${chunk('b')}<w:p/></w:hdr>` });

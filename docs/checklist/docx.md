@@ -114,6 +114,7 @@ Time of the processor on a server that was busy with other work, so rather less 
   file is opened, with their styles, lists, pictures, notes and comments, and are ordinary text from then on (`chunks.ts`). `w:matchSrc` says whose styles
   count. Fonts, sizes and spacing are what Word 365 made of each kind; RTF without any size is 12 pt here and the document's in Word. What cannot be
   read stays as it is, with a warning. All 25 files of the corpus that have any. Plain text has CR and LF for a paragraph each there, as Word does it
+- [x] An imported section with a header in the same place as an outer one gets both, with a blank paragraph between them and the outer margins. Later headers keep their section numbers (`word-imported-documents.docx` AC4b and `word-stops-imported.docx` IM1a).
 - [x] Boxes of web pages that were pasted (`w:divId`, `w:divs`): paragraphs in one are indented and framed by it, and have that themselves from then on
 - [-] Tables in such boxes stand where they would without
 - [~] Not known of Word, and decided here: the last section of such a file does not count, those before it do; of two bookmarks with one name the first

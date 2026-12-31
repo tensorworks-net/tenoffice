@@ -2,17 +2,18 @@
 // where their text belongs. Word brings that text in when it opens the file, and writes it like any other from then on. What
 // it makes of each kind was seen in files that Word 365 saved.
 import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
-import { entryOf } from '../../core/entries.ts';
+import { newId } from '../../core/document/patch.ts';
+import { entryOf, setEntry } from '../../core/entries.ts';
 import { parseReference } from '../../core/package/references.ts';
 import { sniff } from '../../core/package/sniff.ts';
 import { child, parseXml } from '../../core/package/xml.ts';
 import { omit, textsIn } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
-import { embedded, embeds, isParagraph, paragraph, type Block, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
+import { embedded, embeds, isParagraph, paragraph, richText, type Block, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { onlyNeeded, rewrite } from '../edit/clipboard/content.ts';
 import { Host } from '../edit/clipboard/host.ts';
 import { allowedAt } from '../edit/clipboard/paste.ts';
-import type { RawEmbed, Style, WordDocument } from '../model.ts';
+import type { RawEmbed, SectionProps, Style, WordDocument } from '../model.ts';
 import { resolveParagraph, resolveRun, styleSheet } from '../resolve/index.ts';
 import { characterDifference, completeResolved, completeRun, paragraphDifference } from '../rtf/absolute.ts';
 import { isOn } from './codec.ts';
@@ -27,6 +28,7 @@ const DEEPEST = 10, MOST = 100_000;
 export async function withChunks(document: WordDocument, options: ReadOptions, within: Within = { depth: 0, left: { count: MOST } }): Promise<WordDocument> {
   const { body, headers, comments, kept } = document, texts = { body, headers, comments }, parts = kept?.parts ?? {};
   const sources = new Map<string, Source | undefined>(), brought = new Set<Source>(), staying = new Set<string>(), found = new Map<Block, readonly Block[]>(), host = new Host(document);
+  let importedHeaders = false;
   for (const { path, text } of textsIn(texts)) {
     for (const block of text.blocks) {
       if (!isChunk(block)) continue;
@@ -39,6 +41,7 @@ export async function withChunks(document: WordDocument, options: ReadOptions, w
         continue;
       }
       brought.add(source);
+      importedHeaders ||= Object.keys(source.document.headers).length > 0;
       found.set(block, allowedAt(path, host.take(keepLook ? source.document : withLook(source, document), keepLook)).blocks);
     }
   }
@@ -47,7 +50,61 @@ export async function withChunks(document: WordDocument, options: ReadOptions, w
     return Array.isArray(blocks) && blocks.some((block) => found.has(block)) ? { ...value, blocks: blocks.flatMap((block: Block) => found.get(block) ?? [block]) } : value;
   }) as T;
   const { kept: _, ...rest } = host.document, left = Object.entries(parts).filter(([name]) => !sources.has(name) || staying.has(name));
-  return { ...rest, body: put(body), headers: put(rest.headers), comments: put(rest.comments), ...(kept && left.length && { kept: { ...kept, parts: Object.fromEntries(left) } }) };
+  const expanded = { ...rest, body: put(body), headers: put(rest.headers), comments: put(rest.comments), ...(kept && left.length && { kept: { ...kept, parts: Object.fromEntries(left) } }) };
+  return importedHeaders && expanded.body !== body && Object.keys(headers).length ? combineHeaders(expanded, body) : expanded;
+}
+
+// Header references in the outer file count sections from the start. When an inserted
+// section has a header in the same place, Word keeps the outer margins and adds the
+// imported header after a blank paragraph (word-imported-documents AC4b, word-stops-imported IM1a).
+function combineHeaders(document: WordDocument, before: RichText): WordDocument {
+  const sectionOf = (block: Block) => (isParagraph(block) ? block.props.section as SectionProps | undefined : undefined);
+  const outer: SectionProps[] = [];
+  for (const block of before.blocks) {
+    const section = sectionOf(block);
+    if (section) outer.push(section);
+  }
+  outer.push(document.section);
+  if (!outer.some(({ headers, footers }) => headers || footers)) return document;
+  const original = new Set(outer), headers = { ...document.headers }, shared = new Set<'headers' | 'footers'>();
+  const joined = new Set<string>(), used = new Set<string>();
+  let index = 0;
+  const apply = (props: SectionProps): SectionProps => {
+    const here = outer[index++], inserted = !original.has(props);
+    let result = props;
+    for (const side of ['headers', 'footers'] as const) {
+      const first = here?.[side], added = inserted ? props[side] : undefined;
+      if (!(first && added) && !shared.has(side)) continue;
+      const both = { ...first, ...added };
+      if (first && added) for (const variant of ['default', 'even', 'first'] as const) {
+        const a = first[variant], b = added[variant];
+        if (!a || !b) continue;
+        const main = entryOf(headers, a), other = entryOf(headers, b);
+        if (!main || !other) continue;
+        shared.add(side);
+        joined.add(a);
+        joined.add(b);
+        const id = newId('h', headers);
+        setEntry(headers, id, richText([...main.blocks, paragraph(''), ...other.blocks]));
+        both[variant] = id;
+        const { marginTop, marginBottom, marginLeft, marginRight } = here!;
+        result = { ...result, marginTop, marginBottom, marginLeft, marginRight };
+      }
+      if (shared.has(side)) result = first || added ? { ...result, [side]: both } : omit(result, side);
+    }
+    for (const ids of [result.headers, result.footers]) if (ids) for (const id of Object.values(ids)) used.add(id);
+    return result;
+  };
+  const blocks = document.body.blocks.map((block) => {
+    const section = sectionOf(block);
+    if (!section || !isParagraph(block)) return block;
+    const next = apply(section);
+    return next === section ? block : { ...block, props: { ...block.props, section: next } };
+  });
+  if (!shared.size) return document;
+  const section = apply(document.section);
+  for (const id of joined) if (!used.has(id)) delete headers[id];
+  return { ...document, headers, body: { ...document.body, blocks }, section };
 }
 
 const isChunk = (block: Block): block is Block & RawEmbed => block.type === 'raw' && (block as RawEmbed).xml.startsWith('<w:altChunk');
