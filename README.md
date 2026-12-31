@@ -122,29 +122,29 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | `@tensorworks-net/tenoffice…` | KB | |
 | --- | --- | --- |
 | (the package itself) | 13 | open, save, print and show pages of anything. The rest is loaded for what a file turns out to be |
-| `/word`, `/sheets`, `/slides` | 105, 99, 89 | open, make and save one kind of document |
-| `/word/layout` | 159 | pages of a document, and what is where on them |
+| `/word`, `/sheets`, `/slides` | 105, 100, 89 | open, make and save one kind of document |
+| `/word/layout` | 161 | pages of a document, and what is where on them |
 | `/word/edit` | 114 | commands on text. Those on tables, pictures, fields, pages and versions are in `/word/edit/…` |
-| `/word/input` | 216 | keyboard, pointer, input methods, clipboard and scrolling. Includes 159 KB for `/word/layout`, shared with document display |
-| `/sheets/layout` | 187 | the window of a sheet, and its pages on paper |
-| `/sheets/edit` | 312 | commands on cells, rows, tables, charts and pivot tables |
+| `/word/input` | 219 | keyboard, pointer, input methods, clipboard and scrolling. Includes 161 KB for `/word/layout`, shared with document display |
+| `/sheets/layout` | 189 | the window of a sheet, and its pages on paper |
+| `/sheets/edit` | 314 | commands on cells, rows, tables, charts and pivot tables |
 | `/sheets/input` | 116 | keys, writing in cells, pointer and clipboard |
 | `/sheets/formula` | 80 | calculates. Functions are loaded as they are needed |
-| `/slides/layout` | 112 | slides as pictures, and what is where on them |
+| `/slides/layout` | 114 | slides as pictures, and what is where on them |
 | `/slides/edit` | 126 | commands on slides, designs and animations. Those on shapes are in `/core/drawing/edit` |
-| `/slides/input` | 195 | keys, pointer and clipboard on a slide. `/slides/input/overview` lists the slides |
-| `/slides/show` | 137 | plays a presentation, with transitions and animations |
-| `/visio`, `/visio/layout`, `/visio/edit` | 141, 190, 220 | drawings of Visio and Excalidraw: files, pages as pictures, and commands on shapes, their cells and the lines between them |
-| `/visio/input` | 279 | keys, pointer and clipboard on a drawing |
+| `/slides/input` | 198 | keys, pointer and clipboard on a slide. `/slides/input/overview` lists the slides |
+| `/slides/show` | 139 | plays a presentation, with transitions and animations |
+| `/visio`, `/visio/layout`, `/visio/edit` | 144, 199, 225 | drawings of Visio and Excalidraw: files, pages as pictures, and commands on shapes, their cells and the lines between them |
+| `/visio/input` | 290 | keys, pointer and clipboard on a drawing |
 | `/visio/stencils` | 1 | libraries of ready shapes: flowcharts, networks, floor plans, UML and more. Each is loaded as it is opened |
 | `/ui` | 1 | opens a document of any kind to work in, with the one of these that it takes |
-| `/ui/word`, `/ui/sheets`, `/ui/slides`, `/ui/visio` | 236, 249, 166, 261 | each kind of document with toolbars around it, to work in. It is seen with that, and what edits it comes after |
+| `/ui/word`, `/ui/sheets`, `/ui/slides`, `/ui/visio` | 238, 251, 168, 271 | each kind of document with toolbars around it, to work in. It is seen with that, and what edits it comes after |
 | `/worker` | 8 | opens and saves in a worker, or keeps there what is edited on the page |
 | `/collab` | 45 | a room for a document on your server, and the link to it in every page |
 | `/core/paint` | 24 | draws pages on a canvas or as SVG |
 | `/core/paint/pdf` | 58 | writes them as PDF |
 | `/core/paint/print`, `/core/paint/picture` | 40, 41 | prints them from a browser, makes pictures of them or of some shapes |
-| `/core/fonts`, `/core/fonts/web` | 56, 45 | the fonts of the computer, or those of your server |
+| `/core/fonts`, `/core/fonts/web` | 61, 50 | the fonts of the computer, or those of your server |
 | `/core/access` | 12 | what a page says, for screen readers and the browser's search |
 | `/core/edit` | 34 | the editor below the three, for data of your own |
 
