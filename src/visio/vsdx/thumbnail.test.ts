@@ -41,6 +41,16 @@ test('an edit removes an outdated thumbnail unless its author locked it', async 
   }
 });
 
+test('an explicit request for no preview takes precedence over keeping a locked thumbnail', async () => {
+  const drawing = await read(xml(1));
+  const hidden = { ...drawing, sheet: { ...drawing.sheet!, cells: { ...drawing.sheet!.cells, PreviewScope: { value: 1 } } } };
+  expect(await preview(hidden)).toBeUndefined();
+  const copy = await read(await write(hidden, 'vdx'));
+  expect(copy.sheet?.cells['PreviewScope']?.value).toBe(1);
+  expect(await preview(copy)).toBeUndefined();
+  expect(await preview(drawing)).toEqual(picture);
+});
+
 test('a binary drawing can carry its preview in a clipboard property', async () => {
   const header = writeOleProperties({ title: 'Preview' })[0]![1].subarray(0, 48);
   const summary = bytesOf((out) => out.bytes(header).u32(32 + picture.length).u32(1).u32(17).u32(16)

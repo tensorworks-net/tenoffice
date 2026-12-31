@@ -296,6 +296,20 @@ describe('text', () => {
     }
   });
 
+  test('the preview lock is a single bit beside the markup flags, quality and scope are separate bytes', async () => {
+    for (const flags of [0x02, 0x0a, 0x05]) {
+      const properties = record(0xbc, 0, (out) => out.u8(2).u8(flags).u8(1).u8(2).zeros(35).u32(0x8061f));
+      const document = stream(0x31, holder(0x31, 0, [holder(0x4f, 0, [holder(0x68, 0, [properties])])]));
+      const input = read(drawing(11, [stream(0x15, page(11, []))], [document]));
+      for (const doc of [input, await openDrawing(await write(input)), await openDrawing(await write(input, 'vdx'))]) {
+        expect(doc.sheet?.cells).toMatchObject({
+          LockPreview: { value: flags & 1 }, AddMarkup: { value: flags >> 2 & 1 }, ViewMarkup: { value: flags >> 3 & 1 },
+          PreviewQuality: { value: 1 }, PreviewScope: { value: 2 },
+        });
+      }
+    }
+  });
+
   test('each field uses the language of its own character run', () => {
     const rows = holder(0x69, 0, [run(11, 2, 2, { LangID: 1031 }), run(11, 5, 0, { LangID: 1033 })], undefined, [2, 5]);
     const data = cells(11, 0xa1, { Value: [0x41, 45353], Format: [0xe8, -1] }, { Format: formula((out) => out.u8(0x62).u16(200).u8(0x7a).u32(0x400000c2)) });

@@ -43,7 +43,7 @@ const CELLS: Table = {
     + 'Comment:s12 IsDropSource:f16.0 NoLiveDynamics:f16.1 LocalizeMerge:f16.2 -5 Calendar:b17 LangID:w18 ShapeKeywords:s20 DropOnPageScale:n24'],
   0xa7: [5, 6, 'LayerMember:s0'],
   0xb7: [77, 79, 'XRulerDensity:b0 YRulerDensity:b1 -2 XRulerOrigin:d20 YRulerOrigin:d29 XGridDensity:b38 YGridDensity:b39 XGridSpacing:d40 YGridSpacing:d49 XGridOrigin:d58 YGridOrigin:d67'],
-  0xbc: [39, 43, 'OutputFormat:b0 LockPreview:b1 -1 AddMarkup ViewMarkup -4 PreviewQuality PreviewScope -8 DocLangID:w5'],
+  0xbc: [39, 43, 'OutputFormat:b0 LockPreview:f1.0 -1 AddMarkup:f1.2 ViewMarkup:f1.3 -4 PreviewQuality:b2 PreviewScope:b3 -8 DocLangID:w5'],
   0xbd: [41, 45, 'Gamma:n0 Contrast:p8 Brightness:p10 Sharpen:p12 Blur:p14 Denoise:p16 Transparency'],
   0xbe: [21, 25, 'SelectMode:b0 DisplayMode:b1 IsDropTarget:f2.0 IsSnapTarget:f2.1 IsTextEditTarget:f2.2 DontMoveChildren:f2.3'],
   0xbf: [32, 38, 'ShapePermeableX:f0.0 ShapePermeableY:f0.1 ShapePermeablePlace:f0.2 -5 ShapeFixedCode:b1 ShapePlowCode:b2 ShapeRouteStyle:b3 ShapePlaceStyle:b4 ConFixedCode:b5 ConLineJumpCode:b6 ConLineJumpStyle:b7 -1 '

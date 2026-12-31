@@ -26,9 +26,11 @@ export function withThumbnail(drawing: VisioDocument, data?: Uint8Array): VisioD
 
 // The keys and values are weak so retaining a preview cannot keep the imported drawing alive.
 export function withoutStaleThumbnail(drawing: VisioDocument): VisioDocument {
-  const { kept } = drawing, locked = drawing.sheet?.cells['LockPreview']?.value;
-  if (!kept || Math.abs(Number(locked)) === 1 || String(locked).toUpperCase() === 'TRUE') return drawing;
-  const stale = (part: KeptPart): boolean => inputs.get(part)?.has(drawing) === false;
+  const { kept, sheet } = drawing;
+  if (!kept) return drawing;
+  const locked = sheet?.cells['LockPreview']?.value, none = Number(sheet?.cells['PreviewScope']?.value) === 1;
+  if (!none && (Math.abs(Number(locked)) === 1 || String(locked).toUpperCase() === 'TRUE')) return drawing;
+  const stale = (part: KeptPart): boolean => none ? isThumbnail(part) : inputs.get(part)?.has(drawing) === false;
   if (!Object.values(kept.parts).some(stale)) return drawing;
   return { ...drawing, kept: { ...kept, parts: Object.fromEntries(Object.entries(kept.parts).filter(([, part]) => !stale(part))) } };
 }
