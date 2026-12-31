@@ -1,9 +1,10 @@
 // Statistics on lists of numbers: averages, ranks, how lists go together, regressions. Distributions are elsewhere.
 import type { CellError } from '../../model.ts';
-import { arrayNumbers, type At, dereference, firstCell, type Functions, fn, floored, integer, list, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt, present, severalCells } from '../signature.ts';
+import { arrayNumbers, type At, dereference, firstCell, type Functions, fn, floored, integer, list, logical, matrix, number, numbers, numbersA, omittable, optional, type Param, raw, sortedNumbers, totals, variadic, variadicAt, severalCells } from '../signature.ts';
 import { toNumber } from '../coerce.ts';
 import { columnCounts } from '../totals.ts';
 import { DIV0, eachPair, isError, Matrix, NA, NUM, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
+import { frequency } from './frequency.ts';
 import { type Grid, numbersOf, transpose } from './linear.ts';
 import { fit } from './regression.ts';
 import * as series from './series.ts';
@@ -239,25 +240,7 @@ export const functions: Functions = {
     const cut = Math.floor((list.length * share) / 2 + 1e-12);
     return series.mean(series.ascending(list).slice(cut, list.length - cut));
   }),
-  FREQUENCY: fn([list, present(matrix)], (counted, given) => {
-    const limits: number[] = [];
-    for (let row = 0; row < given.rows; row++) {
-      for (let column = 0; column < given.columns; column++) {
-        const limit = given.at(row, column);
-        if (typeof limit === 'number') limits.push(limit); // empty cells, text and errors are none
-      }
-    }
-    if (!limits.length) limits.push(0);
-    // The counts go where the limits are, in the order these were given in; of several the same, the first has it.
-    const order = limits.map((limit, i) => [limit, i] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    const counts = new Array<number>(limits.length + 1).fill(0);
-    let bin = 0;
-    for (const value of series.ascending(counted)) {
-      while (bin < order.length && value > order[bin]![0]) bin++;
-      counts[order[bin]?.[1] ?? limits.length]!++;
-    }
-    return Matrix.column(counts);
-  }),
+  FREQUENCY: frequency,
   STANDARDIZE: fn([number, number, number], (x, middle, spread) => (spread <= 0 ? NUM : (x - middle) / spread)),
   FISHER: fn([number], (x) => (Math.abs(x) >= 1 ? NUM : Math.atanh(x))),
   FISHERINV: fn([number], (x) => {

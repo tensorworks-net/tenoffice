@@ -148,6 +148,8 @@ Excel with fewer right digits; other workbooks that were closed; circles; and th
 - [ ] Two people, one inserting rows while the other writes formulas, with both still calculating: no case is known where they end with different values, but there is no test of its own.
   Workbooks that are shared tell the calculation of changed cells without `follows` (`edit/shared.ts`), so there an inserted row goes the slow way
 - [x] 100,000 formulas are calculated again in 0.02 to 0.8 seconds, up to 2.5 seconds on a server busy with other work; 48 ms for running totals over 10,000 rows (`SUM($A$1:A1)` filled down)
+- [x] FREQUENCY accepts disjoint ranges and visits stored samples without sorting the entire data set.
+  [Benchmark](../../test/formulas.speed.ts) edits took 0.05 ms for sparse million-row bins and 3 ms for 100,000 samples.
 - [x] COUNT, COUNTA, COUNTBLANK and blank criteria in COUNTIF reuse running column totals. A
   [benchmark](../../test/formulas.speed.ts) with three columns of 10,000 formulas finished in 126 ms
   after editing the first input.

@@ -127,3 +127,24 @@ test('endpoints and upper limits of distributions', () => check({
 test('a single number ranks at 100 percent before checking significant digits', () => check({
   'PERCENTRANK.INC({1},1,0)': 1, 'PERCENTRANK.EXC({1},1)': 1, 'PERCENTRANK.EXC({1},2)': '#N/A', 'PERCENTRANK.INC({1,2},1,0)': '#NUM!',
 }));
+
+test('FREQUENCY reads disjoint areas in order, visiting rows first within each one, as measured in Excel', () => check({
+  'FREQUENCY({1,2,3,4,5,6,7,8,9,9},(B2,A1:B2,A2))': [[2], [4], [1], [3], [0], [0], [0]],
+  'FREQUENCY({1,2,3,4,5,6,7,8,9,9},(B2,A1,A2,B1))': [[2], [4], [3], [1], [0]],
+  'FREQUENCY((A1:B2,B2),2)': [[1], [4]], 'FREQUENCY(C1:D2,2)': '#DIV/0!',
+  'FREQUENCY((C2,D1),2)': '#N/A', 'FREQUENCY((D1,C2),2)': '#DIV/0!',
+  'FREQUENCY({0;2;4;6},C1:D2)': [[2], [2], [0]], 'FREQUENCY(5,C2)': [[0], [1]],
+  'FREQUENCY(5,#N/A)': '#N/A', 'FREQUENCY(5,{#N/A})': [[0], [1]],
+  'FREQUENCY(,2)': '#VALUE!', 'FREQUENCY(0,)': '#VALUE!', 'FREQUENCY(TRUE,2)': [[0], [0]],
+}, { A1: 5, A2: 8, B1: 1, B2: 9, C1: 3, C2: '=NA()', D1: '=1/0', D2: 8 }));
+
+test('FREQUENCY skips unstored cells in ranges too large for a matrix and includes numeric tails', async () => {
+  await check({
+    'FREQUENCY(AA:XFD,{1,5,8})': [[1], [1], [1], [1]],
+    'FREQUENCY({1,2,3,4,5,6,7,8,9,9},AA:XFD)': [[4], [1], [3], [2], [0]],
+  }, { AA1: 5, XFD1: 1, AA1048576: 8, XFD1048576: 9 });
+  await check({
+    'FREQUENCY({-1,0,1,3,4},G1:H3+0)': [[1], [2], [1], [0], [0], [0], [1]],
+    'FREQUENCY(E5:F1048576+0,{0;1})': [[2_097_144], [0], [0]],
+  }, { G1: 3, G2: 1 });
+});

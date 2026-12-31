@@ -34,6 +34,14 @@ const typed = (row: number, column: number, value: number): readonly Op[] => [{ 
 const rowAbove = (book: Workbook): readonly Op[] => insertLines(book, select(0, [{ top: 0, left: 0, bottom: 0, right: 0 }]), 'rows').ops;
 const HUNDRED = 100_000, MILLION = 1_000_000;
 const CASES: Readonly<Record<string, Case>> = {
+  'typing among sparse FREQUENCY limits': {
+    book: () => workbookOf({ S: { A1: 5, A1000000: 3, B1: 4, B1000000: 9, C1: '=INDEX(FREQUENCY(A1:A1000000,B1:B1000000),1)' } }),
+    ops: () => typed(0, 1, 6), at: [0, 2], shows: 2,
+  },
+  'typing in 100,000 FREQUENCY samples': {
+    book: () => bookOf(HUNDRED, (r) => r === 1 ? ['INDEX(FREQUENCY(A1:A100000,{0,25,50,75}),1)'] : []),
+    ops: () => typed(0, 0, 5), at: [0, 2], shows: Math.floor((HUNDRED - 1) / 97),
+  },
   'typing in a sparse column with exact MATCH': {
     book: () => workbookOf({ S: { A1: 1, A1000000: 4, C1: '=MATCH(7,A1:A1000000,0)' } }),
     ops: () => typed(999999, 0, 7), at: [0, 2], shows: 1_000_000,
