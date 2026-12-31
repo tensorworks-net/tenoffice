@@ -25,6 +25,29 @@ async function patched(drawing: VisioDocument, change: Readonly<Record<string, (
 }
 
 describe('files', () => {
+  test('names made of digits stay names in the floor-plan stencil and in legacy XML (tdf#163170)', async () => {
+    const user = { rows: { 1: { cells: cellsOf({ Value: 'Section A' }) }, 11: { cells: cellsOf({ Value: 'Section B' }) } } };
+    const source = drawingOf([shapeOf('1', {}, { sections: { User: user } })]), file = await write(source);
+    const page = text(readZip(file).get('visio/pages/page1.xml')?.read());
+    expect(page).toContain('<Row N="1">');
+    expect(page).toContain('<Row N="11">');
+    for (const back of [await read(file), await read(await write(source, 'vdx'))]) {
+      expect(back.pages[0]!.shapes[0]!.sections['User']).toEqual(user);
+    }
+  });
+
+  test('Lucidchart control names are mapped to Visio names without overwriting Visio values (POI github260)', async () => {
+    const controls = { rows: { TextPosition: { cells: cellsOf({ X: 1, Y: 2, ConX: 0, ConY: 5, DynX: [1, 'TextPosition'], DynY: [2, 'TextPosition.Y'] }) } } };
+    const shape = shapeOf('1', {}, { sections: { Control: controls } }), file = await again(drawingOf([shape]));
+    const expected = cellsOf({ X: 1, Y: 2, XCon: 0, YCon: 5, XDyn: [1, 'TextPosition'], YDyn: [2, 'TextPosition.Y'] });
+    for (const back of [file, await read(await write(file, 'vdx'))]) {
+      expect(back.pages[0]!.shapes[0]!.sections['Control']?.rows['TextPosition']?.cells).toEqual(expected);
+    }
+    const both = { rows: { Test: { cells: cellsOf({ ConX: 5, XCon: 2 }) } } };
+    const kept = await again(drawingOf([shapeOf('2', {}, { sections: { Control: both, User: both } })]));
+    expect(kept.pages[0]!.shapes[0]!.sections).toMatchObject({ Control: both, User: both });
+  });
+
   test('numeric languages from older producers resolve on import, in formulas, and after conversion to VDX', async () => {
     const labels = { rows: { 0: { cells: cellsOf({ LangID: 1033 }) }, 1: { cells: cellsOf({ LangID: 9 }) }, 2: { cells: cellsOf({ LangID: 0x7c04 }) } } };
     const shape = shapeOf('1', { ...PLACED, LangID: 1031, Code: [0, 'Char.LangID[2]'] }, { sections: { Character: labels } });

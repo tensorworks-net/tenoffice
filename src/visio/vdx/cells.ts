@@ -166,7 +166,7 @@ const isNumber = (key: string): boolean => /^\d+$/.test(key);
 
 function writeRow({ name, section, named: byName, cells: names }: RowKind, key: string, { cells, name: own, localName: local, deleted }: Row, number: number, writer: SheetWriter): XmlElement[] {
   const named = byName || (section === 'Connection' && !isNumber(key));
-  const universal = named ? (isNumber(key) ? own : key) : own ?? (isNumber(key) ? undefined : key);
+  const universal = isNumber(key) ? own ?? (named ? key : undefined) : named ? key : own ?? key;
   const identity = { ...(universal !== undefined || named ? { NameU: universal, Name: local ?? universal, ID: number } : {}), ...(!named && { IX: isNumber(key) ? key : number - 1 }) };
   const attributes = { ...identity, Del: deleted && 1 }, known = names.flatMap((one) => { const cell = has(cells, one); return cell ? [writeCell(one, cell, writer, 'vdx', LATER.test(cell.formula ?? ''))] : []; });
   const more = (prefix: Prefix, wanted: (one: string, cell: Cell) => boolean): XmlElement[] => {
@@ -181,10 +181,16 @@ function writeRow({ name, section, named: byName, cells: names }: RowKind, key: 
 
 // The cells Position0, Alignment0, Position1… as elements of their own.
 function writeTabs(key: string, { cells, deleted }: Row, writer: SheetWriter): XmlElement {
-  const stops: XmlElement[] = [];
-  for (let i = 0; has(cells, `Position${i}`); i++) {
-    stops.push(xml('vdx:Tab', { IX: i }, ['Position', 'Alignment', 'Leader'].map((name) => { const cell = has(cells, name + i); return cell && writeCell(name, cell, writer); })));
+  // A shape can override just one alignment from a row in its master.
+  const indexes = new Set<number>();
+  for (const name of Object.keys(cells)) {
+    const index = /^(?:Position|Alignment|Leader)(\d{1,10})$/.exec(name)?.[1];
+    if (index !== undefined && Number(index) <= 0xffffffff) indexes.add(Number(index));
   }
+  const stops = [...indexes].sort((a, b) => a - b).map((index) => xml('vdx:Tab', { IX: index }, ['Position', 'Alignment', 'Leader'].map((name) => {
+    const cell = has(cells, name + index);
+    return cell && writeCell(name, cell, writer);
+  })));
   return xml('vdx:Tabs', { IX: key, Del: deleted && 1 }, stops);
 }
 

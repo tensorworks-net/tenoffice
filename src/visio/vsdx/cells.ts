@@ -35,10 +35,21 @@ function readCell({ attributes }: XmlElement): Cell {
   return cell;
 }
 
-function readRow(element: XmlElement, into: Record<string, Row>, next: number): void {
+// Some Lucidchart drawings (including POI github260) reverse the words
+// of the four control handle properties. XCon, XDyn, etc. are the Visio names.
+const CONTROL_CELLS = [['ConX', 'XCon'], ['ConY', 'YCon'], ['DynX', 'XDyn'], ['DynY', 'YDyn']] as const;
+
+function readRow(element: XmlElement, into: Record<string, Row>, next: number, control: boolean): void {
   const { N: name, IX: index, T: type, Del: deleted, LocalName: localName } = element.attributes;
   const cells: Record<string, Cell> = {};
   for (const node of elements(element, 'vis:Cell')) addCell(node, cells);
+  if (control) for (const [other, name] of CONTROL_CELLS) {
+    const cell = entryOf(cells, other);
+    if (cell && !Object.hasOwn(cells, name)) {
+      setEntry(cells, name, cell);
+      delete cells[other];
+    }
+  }
   // Some writers (notably Aspose) give user cells only LocalName, even in formulas that refer to them.
   const key = index ?? name ?? (localName && !Object.hasOwn(into, localName) ? localName : String(next));
   setEntry(into, key, {
@@ -59,7 +70,7 @@ function readSection(element: XmlElement): Section {
   const rows: Record<string, Row> = {}, cells: Record<string, Cell> = {};
   let hasCells = false, next = 0;
   for (const node of elements(element)) {
-    if (node.name === 'vis:Row') readRow(node, rows, next++);
+    if (node.name === 'vis:Row') readRow(node, rows, next++, element.attributes['N'] === 'Control');
     else if (node.name === 'vis:Cell') { hasCells = true; addCell(node, cells); }
   }
   return { rows, ...(hasCells && { cells }), ...(isTrue(element.attributes['Del']) && { deleted: true }) };
@@ -101,12 +112,18 @@ const writeCells = (cells: Cells): XmlElement[] => Object.entries(cells).map(([n
 // A row that is known by a name has that for its key; numbers are those of rows without one, or with one besides.
 const isNumber = (key: string): boolean => /^\d+$/.test(key);
 
-const writeRow = (key: string, { cells, name, localName, type, deleted }: Row): XmlElement =>
-  xml('vis:Row', { N: isNumber(key) ? name : key, LocalName: localName, T: type, IX: isNumber(key) ? key : undefined, Del: deleted }, writeCells(cells));
+// In these sections N is mandatory even when it is all digits. For
+// instance, Visio's floor plan stencil has User rows named '1', '11', '2'…
+// (MS-VSDX 2.3.4.2.81).
+const NAMED = new Set(['User', 'Property', 'Actions', 'Control', 'Hyperlink', 'ActionTag']);
+const writeRow = (key: string, { cells, name, localName, type, deleted }: Row, named: boolean): XmlElement => {
+  const index = !named && isNumber(key) ? key : undefined;
+  return xml('vis:Row', { N: index !== undefined ? name : name ?? key, LocalName: localName, T: type, IX: index, Del: deleted }, writeCells(cells));
+};
 
 const writeSection = (key: string, { rows, cells, deleted }: Section): XmlElement => {
-  const { name, index } = sectionName(key);
-  return xml('vis:Section', { N: name, IX: index, Del: deleted }, cells && writeCells(cells), Object.entries(rows).map(([row, value]) => writeRow(row, value)));
+  const { name, index } = sectionName(key), named = NAMED.has(name);
+  return xml('vis:Section', { N: name, IX: index, Del: deleted }, cells && writeCells(cells), Object.entries(rows).map(([row, value]) => writeRow(row, value, named)));
 };
 
 export const sheetAttributes = ({ lineStyle, fillStyle, textStyle, attributes }: Sheet): Record<string, string | undefined> =>

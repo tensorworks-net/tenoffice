@@ -6,7 +6,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import type { Bullet, CharacterProps, ParagraphProps, TabStop } from '../../core/text/properties.ts';
 import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts';
 import { placeOf } from '../formula/parse.ts';
-import type { Cell, VisioField } from '../model.ts';
+import type { Cell, Sheet, VisioField } from '../model.ts';
 import { tabsRow } from '../vsdx/text.ts';
 import { colorAt, colorCell, plainColor } from './colors.ts';
 import type { SheetView } from './sheets.ts';
@@ -49,11 +49,33 @@ function bulletAt(view: SheetView, at: Read): Bullet | undefined {
 }
 
 const TAB_ALIGNMENTS = ['start', 'center', 'end', 'decimal'] as const;
+// A row can skip indexes, and an alignment can refer to a position that
+// only the master or the text style has. Check the indexes actually used
+// by these sheets, up to stop 59 (MS-VSDX 2.4.4.262).
+const tabIndexes = new WeakMap<readonly Sheet[], readonly number[]>();
+const noTabs: readonly number[] = [];
+function positionsOf(sheets: readonly Sheet[]): readonly number[] {
+  let indexes = tabIndexes.get(sheets);
+  if (indexes) return indexes;
+  let found: Set<number> | undefined;
+  for (const sheet of sheets) {
+    const tabs = sheet.sections['Tabs'];
+    if (!tabs) continue;
+    for (const { cells } of Object.values(tabs.rows)) for (const name of Object.keys(cells)) {
+      const match = /^Position([1-5]?\d)$/.exec(name);
+      if (match) (found ??= new Set()).add(Number(match[1]));
+    }
+  }
+  tabIndexes.set(sheets, indexes = found ? [...found].sort((a, b) => a - b) : noTabs);
+  return indexes;
+}
+
 function tabsAt(view: SheetView, row: string): TabStop[] {
-  const stops: TabStop[] = [];
-  for (let number = 0; number < 60; number++) {
+  const stops: TabStop[] = [], own = positionsOf(view.levels), styles = positionsOf(view.page.common.drawing.styles);
+  const indexes = own.length && styles.length ? [...new Set([...own, ...styles])].sort((a, b) => a - b) : own.length ? own : styles;
+  for (const number of indexes) {
     const at = view.value(placeOf(`Position${number}`, 'Tabs', row));
-    if (at === undefined) break;
+    if (at === undefined) continue;
     stops.push({ at: view.number(placeOf(`Position${number}`, 'Tabs', row)) * INCH, align: TAB_ALIGNMENTS[view.number(placeOf(`Alignment${number}`, 'Tabs', row))] ?? 'start' });
   }
   return stops;

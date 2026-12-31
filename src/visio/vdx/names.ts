@@ -23,6 +23,7 @@ export const GROUPS: readonly Group[] = [
   group('Fill', 'FillForegnd FillBkgnd FillPattern ShdwForegnd ShdwBkgnd ShdwPattern FillForegndTrans FillBkgndTrans ShdwForegndTrans ShdwBkgndTrans '
     + 'ShapeShdwType ShapeShdwOffsetX ShapeShdwOffsetY ShapeShdwObliqueAngle ShapeShdwScaleFactor'),
   group('TextBlock', 'LeftMargin RightMargin TopMargin BottomMargin VerticalAlign TextBkgnd DefaultTabStop TextDirection TextBkgndTrans'),
+  group('Align', 'AlignLeft AlignCenter AlignRight AlignTop AlignMiddle AlignBottom'),
   group('Protection', 'LockWidth LockHeight LockMoveX LockMoveY LockAspect LockDelete LockBegin LockEnd LockRotate LockCrop LockVtxEdit LockTextEdit LockFormat LockGroup LockCalcWH LockSelect LockCustProp'),
   group('Protection', 'LockFromGroupFormat LockThemeColors LockThemeEffects', 'vx'),
   group('Misc', 'NoObjHandles NonPrinting NoCtlHandles NoAlignBox UpdateAlignBox HideText DynFeedback GlueType WalkPreference BegTrigger EndTrigger ObjType Comment IsDropSource NoLiveDynamics LocalizeMerge '
@@ -52,7 +53,7 @@ export interface RowKind { readonly name: string; readonly section: string; read
 const row = (name: string, section: string, cells: string, named?: true): RowKind => ({ name, section, cells: words(cells), ...(named && { named }) });
 
 export const ROWS: readonly RowKind[] = [
-  row('Char', 'Character', 'Font Color Style Case Pos FontScale Size DblUnderline Overline Strikethru Highlight DoubleStrikethrough RTLText UseVertical Letterspace ColorTrans AsianFont ComplexScriptFont '
+  row('Char', 'Character', 'Font Color Style Case Pos FontScale Locale Size DblUnderline Overline Strikethru Highlight Perpendicular DoubleStrikethrough RTLText UseVertical Letterspace ColorTrans AsianFont ComplexScriptFont '
     + 'LocalizeFont ComplexScriptSize LangID'),
   row('Para', 'Paragraph', 'IndFirst IndLeft IndRight SpLine SpBefore SpAfter HorzAlign Bullet BulletStr BulletFont LocalizeBulletFont BulletFontSize TextPosAfterBullet Flags'),
   row('Connection', 'Connection', 'X Y DirX DirY Type AutoGen Prompt'),
