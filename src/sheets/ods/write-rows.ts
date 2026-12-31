@@ -65,7 +65,7 @@ export function* writeRows(input: RowsInput, titles?: readonly [first: number, l
     const add = function* (at: number, count: number, content: string, isAlone = false): Generator<WrittenRow> {
       // Calc drops formulas after the first row of a repeated block, even
       // with caches. Check only rows that would repeat. Typed errors are
-      // also formulas in the file. Repeated columns do work in Calc.
+      // also formulas in the file.
       if (waiting && waiting.content === content && !isAlone && !content.includes(' table:formula=')) { waiting.count += count; return; }
       yield* flush();
       waiting = { at, count, content };
@@ -143,7 +143,9 @@ function writeCells(row: number, stretches: readonly Stretch[], list: readonly (
     count = 0;
   };
   const add = (many: number, tag: string, tail: string, isAlone: boolean): void => {
-    if (count && !isAlone && tag === open && tail === rest) { count += many; return; }
+    // Calc imports a repeated formula as one column, shifting the cells that
+    // follow it to the left. This happens with or without a cached result.
+    if (count && !isAlone && tag === open && tail === rest && !tag.includes(' table:formula=')) { count += many; return; }
     flush();
     [open, rest, count] = [tag, tail, many];
     if (isAlone) flush();
