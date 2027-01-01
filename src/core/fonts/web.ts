@@ -102,8 +102,11 @@ class Loader implements WebFonts {
     })));
     const [fonts, words] = await Promise.all([
       Promise.all(this.faces.flatMap((face) => face.wanted()).map((part) => this.get(part.path, async (data) => {
-        part.font = readFonts(data)[0];
-        await this.register(part, data);
+        // Layout and painting must switch together. While FontFace.load is
+        // pending, another view or a resize can ask whether it may paint.
+        const font = readFonts(data)[0];
+        await this.register({ ...part, font }, data);
+        part.font = font;
       }))),
       Promise.all([...this.patterns].filter(([, patterns]) => !patterns).map(([file]) => this.get(hyphensFile(this.pack, file), (data) => {
         this.patterns.set(file, { patterns: textOf(data) });

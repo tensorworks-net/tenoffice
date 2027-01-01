@@ -28,7 +28,7 @@ const parts = () => Promise.all([import('./ui.ts'), import('./editing.ts')]);
 
 // For who expects that somebody opens a document soon: what that takes is fetched. With an element in the page that nobody sees, one is opened
 // and closed there as well, so that the next has its fonts, and is opened by a browser that has done all of it before.
-export async function prepareWord(host?: HTMLElement, options: WordOptions = {}): Promise<void> {
+export async function prepareWord(host?: HTMLElement, { changes: _changes, ...options }: WordOptions = {}): Promise<void> {
   if (!host) { await parts(); return; }
   const { createDocument } = await import('../../word/create.ts');
   (await openWord(host, createDocument('Document'), options)).stop();
@@ -37,6 +37,8 @@ export async function prepareWord(host?: HTMLElement, options: WordOptions = {})
 export async function openWord(host: HTMLElement, document: WordDocument, options: WordOptions = {}): Promise<WordUi> {
   const rest = parts();                    // on its way while the pages are laid out
   rest.catch(() => {});                    // said below
+  const editor = options.changes && (await rest)[0].editorFor(document, options);
+  if (editor) document = editor.document;
   const [web, painters] = await Promise.all([options.fonts ?? computerFonts(), loadPainters(document)]);
   let ui: WordUi | undefined;
   const shell = new Shell<WordUi>(host, undefined as never, options, WORD_TOOLBARS);
@@ -48,7 +50,7 @@ export async function openWord(host: HTMLElement, document: WordDocument, option
     ui = new Ui(document, options, (made) => {
       (shell as { on: WordUi }).on = made;
       return { shell, view };
-    });
+    }, editor);
     equip(shell, ui);
     view.now();
     return ui;

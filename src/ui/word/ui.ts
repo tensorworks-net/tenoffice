@@ -37,7 +37,7 @@ import type { Entries, Option } from '../kit/control.ts';
 import { h, setAttribute, setStyle } from '../kit/dom.ts';
 import type { Asked } from '../kit/find-panel.ts';
 import type { Kit } from '../kit/flyout.ts';
-import { type OfficeOptions, Shell } from '../kit/shell.ts';
+import { editorWith, type OfficeOptions, Shell } from '../kit/shell.ts';
 import { PlaceTeller } from '../kit/place.ts';
 import { type Others, type SelectionSign, Together } from '../kit/together.ts';
 import { Zoom, type Zoomed } from '../kit/zoom.ts';
@@ -60,6 +60,8 @@ export type WordCommand = (document: WordDocument, selection: TextSelection) => 
 // Asked by many controls for the same document and selection, and worked out once.
 interface Known { readonly document: WordDocument; readonly selection: WordSelection; formatting?: Formatting; cells?: ReturnType<typeof selectedCells> | null; drawn?: readonly Drawing[] }
 
+export const editorFor = (document: WordDocument, options: WordOptions) => editorWith(editDocument<WordSelection>, document, options);
+
 export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   readonly shell: Shell<WordUi>;
   readonly view: WordView;
@@ -78,7 +80,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   #tool: Tool | undefined;
   #mode: Mode | undefined;
 
-  constructor(document: WordDocument, options: WordOptions, make: (ui: WordUi, zoom: Zoom) => { readonly shell: Shell<WordUi>; readonly view: WordView }) {
+  constructor(document: WordDocument, options: WordOptions, make: (ui: WordUi, zoom: Zoom) => { readonly shell: Shell<WordUi>; readonly view: WordView }, editor = editorFor(document, options)) {
     this.options = options;
     this.author = options.author ?? 'Author';
     this.zoom = new Zoom(options.zoom, (zoom, at) => {
@@ -89,7 +91,7 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
     }, options.onZoom);
     ({ shell: this.shell, view: this.view } = make(this, this.zoom));
     const { view, shell } = this, { signal } = this.#ending;
-    this.editor = editDocument<WordSelection>(document, options.client === undefined ? {} : { client: options.client });
+    this.editor = editor;
     this.editor.selection = select(['body'], 0);
     this.input = new WordInput({
       editor: this.editor,

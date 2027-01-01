@@ -299,8 +299,9 @@ class ChangeReader extends Reader {
 
 // A whole document, or anything else that is plain data. What is there twice is there twice again and not copied, so that is
 // for whom one trusts.
-export function encodeDocument(document: unknown): Uint8Array {
-  const out = new Writer(true);
+// A caller keeping an optional copy can stop at its byte budget before allocating the whole encoding.
+export function encodeDocument(document: unknown, maxBytes?: number): Uint8Array {
+  const out = new Writer(true, maxBytes);
   out.byte(FORMAT);
   out.value(document);
   return out.done();

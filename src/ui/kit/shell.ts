@@ -10,6 +10,8 @@ import { addStyles } from './styles.ts';
 import { Toolbar } from './toolbar.ts';
 import { mended, rowsOf, type Toolbars } from './toolbars.ts';
 import type { ZoomState } from './zoom.ts';
+import type { Change } from '../../core/edit/change.ts';
+import type { Editor } from '../../core/edit/editor.ts';
 import type { WebFonts } from '../../core/fonts/web.ts';
 
 export interface ShellOptions<A> {
@@ -41,12 +43,21 @@ export interface FileOptions {
 // What is asked of whoever opens a document, whatever kind it is.
 export interface OfficeOptions<A> extends ShellOptions<A>, FileOptions {
   readonly client?: number;                // the client of a session to resume after merging its changes
+  readonly changes?: Iterable<Change>;    // history on the given original, merged before the first layout
   readonly fonts?: WebFonts | Promise<WebFonts>; // `webFonts`. Without it those of the computer
   readonly fontNames?: readonly string[];  // to choose from
   readonly author?: string;                // for comments and tracked changes
   readonly readOnly?: boolean;             // to begin with: `isReadOnly` of the interface says how it is, and may be set
   readonly onChange?: () => void;          // the document was changed, by whoever
   readonly onLink?: (url: string) => void; // opens what a link leads to. Without it that is a new window, which not every page may open
+}
+
+// Start on the original so that later changes still have their anchors. An
+// existing history is applied before choosing the first page, cells or fonts.
+export function editorWith<D, S>(make: (document: D, options: { client?: number }) => Editor<D, S>, document: D, { client, changes }: Pick<OfficeOptions<unknown>, 'client' | 'changes'>): Editor<D, S> {
+  const editor = make(document, client === undefined ? {} : { client });
+  if (changes && editor.merge(changes).length) throw new Error('Invalid document history.');
+  return editor;
 }
 
 export interface ShellParts<A> {

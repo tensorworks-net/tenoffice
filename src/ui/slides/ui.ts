@@ -42,7 +42,7 @@ import type { Entries, Option } from '../kit/control.ts';
 import { h, setStyle } from '../kit/dom.ts';
 import type { Asked } from '../kit/find-panel.ts';
 import type { Kit } from '../kit/flyout.ts';
-import { type OfficeOptions, Shell } from '../kit/shell.ts';
+import { editorWith, type OfficeOptions, Shell } from '../kit/shell.ts';
 import { PlaceTeller } from '../kit/place.ts';
 import { type Others, type SelectionSign, Together } from '../kit/together.ts';
 import { Zoom, type Zoomed } from '../kit/zoom.ts';
@@ -73,6 +73,8 @@ const FAR = 90, PAUSE = 160;               // pixels of the wheel for the next s
 // Asked by many controls for the same document and selection, and worked out once.
 interface Known { readonly of: readonly unknown[]; texts?: readonly Path[]; at?: TextSelection | null; formatting?: Formatting; drawn?: readonly Drawing[]; cells?: Cells | null; sheet?: Sheet | null }
 
+export const editorFor = (document: Presentation, options: SlidesOptions) => editorWith(editPresentation<PresentationSelection>, document, options);
+
 export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
   readonly shell: Shell<SlidesUi>;
   readonly view: SlidesView;
@@ -92,14 +94,14 @@ export class SlidesUi implements TextUi, DrawingUi, Zoomed, Over {
   readonly #start = h('button', { class: 'to-start to-writes', type: 'button' }, 'Add a slide');
   #id: string | undefined;                 // of the slide, for others may put one in before it
 
-  constructor(document: Presentation, options: SlidesOptions, make: (ui: SlidesUi) => { readonly shell: Shell<SlidesUi>; readonly view: SlidesView }) {
+  constructor(document: Presentation, options: SlidesOptions, make: (ui: SlidesUi) => { readonly shell: Shell<SlidesUi>; readonly view: SlidesView }, editor = editorFor(document, options)) {
     this.options = options;
     this.author = options.author ?? 'Author';
-    this.editor = editPresentation<PresentationSelection>(document, options.client === undefined ? {} : { client: options.client });
+    this.editor = editor;
     this.editor.selection = { drawings: [] };
     this.zoom = new Zoom(options.zoom, (zoom, at) => { this.view.isFit = this.zoom.wish === 'page'; this.view.zoom(zoom, at); this.shell.done(); }, options.onZoom, 'page');
     ({ shell: this.shell, view: this.view } = make(this));
-    const { view, shell, editor } = this, { signal } = this.#ending, common = {
+    const { view, shell } = this, { signal } = this.#ending, common = {
       editor, environment: () => view.environment,
       through: (document: Presentation, selection: PresentationSelection, edit: Edit<PresentationSelection>): Edit<PresentationSelection> => (this.isReadOnly ? { ops: [], selection } : this.standing ? standingLooks(document, edit) : edit),
       isReadOnly: () => this.isReadOnly,

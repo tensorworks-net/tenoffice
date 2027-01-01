@@ -132,3 +132,12 @@ test('a document comes back as it was, and what is there twice is the same thing
   expect(() => decodeChanges(encodeDocument(document))).toThrow(); // where strangers send, nothing is shared
   expect(() => encodeDocument({ grid: new Map() })).toThrow('not plain data');
 });
+
+test('a document can be encoded up to the byte budget of a cache', () => {
+  for (const value of [null, new Uint8Array(4096), Array.from({ length: 8192 }, (_, i) => i / 10)]) {
+    const encoded = encodeDocument(value);
+    expect(encodeDocument(value, encoded.length)).toEqual(encoded);
+    expect(decodeDocument(encoded)).toEqual(value);
+    expect(() => encodeDocument(value, encoded.length - 1)).toThrow(RangeError);
+  }
+});

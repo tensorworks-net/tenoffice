@@ -31,7 +31,7 @@ import type { Option } from '../kit/control.ts';
 import { setStyle } from '../kit/dom.ts';
 import type { Asked } from '../kit/find-panel.ts';
 import type { Kit } from '../kit/flyout.ts';
-import { type OfficeOptions, Shell } from '../kit/shell.ts';
+import { editorWith, type OfficeOptions, Shell } from '../kit/shell.ts';
 import { OthersLayer } from '../kit/others.ts';
 import { PlaceTeller } from '../kit/place.ts';
 import type { Others } from '../kit/together.ts';
@@ -68,6 +68,8 @@ const PIXEL = 0.75;
 // Asked by many controls for the same document and selection, and worked out once.
 interface Known { readonly of: readonly unknown[]; picked?: readonly Picked[]; look?: LookNow | null; texts?: ReturnType<typeof allTexts> | null; formatting?: Formatting }
 
+export const editorFor = (document: VisioDocument, options: VisioOptions) => editorWith(editDrawing<ChartSelection>, document, options);
+
 export class ChartUi implements TextUi, Zoomed, Over {
   readonly shell: Shell<ChartUi>;
   readonly view: ChartView;
@@ -96,14 +98,14 @@ export class ChartUi implements TextUi, Zoomed, Over {
   #byKeys = false;
   #measured: VisioDocument | undefined;    // how large it could be seen is known of this one
 
-  constructor(document: VisioDocument, options: VisioOptions, make: (ui: ChartUi) => { readonly shell: Shell<ChartUi>; readonly view: ChartView }) {
+  constructor(document: VisioDocument, options: VisioOptions, make: (ui: ChartUi) => { readonly shell: Shell<ChartUi>; readonly view: ChartView }, editor = editorFor(document, options)) {
     this.options = options;
     this.author = options.author ?? 'Author';
-    this.editor = editDrawing<ChartSelection>(document, options.client === undefined ? {} : { client: options.client });
+    this.editor = editor;
     this.editor.selection = NOTHING;
     this.zoom = new Zoom(options.zoom, (zoom, at) => { this.view.zoom(zoom, at); this.shell.done(); }, options.onZoom, 'page');
     ({ shell: this.shell, view: this.view } = make(this));
-    const { view, shell, editor } = this, { signal } = this.#ending, { bench } = view;
+    const { view, shell } = this, { signal } = this.#ending, { bench } = view;
     this.index = view.index;
     this.#id = document.pages[this.index]?.id;
     view.grid = options.grid ? this.#step : undefined;

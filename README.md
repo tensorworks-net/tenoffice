@@ -179,6 +179,8 @@ fetches ahead what an open document needs, as when the pointer is over the butto
 and closes an empty document there, after which the first real one comes at once.
 
 `openSheets`, `openSlides` and `openVisio` are the same for the others, and `openOffice` of `ui` opens whatever it is given. The element needs a height.
+When reopening a document with a saved history, pass the original and `{ changes }`. The editor merges this iterable of changes before
+the first layout, so it chooses the pages, cells and fonts of the saved document. Send later changes to `ui.editor.merge` as usual.
 `examples/office` is an office program in one page, with new files, files of the computer, and saving.
 
 ## What it cannot do

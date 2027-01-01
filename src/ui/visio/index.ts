@@ -32,7 +32,7 @@ const parts = () => Promise.all([import('./ui.ts'), import('./editing.ts')]);
 
 // For who expects that somebody opens a drawing soon: what that takes is fetched. With an element in the page that nobody sees, one is
 // opened and closed there as well, so that the next has its fonts, and is opened by a browser that has done all of it before.
-export async function prepareVisio(host?: HTMLElement, options: VisioOptions = {}): Promise<void> {
+export async function prepareVisio(host?: HTMLElement, { changes: _changes, ...options }: VisioOptions = {}): Promise<void> {
   if (!host) { await parts(); return; }
   const { createDrawing } = await import('../../visio/create.ts');
   (await openVisio(host, createDrawing(), options)).stop();
@@ -41,6 +41,8 @@ export async function prepareVisio(host?: HTMLElement, options: VisioOptions = {
 export async function openVisio(host: HTMLElement, drawing: VisioDocument, options: VisioOptions = {}): Promise<ChartUi> {
   const rest = parts();                    // on its way while the page is laid out
   rest.catch(() => {});                    // said below
+  const editor = options.changes && (await rest)[0].editorFor(drawing, options);
+  if (editor) drawing = editor.document;
   const [web, painters] = await Promise.all([options.fonts ?? computerFonts(), loadPainters(drawing)]);
   let ui: ChartUi | undefined;
   const shell = new Shell<ChartUi>(host, undefined as never, options, VISIO_TOOLBARS), toolbars = shell.root.querySelector<HTMLElement>('.to-top')!;
@@ -66,7 +68,7 @@ export async function openVisio(host: HTMLElement, drawing: VisioDocument, optio
     ui = new Ui(drawing, options, (made) => {
       (shell as { on: ChartUi }).on = made;
       return { shell, view };
-    });
+    }, editor);
     ui.zoom.fits = view.fits;
     equip(shell, ui);
     view.now();

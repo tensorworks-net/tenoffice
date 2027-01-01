@@ -1,6 +1,6 @@
 // Plain data as bytes, in few of them: names and texts are written once and then called by number, and so are the keys of
 // objects, for many have the same. Numbers take as many bytes as they need.
-import { entryOf, isPlainObject } from '../../entries.ts';
+import { entryOf, isPlainObject, setEntry } from '../../entries.ts';
 
 export const fail = (): never => {
   throw new TypeError('This is damaged, or too much');
@@ -35,15 +35,19 @@ export class Writer {
   // What was written already, if something that is there twice is to be written once. In a document that is much: the format of
   // a thousand cells, or a look that a thousand words have.
   readonly #written: Table<object> | undefined;
-  #bytes = new Uint8Array(1024);
-  #view = new DataView(this.#bytes.buffer);
+  readonly #limit: number;
+  #bytes: Uint8Array<ArrayBuffer>;
+  #view: DataView;
   #length = 0;
   readonly #encoder = new TextEncoder();
   readonly #names = new Table(NAMES);
   readonly #shapes = new Table(OBJECTS.map((keys) => JSON.stringify(keys)));
 
-  constructor(isShared = false) {
+  constructor(isShared = false, limit = Infinity) {
     if (isShared) this.#written = new Table();
+    this.#limit = limit;
+    this.#bytes = new Uint8Array(Math.min(limit, 1024));
+    this.#view = new DataView(this.#bytes.buffer);
   }
 
   done(): Uint8Array {
@@ -51,8 +55,10 @@ export class Writer {
   }
 
   #room(count: number): void {
-    if (this.#length + count <= this.#bytes.length) return;
-    const larger = new Uint8Array(Math.max(this.#bytes.length * 2, this.#length + count));
+    const need = this.#length + count;
+    if (need <= this.#bytes.length) return;
+    if (need > this.#limit) throw new RangeError('The document is too large to keep');
+    const larger = new Uint8Array(Math.min(this.#limit, Math.max(this.#bytes.length * 2, need)));
     larger.set(this.#bytes);
     this.#bytes = larger;
     this.#view = new DataView(larger.buffer);
@@ -243,7 +249,12 @@ export class Reader {
       case TAGS.negative: return -this.uint();
       case TAGS.string: return this.name();
       case TAGS.bytes: return this.#seen(this.#raw().slice());
-      case TAGS.array: return this.#seen(Array.from({ length: this.count() }, () => this.value()));
+      case TAGS.array: {
+        // A workbook can have millions of cell values in these lists.
+        const items = new Array<unknown>(this.count());
+        for (let i = 0; i < items.length; i++) items[i] = this.value();
+        return this.#seen(items);
+      }
       case TAGS.object: return this.#seen(this.#object());
       case TAGS.again: return this.#read?.[this.uint()] ?? fail();
       case TAGS.number: {
@@ -265,6 +276,10 @@ export class Reader {
     if (number === this.#shapes.length) this.#shapes.push(Array.from({ length: this.count() }, () => this.name()));
     const keys = this.#shapes[number] ?? fail();
     this.#use(keys.length + 1);
-    return Object.fromEntries(keys.map((key) => [key, this.value()])); // which is safe for any key
+    // Drawings have many records of the same shape. Fill them directly
+    // without making a pair and a second array for every property.
+    const record: Record<string, unknown> = {};
+    for (const key of keys) setEntry(record, key, this.value());
+    return record;
   }
 }

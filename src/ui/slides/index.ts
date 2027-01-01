@@ -32,7 +32,7 @@ const parts = () => Promise.all([import('./ui.ts'), import('./editing.ts')]);
 
 // For who expects that somebody opens a presentation soon: what that takes is fetched. With an element in the page that nobody sees, one is
 // opened and closed there as well, so that the next has its fonts, and is opened by a browser that has done all of it before.
-export async function prepareSlides(host?: HTMLElement, options: SlidesOptions = {}): Promise<void> {
+export async function prepareSlides(host?: HTMLElement, { changes: _changes, ...options }: SlidesOptions = {}): Promise<void> {
   if (!host) { await parts(); return; }
   const { createPresentation } = await import('../../slides/create.ts');
   (await openSlides(host, createPresentation(), options)).stop();
@@ -41,6 +41,8 @@ export async function prepareSlides(host?: HTMLElement, options: SlidesOptions =
 export async function openSlides(host: HTMLElement, presentation: Presentation, options: SlidesOptions = {}): Promise<SlidesUi> {
   const rest = parts();                    // on its way while the slide is laid out
   rest.catch(() => {});                    // said below
+  const editor = options.changes && (await rest)[0].editorFor(presentation, options);
+  if (editor) presentation = editor.document;
   const [web, painters] = await Promise.all([options.fonts ?? computerFonts(), loadPainters(presentation)]);
   let ui: SlidesUi | undefined;
   const shell = new Shell<SlidesUi>(host, undefined as never, options, SLIDES_TOOLBARS);
@@ -56,7 +58,7 @@ export async function openSlides(host: HTMLElement, presentation: Presentation, 
     ui = new Ui(presentation, options, (made) => {
       (shell as { on: SlidesUi }).on = made;
       return { shell, view };
-    });
+    }, editor);
     ui.zoom.fits = view.fits;
     equip(shell, ui);
     view.now();

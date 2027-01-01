@@ -37,7 +37,7 @@ const parts = () => Promise.all([import('./ui.ts'), import('./editing.ts')]);
 
 // For who expects that somebody opens a workbook soon: what that takes is fetched. With an element in the page that nobody sees, one is opened
 // and closed there as well, so that the next has its fonts, and is opened by a browser that has done all of it before.
-export async function prepareSheets(host?: HTMLElement, options: SheetsOptions = {}): Promise<void> {
+export async function prepareSheets(host?: HTMLElement, { changes: _changes, ...options }: SheetsOptions = {}): Promise<void> {
   const [, { sample }] = await parts();
   if (host) (await openSheets(host, sample(), options)).stop();
 }
@@ -45,6 +45,8 @@ export async function prepareSheets(host?: HTMLElement, options: SheetsOptions =
 export async function openSheets(host: HTMLElement, document: Workbook, options: SheetsOptions = {}): Promise<SheetsUi> {
   const rest = parts();                    // on its way while the cells are drawn
   rest.catch(() => {});                    // said below
+  const editor = options.changes && (await rest)[0].editorFor(document, options);
+  if (editor) document = editor.document;
   const [web, painters] = await Promise.all([options.fonts ?? computerFonts(), loadPainters(document)]), index = firstSheet(document);
   const shell = new Shell<SheetsUi>(host, undefined as never, options, SHEETS_TOOLBARS);
   addStyles(shell.root, SHEET_STYLES);
@@ -57,7 +59,7 @@ export async function openSheets(host: HTMLElement, document: Workbook, options:
     const ui = new Ui(document, options, (made) => {
       (shell as { on: SheetsUi }).on = made;
       return { shell, view };
-    });
+    }, editor);
     equip(shell, ui);
     if (document.sheets.some(({ conditions }) => conditions?.length)) {
       await loadConditions(document, ui.calculation).catch(() => {});

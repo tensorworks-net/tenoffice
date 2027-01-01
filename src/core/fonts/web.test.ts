@@ -127,6 +127,25 @@ test('it says whether something that was asked for is missing', async () => {
   expect(web.isWaiting).toBe(false);
 });
 
+test('a font is still pending while the browser is registering it', async () => {
+  const loading = Promise.withResolvers<void>(), registered = Promise.withResolvers<void>();
+  vi.spyOn(FontFace.prototype, 'load').mockImplementationOnce(async function (this: FontFace) {
+    loading.resolve();
+    await registered.promise;
+    return this;
+  });
+  const web = await webFonts(read, { faces: set });
+  web.fonts.width('AV', calibri);
+  const first = web.load();
+  await loading.promise;
+  expect(web.isWaiting).toBe(true);
+  const other = web.load();
+  registered.resolve();
+  expect(await Promise.all([first, other])).toEqual([true, true]);
+  expect(web.isWaiting).toBe(false);
+  expect(faces).toHaveLength(1);
+});
+
 test('two that ask at the same time share what is on its way', async () => {
   const web = await webFonts(read, { faces: set });
   web.fonts.width('A', calibri);

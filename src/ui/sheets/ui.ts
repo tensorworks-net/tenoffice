@@ -37,7 +37,7 @@ import type { Entries, Option } from '../kit/control.ts';
 import { setStyle } from '../kit/dom.ts';
 import type { Asked } from '../kit/find-panel.ts';
 import type { Kit } from '../kit/flyout.ts';
-import type { OfficeOptions, Shell } from '../kit/shell.ts';
+import { editorWith, type OfficeOptions, type Shell } from '../kit/shell.ts';
 import { PlaceTeller } from '../kit/place.ts';
 import { type Others, type SelectionSign, Together } from '../kit/together.ts';
 import { Zoom, type Zoomed } from '../kit/zoom.ts';
@@ -67,6 +67,8 @@ interface Known { readonly document: Workbook; readonly selection: WorkbookSelec
 const MOVES = /resize|move|crosshair|grab/;  // of what somebody can do who may change something
 const GOES = /^(Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/;
 
+export const editorFor = (document: Workbook, options: SheetsOptions) => editorWith(editWorkbook<WorkbookSelection>, document, options);
+
 export class SheetsUi implements TextUi, DrawingUi, Zoomed {
   readonly shell: Shell<SheetsUi>;
   readonly view: SheetsView;
@@ -92,14 +94,14 @@ export class SheetsUi implements TextUi, DrawingUi, Zoomed {
   #at: Place | undefined;
   #summing: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(document: Workbook, options: SheetsOptions, make: (ui: SheetsUi) => { readonly shell: Shell<SheetsUi>; readonly view: SheetsView }) {
+  constructor(document: Workbook, options: SheetsOptions, make: (ui: SheetsUi) => { readonly shell: Shell<SheetsUi>; readonly view: SheetsView }, editor = editorFor(document, options)) {
     this.options = options;
     this.author = options.author ?? 'Author';
     const calculation = this.calculation = new Calculation(document);
     ({ shell: this.shell, view: this.view } = make(this));
     const { view, shell } = this, { signal } = this.#ending;
     this.zoom = new Zoom(view.zoom, (zoom, at) => { const { wish } = this.zoom; view.setZoom(zoom, at, typeof wish === 'string' ? wish : undefined); shell.done(); }, options.onZoom);
-    this.editor = editWorkbook<WorkbookSelection>(document, options.client === undefined ? {} : { client: options.client });
+    this.editor = editor;
     this.editor.selection = this.#cells = firstSelection(document, view.index);
     this.input = sheetInput({
       editor: this.editor,
