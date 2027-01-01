@@ -36,6 +36,7 @@ const app = {
     app.ui = await openWord(globalThis.document.body, document, { author: 'Ada', onToolbars: (toolbars) => { app.kept = toolbars; }, ...options });
   },
   blank: (options?: WordOptions) => app.open(createDocument(''), options),
+  book: () => app.open(createDocument(Array.from({ length: 120 }, (_, i) => paragraph(long, { pageBreakBefore: i > 0 }))), { readOnly: true }),
   both: [] as readonly WordUi[],
   async together(columns?: string): Promise<void> {
     app.ui?.stop();

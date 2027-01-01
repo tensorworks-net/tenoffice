@@ -104,11 +104,8 @@ export const WORD_VIEW: readonly Control<WordUi>[] = [
   { id: 'replace', label: 'Replace', icon: search, group: 'Edit', keys: 'Mod+H', words: 'find substitute', look: (ui) => (ui.isReadOnly ? { off: true } : {}), run: (ui) => ui.find({ isReplacing: true }) },
   { id: 'chapters', label: 'Outline', icon: icons.navigation, group: 'View', words: 'navigation headings chapters', look: (ui) => ({ on: ui.shell.hasSide('chapters') }), run: async (ui) => { (await import('../sides/chapters.ts')).showChapters(ui); } },
   {
-    id: 'page-count', label: 'Pages', text: true, group: 'View',
-    look(ui) {
-      const { layout } = ui.view.pages.shown;
-      return { value: `Page ${ui.page} of ${Math.max(ui.page, layout.count)}` };
-    },
+    id: 'page-count', label: 'Pages', text: true, minTextWidth: 12, group: 'View',
+    look: (ui) => ({ value: ui.pageLabel }),
     run: async (ui) => { (await import('../sides/chapters.ts')).showChapters(ui); },
   },
   { id: 'word-count', label: 'Word count', icon: icons.wordCount, group: 'Review', words: 'statistics letters characters paragraphs', run: async (ui) => { await (await import('../dialogs/small.ts')).countDialog(ui); } },

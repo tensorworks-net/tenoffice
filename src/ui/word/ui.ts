@@ -179,6 +179,14 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   }
   set page(page: number) { this.view.goToPage(page); }
 
+  // Until the last page is laid out, the scroll bar has only an estimate.
+  // Keep the last measured total while typing, and leave it open on arrival.
+  #total?: number;
+  get pageLabel(): string {
+    const page = this.page;
+    return `Page ${page} of ${this.#total === undefined ? '…' : Math.max(page, this.#total)}`;
+  }
+
   #palette: { readonly theme: WordDocument['theme']; readonly palette: Palette } | undefined;
   get palette(): Palette {
     const { theme } = this.document;
@@ -332,8 +340,9 @@ export class WordUi implements TextUi, DrawingUi, Zoomed, Over {
   painted(shown: ShownPages): void {
     this.#others.painted();
     this.#place.tell(this.#place.told && this.place);
-    const said = `${this.page} ${shown.layout.count}`;
-    if (said !== this.#said) {             // which page this is of how many, while the others are still laid out
+    if (shown.layout.complete && !shown.layout.before) this.#total = shown.layout.count;
+    const said = this.pageLabel;
+    if (said !== this.#said) {
       this.#said = said;
       this.shell.done();
     }

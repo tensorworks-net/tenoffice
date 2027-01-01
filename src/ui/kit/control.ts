@@ -35,6 +35,7 @@ export interface ButtonControl<A> extends Described<A> {
   readonly picks?: true;                   // it opens the computer's window for files
   readonly opens?: true;                   // it opens a window, so in a menu it is nothing to tick, also while it is on
   readonly text?: true;                    // it is seen as words: its label, or what its look says
+  readonly minTextWidth?: number;          // digits to leave room for when the words can change
   readonly more?: string;                  // the control that an arrow beside it opens: the kinds of bullets there are
   run(on: A, anchor: HTMLElement): unknown;
 }

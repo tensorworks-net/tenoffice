@@ -179,6 +179,7 @@ const tipOf = <A>({ label, keys }: Control<A>) => () => ({ label, ...(keys && { 
 function buttonView<A>(desk: Desk<A>, control: Exclude<Control<A>, SelectControl<A> | ColorControl<A>>): View {
   const { kit } = desk, isPlain = control.kind === undefined || control.kind === 'button', isText = 'text' in control && control.text, isValue = isText && !isPlain;
   const words = isText || !control.icon ? h('span', {}, control.label) : undefined;
+  if (words && isPlain && control.minTextWidth) setStyle(words, { 'min-width': `${control.minTextWidth}ch`, 'text-align': 'start' });
   let drawn = control.icon;
   const button = h('button', { class: 'to-b', type: 'button', 'aria-label': words ? undefined : control.label }, !isText && drawn ? icon(drawn) : undefined, words);
   if (!words || control.keys || isValue) kit.tip(button, tipOf(control));

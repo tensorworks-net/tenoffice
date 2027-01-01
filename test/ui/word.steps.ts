@@ -152,6 +152,10 @@ export default async (trying: Trying): Promise<void> => {
   await check('a toolbar was added and is kept', true, 'app.kept?.some(({ own }) => own) ?? false');
 
   // ---- only to be read ----
+  const count = 'document.querySelector(".to-foot .to-b")';
+  const [pending, width] = await ask<[string, number]>(`app.book().then(() => [${count}.textContent, ${count}.clientWidth])`);
+  await check('the page total waits for pagination without moving the status bar', ['Page 1 of …', 'Page 1 of 120', width],
+    `[${JSON.stringify(pending)}, ${count}.textContent, ${count}.clientWidth]`);
   await ask('app.open(undefined, { readOnly: true, page: 3 })');
   await check('it is opened at a page', [3, 0], '[ui.page, Math.round(ui.view.pages.shown.place({ page: 2, x: 0, y: 0 })[1] - ui.view.scroller.scrollTop - 16)]');
   await ask('void (ui.page = 2)');
