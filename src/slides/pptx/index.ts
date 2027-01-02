@@ -9,7 +9,7 @@ import { lockOoxml, unlockOoxml } from '../../core/package/unlock.ts';
 async function inItsTerms(presentation: Presentation): Promise<Presentation> {
   const { goesByFonts, withOfficeLines } = await import('../office-lines.ts'), hasOldPictures = Object.values(presentation.media).some(({ type }) => type === 'image/x-svm');
   if (!hasOldPictures && !presentation.legacyTextOverflow && !goesByFonts(presentation)) return presentation;
-  const { drawnMedia, writtenFonts } = await import('../../core/ole/art/index.ts');
+  const [{ drawnMedia }, { writtenFonts }] = await Promise.all([import('../../core/ole/art/scene-emf.ts'), import('../../core/ole/art/measures.ts')]);
   return { ...withOfficeLines(presentation, writtenFonts, 1000), ...(hasOldPictures && { media: await drawnMedia(presentation.media, writtenFonts) }) };
 }
 

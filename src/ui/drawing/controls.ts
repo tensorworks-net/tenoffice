@@ -88,8 +88,8 @@ export const DRAWING_CONTROLS: readonly Control<DrawingUi>[] = [
     },
   },
   { id: 'draw-shape', label: 'Change shape', icon: insert.shapes, kind: 'panel', group: 'Picture and shape', width: 330, look: hasLook, panel: async (ui, close) => (await import('./shapes.ts')).changePanel(async (geometry: Geometry) => { close(); const { setGeometry } = await edits(); ui.draw((document, selection) => setGeometry(document, selection, geometry)); }) },
-  { id: 'draw-points', label: 'Edit points', icon: icons.points, group: 'Picture and shape', words: 'freeform curve', look: hasLook, run: async (ui) => { const { PointEditing } = await import('../../core/drawing/edit/pointer/modes/index.ts'); await ui.mode(new PointEditing()); } },
-  { id: 'draw-crop', label: 'Crop', icon: icons.crop, group: 'Picture and shape', words: 'cut trim', look: picture, run: async (ui) => { const { cropping } = await import('../../core/drawing/edit/pointer/modes/index.ts'); await ui.mode(cropping); } },
+  { id: 'draw-points', label: 'Edit points', icon: icons.points, group: 'Picture and shape', words: 'freeform curve', look: hasLook, run: async (ui) => { const { PointEditing } = await import('../../core/drawing/edit/pointer/modes/edit.ts'); await ui.mode(new PointEditing()); } },
+  { id: 'draw-crop', label: 'Crop', icon: icons.crop, group: 'Picture and shape', words: 'cut trim', look: picture, run: async (ui) => { const { cropping } = await import('../../core/drawing/edit/pointer/modes/edit.ts'); await ui.mode(cropping); } },
   { id: 'draw-replace', label: 'Replace picture', icon: icons.replace, group: 'Picture and shape', picks: true, look: picture, run: (ui) => choosePicture(async (media) => { const { replacePicture } = await edits(); ui.draw((document, selection, options) => replacePicture(document, selection, media, options)); }) },
   act('reset', 'Reset picture', icons.replace, picture, ({ resetPicture }) => (document, selection, options) => resetPicture(document, selection, options)),
   {

@@ -132,7 +132,7 @@ export async function writePackage(
   });
   let pictures = whole.media;
   if (Object.values(pictures).some(({ type }) => type === 'image/x-svm')) {
-    const { drawnMedia, writtenFonts } = await import('../../core/ole/art/index.ts');
+    const [{ drawnMedia }, { writtenFonts }] = await Promise.all([import('../../core/ole/art/scene-emf.ts'), import('../../core/ole/art/measures.ts')]);
     pictures = await drawnMedia(pictures, writtenFonts);
   }
   const media = new MediaWriter(file, pictures, '/xl');

@@ -1,7 +1,7 @@
 // Visio's XML of 2003 to 2010: drawings, templates and stencils, which only their names tell apart.
 import type { Format } from '../../core/document/document.ts';
 import type { VisioDocument } from '../model.ts';
-import { withOwnRows } from '../vsdx/index.ts';
+import { withOwnRows } from '../vsdx/own-rows.ts';
 
 const kind = (id: string): Format<VisioDocument> => ({
   id,
