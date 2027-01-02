@@ -1,6 +1,7 @@
 // Text whose columns stand below each other, made even with spaces, as Excel and Lotus 1-2-3 "print" a sheet into a file (.prn).
 // Where a column begins nobody says: it does behind every gap that goes through the lines.
 import type { Format } from '../../core/document/document.ts';
+import { Allowance } from '../../core/limits.ts';
 import { decode, decodeFile } from '../../core/package/encoding.ts';
 import { createWorkbook, namedByFile, sheetName } from '../create.ts';
 import { fieldReader, readCsv, type CsvReadOptions } from '../csv/index.ts';
@@ -25,7 +26,7 @@ export function readPrn(data: Uint8Array | string, options: PrnReadOptions = {})
   const starts = columnsOf(lines), delimiter = delimiterOf(lines, starts.length);
   if (delimiter) return readCsv(text, { ...options, delimiter });
 
-  const grid = new GridBuilder(), read = fieldReader(options);
+  const grid = new GridBuilder(new Allowance('cells', options)), read = fieldReader(options);
   lines.slice(0, MAX_ROWS).forEach((line, row) => {
     for (const { column, field } of fieldsOf(line, starts)) grid.cell(row, column, read(field));
   });

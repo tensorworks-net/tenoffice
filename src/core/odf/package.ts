@@ -4,6 +4,7 @@ import { fromBase64 } from '../base64.ts';
 import type { ReadOptions } from '../document/document.ts';
 import { DocumentError } from '../error.ts';
 import { unlockOdf } from '../package/unlock.ts';
+import { Allowance } from '../limits.ts';
 import { child, decodePieces, decodeXml, elements, isElement, parseXml, textContent, type XmlElement, type XmlPieces } from '../package/xml.ts';
 import { isZip, readZip, type ZipEntry } from '../package/zip.ts';
 
@@ -43,10 +44,12 @@ export class OdfFile {
   readonly #flat: XmlElement | undefined;
   readonly #warn: NonNullable<ReadOptions['onWarning']>;
   readonly #pieces: OdfPieces | undefined;
+  readonly #allowance: Allowance | undefined; // for the elements of all parts
   #generator: string | undefined;
 
-  private constructor(entries: ReadonlyMap<string, ZipEntry>, types: ReadonlyMap<string, string>, base: string, flat: XmlElement | undefined, warn: NonNullable<ReadOptions['onWarning']>, pieces?: OdfPieces) {
+  private constructor(entries: ReadonlyMap<string, ZipEntry>, types: ReadonlyMap<string, string>, base: string, flat: XmlElement | undefined, warn: NonNullable<ReadOptions['onWarning']>, pieces?: OdfPieces, allowance?: Allowance) {
     this.#pieces = pieces;
+    this.#allowance = allowance;
     this.#entries = entries;
     this.#types = types;
     this.#base = base;
@@ -58,7 +61,7 @@ export class OdfFile {
   static async open(data: Uint8Array, options: ReadOptions = {}, pieces?: OdfPieces): Promise<OdfFile> {
     if (isZip(data)) return OdfFile.#of(await unlockOdf(readZip(data), options.password), options, pieces);
     let file: OdfFile | undefined;
-    const root = parseXml(data, pieces && { isPiece: pieces.isPiece, take: (piece, parents) => pieces.take(piece, parents, (file ??= OdfFile.flat(parents[0]!, options.onWarning))) });
+    const allowance = new Allowance('elements', options), root = parseXml(data, pieces ? { allowance, isPiece: pieces.isPiece, take: (piece, parents) => pieces.take(piece, parents, (file ??= OdfFile.flat(parents[0]!, options.onWarning))) } : { allowance });
     return file ?? OdfFile.flat(root, options.onWarning);
   }
 
@@ -68,7 +71,7 @@ export class OdfFile {
 
   static #of(entries: ReadonlyMap<string, ZipEntry>, options: ReadOptions, pieces?: OdfPieces): OdfFile {
     const warn = onlyOnce(options);
-    const file = new OdfFile(entries, readManifest(entries.get('META-INF/manifest.xml'), warn), '', undefined, warn, pieces);
+    const file = new OdfFile(entries, readManifest(entries.get('META-INF/manifest.xml'), warn), '', undefined, warn, pieces, new Allowance('elements', options));
     if (!entries.has('content.xml') && !entries.has('styles.xml')) throw new DocumentError('unsupported', 'There is no OpenDocument content in the archive');
     return file;
   }
@@ -107,13 +110,13 @@ export class OdfFile {
         const pieces = name === 'content.xml' ? this.#pieces : undefined, entry = this.#entry(name);
         // A large part is unpacked as it is read, for there may be no room for all of it.
         const data = entry?.pieces && entry.size > LARGE ? decodePieces(entry.pieces()) : this.data(name);
-        root = data && (!('length' in data) || data.length) ? parseXml(data, pieces && {
-          isPiece: pieces.isPiece,
+        root = data && (!('length' in data) || data.length) ? parseXml(data, pieces ? {
+          ...(this.#allowance && { allowance: this.#allowance }), isPiece: pieces.isPiece,
           take: (piece, parents) => {
             if (!this.#parts.has(name)) this.#parts.set(name, parents[0]);
             pieces.take(piece, parents, this);
           },
-        }) : undefined;
+        } : this.#allowance && { allowance: this.#allowance }) : undefined;
       } catch (error) {
         // A broken object in a frame can still be kept with its preview. The main document needs its content.
         if (!(error instanceof DocumentError) || (name === 'content.xml' && !this.#base)) throw error;
@@ -162,7 +165,7 @@ export class OdfFile {
     if (inner) return OdfFile.flat(inner, this.#warn);
     if (!href) return undefined;
     const base = `${resolve(this.#base, href)}/`;
-    return this.#entries.has(`${base}content.xml`) ? new OdfFile(this.#entries, this.#types, base, undefined, this.#warn) : undefined;
+    return this.#entries.has(`${base}content.xml`) ? new OdfFile(this.#entries, this.#types, base, undefined, this.#warn, undefined, this.#allowance) : undefined;
   }
 
   // The path in the package that an href means, if it is one: not an address of something outside.

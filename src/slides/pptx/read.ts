@@ -43,7 +43,7 @@ interface ReadContext extends DrawingReader {
 }
 
 export async function read(data: Uint8Array, options: ReadOptions = {}): Promise<Presentation> {
-  const file = Package.read(data), [charts, oldDiagrams] = await Promise.all([chartsOf(file), hasVml(file) ? import('./old-diagrams.ts') : undefined]);
+  const file = Package.read(data, options), [charts, oldDiagrams] = await Promise.all([chartsOf(file), hasVml(file) ? import('./old-diagrams.ts') : undefined]);
   const source = file.related('', 'officeDocument') ?? PRESENTATION_PART;
   const warn = options.onWarning ?? (() => {});
   const load = loader(file, warn);

@@ -18,7 +18,7 @@ import { PagesStyles } from './styles.ts';
 const DOCUMENT = 10000, SECTION = 10011, FLOATING = 10010, TEMPLATE = 10143, MOST_PAGES = 5000;
 
 export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument {
-  const reading = new Reading(data), { file } = reading, root = file.get(1, DOCUMENT);
+  const reading = new Reading(data, options), { file } = reading, root = file.get(1, DOCUMENT);
   if (!root) throw new DocumentError('damaged', 'There is no text in this Pages document');
   const styles = new PagesStyles(reading), text = new PagesText(reading, styles), headers: Record<string, RichText> = {}, page = pageOf(root), sections = new Sections(reading, text, page, headers);
 

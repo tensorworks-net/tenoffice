@@ -32,6 +32,7 @@ export class PagesText {
     const blocks: Block[] = [];
     let newPage = false;
     for (const story of paragraphsOf(storage)) {
+      if (!this.reading.paragraphs.take()) break;
       // Columns can begin anywhere, and are a section of their own in Word.
       const before = sectionOf?.(story);
       if (before && blocks.length) endSection(blocks, { ...before });

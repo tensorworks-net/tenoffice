@@ -8,9 +8,10 @@ import { chartsOf, forPart, hasVml, MediaReader, type ReadContext } from '../../
 import { readTheme } from '../../core/drawing/ooxml/theme.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { DamagedError } from '../../core/error.ts';
+import { Allowance } from '../../core/limits.ts';
 import { Package } from '../../core/package/opc.ts';
 import {
-  attribute, child, decodeXml, elements, scanXml, serialize, textContent, writeXml, xml, type XmlElement, type XmlNode,
+  attribute, child, decodeXml, elements, scanXml, serialize, textContent, weightOf, writeXml, xml, type XmlElement, type XmlNode,
 } from '../../core/package/xml.ts';
 import { savedByExcel } from '../excel-version.ts';
 import type { CalculationSettings, CellValue, DefinedName, ExternalBook, PivotCache, Sheet, Workbook } from '../model.ts';
@@ -45,7 +46,7 @@ export interface PartSource {
 const XML_SOURCE: PartSource = {
   format: 'xlsx',
   xml: (file, part) => file.xml(part),
-  sheet: (file, part, cells) => readCells(file.text(part), cells),
+  sheet: (file, part, cells) => readCells(file.text(part), cells, file.elements),
 };
 
 export const COMPATIBILITY_URI = '{D14903EA-33C4-47F7-8F05-3474C54BE107}';
@@ -249,7 +250,7 @@ export async function readPackage(file: Package, options: ReadOptions = {}, sour
   });
   const slicerCaches = readSlicerCaches(file, part, load, pivotCaches);
   const context: SheetContext = {
-    source, drawing, keeper, attempt, load, externals, differentials: styles.differentials,
+    source, drawing, keeper, attempt, load, externals, differentials: styles.differentials, room: new Allowance('cells', options),
     sink: {
       strings, phonetics, originals, formats: styles.formats, fontOf: styles.font, dynamic: metadata.dynamic,
       keepsMetadata: metadata.hasMore,
@@ -489,10 +490,10 @@ function readStrings(
   let current: Building | undefined;
   const stack: Building[] = [];
   scanXml(file.text(part), {
-    open(name, attributes) {
+    open(name, attributes, count) {
       const element = { name, attributes, children: [] };
       if (current) {
-        current.children.push(element);
+        if ((!stack.length && name === 'x:t') || file.elements.take(weightOf(count))) current.children.push(element); // most texts are only that, and small
         stack.push(current);
         current = element;
       } else if (name === 'x:si' || name === 'x:extLst') current = element;

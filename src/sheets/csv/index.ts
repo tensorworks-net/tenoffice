@@ -1,6 +1,7 @@
 // Comma-separated values and its kin. The file says nothing of itself: neither its encoding, nor its delimiter, nor what
 // is a number; all of that is found out, unless the options say it.
 import type { Format, ReadOptions, WriteOptions } from '../../core/document/document.ts';
+import { Allowance } from '../../core/limits.ts';
 import { decode, decodeFile } from '../../core/package/encoding.ts';
 import { joined } from '../../core/text/joined.ts';
 import { plainText, isRichText } from '../../core/text/text.ts';
@@ -45,7 +46,7 @@ export function readCsv(data: Uint8Array | string, options: CsvReadOptions = {},
       options.delimiter ??
       said?.[1] ??
       findDelimiter(body, usual === ',' && separatorsOf(options.locale ?? 'en-US').decimal === ',' ? ';' : usual),
-    grid = new GridBuilder(),
+    grid = new GridBuilder(new Allowance('cells', options)),
     read = fieldReader(options);
   let row = 0, lost = 0;
   scanFields(body, delimiter, (fields) => {

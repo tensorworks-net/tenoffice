@@ -70,7 +70,8 @@ interface Span<P> { readonly end: number; readonly value: P }
 export function readBody(list: readonly OleRecord[], context: TextContext): Body | undefined {
   const header = list.find(({ type }) => type === T.TextHeader);
   if (!header) return undefined;
-  const kind = header.data[0] ?? 0, characters = charactersOf(list);
+  const kind = header.data[0] ?? 0;
+  let characters = charactersOf(list);
   const { paragraphs, runs } = readRuns(list, characters.length + 1, context);
   const languages = readLanguages(list, characters.length + 1), marks = readMarks(list), links = readLinks(list, context);
   const nine = spread(runs, ({ run9 }) => run9, context.nine, (reader) => {
@@ -85,7 +86,10 @@ export function readBody(list: readonly OleRecord[], context: TextContext): Body
   for (const spans of [runs, languages, ten]) for (const { end } of spans) cuts.add(end);
   for (const at of marks.keys()) cuts.add(at).add(at + 1);
   for (const { start, end } of links) cuts.add(start).add(end);
-  for (let i = 0; i < characters.length; i++) if (characters[i] === '\r') cuts.add(i).add(i + 1);
+  for (let i = 0; i < characters.length; i++) if (characters[i] === '\r') {
+    if (context.room?.take() === false) { characters = characters.slice(0, i); break; }
+    cuts.add(i).add(i + 1);
+  }
   const places = [...cuts].filter((at) => at >= 0 && at <= characters.length + 1).sort((a, b) => a - b);
 
   const [styleAt, languageAt, moreAt, paragraphAt, nineAt] = [follow(runs), follow(languages), follow(ten), follow(paragraphs), follow(nine)];

@@ -1,5 +1,6 @@
 // Reads SYLK, a line after the other. Where a record names no row or column, that of the last one counts.
 import type { OpenOptions } from '../../core/document/files.ts';
+import { Allowance } from '../../core/limits.ts';
 import { entryOf } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { decodeFile } from '../../core/package/encoding.ts';
@@ -21,7 +22,7 @@ export function readSlk(data: Uint8Array | string, options: OpenOptions = {}): W
   const { name } = namedByFile(options);
   // Excel opens a tab-delimited table here too. Its first column can be called ID.
   if (!/^\s*ID *(?=;|[\r\n]|$)/.test(text)) return readCsv(text, { ...options, name, delimiter: '\t' });
-  const reader = new Reader();
+  const reader = new Reader(new Allowance('cells', options));
   for (const line of text.split(/\r\n?|\n/)) {
     const record = /^[A-Z]+/.exec(line)?.[0];
     if (record === 'E') break;
@@ -49,7 +50,7 @@ const PLAIN: CellFormat = internFormat({});
 const isGeneral = (code: string | undefined): boolean => code === undefined || /^general$/i.test(code);
 
 class Reader {
-  readonly #grid = new GridBuilder();
+  readonly #grid: GridBuilder;
   readonly #cells = new Map<number, Mutable<Cell>>();
   readonly #ofRows = new Map<number, RowInfo>(); // with formats for cells that say nothing of their own, as those of columns
   readonly #ofColumns = new Map<number, CellFormat>();
@@ -63,6 +64,8 @@ class Reader {
   #usual: CellFormat | undefined;
   #date1904 = false;
   #isProtected = false;
+
+  constructor(room: Allowance) { this.#grid = new GridBuilder(room); }
 
   record(name: string, fields: Fields): void {
     const [first] = fields, field = (letter: string): string | undefined => fields.find(([one]) => one === letter)?.[1];

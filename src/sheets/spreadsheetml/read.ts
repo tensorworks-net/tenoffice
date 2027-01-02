@@ -2,6 +2,7 @@
 import type { DocumentProperties, ReadOptions } from '../../core/document/document.ts';
 import { setEntry } from '../../core/entries.ts';
 import { DocumentError } from '../../core/error.ts';
+import { Allowance } from '../../core/limits.ts';
 import { child, elements, parseXml, textContent, type XmlElement } from '../../core/package/xml.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { isRichText, richText } from '../../core/text/text.ts';
@@ -28,7 +29,7 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 const START = { row: 0, column: 0 };
 
 export function readSpreadsheetml(data: Uint8Array | string, options: ReadOptions = {}): Workbook {
-  const root = parseXml(data);
+  const root = parseXml(data, { allowance: new Allowance('elements', options) });
   if (root.name !== 'ss:Workbook') throw new DocumentError('unsupported', 'There is no workbook in the file');
   const { styles, formats } = readStyles(root), widths = widthsIn({ styles }),
     settings = child(root, 'xvml:ExcelWorkbook'),

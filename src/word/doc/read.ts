@@ -5,6 +5,7 @@ import { readCustomXml } from '../../core/document/custom-xml.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import { setEntry } from '../../core/entries.ts';
 import { Reader } from '../../core/image/reader.ts';
+import { Allowance } from '../../core/limits.ts';
 import { findStorage, writeCfb } from '../../core/package/cfb.ts';
 import { codepageOfLanguage } from '../../core/text/languages.ts';
 import type { RichText } from '../../core/text/text.ts';
@@ -98,7 +99,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
     symbolFont: (number) => context.fonts[number], ...(numbers && { numbers }), ...(bookmarks.pictureBullets && { hidden: bookmarks.pictureBullets }),
     ...(dialect.rawText && { decode: fontDecoder(fonts, fib.isWide, warn) }),
   };
-  const reader = new TextReader(characters, context, sheet, attached);
+  const reader = new TextReader(characters, context, sheet, attached, new Allowance('elements', options));
 
   // The texts. Headers come first, for the sections say which are theirs.
   const headers: Record<string, RichText> = {}, noteSeparators = readHeaders(fib.isWord97 ? undefined : part('settings')?.[1] ?? 0, readPlc(part('headers'), 0).positions, starts.headers, lengths.headers, sections, headers, reader, characters.text);

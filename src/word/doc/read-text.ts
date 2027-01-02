@@ -2,6 +2,7 @@
 // a page, is a character of its own; what else stands in the text has a character too, and is looked up by its position
 // ([MS-DOC] 2.4).
 import { entryOf } from '../../core/entries.ts';
+import type { Allowance } from '../../core/limits.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { Embed, RichText } from '../../core/text/text.ts';
 import { Flow } from '../docx/flow.ts';
@@ -78,13 +79,15 @@ export class TextReader {
   readonly #context: ReadContext;
   readonly #sheet: StyleSheet;
   readonly #attached: Attached;
+  readonly #room: Allowance;               // for paragraphs: one is only a letter of the file
   readonly #stops: readonly number[];      // where a run of text has something in it
   readonly #looks = new Map<string | undefined, Map<readonly Prl[], Look>>();
   readonly #paragraphs = new Map<string | undefined, Map<readonly Prl[], ReadParagraph>>();
   readonly #equal = new Map<string, CharacterProps>();
   readonly #open = new Map<string, number>();             // how many ranges of a kind and id have begun and not ended
 
-  constructor(characters: Characters, context: ReadContext, sheet: StyleSheet, attached: Attached) {
+  constructor(characters: Characters, context: ReadContext, sheet: StyleSheet, attached: Attached, room: Allowance) {
+    this.#room = room;
     this.#characters = characters;
     this.#context = context;
     this.#sheet = sheet;
@@ -155,6 +158,7 @@ export class TextReader {
       const at = found.index, field = found[0] === '\x13' ? fields.get(at) : undefined;
       if (field) marks.lastIndex = Math.max(at + 1, field.separator ?? field.end);
       if (found[0] === '\x13' || (found[0] === SECTION && !sections.has(at))) continue;
+      if (!this.#room.take()) return lines;
       lines.push(this.#line(from, at, at + 1));
       from = at + 1;
     }

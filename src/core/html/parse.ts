@@ -3,6 +3,7 @@
 // others, formatting that overlaps, what does not belong in a table. So the tree is the one a browser makes, but for
 // frames, templates and forms, which are nothing to a document.
 import { entryOf, setEntry } from '../entries.ts';
+import { Allowance } from '../limits.ts';
 import { append } from '../lists.ts';
 import type { XmlElement, XmlNode } from '../package/xml.ts';
 import { scanHtml, type HtmlHandler } from './tokens.ts';
@@ -69,6 +70,7 @@ class TreeBuilder implements HtmlHandler {
   quirks = true;                           // no doctype, as in all of Word's HTML: a table may be in a paragraph
   #skipNewline = false;
   readonly #isXml: boolean;
+  readonly #room = new Allowance('elements');
 
   constructor(isXml: boolean) {
     this.#isXml = isXml;
@@ -238,6 +240,7 @@ class TreeBuilder implements HtmlHandler {
   #insert(name: string, attributes: Record<string, string>): Building {
     if (this.#open.length >= DEEPEST) this.#open.pop();
     const element = make(name, attributes);
+    this.#room.take();
     this.#place(element);
     this.#open.push(element);
     return element;

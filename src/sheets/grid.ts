@@ -3,6 +3,7 @@
 //
 // How the cells are kept is in chunks.ts, the properties of rows and columns in stretches.ts.
 import type { Editable } from '../core/document/op.ts';
+import type { Allowance } from '../core/limits.ts';
 import { equal } from '../core/equal.ts';
 import { isEmpty } from '../core/text/text.ts';
 import { type CellEdits, CHUNK, type Chunk, chunkBefore, chunksBefore, chunksOf, Column, columnFor, type ColumnLists, cutChunks, endOf, followedChunks, type Following, isBlank, joinChunks, place, withCells, withColumnsMoved } from './chunks.ts';
@@ -279,21 +280,27 @@ export function gridOf({ cells = [], rows = [], columns = [] }: GridData): Grid 
 }
 
 // Makes a grid from what a file says. Things may come in any order; in order is quickest.
+// A reader gives it the `room` that its file has for cells in all sheets. A formula counts as four, as it takes that much once it is
+// calculated, and so do 32 places in a list that are empty above a cell, if it stands alone. A row that has a height counts as one.
 export class GridBuilder {
+  readonly #room: Allowance | undefined;
   readonly #chunks = new Map<number, { readonly columns: number[]; readonly cells: Column[] }>();
   #last = { key: -1, columns: [] as number[], cells: [] as Column[] }; // the chunk that was asked for before
   #rows: Stretch<RowInfo>[] = [];
   #columns: Stretch<ColumnInfo>[] = [];
 
+  constructor(room?: Allowance) { this.#room = room; }
+
   cell(row: number, column: number, cell: Cell): void {
-    if (row >= MAX_ROWS || column >= MAX_COLUMNS || isBlank(cell)) return;
+    if (row >= MAX_ROWS || column >= MAX_COLUMNS || isBlank(cell) || this.#room?.take(cell.formula === undefined ? 1 : 4) === false) return;
     const key = Math.floor(row / CHUNK);
     if (key !== this.#last.key) {
       this.#last = { key, ...(this.#chunks.get(key) ?? { columns: [], cells: [] }) };
       this.#chunks.set(key, this.#last);
     }
-    const { columns, cells } = this.#last;
-    cells[columnFor(columns, cells, column)]!.put(row % CHUNK, cell);
+    const { columns, cells } = this.#last, at = row % CHUNK, list = cells[columnFor(columns, cells, column)]!;
+    if (at > list.height + 7 && this.#room?.take((at - list.height) >> 3) === false) return;
+    list.put(at, cell);
   }
 
   has(row: number, column: number): boolean {
@@ -304,6 +311,7 @@ export class GridBuilder {
   }
 
   rows(at: number, count: number, info: RowInfo): void {
+    if (this.#room?.take() === false) return;
     // A row present in a file can differ in height or visibility from an absent one. Give it a property
     // even when it has none, so undo can tell the two apart after a resize or deletion.
     this.#rows = withStretch(this.#rows, at, Math.min(count, MAX_ROWS - at), isEmpty(info) ? { hidden: false } : info);

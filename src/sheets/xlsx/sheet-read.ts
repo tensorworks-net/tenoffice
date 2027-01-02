@@ -3,6 +3,7 @@ import type { Keeper } from '../../core/document/kept.ts';
 import { forPart, readTarget, type ReadContext } from '../../core/drawing/ooxml/context.ts';
 import { ShapeIds } from '../../core/drawing/ooxml/ids.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
+import type { Allowance } from '../../core/limits.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { attribute, child, decodeXml, elements, isElement, type XmlElement } from '../../core/package/xml.ts';
 import { soundMerges } from '../edit/ranges.ts';
@@ -36,6 +37,7 @@ export interface SheetContext {
   readonly drawing: ReadContext;
   readonly keeper: Keeper;
   readonly sink: Omit<CellSink, 'grid'>;
+  readonly room: Allowance;                // for the cells of all sheets
   readonly differentials: readonly CellFormat[];
   readonly code: (id: number) => string | undefined; // of a number format
   readonly cacheOf: (part: string | undefined, id: string | undefined) =>
@@ -95,7 +97,7 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
   const { source, keeper, differentials, attempt, load } = context,
     { package: file } = context.drawing,
     drawing = forPart(context.drawing, part),
-    grid = new GridBuilder();
+    grid = new GridBuilder(context.room);
   attempt('links of the sheet', part, () => file.relationships(part));
   const xml = attempt('sheet', part, () => source.sheet(file, part, { ...context.sink, grid }));
   if (!xml) return { ...basics, grid: EMPTY_GRID };

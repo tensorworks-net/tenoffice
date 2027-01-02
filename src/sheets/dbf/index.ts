@@ -2,6 +2,7 @@
 // their own, so all that can be said of them is that they are not here.
 import type { Format, ReadOptions } from '../../core/document/document.ts';
 import { DocumentError } from '../../core/error.ts';
+import { Allowance } from '../../core/limits.ts';
 import { decode, decodeFile } from '../../core/package/encoding.ts';
 import { createWorkbook } from '../create.ts';
 import { internFormat } from '../format.ts';
@@ -62,7 +63,7 @@ export function readDbf(data: Uint8Array, options: ReadOptions & { readonly enco
   }
   if (!fields.length) throw new DocumentError('damaged', 'The table has no fields');
 
-  const grid = new GridBuilder(), formats = fields.map(formatFor);
+  const grid = new GridBuilder(new Allowance('cells', options)), formats = fields.map(formatFor);
   fields.forEach(({ name }, column) => grid.cell(0, column, { value: name, format: HEADER }));
   let row = 1;
   for (let at = start; at < end && row < MAX_ROWS; at += size) {

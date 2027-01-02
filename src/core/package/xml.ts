@@ -3,7 +3,7 @@
 // that are too large for a tree (sheets); `parseXml` builds the tree; `writeXml` turns one back into text.
 import { entryOf, setEntry } from '../entries.ts';
 import { DamagedError, DocumentError } from '../error.ts';
-import { limit } from '../limits.ts';
+import { Allowance, limit } from '../limits.ts';
 import { namespaces, prefixOf } from './namespaces.ts';
 import { decodeAttribute, decodeText, isSpace, writeNode, type XmlElement, type XmlNode } from './nodes.ts';
 
@@ -19,7 +19,7 @@ type StringStorage = boolean | 'shared';
 
 export interface XmlHandler {
   readonly ownAttributes?: StringStorage;      // avoid retaining a large source through a few attribute values
-  open(name: string, attributes: Record<string, string>): void;
+  open(name: string, attributes: Record<string, string>, count: number): void; // `count` of attributes
   close(name: string): void;
   text?(text: string): void;
   // Called where a tag begins, for a handler that knows a form in which most of a large document is written, and takes that
@@ -96,7 +96,7 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
     let hash = 0, code = 0;
     for (at++; at < length && !isSpace(code = source.charCodeAt(at)) && code !== GREATER && code !== SLASH; at++) hash = (Math.imul(hash, 31) + code) | 0;
     const nameEnd = at, nameHash = hash, around = scope;
-    let attributes = NOTHING, declared = false, empty = false, problem = '';
+    let attributes = NOTHING, count = 0, declared = false, empty = false, problem = '';
     for (;;) {
       while (isSpace(code = source.charCodeAt(at))) at++;
       if (code === GREATER) { at++; break; }
@@ -133,6 +133,7 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
       if (attribute !== undefined) {
         const text = source.slice(valueStart, at), value = coded ? decodeAttribute(text) : text;
         if (attributes === NOTHING) attributes = {};
+        count++;
         setEntry(attributes, attribute, lists ? scope.prefixesOf(value) : detach ? detach(value) : value);
       }
       at++;
@@ -145,7 +146,7 @@ export function scanXml(document: string | Iterable<string>, handler: XmlHandler
     }
 
     const name = scope.name(source, tag + 1, nameEnd, nameHash);
-    handler.open(name.element, attributes);
+    handler.open(name.element, attributes, count);
     if (empty) {
       handler.close(name.element);
       if (!open.length) return;
@@ -302,7 +303,12 @@ function afterMarkup(source: string, tag: number): number {
 
 interface XmlStorage {
   readonly ownStrings?: StringStorage; // detach attributes and short texts, optionally sharing repeated attributes
+  readonly allowance?: Allowance;      // for the elements of all of the file that this is a part of
 }
+
+// What an element counts for, as one can have as many attributes as others have elements.
+export const weightOf = (attributes: number): number => 1 + (attributes >> 4);
+const ENDS_HERE = Symbol();                // there is no room for more
 
 // Elements that are handed over as soon as each is complete, and are not in the tree then: the rows of a large table. Their
 // parents go with them, from the root, as far as they have been read.
@@ -318,16 +324,17 @@ export function parseXml(source: string | Uint8Array | Iterable<string>, options
   type Building = { name: string; attributes: Record<string, string>; children: XmlNode[] };
   let root: Building | undefined;
   let current: Building | undefined, piece: Building | undefined;
-  const parents: Building[] = [], most = limit('elements'); // the parents are those of the current one
-  let count = 0, before = 0;               // the elements in the tree, and how many there were before the piece
-  scanXml(source instanceof Uint8Array ? decodeXml(source) : source, {
+  const parents: Building[] = [], { allowance = new Allowance('elements') } = options ?? {}; // the parents are those of the current one
+  let inPiece = 0;                         // what its elements have taken
+  const read = (): void => scanXml(source instanceof Uint8Array ? decodeXml(source) : source, {
     ownAttributes: options?.ownStrings ?? false,
-    open(name, attributes) {
-      const element: Building = { name, attributes, children: [] };
-      if (++count > most) throw new XmlError(`More than ${most} elements`);
+    open(name, attributes, count) {
+      const element: Building = { name, attributes, children: [] }, weight = weightOf(count);
+      if (!allowance.take(weight) && root) throw ENDS_HERE;
+      inPiece += weight;
       if (current) {
         parents.push(current);
-        if (pieces && !piece && pieces.isPiece(name, parents)) { piece = element; before = count - 1; }
+        if (pieces && !piece && pieces.isPiece(name, parents)) { piece = element; inPiece = weight; }
         else current.children.push(element);
       } else root ??= element;
       current = element;
@@ -337,7 +344,7 @@ export function parseXml(source: string | Uint8Array | Iterable<string>, options
       current = parents.pop();
       if (piece && element === piece) {
         piece = undefined;
-        if (!pieces!.keepCount) count = before;
+        if (!pieces!.keepCount) allowance.give(inPiece);
         pieces!.take(element, current ? [...parents, current] : parents);
       }
     },
@@ -350,6 +357,7 @@ export function parseXml(source: string | Uint8Array | Iterable<string>, options
       else current.children.push(text);
     },
   });
+  try { read(); } catch (error) { if (error !== ENDS_HERE) throw error; }
   if (!root) throw new XmlError('There is no element');
   return root;
 }

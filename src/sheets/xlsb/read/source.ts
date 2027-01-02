@@ -1,5 +1,6 @@
 // The parts of an xlsb as the reader of xlsx wants them: as elements of SpreadsheetML, and cells into the grid.
 import type { Warning } from '../../../core/document/document.ts';
+import type { Allowance } from '../../../core/limits.ts';
 import { attribute, child, elements, isElement, type XmlElement } from '../../../core/package/xml.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readFormula } from '../../biff/formula/read.ts';
@@ -45,7 +46,7 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
     date1904,
   });
 
-  const tree = (data: Uint8Array, part: string, sheet = -1, rootName?: string, cells?: CellSink): XmlElement | undefined => {
+  const tree = (data: Uint8Array, part: string, room: Allowance, sheet = -1, rootName?: string, cells?: CellSink): XmlElement | undefined => {
     const records = new Records(data), first = new Records(data), book = bookOf(sheet, part);
     let isAside = false;                   // some have a unique number in front, for programs that know what that is
     do {
@@ -69,7 +70,7 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
       return true;
     };
     const root = readTree(records, shapes, book, (type) => warn({ message: `A record (${type}) is damaged`, where: part }), own,
-      rootName);
+      rootName, room);
     for (const { list, index, text } of lists) replaceList(list.element.children[index], text);
     return root;
   };
@@ -80,7 +81,7 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
       const data = file.data(part);
       if (!data?.length) return undefined;
       if (isXml(data, file.type(part))) return file.xml(part);
-      const root = tree(data, part);
+      const root = tree(data, part, file.elements);
       if (root?.name === 'x:styleSheet') {
         fonts = [...elements(child(root, 'x:fonts'), 'x:font')];
         // Excel 2021 has no list for the looks of newer rules: they are among the others
@@ -110,7 +111,7 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
         root,
       } = SHEETS[/chartsheet/i.test(type) ? 'chartsheet' : /dialogsheet/i.test(type) ? 'dialog' : /macrosheet/i.test(type)
         ? 'macro' : 'worksheet'];
-      return tree(data, part, links?.indexOf(part) ?? -1, root, cells);
+      return tree(data, part, file.elements, links?.indexOf(part) ?? -1, root, cells);
     },
   };
 }

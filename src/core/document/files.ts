@@ -1,6 +1,7 @@
 // Opening and saving, for the three applications: which format a file has, and whether one can do what is asked of it. Each
 // format's code is loaded when it is first needed.
 import { entryOf } from '../entries.ts';
+import { TooLarge } from '../error.ts';
 import { extensionOf, sniffFile } from '../package/kinds.ts';
 import { DocumentError, type Format, type OfficeDocument, type ReadOptions, type WriteOptions } from './document.ts';
 
@@ -32,6 +33,7 @@ export async function openFile<D extends OfficeDocument, Id extends string>({ no
   try {
     return await read(data, options);
   } catch (error) {
+    if (error instanceof TooLarge) throw new DocumentError('large', `This ${noun} is too large: ${error.message.charAt(0).toLowerCase()}${error.message.slice(1)}`, { cause: error });
     // What an engine throws when its stack is full or a text or a list longer than it can have; Firefox has its own name for that.
     if (error instanceof RangeError || (error instanceof Error && error.name === 'InternalError')) throw new DocumentError('damaged', `This ${noun} ${TOO_MUCH}`, { cause: error });
     throw error;

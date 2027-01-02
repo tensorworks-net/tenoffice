@@ -1,5 +1,7 @@
 // Open Packaging Conventions: the zip of parts, content types and relationships that every OOXML file is.
 import { isFlat, readFlat, writeFlat } from './flat.ts';
+import type { ReadOptions } from '../document/document.ts';
+import { Allowance } from '../limits.ts';
 import { inflate } from './inflate.ts';
 import { Repeats } from './room.ts';
 import { child, decodePieces, elements, isElement, parseXml, writeXml, xml, XmlError, type XmlElement } from './xml.ts';
@@ -23,10 +25,13 @@ const STRICT_RELATIONSHIPS = 'http://purl.oclc.org/ooxml/officeDocument/relation
 export class Package {
   readonly #parts = new Map<string, Part>();
   readonly #relationships = new Map<string, Relationships>();
+  readonly elements: Allowance;            // that all XML of the file may have
+
+  constructor(options?: ReadOptions) { this.elements = new Allowance('elements', options); }
 
   // A zip, or a package in one XML file.
-  static read(file: Uint8Array): Package {
-    const result = new Package();
+  static read(file: Uint8Array, options?: ReadOptions): Package {
+    const result = new Package(options);
     if (!isZip(file) && isFlat(file)) {
       const repeats = new Repeats();
       for (const { name, type, data } of readFlat(file)) {
@@ -40,7 +45,7 @@ export class Package {
     const defaults = new Map<string, string>(), overrides = new Map<string, string>();
     const types = [...entries.values()].find((entry) => entry.name.toLowerCase() === '[content_types].xml');
     if (types) {
-      for (const element of elements(parseXml(types.read()))) {
+      for (const element of elements(parseXml(types.read(), { allowance: result.elements }))) {
         const { Extension, PartName, ContentType = '' } = element.attributes;
         if (element.name === 'ct:Default' && Extension) defaults.set(Extension.toLowerCase(), ContentType);
         if (element.name === 'ct:Override' && PartName) overrides.set(decodeName(PartName).toLowerCase(), ContentType);
@@ -84,10 +89,10 @@ export class Package {
     const part = this.#parts.get(name.toLowerCase());
     if (!part) return undefined;
     if (options?.compact && 'source' in part && part.source.size >= 32768 && part.source.pieces) {
-      return parseXml(decodePieces(part.source.pieces()), { ownStrings: 'shared' });
+      return parseXml(decodePieces(part.source.pieces()), { ownStrings: 'shared', allowance: this.elements });
     }
     const data = contentOf(part);
-    return data.length ? parseXml(data) : undefined;
+    return data.length ? parseXml(data, { allowance: this.elements }) : undefined;
   }
 
   set(name: string, type: string, content: Uint8Array | string | XmlElement): void {
@@ -137,7 +142,7 @@ export class Package {
   #relationshipsIn(name: string): readonly XmlElement[] {
     const data = this.data(name), found: XmlElement[] = [];
     try {
-      if (data?.length) parseXml(data, { isPiece: (element, parents) => parents.length === 1 && /(^|:)Relationship$/.test(element), take: (element) => found.push(element) });
+      if (data?.length) parseXml(data, { allowance: this.elements, keepCount: true, isPiece: (element, parents) => parents.length === 1 && /(^|:)Relationship$/.test(element), take: (element) => found.push(element) });
     } catch (error) {
       if (!(error instanceof XmlError)) throw error;
     }

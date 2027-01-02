@@ -1,8 +1,9 @@
 // What everybody needs who makes a document of a file of Pages, Numbers or Keynote: its objects, styles and formats, and its pictures,
 // which become media of the document when something shows them.
 import { entryOf, setEntry } from '../entries.ts';
-import type { Media } from '../document/document.ts';
+import type { Media, ReadOptions } from '../document/document.ts';
 import { sniff } from '../image/sniff.ts';
+import { Allowance } from '../limits.ts';
 import { IwaPackage } from './archive.ts';
 import { customFormats, type ValueFormat } from './format.ts';
 import type { Message } from './message.ts';
@@ -23,8 +24,10 @@ export class Reading {
   readonly missing = new Set<string>();    // what was met and is not read, in the words of a warning
   #ids: Map<number, string | undefined> | undefined; // of media, by the file's numbers
   #drawn = 0;
+  readonly paragraphs: Allowance;          // one is only a letter of the file
 
-  constructor(data: Uint8Array) {
+  constructor(data: Uint8Array, options: ReadOptions) {
+    this.paragraphs = new Allowance('elements', options);
     this.file = new IwaPackage(data);
     this.styles = new Styles(this.file);
     this.formatOf = customFormats(this.file);

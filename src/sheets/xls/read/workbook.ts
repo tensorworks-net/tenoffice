@@ -5,6 +5,7 @@ import type { KeptPart } from '../../../core/document/document.ts';
 import { DOCUMENT_SUMMARY, readMacroSignature, readOleProperties, SUMMARY } from '../../../core/document/ole-properties.ts';
 import { setEntry } from '../../../core/entries.ts';
 import { DocumentError } from '../../../core/error.ts';
+import { Allowance } from '../../../core/limits.ts';
 import { findStorage, isCfb, readCfb, readStream, type CfbStorage, type CfbStream } from '../../../core/package/cfb.ts';
 import { openWorkbook, readEncryptedSummary, type OpenWorkbook, type Rc4Cipher } from '../../../core/package/crypto/binary.ts';
 import { equal } from '../../../core/equal.ts';
@@ -94,6 +95,7 @@ class WorkbookReader {
   readonly #signature: Uint8Array | undefined; // of the macros
   readonly #headerPictures = new HeaderPictureReader();
   readonly #keeper = new RecordKeeper('workbook');
+  readonly #room: Allowance;
   readonly #kept: Record<string, KeptPart> = {};               // what the model has no place for
   readonly #art: Uint8Array[] = [];        // the pictures and other things that the drawings of all sheets share
   #pictures = new ArtPictures();
@@ -104,7 +106,9 @@ class WorkbookReader {
   readonly #differentials: CellFormat[] = []; // those of pivot tables, which are known by number
   #protection: { structure?: boolean; windows?: boolean } = {};
 
-  constructor(data: Uint8Array, storage: CfbStorage | undefined, fileSize: number, { onWarning }: ReadOptions, signature?: Uint8Array) {
+  constructor(data: Uint8Array, storage: CfbStorage | undefined, fileSize: number, options: ReadOptions, signature?: Uint8Array) {
+    const { onWarning } = options;
+    this.#room = new Allowance('cells', options);
     this.#storage = storage;
     this.#fileSize = fileSize;
     this.#signature = signature;
@@ -222,7 +226,7 @@ class WorkbookReader {
     this.#pivotCaches = readPivotCaches(this.#keeper.get('caches'), (number) =>
       storage && readStream(storage, `${name}/${streamName(number)}`), this.#context, this.#calculation.date1904 === true);
     return {
-      context: this.#context, links: this.#links, styles: this.#styles, formats, strings: this.#strings,
+      room: this.#room, context: this.#context, links: this.#links, styles: this.#styles, formats, strings: this.#strings,
       phonetics: this.#phonetics, differentials: this.#styles.differentials,
       filterRange: (sheet) => this.#links.filterRange(sheet), also: this.#sheetCalculation, kept: this.#kept,
       headerPictures: this.#headerPictures, drawings: this.#drawingNeeds(), pivotCaches: this.#pivotCaches,

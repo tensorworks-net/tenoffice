@@ -2,7 +2,7 @@
 // Lotus 1-2-3, Quattro Pro and Works all did it this way, so what they have in common is here.
 import type { ReadOptions } from '../../core/document/document.ts';
 import { DocumentError } from '../../core/error.ts';
-import { limit } from '../../core/limits.ts';
+import { Allowance, limit } from '../../core/limits.ts';
 import { Reader } from '../../core/ole/biff/bytes.ts';
 import { richText } from '../../core/text/text.ts';
 import { createWorkbook, sheetName, type NewSheet } from '../create.ts';
@@ -25,7 +25,7 @@ const MOST_SHEETS = 1024;                  // 1-2-3 and Quattro Pro have 256, la
 
 // What a file says of a sheet, in whatever order.
 export class Page {
-  readonly grid = new GridBuilder();
+  readonly grid: GridBuilder;
   readonly columns = new Map<number, ColumnInfo>();
   readonly comments: CellComment[] = [];
   readonly merges: string[] = [];
@@ -33,6 +33,8 @@ export class Page {
   name?: string;
   isHidden = false;
   width?: number;                          // of the other columns
+
+  constructor(room: Allowance) { this.grid = new GridBuilder(room); }
 
   column(at: number, info: ColumnInfo): void {
     if (at < MAX_COLUMNS) this.columns.set(at, { ...this.columns.get(at), ...info });
@@ -59,13 +61,14 @@ export class Book {
   #isMeasured = false;
   #isEmpty = true;
   #left = limit('repeated');
+  readonly #room: Allowance;
 
-  constructor(options: OldReadOptions) { this.#options = options; }
+  constructor(options: OldReadOptions) { [this.#options, this.#room] = [options, new Allowance('cells', options)]; }
 
   // Sheets are there as soon as one after them is.
   page(index: number): Page {
     if (index >= MOST_SHEETS) throw new RangeError('There are not so many sheets');
-    while (this.#pages.length <= index) this.#pages.push(new Page());
+    while (this.#pages.length <= index) this.#pages.push(new Page(this.#room));
     return this.#pages[index]!;
   }
 

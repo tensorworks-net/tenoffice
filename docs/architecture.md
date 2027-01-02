@@ -129,10 +129,16 @@ worker that does (`setLimits({ unpacked: 1e8 })` of `tenoffice`); what they are 
 |---|---|---|
 | `unpacked` | 2 GB that all compressed parts of a file come to | refused |
 | `ratio` | 200 times the size of the file, once that is over 64 MB | refused |
-| `elements` | 5 million elements in a part of XML or HTML that is read as a whole (sheets are not) | refused |
+| `elements` | 5 million elements in all parts of XML or HTML that are read as a whole (sheets are not), or paragraphs of an older format | refused |
 | `depth` | 1000 elements within elements; in HTML 512, as in browsers | refused; HTML goes on beside |
+| `cells` | 17 million cells in all sheets, also those that only have a format. One with a formula counts as four | refused |
 | `repeated` | 1 million cells of an OpenDocument sheet that are there because the file says "so many times" | left out |
 | `pixels` | 134 million pixels of a picture (11,585 × 11,585) | the picture is not shown |
+
+`elements` and `cells` are counted over the whole file (`Allowance` in `core/limits.ts`). A file that has more is refused with the reason
+`large`, and no part of it is left out with a warning as a damaged one would be: saved like that, a workbook would have lost its largest
+sheet. For somebody who only looks at a file, `read(data, { onTooLarge })` gives what comes before the limit, and says that it did.
+A server sets them by its memory: an element takes up to 1 KB until the document is saved, a cell some 200 bytes.
 
 The others are constants (`MOST…`, `DEEPEST`, `LONGEST`) beside the code that they protect. They are far beyond what
 documents have, and what is beyond them is left out, mostly with a warning: 100 groups in groups, 100 styles based on each

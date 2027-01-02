@@ -69,6 +69,9 @@ export class Column {
     return this.#values[row] !== undefined;
   }
 
+  // How far down its list goes: what is empty above a cell takes room as well.
+  get height(): number { return this.#values.length; }
+
   get hasFormulas(): boolean {
     return this.#formulas !== undefined;
   }

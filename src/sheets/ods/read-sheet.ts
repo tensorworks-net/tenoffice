@@ -4,6 +4,7 @@ import type { OdfStyles } from '../../core/odf/styles.ts';
 import { integer, length, type Mutable } from '../../core/odf/values.ts';
 import { elements, own as ownText, type XmlElement } from '../../core/package/xml.ts';
 import type { ReadOptions } from '../../core/document/document.ts';
+import type { Allowance } from '../../core/limits.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { internFormat, resolveFormat } from '../format.ts';
@@ -33,6 +34,7 @@ export interface SheetsInput {
   readonly date1904: boolean;
   readonly warn: NonNullable<ReadOptions['onWarning']>;
   readonly budget: { cells: number; isShort?: boolean }; // how many cells repetition may still make, in all sheets
+  readonly room: Allowance;                // and how many there may be
 }
 
 const MOST_BLANKS = 100_000;               // cells that are only formatted, from one row of the file
@@ -69,7 +71,7 @@ export class SheetReader {
   headerColumns: [number, number] | undefined;
   readonly #input: SheetsInput;
   readonly #where: string;
-  readonly #grid = new GridBuilder();
+  readonly #grid: GridBuilder;
   readonly #rows: Stretch<RowInfo>[] = [];
   readonly #columns: Stretch<Mutable<ColumnInfo>>[] = [];
   readonly #styles: Pick<Workbook, 'styles'>;
@@ -81,6 +83,7 @@ export class SheetReader {
 
   constructor(table: XmlElement, input: SheetsInput) {
     this.#input = input;
+    this.#grid = new GridBuilder(input.room);
     this.#styles = input.formats;
     this.#where = table.attributes['table:name'] ?? '';
     this.#readColumns(table, 0, false, false);

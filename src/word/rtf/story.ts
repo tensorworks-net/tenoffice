@@ -89,6 +89,10 @@ export class Story {
   }
 
   endParagraph(props: RawParagraph, mark: RawCharacter | undefined, depth = props.depth ?? (props.inTable || this.rowOpen ? 1 : 0)): void {
+    if (!this.#context.room.take()) {
+      this.#content = [];
+      return;
+    }
     const wanted = Math.min(DEEPEST, Math.max(0, depth));
     while (this.#levels.length > wanted + 1) this.#close();
     while (this.#levels.length <= wanted) this.#levels.push(newLevel());

@@ -1,6 +1,7 @@
 // DIF, the Data Interchange Format of VisiCalc: values of one table, two lines for each.
-import type { Format } from '../../core/document/document.ts';
+import type { Format, ReadOptions } from '../../core/document/document.ts';
 import { DocumentError } from '../../core/error.ts';
+import { Allowance } from '../../core/limits.ts';
 import { decodeFile } from '../../core/package/encoding.ts';
 import { joined } from '../../core/text/joined.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
@@ -10,8 +11,8 @@ import type { Scalar, Workbook } from '../model.ts';
 
 const isBlank = (line: string | undefined): boolean => line === undefined || line.trim() === '';
 
-export function readDif(data: Uint8Array | string): Workbook {
-  const lines = (typeof data === 'string' ? data : decodeFile(data).text).split(/\r\n?|\n/), grid = new GridBuilder();
+export function readDif(data: Uint8Array | string, options: ReadOptions = {}): Workbook {
+  const lines = (typeof data === 'string' ? data : decodeFile(data).text).split(/\r\n?|\n/), grid = new GridBuilder(new Allowance('cells', options));
   if (lines[0]?.trim().toUpperCase() !== 'TABLE') throw new DocumentError('damaged', 'This is not a DIF file');
   let name = 'Sheet1', at = 0;
   // The head: topics of three lines each, until the one that is called DATA
@@ -119,6 +120,6 @@ export const dif: Format<Workbook> = {
   id: 'dif',
   extensions: ['dif'],
   type: 'application/x-dif',
-  read: (data) => readDif(data),
+  read: readDif,
   write: (workbook) => new TextEncoder().encode(writeDif(workbook)),
 };

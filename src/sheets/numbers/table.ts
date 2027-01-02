@@ -2,6 +2,7 @@
 import { resolveColor, toHex, type Color } from '../../core/color.ts';
 import type { Message } from '../../core/iwa/message.ts';
 import type { Reading } from '../../core/iwa/reading.ts';
+import type { Allowance } from '../../core/limits.ts';
 import { storyText } from '../../core/iwa/shape-text.ts';
 import { ALIGNMENTS, ANCHORS, characterOf, fillOf, lineOf, paddingOf } from '../../core/iwa/style.ts';
 import { FORMAT, kindOf, type ValueFormat } from '../../core/iwa/format.ts';
@@ -25,8 +26,8 @@ const EPOCH = 36_892, DAY = 86_400;        // 1 January 2001 as a serial number
 const MOST_EMPTY = 100_000;                // cells without a value that are written for the lines around them
 const SIDES = ['left', 'right', 'top', 'bottom'] as const;
 
-export function sheetOf(reading: Reading, table: IwaTable, known: Known): Omit<NewSheet, 'name'> {
-  const grid = new GridBuilder(), looks = new CellLooks(reading, table), comments: CellComment[] = [], menus = new Places<string>(), rules = new Places<number>(), cells = new Map<number, true>(), { merges } = table;
+export function sheetOf(reading: Reading, table: IwaTable, known: Known, room: Allowance): Omit<NewSheet, 'name'> {
+  const grid = new GridBuilder(room), looks = new CellLooks(reading, table), comments: CellComment[] = [], menus = new Places<string>(), rules = new Places<number>(), cells = new Map<number, true>(), { merges } = table;
   const spans = new Map(merges.map(({ row, column, rows, columns }) => [`${row} ${column}`, [rows, columns] as const])), isSmall = table.rows * table.columns <= MOST_EMPTY;
   // A formula is used in the table that it is in, whose places need no name.
   const own = known.get(ownId(table)), here = own && { ...own, sheet: '' }, tableOf = (id: string | undefined): FormulaTable | undefined => (id === undefined ? here : own && known.get(id) === own ? here : known.get(id));

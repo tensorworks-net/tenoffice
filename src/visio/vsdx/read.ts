@@ -35,7 +35,7 @@ const PICTURE = new Set(['image', 'oleObject', 'package', 'activeXControlBinary'
 type Keep = (element: XmlElement) => string;
 
 export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument {
-  const file = Package.read(data), warn = options.onWarning ?? (() => {}), load = loader(file, warn);
+  const file = Package.read(data, options), warn = options.onWarning ?? (() => {}), load = loader(file, warn);
   const source = file.related('', 'document') ?? DOCUMENT_PART, root = load(source, 'drawing');
   if (root?.name !== 'vis:VisioDocument') throw new DocumentError('damaged', 'There is no drawing in the file');
 

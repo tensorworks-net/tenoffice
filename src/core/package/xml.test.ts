@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { TooLarge } from '../error.ts';
 import { LIMITS, setLimits } from '../limits.ts';
 import { attribute, child, decodePieces, decodeXml, elements, fragmentWithin, parseXml, scanXml, serialize, textContent, writeXml, xml, XmlError } from './xml.ts';
 
@@ -217,10 +218,10 @@ test('elements that were taken do not count towards how many there may be', () =
   setLimits({ elements: 10 });
   try {
     const rows = '<row><c/><c/></row>'.repeat(20);
-    expect(() => parseXml(`<a>${rows}</a>`)).toThrow(XmlError);
+    expect(() => parseXml(`<a>${rows}</a>`)).toThrow(TooLarge);
     const pieces = { isPiece: (name: string) => name === 'row', take: () => {} };
     expect(parseXml(`<a>${rows}</a>`, pieces).children).toEqual([]);
-    expect(() => parseXml(`<a>${rows}</a>`, { ...pieces, keepCount: true })).toThrow(XmlError);
+    expect(() => parseXml(`<a>${rows}</a>`, { ...pieces, keepCount: true })).toThrow(TooLarge);
   } finally {
     setLimits(LIMITS);
   }

@@ -6,4 +6,4 @@ import { withPivotsLeft } from './pivots-left.ts';
 import { readPackage } from './read.ts';
 
 export const read = async (data: Uint8Array, options: ReadOptions = {}): Promise<Workbook> =>
-  withPivotsLeft(await readPackage(Package.read(data), options));
+  withPivotsLeft(await readPackage(Package.read(data, options), options));

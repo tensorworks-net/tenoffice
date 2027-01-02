@@ -5,6 +5,7 @@ import { readOleProperties } from '../../core/document/ole-properties.ts';
 import type { Drawing, ListStyle, Placeholder, Shape } from '../../core/drawing/model.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
+import { Allowance } from '../../core/limits.ts';
 import { maxOf } from '../../core/lists.ts';
 import { ArtPictures } from '../../core/ole/art/index.ts';
 import { findRecord, records, recordAt, type OleRecord } from '../../core/ole/records.ts';
@@ -39,7 +40,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   const document = records(file.document), atom = readDocumentAtom(document);
   const environment = listOf(document, T.Environment), info = listOf(document, T.List), later = { 9: added(info, 9), 10: added(info, 10) };
   const container = findRecord(document, T.DrawingGroup), group = container && records(container)[0];
-  const pictures = new ArtPictures(group, file.pictures, warn, undefined, data.length), style = readStyleContext(environment, later, pictures);
+  const pictures = new ArtPictures(group, file.pictures, warn, undefined, data.length), style = { ...readStyleContext(environment, later, pictures), room: new Allowance('elements', options) };
   const fonts = readFontInfos([...listOf(environment, T.FontCollection), ...listOf(later[10], T.FontCollection10)], (font) => pictures.put(font, 'font'));
   const objects = readObjects(document, file, pictures, warn);
 

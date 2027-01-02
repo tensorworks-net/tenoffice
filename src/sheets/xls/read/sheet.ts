@@ -2,6 +2,7 @@
 import { setEntry } from '../../../core/entries.ts';
 import { GridBuilder } from '../../grid.ts';
 import type { KeptPart } from '../../../core/document/document.ts';
+import type { Allowance } from '../../../core/limits.ts';
 import type { AutoFilter, CellFormat, CellValue, PivotCache, Sheet } from '../../model.ts';
 import { soundMerges } from '../../edit/ranges.ts';
 import { parseRange, rangeName } from '../../refs.ts';
@@ -31,6 +32,7 @@ import { toEdges, viewHandlers, type SheetDraft } from './view.ts';
 
 // What sheets need of the workbook.
 export interface Shared {
+  readonly room: Allowance;                                    // for the cells of all sheets
   readonly context: Context;
   readonly links: LinkReader;
   readonly styles: StyleReader;
@@ -54,7 +56,7 @@ export function readSheet(
   records: Records, kind: number, index: number, { id, name, state }: Pick<Sheet, 'id' | 'name' | 'state'>, shared: Shared,
 ): Sheet {
   const { context, formats, strings, styles, phonetics, differentials } = shared;
-  const sheet: SheetDraft = { view: {}, page: {} }, grid = new GridBuilder(), linkReader = shared.links.ofSheet(index);
+  const sheet: SheetDraft = { view: {}, page: {} }, grid = new GridBuilder(shared.room), linkReader = shared.links.ofSheet(index);
   const links = linkReader.links(index);
   if (kind === CHART) sheet.type = 'chartsheet';
   if (kind === MACRO_SHEET) sheet.type = 'macro';

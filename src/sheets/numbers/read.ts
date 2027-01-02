@@ -8,6 +8,7 @@ import { Reading } from '../../core/iwa/reading.ts';
 import { visible } from '../../core/iwa/shape-text.ts';
 import { numberOf, paragraphsOf, STORAGE } from '../../core/iwa/story.ts';
 import { IwaTable, TABLE_INFO, TABLE_MODEL } from '../../core/iwa/table.ts';
+import { Allowance } from '../../core/limits.ts';
 import { createWorkbook, sheetName, type NewSheet } from '../create.ts';
 import { EMPTY_GRID } from '../grid.ts';
 import type { SheetDrawing, Workbook } from '../model.ts';
@@ -21,7 +22,7 @@ const DOCUMENT = 1, SHEET = 2;
 interface Place { readonly name: string; readonly sheet: Message; readonly table?: IwaTable; readonly drawings: readonly number[] }
 
 export function read(data: Uint8Array, options: ReadOptions = {}): Workbook {
-  const reading = new Reading(data), { file } = reading, root = file.get(1, DOCUMENT), sheets = root?.references(1).flatMap((id) => file.get(id, SHEET) ?? []) ?? [];
+  const reading = new Reading(data, options), { file } = reading, root = file.get(1, DOCUMENT), sheets = root?.references(1).flatMap((id) => file.get(id, SHEET) ?? []) ?? [];
   if (!sheets.length) throw new DocumentError('damaged', 'There are no sheets in this Numbers document');
 
   const places: Place[] = [], names: string[] = [], add = (wanted: string, place: Omit<Place, 'name'>): void => { const name = sheetName(wanted, names); names.push(name); places.push({ name, ...place }); };
@@ -36,11 +37,11 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Workbook {
     if (drawings.length || !tables.length) add(tables.length ? `${title.slice(0, 19)} - Drawings` : title, { sheet, drawings });
   }
 
-  const known = new Map<string, FormulaTable>();
+  const known = new Map<string, FormulaTable>(), room = new Allowance('cells', options);
   for (const { name, table } of places) if (table) known.set(tableIdOf(table.model.text(1) ?? ''), areaOf(name, table));
   const made = places.map(({ name, sheet, table, drawings }): NewSheet => {
     const page = pageOf(file, sheet);
-    if (table) return { ...sheetOf(reading, table, known), name, ...(page && { page }) };
+    if (table) return { ...sheetOf(reading, table, known, room), name, ...(page && { page }) };
     const shown = drawings.flatMap((id): SheetDrawing[] => {
       const drawing = drawingOf(reading, id, { places: (chart) => chartPlaces(file, chart, known) });
       if (!drawing?.frame) return [];

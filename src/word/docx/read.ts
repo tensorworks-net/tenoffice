@@ -34,7 +34,7 @@ const BY_FILE: ReadonlySet<string> = new Set(['officeDocument', ...PROPERTY_RELA
 
 // `within`: the files that this one lies in.
 export async function read(data: Uint8Array, options: ReadOptions = {}, within?: Within): Promise<WordDocument> {
-  const file = Package.read(data), { document, hasChunks } = readParts(file, options, await drawingsOf(file));
+  const file = Package.read(data, options), { document, hasChunks } = readParts(file, options, await drawingsOf(file));
   return hasChunks ? (await import('./chunks.ts')).withChunks(document, options, within) : document;
 }
 

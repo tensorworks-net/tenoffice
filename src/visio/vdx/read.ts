@@ -3,6 +3,7 @@
 import { DocumentError, type DocumentProperties, type ReadOptions } from '../../core/document/document.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { fromBase64 } from '../../core/base64.ts';
+import { Allowance } from '../../core/limits.ts';
 import { child, decodePieces, elements, parseXml, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isCfb } from '../../core/package/cfb.ts';
 import { isZip } from '../../core/package/zip.ts';
@@ -32,7 +33,8 @@ function* partsOf(data: Uint8Array): Generator<Uint8Array> {
   for (let at = 0; at < data.length; at += length) yield data.subarray(at, at + length);
 }
 
-export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptions = {}): VisioDocument {
+export function read(data: Uint8Array, options: ReadOptions = {}): VisioDocument {
+  const { onWarning: warn = () => {} } = options;
   const fonts = new Map<string, string>();
   const loadFonts = (root: XmlElement): boolean => {
     const names = child(root, 'vdx:FaceNames');
@@ -78,7 +80,7 @@ export function read(data: Uint8Array, { onWarning: warn = () => {} }: ReadOptio
   // string. Detach labels in smaller files too, or a formula can keep it all.
   let early: boolean | undefined;
   const given = parseXml(data.length >= 64 * 1024 * 1024 ? decodePieces(partsOf(data)) : data, {
-    keepCount: true, ownStrings: data.length >= 524288,
+    allowance: new Allowance('elements', options), keepCount: true, ownStrings: data.length >= 524288,
     isPiece(name, parents) {
       if (name !== 'vdx:Shapes' || parents.length !== 3 || parents[0]!.name !== 'vdx:VisioDocument') return false;
       const root = parents[0]!, group = parents[1]!, owner = parents[2]!;

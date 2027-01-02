@@ -74,6 +74,9 @@ export interface ReadOptions {
   // Only so many of the first slides, for a picture of the file, or to show something while all of it is read elsewhere;
   // not for saving. Formats that hold everything in one piece give everything.
   readonly first?: number;
+  // A file that has more than it may (`elements` and `cells` of `setLimits`) is refused. With this it is read as far as that, and
+  // this is called: to be looked at, not for saving.
+  readonly onTooLarge?: () => void;
 }
 
 export interface WriteOptions {

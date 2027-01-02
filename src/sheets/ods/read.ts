@@ -3,7 +3,7 @@
 import type { DataValue } from '../../core/chart/model.ts';
 import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
 import { readOdfProperties } from '../../core/document/odf-properties.ts';
-import { limit } from '../../core/limits.ts';
+import { Allowance, limit } from '../../core/limits.ts';
 import { append } from '../../core/lists.ts';
 import { drawingIds, type OdfInput } from '../../core/odf/context.ts';
 import { controlsIn } from '../../core/odf/controls.ts';
@@ -49,10 +49,12 @@ const HOLDERS: ReadonlySet<string> = new Set(['table:table-row-group', 'table:ta
 class Rows implements OdfPieces {
   readonly #warn: SheetsInput['warn'];
   readonly #readers = new Map<XmlElement, SheetReader>();
+  readonly #room: Allowance;
   #input: SheetsInput | undefined;
 
-  constructor(warn: SheetsInput['warn']) {
+  constructor(warn: SheetsInput['warn'], options: ReadOptions) {
     this.#warn = warn;
+    this.#room = new Allowance('cells', options);
   }
 
   isPiece(name: string, parents: readonly XmlElement[]): boolean {
@@ -74,7 +76,7 @@ class Rows implements OdfPieces {
   input(file: OdfFile, body: XmlElement): SheetsInput {
     if (!this.#input) {
       const styles = OdfStyles.read(file).content;
-      this.#input = { styles, formats: new FormatReader(styles), texts: new TextReader(styles), books: new Books(), date1904: isFrom1904(body), warn: this.#warn, budget: { cells: limit('repeated') } };
+      this.#input = { styles, formats: new FormatReader(styles), texts: new TextReader(styles), books: new Books(), date1904: isFrom1904(body), warn: this.#warn, budget: { cells: limit('repeated') }, room: this.#room };
     }
     return this.#input;
   }
@@ -83,7 +85,7 @@ class Rows implements OdfPieces {
 const isFrom1904 = (body: XmlElement): boolean => child(body, 'table:calculation-settings', 'table:null-date')?.attributes['table:date-value']?.startsWith('1904-01-01') ?? false;
 
 export async function read(data: Uint8Array, options: ReadOptions = {}): Promise<Workbook> {
-  const warn = onlyOnce(options), rows = new Rows(warn), file = await OdfFile.open(data, options, rows);
+  const warn = onlyOnce(options), rows = new Rows(warn, options), file = await OdfFile.open(data, options, rows);
   const body = child(file.section('content.xml', 'office:body'), 'office:spreadsheet') ?? (file.kind.startsWith('spreadsheet') ? xml('office:spreadsheet') : undefined);
   if (!body) throw new DocumentError('unsupported', 'There are no sheets in the file');
   return readWorkbook(file, body, rows, warn);

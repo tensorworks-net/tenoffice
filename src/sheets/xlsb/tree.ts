@@ -1,6 +1,7 @@
 // Records as a tree of SpreadsheetML elements, and back. A `Shape` says which record is which element; some elements begin
 // with one record and end with another, and have others inside. What no shape names is left out.
 import { entryOf } from '../../core/entries.ts';
+import type { Allowance } from '../../core/limits.ts';
 import { elements, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { Reader } from '../../core/ole/biff/bytes.ts';
 import { add, childOf, type Book, type Building, type Field, type Frame, type Source } from './fields.ts';
@@ -82,7 +83,7 @@ interface Open { readonly frame: Frame; readonly end: number | undefined }
 
 // Reads the first element of the part. `damaged` is told of records that end too early.
 export function readTree(
-  records: Records, shapes: Shapes, book: Book, damaged: (record: number) => void, own?: OwnRecords, rootName?: string,
+  records: Records, shapes: Shapes, book: Book, damaged: (record: number) => void, own?: OwnRecords, rootName?: string, room?: Allowance,
 ): XmlElement | undefined {
   const stack: Open[] = [];
   let root: Building | undefined;
@@ -101,6 +102,7 @@ export function readTree(
       if (at > 0) stack.length = at;
       continue;
     }
+    if (!shape.isMore && room?.take() === false) break;
     const element = top ? (shape.isMore ? top.frame.element : place(top.frame, shape, records.reader()))
       : { name: rootName ?? shape.name, attributes: {}, children: [] };
     const frame: Frame = shape.isMore && top ? top.frame : { element, parent: top?.frame, marks: new Map() };

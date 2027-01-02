@@ -2,6 +2,7 @@
 // the formatting, and what its contents are for (its `Destination`). What the control words mean is in the tables that
 // it asks: words.ts for the text, the other files for the tables at the start of the document.
 import type { DocumentProperties, ReadOptions } from '../../core/document/document.ts';
+import { Allowance } from '../../core/limits.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import type { Fill } from '../../core/drawing/model.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
@@ -35,6 +36,7 @@ export type Enter = (reader: Reader, name: string, value: number | undefined) =>
 
 export class Reader implements ReadContext {
   readonly options: ReadOptions;
+  readonly room: Allowance;                // for paragraphs: one is a word of four letters
   readonly scanner: Scanner;
   readonly #pending = new ByteBuffer();
   readonly #groups: Group[] = [];
@@ -111,6 +113,7 @@ export class Reader implements ReadContext {
 
   constructor(data: Uint8Array, options: ReadOptions, story: Story, root: (reader: Reader) => Destination, enter: Enter) {
     this.options = options;
+    this.room = new Allowance('elements', options);
     this.pictures = new RtfPictures(undefined, undefined, options.onWarning);
     this.scanner = new Scanner(data);
     this.#enter = enter;

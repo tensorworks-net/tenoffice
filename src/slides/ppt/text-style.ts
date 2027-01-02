@@ -7,6 +7,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import { lookFrom, readFace, writeFace } from '../../core/drawing/ooxml/fonts.ts';
 import { noteFont, readLook } from '../../core/fonts/look.ts';
 import { Reader } from '../../core/image/reader.ts';
+import type { Allowance } from '../../core/limits.ts';
 import { readUtf16, type OleRecord } from '../../core/ole/records.ts';
 import type { Alignment, Bullet, CharacterProps, FontLook, FontLooks, FontNames, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
 import { languageTag } from '../../core/text/languages.ts';
@@ -22,6 +23,7 @@ export interface StyleContext {
   readonly fonts: readonly (Font | undefined)[];
   readonly newerFonts: readonly (Font | undefined)[];          // of the extension 10
   bullet(index: number): string | undefined;                   // the id of a picture bullet
+  readonly room?: Allowance;                                   // for paragraphs, each of which is only a letter of the file
 }
 
 // Fonts that are in the file, as .pptx files have them too: Embedded OpenType.
