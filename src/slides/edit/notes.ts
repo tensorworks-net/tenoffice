@@ -1,18 +1,31 @@
 // The notes to a slide. A slide has a notes page once something is written there.
 import { Draft } from '../../core/drawing/edit/index.ts';
-import type { Edit, Path } from '../../core/document/op.ts';
+import { get, type Edit, type Op, type Path } from '../../core/document/op.ts';
 import { thereIs } from '../../core/error.ts';
-import { caret, keeping, type TextEdit } from '../../core/text/edit/index.ts';
+import { caret, keeping, typeText, type TextEdit } from '../../core/text/edit/index.ts';
 import { plainText, richText, type RichText } from '../../core/text/text.ts';
 import { defaultNotesMaster } from '../blank.ts';
 import type { Notes, Presentation, Slide } from '../model.ts';
 import { holderLike, isEdge, isHolder, type Holder } from './placeholders.ts';
 import { rewrite } from './rewrite.ts';
 
+const bodyIn = (notes: Notes | undefined): number => notes?.shapes.findIndex((shape) => shape.type === 'shape' && shape.placeholder?.type === 'body' && shape.text) ?? -1;
+
 // Where the text of a slide's notes is, if there is any.
 export function notesPath({ slides }: Presentation, index: number): Path | undefined {
-  const at = slides[index]?.notes?.shapes.findIndex((shape) => shape.type === 'shape' && shape.placeholder?.type === 'body' && shape.text) ?? -1;
+  const at = bodyIn(slides[index]?.notes);
   return at < 0 ? undefined : ['slides', index, 'notes', 'shapes', at, 'text'];
+}
+
+// As plain text, with one letter for everything that has one place in it.
+export const writtenNotes = (text: RichText): string => plainText(text, ({ type }) => (type === 'break' ? '\n' : '\u{FFFC}'));
+
+// Writes what was said in other notes behind those of a slide.
+export function addToNotes(document: Presentation, index: number, other: Notes): readonly Op[] {
+  const more = get(other, ['shapes', bodyIn(other), 'text']) as RichText | undefined, said = more ? writtenNotes(more).replaceAll('\u{FFFC}', '') : '', path = notesPath(document, index);
+  if (!said.trim() || !path) return [];
+  const there = writtenNotes(get(document, path) as RichText);
+  return typeText(document, caret(path, there.length), there ? `\n${said}` : said).ops;
 }
 
 // Makes sure that a slide has notes to write in, with this text to begin with, and puts the caret there.

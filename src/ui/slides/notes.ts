@@ -3,8 +3,7 @@
 import { get } from '../../core/document/op.ts';
 import { typeText } from '../../core/text/edit/type.ts';
 import { select } from '../../core/text/edit/selection.ts';
-import { plainText, type RichText } from '../../core/text/text.ts';
-import { notesPath, openNotes } from '../../slides/edit/notes.ts';
+import { notesPath, openNotes, writtenNotes } from '../../slides/edit/notes.ts';
 import { notesOf } from '../../slides/resolve/index.ts';
 import { h } from '../kit/dom.ts';
 import type { SlidesUi } from './ui.ts';
@@ -50,7 +49,7 @@ export class Notes {
     field.readOnly = this.#ui.isReadOnly;
     if (text === this.#of) return;
     this.#of = text;
-    const now = text ? written(text) : '';
+    const now = text ? writtenNotes(text) : '';
     if (now === field.value) { this.#shown = now; return; }
     const at = field.selectionStart;
     this.#shown = field.value = now;
@@ -73,6 +72,3 @@ export class Notes {
     this.#of = slide && notesOf(slide);
   }
 }
-
-// With one letter for everything that has one place in the text.
-const written = (text: RichText): string => plainText(text, ({ type }) => (type === 'break' ? '\n' : '\u{FFFC}'));

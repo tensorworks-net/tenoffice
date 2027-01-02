@@ -98,6 +98,11 @@ export class History {
     return this.#in(this.#knownWith(change), other);
   }
 
+  // Whether whoever made a change knew another one by then.
+  knew(by: Applied, other: Applied): boolean {
+    return (by.client === other.client ? by.seq : this.#in(by.knows, other.client)) >= other.seq;
+  }
+
   // How many changes of `other` someone has said they knew.
   toldBy(client: number, other: number): number {
     return this.#people.get(client)?.told.get(other) ?? 0;

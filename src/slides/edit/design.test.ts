@@ -1,16 +1,18 @@
 import { expect, test } from 'vitest';
 import type { Drawing, Shape } from '../../core/drawing/model.ts';
-import { applyAll, type Edit } from '../../core/document/op.ts';
-import { embeds, plainText, richText } from '../../core/text/text.ts';
+import { applyAll, get, type Edit } from '../../core/document/op.ts';
+import { caret, typeText } from '../../core/text/edit/index.ts';
+import { embeds, plainText, richText, type RichText } from '../../core/text/text.ts';
 import { BACKGROUND_STYLES } from '../../core/drawing/edit/gallery/index.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation } from '../model.ts';
 import { onLayout } from '../resolve/index.ts';
 import { selectSlides } from './context.ts';
 import { addLayout, duplicateLayout, duplicateMaster, insertPlaceholder, moveLayout, removeLayout, removeMaster, setBackground, setBackgroundStyle, setPlaceholders, setTheme } from './design.ts';
+import { editPresentation } from './editor.ts';
 import { setFooters, setNotesFooters } from './footers.ts';
 import { notesOf } from '../resolve/index.ts';
-import { openNotes, setNotes } from './notes.ts';
+import { notesPath, openNotes, removeNotes, setNotes, writtenNotes } from './notes.ts';
 import { setSlideSize } from './size.ts';
 import { addSlide } from './slides.ts';
 
@@ -120,6 +122,42 @@ test('a slide gets a notes page with its first notes, and the presentation a mas
   expect(setNotes(blank, undefined, 0, '').ops).toEqual([]);
   const bare = { ...blank, notesMaster: { ...document.notesMaster!, shapes: [] } }; // which has no place for them
   expect(plainText(notesOf(after(bare, setNotes(bare, undefined, 0, 'Say this')).slides[0]!)!)).toBe('Say this');
+});
+
+test('of two people who begin the notes of a slide without hearing of each other, both keep what they write', () => {
+  const people = [1, 2].map((client) => editPresentation(blank, { client })), [ann, bob] = people;
+  const say = (one: ReturnType<typeof editPresentation>, text: string): void => {
+    const { document } = one, path = notesPath(document, 0);
+    one.apply(path ? typeText(document, caret(path, writtenNotes(get(document, path) as RichText).length), text).ops : openNotes(document, 0, text).ops);
+  };
+  const meet = () => { const all = people.map((one) => one.changes()); ann!.merge(all[1]!); bob!.merge(all[0]!); };
+  const said = () => people.map(({ document }) => plainText(notesOf(document.slides[0]!)!).split('\n'));
+  say(ann!, 'Wel');
+  say(ann!, 'come');
+  say(bob!, 'Thanks');
+  const apart = people.map((one) => one.changes());
+  meet();
+  meet();
+  expect(said()[0]!.toSorted()).toEqual(['Thanks', 'Welcome']);
+  expect(ann!.document).toEqual(bob!.document);
+  // They go on, and nothing is there twice.
+  say(ann!, ' all');
+  meet();
+  expect(said()[0]!.join(' ')).toMatch(/^(Welcome Thanks|Thanks Welcome) all$/);
+  expect(ann!.document).toEqual(bob!.document);
+  // Nor is it for either of them who opens it again under their old number and hears of it bit by bit.
+  for (const client of [1, 2]) {
+    const again = editPresentation(blank, { client });
+    for (const some of [...apart, ann!.changes()]) again.merge(some);
+    expect(again.document).toEqual(ann!.document);
+    expect(again.version).toEqual(ann!.version);
+  }
+  // What somebody knew of and has written anew stays gone.
+  ann!.apply(removeNotes(ann!.document, undefined, 0).ops);
+  say(ann!, 'Anew');
+  meet();
+  meet();
+  expect(said()).toEqual([['Anew'], ['Anew']]);
 });
 
 // ---- size ----
