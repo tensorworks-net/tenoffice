@@ -3,7 +3,8 @@
 //
 // Real files have junk before or after the archive, sizes and checksums that are wrong, and directories that are
 // missing. What can be read regardless is read: checksums are not even looked at.
-import { DamagedError } from '../error.ts';
+import type { ReadOptions } from '../document/document.ts';
+import { DamagedError, TooLarge } from '../error.ts';
 import { crc32 } from './checksum.ts';
 import { deflate, Deflater, type Effort } from './deflate.ts';
 import { BEST_RATIO, ExcessError, InflateError, Inflater, mostFrom } from './inflate.ts';
@@ -37,12 +38,15 @@ interface Archive {
   room: number;                            // what its entries may still come to, each counted once: they may lie over each other
   readonly repeats: Repeats;
   stored: number;                          // and those that are not compressed, which cannot be more than the archive if each has its own place
+  readonly options: Pick<ReadOptions, 'onTooLarge'> | undefined;
+  isTold: boolean;
 }
 
 
 // The entries by name, in the order of the archive's directory. A later entry replaces an earlier one of its name.
-export function readZip(data: Uint8Array): Map<string, ZipEntry> {
-  const archive: Archive = { data, view: new DataView(data.buffer, data.byteOffset, data.byteLength), room: mostFrom(data.length), stored: 4 * data.length, repeats: new Repeats() };
+// `options` are those with which a document is read from it: one that goes on without what is too much would be saved without it.
+export function readZip(data: Uint8Array, options?: Pick<ReadOptions, 'onTooLarge'>): Map<string, ZipEntry> {
+  const archive: Archive = { data, view: new DataView(data.buffer, data.byteOffset, data.byteLength), room: mostFrom(data.length), stored: 4 * data.length, repeats: new Repeats(), options, isTold: false };
   const entries = readDirectory(archive) ?? readLocalHeaders(archive);
   if (!entries) throw new ZipError('Not a zip archive, or one that is damaged');
   return entries;
@@ -117,16 +121,16 @@ function reading(archive: Archive, header: Header): Pick<Required<ZipEntry>, 're
   let counted = 0, stored = header.method === STORED ? header.packed : 0, isAgain = false;
   const place = (): void => {
     archive.stored -= stored;
-    if (archive.stored < 0) throw unreadable(header, new ExcessError('In the place of others'));
+    if (archive.stored < 0) throw unreadable(archive, header, new ExcessError('In the place of others'));
     stored = 0;
     // What is too much by its own account, and may well be, is not even begun: read in pieces it would come to its end late.
     if (header.method === DEFLATED && header.size > archive.room + counted && header.size <= header.packed * BEST_RATIO) {
       archive.room = 0;
-      throw unreadable(header, new ExcessError('By its own account'));
+      throw unreadable(archive, header, new ExcessError('By its own account'));
     }
   };
   const repeat = (length: number): void => {
-    try { archive.repeats.count(length, isAgain); } catch (error) { throw error instanceof ExcessError ? unreadable(header, error) : error; }
+    try { archive.repeats.count(length, isAgain); } catch (error) { throw error instanceof ExcessError ? unreadable(archive, header, error) : error; }
   };
   const count = (length: number): void => {
     archive.room -= Math.max(0, length - counted);
@@ -163,8 +167,14 @@ function failure(archive: Archive, inflater: Inflater, error: unknown): InflateE
   return error;
 }
 
-const unreadable = ({ name }: Header, cause: InflateError | undefined): ZipError =>
-  new ZipError(cause instanceof ExcessError ? `${name} is too large, or all of the file is` : `${name} is damaged`, { cause });
+function unreadable(archive: Archive, { name }: Header, cause: InflateError | undefined): Error {
+  if (!(cause instanceof ExcessError)) return new ZipError(`${name} is damaged`, { cause });
+  const message = `${name} is too large, or all of the file is`;
+  if (archive.options && !archive.options.onTooLarge) return new TooLarge(message, { cause });
+  if (!archive.isTold) archive.options?.onTooLarge?.();
+  archive.isTold = true;
+  return new ZipError(message, { cause });
+}
 
 // Where the bytes of an entry begin in the archive.
 function startOf({ data, view }: Archive, { name, flags, method, offset }: Header): number {
@@ -184,7 +194,7 @@ function inflaters(data: Uint8Array, start: number, { packed, size }: Header, mo
 function readEntry(archive: Archive, header: Header, most: number): Uint8Array<ArrayBuffer> {
   const { data } = archive, start = startOf(archive, header);
   if (header.method === STORED) {
-    if (header.packed > most) throw unreadable(header, new ExcessError('Not compressed'));
+    if (header.packed > most) throw unreadable(archive, header, new ExcessError('Not compressed'));
     return new Uint8Array(data.subarray(start, start + header.packed));
   }
   let cause: InflateError | undefined;
@@ -196,7 +206,7 @@ function readEntry(archive: Archive, header: Header, most: number): Uint8Array<A
     } catch (error) { cause ??= failure(archive, inflater, error); }
     if (cause instanceof ExcessError) break;
   }
-  throw unreadable(header, cause);
+  throw unreadable(archive, header, cause);
 }
 
 function* readPieces(archive: Archive, header: Header, most: number): Generator<Uint8Array> {
@@ -219,7 +229,7 @@ function* readPieces(archive: Archive, header: Header, most: number): Generator<
     } catch (error) { cause ??= failure(archive, inflater, error); }
     if (cause instanceof ExcessError) break;
   }
-  throw unreadable(header, cause);
+  throw unreadable(archive, header, cause);
 }
 
 // To find out that an entry is damaged may mean to go through all that follows, which a file must not ask for too often.

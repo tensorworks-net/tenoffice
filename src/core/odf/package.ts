@@ -59,14 +59,14 @@ export class OdfFile {
 
   // With a password, if it has one. The encryption is only loaded for files that are encrypted.
   static async open(data: Uint8Array, options: ReadOptions = {}, pieces?: OdfPieces): Promise<OdfFile> {
-    if (isZip(data)) return OdfFile.#of(await unlockOdf(readZip(data), options.password), options, pieces);
+    if (isZip(data)) return OdfFile.#of(await unlockOdf(readZip(data, options), options.password), options, pieces);
     let file: OdfFile | undefined;
     const allowance = new Allowance('elements', options), root = parseXml(data, pieces ? { allowance, isPiece: pieces.isPiece, take: (piece, parents) => pieces.take(piece, parents, (file ??= OdfFile.flat(parents[0]!, options.onWarning))) } : { allowance });
     return file ?? OdfFile.flat(root, options.onWarning);
   }
 
   static read(data: Uint8Array, options: ReadOptions = {}): OdfFile {
-    return isZip(data) ? OdfFile.#of(readZip(data), options) : OdfFile.flat(parseXml(data), options.onWarning);
+    return isZip(data) ? OdfFile.#of(readZip(data, options), options) : OdfFile.flat(parseXml(data), options.onWarning);
   }
 
   static #of(entries: ReadonlyMap<string, ZipEntry>, options: ReadOptions, pieces?: OdfPieces): OdfFile {

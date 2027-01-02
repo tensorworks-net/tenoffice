@@ -41,7 +41,7 @@ export class Package {
       }
       return result;
     }
-    const entries = readZip(file);
+    const entries = readZip(file, options);
     const defaults = new Map<string, string>(), overrides = new Map<string, string>();
     const types = [...entries.values()].find((entry) => entry.name.toLowerCase() === '[content_types].xml');
     if (types) {
