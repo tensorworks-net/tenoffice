@@ -117,8 +117,7 @@ export function removeComment<S>(document: Presentation, selection: S, id: strin
   const replies = Map.groupBy(all, ({ parent }) => parent), removed = new Set([id]);
   for (const parent of removed) for (const reply of replies.get(parent) ?? []) removed.add(reply.id);
   const gone = all.flatMap((other, i) => removed.has(other.id) ? i : []);
-  if (gone.length === all.length) draft.set([...slide, 'comments'], undefined);
-  else for (const index of gone.reverse()) draft.remove([...slide, 'comments'], index);
+  for (const index of gone.reverse()) draft.remove([...slide, 'comments'], index); // never the list, which would take along what someone else writes at that moment
   return { ops: draft.ops, selection };
 }
 

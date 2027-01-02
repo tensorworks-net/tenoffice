@@ -28,7 +28,7 @@ test('comments make threads, with their authors entered once', () => {
   expect(after(document, removeComment(document, here, idAt(document, 1))).slides[0]!.comments).toEqual([first, third]);
   document = after(document, removeComment(document, here, idAt(document, 0)));
   expect(document.slides[0]!.comments).toEqual([third]);
-  expect(after(document, removeComment(document, here, idAt(document, 0))).slides[0]).not.toHaveProperty('comments');
+  expect(after(document, removeComment(document, here, idAt(document, 0))).slides[0]!.comments).toEqual([]);
 });
 
 test('of two people who write the first comment on a slide at the same moment, both keep theirs', () => {
@@ -42,6 +42,18 @@ test('of two people who write the first comment on a slide at the same moment, b
   other!.merge(changes[0]!);
   expect(one!.document).toEqual(other!.document);
   expect(one!.document.slides[0]!.comments!.map(({ text }) => plainText(text)).sort()).toEqual(['Ann Lee', 'Bob']);
+});
+
+test('whoever deletes the only comment on a slide leaves what someone else writes there at the same moment', () => {
+  const start = after(blank, addComment(blank, here, { author: ann, text: 'Old', date }));
+  const editors = [1, 2].map((client) => editPresentation(start, { client })), [one, other] = editors;
+  one!.apply(removeComment(start, here, idAt(start, 0)).ops);
+  other!.apply(addComment(start, here, { author: bob, text: 'New', date }).ops);
+  const changes = editors.map((editor) => editor.changes());
+  one!.merge(changes[1]!);
+  other!.merge(changes[0]!);
+  expect(one!.document).toEqual(other!.document);
+  expect(one!.document.slides[0]!.comments!.map(({ text }) => plainText(text))).toEqual(['New']);
 });
 
 test('what is selected is what a comment is about', () => {
