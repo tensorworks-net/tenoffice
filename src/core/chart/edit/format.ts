@@ -279,8 +279,7 @@ export function insertShape(document: unknown, selection: ChartSelection, drawin
     if (!(size.width > 0 && size.height > 0)) return undefined;
     const from = [round(place.x / size.width), round(place.y / size.height)] as const, to = [round((place.x + place.width) / size.width), round((place.y + place.height) / size.height)] as const;
     const shape: ChartShape = { from, to, drawing: copies([drawing]).drawings[0]! };
-    if (shapes) draft.insert([...at, 'shapes'], shapes.length, [shape]);
-    else draft.set([...at, 'shapes'], [shape]);
+    draft.insert([...at, 'shapes'], shapes?.length ?? 0, [shape]);
     return { element: 'shape', shape: shapes?.length ?? 0 };
   });
 }

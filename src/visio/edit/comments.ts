@@ -26,7 +26,7 @@ const said = ({ author, initials, text, date = new Date().toISOString() }: NewCo
 
 function add<S>(drawing: VisioDocument, selection: S, comment: Omit<DrawingComment, 'id'>): Edit<S> & { readonly id: string } {
   const { comments = [] } = drawing, id = freshId(comments), draft = new Draft(drawing), own: DrawingComment = { id, ...comment };
-  if (drawing.comments) draft.insert(['comments'], comments.length, [own]); else draft.set(['comments'], [own]);
+  draft.insert(['comments'], comments.length, [own]);
   return { ops: draft.ops, selection, id };
 }
 

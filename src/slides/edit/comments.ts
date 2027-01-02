@@ -39,8 +39,7 @@ function put(draft: Draft<Presentation>, slide: Path, { author, text, date = new
   const list = [...slide, ...comments], index = at ?? draft.get<readonly SlideComment[]>(list)?.length ?? 0;
   const by = authorOf(draft, typeof author === 'string' ? { name: author } : author, /^\d+\.\d+$/.test(more.parent ?? ''));
   const comment: SlideComment = { id: newCommentId(by), author: by, date: date.toISOString(), text: contentOf(text), ...more };
-  if (draft.get(list)) draft.insert(list, index, [comment]);
-  else draft.set(list, [comment]);
+  draft.insert(list, index, [comment]); // also the first one: to begin the list would undo what someone else began at that moment
   return comment.id;
 }
 

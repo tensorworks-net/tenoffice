@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest';
 import { applyAll, type Edit } from '../../core/document/op.ts';
-import { richText } from '../../core/text/text.ts';
+import { plainText, richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation } from '../model.ts';
 import { addComment, removeComment, replyToComment, resolveComment } from './comments.ts';
 import { selectSlides } from './context.ts';
+import { editPresentation } from './editor.ts';
 import { setTransition, transitionForAll } from './transitions.ts';
 import { addSlide } from './slides.ts';
 
@@ -28,6 +29,19 @@ test('comments make threads, with their authors entered once', () => {
   document = after(document, removeComment(document, here, idAt(document, 0)));
   expect(document.slides[0]!.comments).toEqual([third]);
   expect(after(document, removeComment(document, here, idAt(document, 0))).slides[0]).not.toHaveProperty('comments');
+});
+
+test('of two people who write the first comment on a slide at the same moment, both keep theirs', () => {
+  const editors = [ann, bob].map((author, i) => {
+    const editor = editPresentation(blank, { client: i + 1 });
+    editor.apply(addComment(editor.document, here, { author, text: author.name, date }).ops);
+    return editor;
+  });
+  const [one, other] = editors, changes = editors.map((editor) => editor.changes());
+  one!.merge(changes[1]!);
+  other!.merge(changes[0]!);
+  expect(one!.document).toEqual(other!.document);
+  expect(one!.document.slides[0]!.comments!.map(({ text }) => plainText(text)).sort()).toEqual(['Ann Lee', 'Bob']);
 });
 
 test('what is selected is what a comment is about', () => {

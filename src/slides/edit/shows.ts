@@ -18,8 +18,7 @@ export function setShow<S>(document: Presentation, selection: S, { name, slides 
     if (wanted) draft.become(['customShows', index, 'slides'], wanted);
   } else {
     const show: CustomShow = { id: newNumber(1), name: name ?? `Custom Show ${customShows.length + 1}`, slides: wanted ?? [] };
-    if (document.customShows) draft.insert(['customShows'], customShows.length, [show]);
-    else draft.set(['customShows'], [show]);
+    draft.insert(['customShows'], customShows.length, [show]);
   }
   return { ops: draft.ops, selection };
 }

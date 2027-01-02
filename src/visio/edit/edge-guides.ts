@@ -93,9 +93,7 @@ export function onGuides(drawing: VisioDocument, edit: Edit<ShapeSelection>, lin
       else if (draft.get([...shape, 'cells', name]) === undefined && !view.find(place)?.formula) putCell(draft, shape, place, marker);
     }
     const connect = { from: view.id, fromCell: edge, fromPart: EDGES.indexOf(edge) + 1, to: id, toCell: 'Angle', toPart: 4 };
-    const all = draft.get<readonly Connect[]>(list);
-    if (all) draft.insert(list, all.length, [connect]);
-    else draft.set(list, [connect]);
+    draft.insert(list, draft.get<readonly Connect[]>(list)?.length ?? 0, [connect]);
     already.add(axis);
   }
   return { selection: edit.selection, ops: draft.ops };

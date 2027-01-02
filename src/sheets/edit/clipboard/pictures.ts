@@ -25,7 +25,6 @@ export function withPictures(workbook: Workbook, command: SheetCommand, { sheets
     }];
   });
   draft.add(heights.ops(index));
-  const { drawings } = draft.document.sheets[index]!, path = ['sheets', index, 'drawings'];
-  if (drawings) draft.add([{ path, at: drawings.length, remove: 0, insert: placed }]); else draft.set(path, placed);
+  draft.insert(['sheets', index, 'drawings'], draft.document.sheets[index]!.drawings?.length ?? 0, placed);
   return { ops: [...command.ops, ...draft.ops], selection: command.selection };
 }

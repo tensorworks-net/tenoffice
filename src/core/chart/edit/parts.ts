@@ -200,8 +200,7 @@ export function setTrendline(document: unknown, selection: ChartSelection, chang
       const series = chart.series[index]!, plot = chart.plots.find(({ id }) => id === series.plot), { trendlines } = series;
       if (!plot || !canTrend(plot) || series.owner !== undefined) continue;
       const line = fitted({ type: 'linear', line: { width: 1.5, cap: 'round', dash: 'sysDot', fill: solid(colorOf(series) ?? automaticColor(series)) }, ...kept, ...(format && { label: { format } }) } as Trendline), path = [...at, 'series', index, 'trendlines'];
-      if (trendlines) draft.insert(path, trendlines.length, [line]);
-      else draft.set(path, [line]);
+      draft.insert(path, trendlines?.length ?? 0, [line]);
       added = { element: 'trendline', series: index, index: trendlines?.length ?? 0 };
     }
     return element ? added : undefined;

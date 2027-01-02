@@ -72,7 +72,7 @@ export function pasteShapes(drawing: VisioDocument, page: Path, clip: VisioDocum
   const shapes = from.shapes.map((shape) => renumbered(carrier.shape(shape), ids)), sheets = pageSheets(clip, from), size = sizeOf(clip, from), back = new Map([...ids].map(([old, id]) => [id, old]));
   draft.insert(list, start, onLayers(draft, page, from, shapes, ({ id }) => sheets.get(back.get(id)!)?.string('LayerMember') ?? ''));
   const connects = (from.connects ?? []).flatMap((one) => (ids.has(one.from) && ids.has(one.to) ? [{ ...one, from: ids.get(one.from)!, to: ids.get(one.to)! }] : []));
-  if (connects.length) { if (contents.connects) draft.insert([...page, 'connects'], contents.connects.length, connects); else draft.set([...page, 'connects'], connects); }
+  draft.insert([...page, 'connects'], contents.connects?.length ?? 0, connects);
   const selection = selectShapes(...shapes.map((_, i) => [...list, start + i])), box = around(sheets.shapes.map((view) => frameOf(view, size)));
   // Pages count from their lower left corner, people from the upper left
   const down = sizeOf(drawing, contents).height - size.height, [dx, dy] = at ? [at[0] - box.x - box.width / 2, at[1] - box.y - box.height / 2 - down] : [by[0], by[1] - down];

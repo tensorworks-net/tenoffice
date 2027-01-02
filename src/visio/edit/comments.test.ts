@@ -18,6 +18,19 @@ describe('comments', () => {
     expect(edit.commentsOn(all, '1')).toEqual([]);
   });
 
+  test('of two people who write the first one at the same moment, both keep theirs', () => {
+    const editors = ['Ann Lee', 'Bob'].map((author, i) => {
+      const editor = edit.editDrawing(start, { client: i + 1 });
+      editor.apply(edit.addComment(editor.document, undefined, P, { author, text: author, date: DATE }).ops);
+      return editor;
+    });
+    const [ann, bob] = editors, changes = editors.map((editor) => editor.changes());
+    ann!.merge(changes[1]!);
+    bob!.merge(changes[0]!);
+    expect(ann!.document).toEqual(bob!.document);
+    expect(edit.commentsOn(ann!.document, '0').map(({ comment }) => comment.text).sort()).toEqual(['Ann Lee', 'Bob']);
+  });
+
   test('an answer to an answer is one to what that answers', () => {
     const answer = all.comments![1]!.id, more = done(all, edit.answerComment(all, undefined, answer, { author: 'Ann Lee', text: 'So be it', date: DATE }));
     expect(edit.commentsOn(more, '0', shape)[0]!.answers.map(({ text }) => text)).toEqual(['No', 'So be it']);
