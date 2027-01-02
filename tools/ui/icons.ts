@@ -1,7 +1,7 @@
 // Makes src/ui/kit/icons from Tabler's icons, of which each file has those of one subject: a menu that is opened now and then
 // brings its icons along. Of an icon only the lines are kept, as one path.
 //
-//   node tools/ui/icons.ts ../collab/node_modules/@tabler/icons
+//   node tools/ui/icons.ts ../tensorworks/web/node_modules/@tabler/icons
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
