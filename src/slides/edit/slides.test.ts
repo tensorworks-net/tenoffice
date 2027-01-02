@@ -6,9 +6,11 @@ import { paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide } from '../model.ts';
 import { frameOf, sheetOf } from '../resolve/index.ts';
+import { repair } from './check.ts';
 import { selectSlides } from './context.ts';
+import { editPresentation } from './editor.ts';
 import { NOWHERE } from './placeholders.ts';
-import { addSection, moveSection, removeSection, renameSection } from './sections.ts';
+import { addSection, moveSection, removeAllSections, removeSection, renameSection } from './sections.ts';
 import { removeShow, setShow } from './shows.ts';
 import { addSlide, duplicateSlides, hideSlides, moveSlides, deleteSlides, resetSlides, setSlideLayout } from './slides.ts';
 
@@ -76,6 +78,23 @@ test('sections are made, joined and moved with their slides', () => {
   expect(read(after(document, moveSection(document, { slides: [] }, 0, 3)))).toBe('cd|e|ab');
   expect(moveSection(document, selectSlides(0), 0, 2).selection).toEqual(selectSlides(2));
   expect(renameSection(document, undefined, 1, 'x').ops).toEqual([{ path: ['sections', 1, 'name'], set: 'x' }]);
+});
+
+test('whoever removes the last section, or all of them, leaves the one that someone else makes at the same moment', () => {
+  const start: Presentation = { ...deck('abcd'), sections: [{ id: '0', name: 'Old', slides: [...'abcd'] }] };
+  const listed = ({ sections }: Presentation): unknown => sections!.map(({ name, slides }) => [name, slides.join('')]);
+  for (const { ops } of [removeSection(start, { slides: [] }, 0), removeAllSections(start, undefined)]) {
+    const [one, other] = [1, 2].map((client) => editPresentation(start, { client }));
+    one!.apply(ops);
+    expect(listed(one!.document)).toEqual([]);
+    other!.apply(addSection(start, selectSlides(2), 'New').ops);
+    const gone = one!.changes();
+    one!.merge(other!.changes());
+    other!.merge(gone);
+    expect(one!.document).toEqual(other!.document);
+    expect(listed(one!.document)).toEqual([['New', 'cd']]);
+    expect(listed(after(one!.document, { ops: repair(one!.document), selection: undefined }))).toEqual([['New', 'abcd']]); // as its file says it
+  }
 });
 
 test('a copy has ids of its own for itself and its comments', () => {

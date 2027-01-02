@@ -48,18 +48,19 @@ export function removeSection(document: Presentation, selection: SlideSelection,
     const ids = new Set(gone.slides), indexes = document.slides.flatMap(({ id }, i) => (ids.has(id) ? i : []));
     for (const index of indexes.reverse()) draft.remove(['slides'], index);
   }
-  if (sections.length === 1) draft.set(['sections'], undefined);
-  else {
+  if (sections.length > 1 && !slides) {
     const heir = section > 0 ? section - 1 : 1;
-    if (!slides) draft.insert(['sections', heir, 'slides'], section > 0 ? sections[heir]!.slides.length : 0, gone.slides);
-    draft.remove(['sections'], section);
+    draft.insert(['sections', heir, 'slides'], section > 0 ? sections[heir]!.slides.length : 0, gone.slides);
   }
+  draft.remove(['sections'], section); // also the last one: to take the list away would take along what someone else makes at that moment
   if (slides) follow(draft);
   return { ops: draft.ops, selection: slides ? selectSlides(...(draft.document.slides.length ? [Math.min(document.slides.findIndex(({ id }) => id === gone.slides[0]), draft.document.slides.length - 1)].filter((i) => i >= 0) : [])) : selection };
 }
 
 export function removeAllSections<S>(document: Presentation, selection: S): Edit<S> {
-  return { ops: document.sections ? [{ path: ['sections'], set: undefined }] : [], selection };
+  const draft = new Draft(document);
+  draft.remove(['sections'], 0, document.sections?.length ?? 0); // as above
+  return { ops: draft.ops, selection };
 }
 
 // Moves a section with its slides, before the one that is at `to` now.
