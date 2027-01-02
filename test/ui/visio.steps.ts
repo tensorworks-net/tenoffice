@@ -245,7 +245,10 @@ export default async (trying: Trying): Promise<void> => {
   await check('undo the override and keep the page settings', [5, 7, 2, 2, 1.5, 0], jumps);
   await check('the line uses the page rule again', 0, 'app.shapes()[4].cells.ConLineJumpCode?.value ?? 0');
   await ask('app.open()');
-  await page.getByRole('button', { name: 'Add a page' }).click();
+  const addPage = page.getByRole('button', { name: 'Add a page' });
+  await addPage.hover();
+  await check('the plus has no tip', 0, `document.querySelectorAll('.to-tip').length`);
+  await addPage.click();
   await check('a page more, which is seen', [3, 1, 0], `[ui.document.pages.length, ui.index, ${rows}]`);
   await tabs.nth(1).dblclick();
   await keyboard.type('Notes');

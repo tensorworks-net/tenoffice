@@ -4,7 +4,7 @@ import { type Content, contentOf, type Desk, lastColor, optionList, type OptionL
 import { type ColorControl, type Control, type Look, lookOf, type SelectControl } from './control.ts';
 import { clamp, h, icon, newId, onPress, setAttribute, setStyle } from './dom.ts';
 import { type Flyout, nextOf, opens } from './flyout.ts';
-import { dots, down } from './icons/base.ts';
+import { dots, down, plus } from './icons/base.ts';
 import { keysText } from './keys.ts';
 import type { Bar, Toolbars } from './toolbars.ts';
 
@@ -14,6 +14,7 @@ interface View {
 }
 
 const GAP = 8;
+const hasTip = (path: string | undefined) => path !== dots && path !== plus;
 
 interface Shown {
   readonly bar: Bar;
@@ -132,7 +133,7 @@ export class Toolbar<A> {
   #folded({ bar, element, views }: Shown): NonNullable<Shown['folded']> {
     const { kit, controls } = this.#desk, path = controls.get(bar.icon ?? '')?.icon ?? views.find(([{ icon }]) => icon)?.[0].icon ?? dots;
     const button = h('button', { class: 'to-b', type: 'button', 'aria-label': bar.label, tabindex: '-1' }, icon(path));
-    kit.tip(button, () => ({ label: bar.label }));
+    if (hasTip(path)) kit.tip(button, () => ({ label: bar.label }));
     opens(kit, button, (byKeys) => { kit.open({ anchor: button, content: element, label: bar.label, byKeys }); });
     return { button, element: h('div', { class: 'to-bar' }, button) };
   }
@@ -182,7 +183,10 @@ function buttonView<A>(desk: Desk<A>, control: Exclude<Control<A>, SelectControl
   if (words && isPlain && control.minTextWidth) setStyle(words, { 'min-width': `${control.minTextWidth}ch`, 'text-align': 'start' });
   let drawn = control.icon;
   const button = h('button', { class: 'to-b', type: 'button', 'aria-label': words ? undefined : control.label }, !isText && drawn ? icon(drawn) : undefined, words);
-  if (!words || control.keys || isValue) kit.tip(button, tipOf(control));
+  if (!words || control.keys || isValue) {
+    const tip = tipOf(control);
+    kit.tip(button, () => words || hasTip(drawn) ? tip() : undefined);
+  }
   if (isValue) button.classList.add('to-value');
   if (isPlain) onPress(button, () => { kit.closeAll(); run(desk, () => control.run(desk.on, button), control.picks); }, control.picks && 'touch');
   else opens(kit, button, (byKeys) => { openFrom(desk, button, control, byKeys); });
@@ -214,7 +218,7 @@ function chevron<A>(desk: Desk<A>, control: Control<A>): HTMLElement {
 // The button gives the color that was taken last, the arrow beside it has the others.
 function colorView<A>(desk: Desk<A>, control: ColorControl<A>): View {
   const button = h('button', { class: 'to-b to-color', type: 'button', 'aria-label': control.label }, icon(control.icon ?? dots)), arrow = chevron(desk, { ...control, label: `${control.label}: choose` });
-  desk.kit.tip(button, tipOf(control));
+  if (hasTip(control.icon ?? dots)) desk.kit.tip(button, tipOf(control));
   const colorNow = (): ReturnType<typeof lastColor> => { const last = lastColor(desk, control); return last === undefined ? control.first : last; };
   onPress(button, () => {
     const color = colorNow();

@@ -22,7 +22,6 @@ export class SheetTabs {
   constructor(ui: SheetsUi, signal: AbortSignal) {
     this.#ui = ui;
     const add = h('button', { class: 'to-b to-add to-writes', type: 'button', 'aria-label': 'Add a sheet' }, icon(plus));
-    ui.kit.tip(add, () => ({ label: 'Add a sheet' }));
     onPress(add, () => { this.add(); });
     ui.view.below.prepend(this.#tabs, add);
     this.#tabs.addEventListener('wheel', (event) => { if (!event.deltaX) this.#tabs.scrollLeft += event.deltaY; }, { signal, passive: true });

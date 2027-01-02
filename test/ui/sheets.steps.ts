@@ -117,7 +117,10 @@ export default async (trying: Trying): Promise<void> => {
   await press('Escape', 'Escape');
 
   // ---- sheets ----
-  await page.getByRole('button', { name: 'Add a sheet' }).click();
+  const addSheet = page.getByRole('button', { name: 'Add a sheet' });
+  await addSheet.hover();
+  await check('the plus has no tip', 0, `document.querySelectorAll('.to-tip').length`);
+  await addSheet.click();
   await check('a new sheet', ['Sales', 'Orders', 'Sheet4', 'Notes'], 'app.names()');
   await tab('Sheet4').dblclick();
   await keyboard.type('Plan');
@@ -148,6 +151,10 @@ export default async (trying: Trying): Promise<void> => {
 
   // ---- a menu and its button are one shape ----
   const radii = (of: string, ...corners: string[]): string => `[${corners.map((corner) => `getComputedStyle(document.querySelector('${of}')).border${corner}Radius`).join()}]`, row = flyout.getByRole('menuitem', { name: 'Rows and columns' });
+  await button('Undo').hover();
+  await check('Undo still shows its shortcut', true, `!!document.querySelector('.to-tip kbd')`);
+  await button('More').hover();
+  await check('the ellipsis has no tip', 0, `document.querySelectorAll('.to-tip').length`);
   await button('More').click();
   await check('a button is square where its menu hangs from it', ['0px', '0px', '7px'], radii('[data-joined="0"]', 'BottomLeft', 'BottomRight', 'TopLeft'));
   await check('the menu too, and round elsewhere', ['0px', '8px', '8px'], radii('.to-flyout', 'TopLeft', 'TopRight', 'BottomLeft'));

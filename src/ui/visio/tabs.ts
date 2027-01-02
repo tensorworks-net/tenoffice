@@ -20,7 +20,6 @@ export class PageTabs {
   constructor(ui: ChartUi, signal: AbortSignal) {
     this.#ui = ui;
     const add = h('button', { class: 'to-b to-add to-writes', type: 'button', 'aria-label': 'Add a page' }, icon(plus));
-    ui.kit.tip(add, () => ({ label: 'Add a page' }));
     onPress(add, () => { this.add(); });
     this.element.append(this.#bar = h('div', { class: 'to-bar' }, this.#tabs, add));
     this.#tabs.addEventListener('wheel', (event) => { if (!event.deltaX) this.#tabs.scrollLeft += event.deltaY; }, { signal, passive: true });
