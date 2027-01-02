@@ -49,19 +49,17 @@ export class Notes {
     field.readOnly = this.#ui.isReadOnly;
     if (text === this.#of) return;
     this.#of = text;
-    const now = text ? writtenNotes(text) : '';
-    if (now === field.value) { this.#shown = now; return; }
-    const at = field.selectionStart;
+    const now = text ? writtenNotes(text) : '', { value, selectionStart } = field;
+    if (now === value) { this.#shown = now; return; }
     this.#shown = field.value = now;
-    if (document.activeElement === field) field.setSelectionRange(at, at);
+    if (document.activeElement !== field) return;
+    const at = caretAfter(selectionStart, value, now);
+    field.setSelectionRange(at, at);
   }
 
   // What is different from before, and nothing around it: the rest of the notes may have a look of its own.
   #typed(): void {
-    const ui = this.#ui, { index } = ui, before = this.#shown, after = this.field.value, least = Math.min(before.length, after.length);
-    let start = 0, end = 0;
-    while (start < least && before[start] === after[start]) start++;
-    while (end < least - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+    const ui = this.#ui, { index } = ui, before = this.#shown, after = this.field.value, { start, end } = difference(before, after);
     this.#shown = after;
     ui.change((document) => {
       const path = notesPath(document, index);
@@ -71,4 +69,19 @@ export class Notes {
     const { slide } = ui;
     this.#of = slide && notesOf(slide);
   }
+}
+
+// How many letters two texts begin with that are the same, and how many they end with.
+function difference(before: string, after: string): { readonly start: number; readonly end: number } {
+  const least = Math.min(before.length, after.length);
+  let start = 0, end = 0;
+  while (start < least && before[start] === after[start]) start++;
+  while (end < least - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+  return { start, end };
+}
+
+// Where the caret is once somebody else has changed the text: what they write before it takes it along.
+export function caretAfter(at: number, before: string, after: string): number {
+  const { start, end } = difference(before, after);
+  return at <= start ? at : at >= before.length - end ? at + after.length - before.length : Math.min(at, after.length - end);
 }
